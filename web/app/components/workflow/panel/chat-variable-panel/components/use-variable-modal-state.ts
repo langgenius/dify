@@ -6,10 +6,10 @@ import type {
 import type { ConversationVariable } from '@/app/components/workflow/types'
 import { useMemo, useState } from 'react'
 import { v4 as uuid4 } from 'uuid'
-import { DEFAULT_OBJECT_VALUE } from '@/app/components/workflow/panel/chat-variable-panel/components/object-value-item'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import {
   buildObjectValueItems,
+  DEFAULT_OBJECT_VALUE,
   formatChatVariableValue,
   formatObjectValueFromList,
   getEditorMinHeight,

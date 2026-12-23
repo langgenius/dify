@@ -44,8 +44,10 @@ export function KnowledgeCreationPermissions({
   const membersInvalid = visibility === 'partial_members' && selectedMemberIds.length === 0
 
   return (
-    <Fieldset className="gap-1.5">
-      <FieldsetLegend id={labelId}>{t(($) => $.permission)}</FieldsetLegend>
+    <Fieldset className="grid gap-1.5">
+      <FieldsetLegend id={labelId} className="py-1">
+        {t(($) => $.permission)}
+      </FieldsetLegend>
       {membersQuery.isLoading ? (
         <SkeletonRectangle className="h-9 w-full rounded-lg" />
       ) : (
@@ -61,7 +63,7 @@ export function KnowledgeCreationPermissions({
           permission={visibility}
           value={selectedMemberIds}
           onChange={(permission) => {
-            if (permission) onVisibilityChange(permission as KnowledgeVisibility)
+            if (permission) onVisibilityChange(permission)
           }}
           onMemberSelect={(memberIds) =>
             onSelectedMemberIdsChange(memberIds.filter((memberId) => memberId !== ownerAccountId))

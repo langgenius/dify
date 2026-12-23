@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
 
-type Props = Readonly<{
+type Props = {
   showWarning: boolean
   onShowEditModal: () => void
-}>
+}
 
-const HistoryPanel: FC<Props> = ({ showWarning, onShowEditModal }) => {
+const HistoryPanel = ({ showWarning, onShowEditModal }: Props) => {
   const { t } = useTranslation(['appDebug'])
   return (
     <Panel
@@ -33,7 +32,7 @@ const HistoryPanel: FC<Props> = ({ showWarning, onShowEditModal }) => {
           <div className="text-xs text-text-tertiary">
             {t(($) => $['feature.conversationHistory.description'], { ns: 'appDebug' })}
           </div>
-          <div className="ml-3 h-3.5 w-px bg-divider-regular"></div>
+          <div className="ms-3 h-3.5 w-px bg-divider-regular"></div>
           <OperationButton operation="edit" onClick={onShowEditModal} />
         </div>
       }
@@ -47,4 +46,4 @@ const HistoryPanel: FC<Props> = ({ showWarning, onShowEditModal }) => {
     </Panel>
   )
 }
-export default React.memo(HistoryPanel)
+export default memo(HistoryPanel)

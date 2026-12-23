@@ -1,0 +1,42 @@
+.artwork {
+  background: var(--light-artwork) center / contain no-repeat;
+}
+
+:global(html[data-theme='dark']) .artwork {
+  background-image: var(--dark-artwork);
+}
+
+.artwork[data-category='agent-strategy'] {
+  --light-artwork: url('./artwork/agent-strategy-light.svg');
+  --dark-artwork: url('./artwork/agent-strategy-dark.svg');
+}
+
+.artwork[data-category='bundle'] {
+  --light-artwork: url('./artwork/bundle-light.svg');
+  --dark-artwork: url('./artwork/bundle-dark.svg');
+}
+
+.artwork[data-category='datasource'] {
+  --light-artwork: url('./artwork/datasource-light.svg');
+  --dark-artwork: url('./artwork/datasource-dark.svg');
+}
+
+.artwork[data-category='extension'] {
+  --light-artwork: url('./artwork/extension-light.svg');
+  --dark-artwork: url('./artwork/extension-dark.svg');
+}
+
+.artwork[data-category='model'] {
+  --light-artwork: url('./artwork/model-light.svg');
+  --dark-artwork: url('./artwork/model-dark.svg');
+}
+
+.artwork[data-category='tool'] {
+  --light-artwork: url('./artwork/tool-light.svg');
+  --dark-artwork: url('./artwork/tool-dark.svg');
+}
+
+.artwork[data-category='trigger'] {
+  --light-artwork: url('./artwork/trigger-light.svg');
+  --dark-artwork: url('./artwork/trigger-dark.svg');
+}

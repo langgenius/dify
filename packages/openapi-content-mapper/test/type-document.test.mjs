@@ -1,11 +1,9 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Compare projected and full virtual documents with the native compiler. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { transformSpec } from '../dist/tooling/transform.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const root = resolve(import.meta.dirname, '..')
 test('projection preserves structural refs, escaped pointers, literal payloads and binary media types', () => {
@@ -117,7 +115,7 @@ api.pets.get({query:{limit:'1'}});
     )
     const result = spawnSync(
       process.execPath,
-      [join(root, 'node_modules/typescript/bin/tsc'), '-p', dir],
+      [join(root, '../../node_modules/tsrs/bin/tsrs'), '-p', dir],
       {
         encoding: 'utf8',
         timeout: 30000,

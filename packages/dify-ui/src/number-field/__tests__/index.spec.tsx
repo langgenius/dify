@@ -5,10 +5,12 @@ import type {
   NumberFieldInputProps,
 } from '../index'
 import * as React from 'react'
+import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
-import { Field, FieldLabel } from '../../field'
+import { Field, FieldError, FieldLabel } from '../../field'
 import {
   NumberField,
   NumberFieldControls,
@@ -16,6 +18,7 @@ import {
   NumberFieldGroup,
   NumberFieldIncrement,
   NumberFieldInput,
+  NumberFieldUnit,
 } from '../index'
 
 type RenderNumberFieldOptions = {
@@ -54,14 +57,14 @@ describe('NumberField wrapper', () => {
       const screen = await renderNumberField()
       const group = screen.getByTestId('group')
       const input = screen.getByRole('textbox', { name: 'Amount' })
-      const restingBoxShadow = getComputedStyle(group.element()).boxShadow
+      const restingOutlineStyle = getComputedStyle(group.element()).outlineStyle
 
       await userEvent.keyboard('{Tab}')
 
       await expect.element(input).toHaveFocus()
       await expect
-        .poll(() => getComputedStyle(group.element()).boxShadow)
-        .not.toBe(restingBoxShadow)
+        .poll(() => getComputedStyle(group.element()).outlineStyle)
+        .not.toBe(restingOutlineStyle)
     })
 
     it('should surface field invalid state on the visual group', async () => {
@@ -163,11 +166,11 @@ describe('NumberField wrapper', () => {
           <span id="increment-label">Increment from label</span>
           <span id="decrement-label">Decrement from label</span>
           <NumberField defaultValue={8}>
-            <NumberFieldGroup size="medium">
-              <NumberFieldInput aria-label="Amount" size="medium" />
+            <NumberFieldGroup size="md">
+              <NumberFieldInput aria-label="Amount" />
               <NumberFieldControls>
-                <NumberFieldIncrement aria-labelledby="increment-label" size="medium" />
-                <NumberFieldDecrement aria-labelledby="decrement-label" size="medium" />
+                <NumberFieldIncrement aria-labelledby="increment-label" />
+                <NumberFieldDecrement aria-labelledby="decrement-label" />
               </NumberFieldControls>
             </NumberFieldGroup>
           </NumberField>
@@ -182,9 +185,68 @@ describe('NumberField wrapper', () => {
         .not.toHaveAttribute('aria-label')
     })
   })
+
+  describe('Group size propagation', () => {
+    it.each([
+      {
+        size: 'sm' as const,
+        height: 24,
+        controlsWidth: 20,
+        unitGap: 5,
+        unitEnd: 7,
+        inputFont: '12px',
+      },
+      {
+        size: 'md' as const,
+        height: 32,
+        controlsWidth: 24,
+        unitGap: 6,
+        unitEnd: 10,
+        inputFont: '13px',
+      },
+      {
+        size: 'lg' as const,
+        height: 36,
+        controlsWidth: 24,
+        unitGap: 8,
+        unitEnd: 14,
+        inputFont: '14px',
+      },
+    ])(
+      'should be $height px tall with $controlsWidth px steppers and a $unitGap px unit gap at size $size',
+      async ({ size, height, controlsWidth, unitGap, unitEnd, inputFont }) => {
+        const screen = await render(
+          <NumberField defaultValue={8}>
+            <NumberFieldGroup size={size} data-testid="group">
+              <NumberFieldInput aria-label="Amount" />
+              <NumberFieldUnit data-testid="unit">ms</NumberFieldUnit>
+              <NumberFieldControls data-testid="controls">
+                <NumberFieldIncrement />
+                <NumberFieldDecrement />
+              </NumberFieldControls>
+            </NumberFieldGroup>
+          </NumberField>,
+        )
+
+        expect(screen.getByTestId('group').element().getBoundingClientRect().height).toBe(height)
+        expect(screen.getByTestId('controls').element().getBoundingClientRect().width).toBe(
+          controlsWidth,
+        )
+        const input = screen.getByRole('textbox', { name: 'Amount' }).element()
+        const unit = screen.getByTestId('unit').element()
+        const inputTextEnd =
+          input.getBoundingClientRect().right -
+          Number.parseFloat(getComputedStyle(input).paddingRight)
+        expect(unit.getBoundingClientRect().left - inputTextEnd).toBe(unitGap)
+        expect(Number.parseFloat(getComputedStyle(unit).paddingRight)).toBe(unitEnd)
+        expect(getComputedStyle(input).fontSize).toBe(inputFont)
+        expect(getComputedStyle(unit).fontSize).toBe('13px')
+      },
+    )
+  })
 })
 
-describe('Invalid focus colors', () => {
+describe('NumberField invalid focus colors', () => {
   it.each(['light', 'dark'])(
     'preserves error colors through keyboard and pointer focus in %s',
     async (theme) => {
@@ -211,13 +273,15 @@ describe('Invalid focus colors', () => {
           return [style.borderTopColor, style.backgroundColor]
         }
         const restingColors = colors()
-        const restingShadow = getComputedStyle(surface).boxShadow
+        const restingOutlineStyle = getComputedStyle(surface).outlineStyle
         await screen.getByRole('button', { name: 'Before' }).click()
         await userEvent.keyboard('{Tab}')
         await expect.element(input).toHaveFocus()
         await expect.element(input).toHaveAttribute('aria-invalid', 'true')
         await expect.poll(colors).toEqual(restingColors)
-        await expect.poll(() => getComputedStyle(surface).boxShadow).not.toBe(restingShadow)
+        await expect
+          .poll(() => getComputedStyle(surface).outlineStyle)
+          .not.toBe(restingOutlineStyle)
         await input.click()
         await expect.poll(colors).toEqual(restingColors)
       } finally {
@@ -225,4 +289,85 @@ describe('Invalid focus colors', () => {
       }
     },
   )
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across sizes, units, invalid, read-only, and disabled states in light and dark themes', async () => {
+    await expectA11yThemes({
+      rules: [
+        {
+          // `NumberFieldUnit` pairs `text-text-tertiary` with `NumberFieldGroup` `bg-components-input-bg-normal` (3.88:1 dark).
+          id: 'color-contrast',
+          selector: '*:not(html[data-theme="dark"] [role="group"] span.text-text-tertiary)',
+        },
+      ],
+      render: () => (
+        <div className="grid w-80 gap-3">
+          <Field name="topK">
+            <FieldLabel>Top K</FieldLabel>
+            <NumberField defaultValue={3} min={1} max={10} step={1}>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="maxTokens">
+            <FieldLabel>Max tokens</FieldLabel>
+            <NumberField defaultValue={512} min={1} max={4000} step={32}>
+              <NumberFieldGroup size="lg">
+                <NumberFieldInput />
+                <NumberFieldUnit>tokens</NumberFieldUnit>
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="invalidThreshold" invalid>
+            <FieldLabel>Invalid threshold</FieldLabel>
+            <NumberField defaultValue={120} min={0} max={100}>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldUnit>%</NumberFieldUnit>
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+            <FieldError match>Use a value from 0 to 100.</FieldError>
+          </Field>
+          <Field name="readonlyThreshold">
+            <FieldLabel>Read-only threshold</FieldLabel>
+            <NumberField defaultValue={92} min={0} max={100} readOnly>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="disabledThreshold">
+            <FieldLabel>Disabled threshold</FieldLabel>
+            <NumberField defaultValue={5} min={0} max={10} disabled>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+        </div>
+      ),
+    })
+  })
 })

@@ -1,58 +1,52 @@
-import { dehydrate, HydrationBoundary, noop } from '@tanstack/react-query'
-import { Suspense } from 'react'
-import { getQueryClient } from '@/app/get-query-client'
-import { getOptionalSystemFeatures } from '@/features/system-features/server'
-import { getLocaleOnServer } from '@/i18n/server'
-import { consoleQuery } from '@/service/console'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { Suspense, useState } from 'react'
+import { useLocale } from '#i18n'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { HomeContent } from './home-content/home-content'
 import { HomeShell } from './home-shell'
 import { HomeSkeleton } from './home-skeleton'
+import {
+  homeExploreAppsQueryOptions,
+  homeExploreBannersQueryOptions,
+  homeRecentAppsQueryOptions,
+} from './queries'
 
-export async function HomePage() {
-  const homeQueryClient = getQueryClient()
-  const locale = await getLocaleOnServer()
+export function HomePage() {
+  const locale = useLocale()
+  const { data: systemFeatures, isPending: isSystemFeaturesPending } = useQuery(
+    systemFeaturesQueryOptions(),
+  )
+  const enableExploreBanner = systemFeatures?.enable_explore_banner ?? false
+  const isContentPending = useQueries({
+    queries: [homeExploreAppsQueryOptions(locale), homeRecentAppsQueryOptions()],
+    combine: (queries) => queries.some(({ isPending }) => isPending),
+  })
+  const { isPending: isBannerPending } = useQuery({
+    ...homeExploreBannersQueryOptions(locale),
+    enabled: enableExploreBanner,
+  })
 
-  void homeQueryClient
-    .query(
-      consoleQuery.explore.apps.get.queryOptions({
-        input: { query: { language: locale } },
-      }),
-    )
-    .catch(noop)
-  void homeQueryClient
-    .query(
-      consoleQuery.apps.recent.get.queryOptions({
-        input: { query: { limit: 8 } },
-      }),
-    )
-    .catch(noop)
+  const isPending =
+    isSystemFeaturesPending || isContentPending || (enableExploreBanner && isBannerPending)
+  const [hasShownContent, setHasShownContent] = useState(false)
+  if (!isPending && !hasShownContent) setHasShownContent(true)
 
-  const enableExploreBanner = (await getOptionalSystemFeatures())?.enable_explore_banner ?? false
-  if (enableExploreBanner) {
-    void homeQueryClient
-      .query(
-        consoleQuery.explore.banners.get.queryOptions({
-          input: { query: { language: locale } },
-        }),
-      )
-      .catch(noop)
-  }
+  const skeleton = (
+    <HomeShell>
+      <div className="flex flex-1 flex-col overflow-y-auto">
+        <HomeSkeleton showBanner={enableExploreBanner} />
+      </div>
+    </HomeShell>
+  )
 
-  const dehydratedState = dehydrate(homeQueryClient)
+  // React keeps a Suspense fallback for at least 300ms, even when the data arrives right after it.
+  // Later loads, such as for another language, suspend instead, which keeps the state of the
+  // content, such as the search.
+  if (isPending && !hasShownContent) return skeleton
 
   return (
-    <HydrationBoundary state={dehydratedState}>
-      <Suspense
-        fallback={
-          <HomeShell>
-            <div className="flex flex-1 flex-col overflow-y-auto">
-              <HomeSkeleton showBanner={enableExploreBanner} />
-            </div>
-          </HomeShell>
-        }
-      >
-        <HomeContent />
-      </Suspense>
-    </HydrationBoundary>
+    <Suspense fallback={skeleton}>
+      <HomeContent />
+    </Suspense>
   )
 }

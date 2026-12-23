@@ -58,7 +58,7 @@ describe('OpeningSettingModal', () => {
     const user = userEvent.setup()
     const onSave = vi.fn()
     render(<OpeningSettingModal data={defaultData} onSave={onSave} onCancel={vi.fn()} />)
-    expect(getPromptEditor()).toHaveTextContent(defaultData.opening_statement!)
+    expect(getPromptEditor()).toHaveTextContent(defaultData.opening_statement)
     await replacePromptEditorText(getPromptEditor(), 'Welcome!')
     await user.clear(screen.getByDisplayValue('Question 1'))
     await user.type(

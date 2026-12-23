@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test -- Exercise native TS hover resolution against real Python exports. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -6,10 +5,9 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { rpcProcess } from '../test/rpc.mjs'
 import navigation from '../vscode/locations.cjs'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 test(
   'subpath type hovers navigate to Python models and handlers through aliases and re-exports',
@@ -41,7 +39,8 @@ test(
     const uri = pathToFileURL(join(dir, 'index.ts')).href
     await rpc.request('initialize', {
       processId: process.pid,
-      rootUri: pathToFileURL(dir).href,
+      // TypeScript loads content mappers only from inside the editor's workspace folders.
+      rootUri: pathToFileURL(root).href,
       initializationOptions: { runExternalCode: true },
       capabilities: { textDocument: { hover: { contentFormat: ['markdown'] } } },
     })

@@ -9,6 +9,7 @@ import type {
   ModelProvider,
 } from '../declarations'
 import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -18,11 +19,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import s from '@/app/components/custom/style.module.css'
-import { AddCredentialInLoadBalancing } from '@/app/components/header/account-setting/model-provider-page/model-auth'
+import AddCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/add-credential-in-load-balancing'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum } from '../declarations'
@@ -151,15 +151,16 @@ const ModelLoadBalancingConfigs = ({
     return draftConfig.configs
   }, [draftConfig])
 
+  const draftConfigs = draftConfig?.configs
   const handleRemove = useCallback(
     (credentialId: string) => {
-      const index = draftConfig?.configs.findIndex(
+      const index = draftConfigs?.findIndex(
         (item) => item.credential_id === credentialId && item.name !== '__inherit__',
       )
       if (typeof index === 'number' && index > -1) updateConfigEntry(index, () => undefined)
       onRemove?.(credentialId)
     },
-    [draftConfig?.configs, updateConfigEntry, onRemove],
+    [draftConfigs, updateConfigEntry, onRemove],
   )
 
   if (!draftConfig) return null
@@ -168,7 +169,7 @@ const ModelLoadBalancingConfigs = ({
     <>
       <div
         className={cn(
-          'relative min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
+          'relative isolate min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
           withSwitch || !draftConfig.enabled
             ? 'border-components-panel-border'
             : 'border-util-colors-blue-blue-600',
@@ -179,7 +180,7 @@ const ModelLoadBalancingConfigs = ({
         {!withSwitch && !draftConfig.enabled && modelLoadBalancingEnabled && (
           <button
             type="button"
-            className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+            className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
             aria-labelledby={loadBalancingLabelId}
             onClick={() => toggleModalBalancing(true)}
             data-testid="load-balancing-select-mode"
@@ -197,8 +198,8 @@ const ModelLoadBalancingConfigs = ({
               <Infotip>
                 <InfotipTrigger
                   aria-labelledby={loadBalancingLabelId}
-                  className="relative z-20 size-3"
-                  iconSize="small"
+                  className="relative z-20"
+                  size="sm"
                 />
                 <InfotipContent aria-labelledby={loadBalancingLabelId}>
                   {t(($) => $['modelProvider.loadBalancingInfo'], { ns: 'modelProvider' })}

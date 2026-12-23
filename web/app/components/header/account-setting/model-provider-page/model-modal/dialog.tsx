@@ -14,6 +14,7 @@ export function ModelCredentialDialog() {
   return (
     <Dialog
       handle={modelCredentialDialog}
+      disablePointerDismissal
       onOpenChange={(open, details) => {
         if (!open && form.current?.isPending() && details.reason !== 'imperative-action') {
           details.cancel()
@@ -25,7 +26,7 @@ export function ModelCredentialDialog() {
     >
       {({ payload }) => (
         <Suspense fallback={null}>
-          <DialogContent backdropProps={{ forceRender: true }} className="w-160">
+          <DialogContent className="w-160">
             {payload && (
               <CredentialForm
                 key={session}

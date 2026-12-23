@@ -1,5 +1,5 @@
 import type { CamelCase, Replace } from 'string-ts'
-import { createEnv } from '@t3-oss/env-nextjs'
+import { createEnv } from '@t3-oss/env-core'
 import { concat, kebabCase, length, slice } from 'string-ts'
 import * as z from 'zod'
 import { isClient, isServer } from './utils/client'
@@ -13,6 +13,10 @@ const coercedBoolean = z
   .refine((s) => s === 'true' || s === 'false' || s === '0' || s === '1')
   .transform((s) => s === 'true' || s === '1')
 const coercedNumber = z.coerce.number().int().positive()
+const cookieYesSiteKeySchema = z
+  .string()
+  .regex(/^[\w-]+$/)
+  .optional()
 
 /// Keep keys sorted except grouped feature-specific blocks.
 const clientSchema = {
@@ -40,6 +44,10 @@ const clientSchema = {
    */
   NEXT_PUBLIC_API_PREFIX: z.string().optional(),
   /**
+   * The public base URL of the WebApp frontend, independent of the public API URL.
+   */
+  NEXT_PUBLIC_APP_WEB_URL: z.url().optional(),
+  /**
    * The base path for the application
    */
   NEXT_PUBLIC_BASE_PATH: z
@@ -56,12 +64,10 @@ const clientSchema = {
    */
   NEXT_PUBLIC_COOKIE_DOMAIN: z.string().optional(),
   /**
-   * CookieYes site key for the Dify Cloud consent banner.
+   * CookieYes site keys for the Dify Cloud Console and Web App domains.
    */
-  NEXT_PUBLIC_COOKIEYES_SITE_KEY: z
-    .string()
-    .regex(/^[\w-]+$/)
-    .optional(),
+  NEXT_PUBLIC_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
+  NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
   /**
    * CSP https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
    */
@@ -73,12 +79,7 @@ const clientSchema = {
   NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_AGENT_V2: coercedBoolean.default(false),
-  /**
-   * Surface the Agent v2 node inside Chatflow (advanced-chat) apps.
-   * Requires NEXT_PUBLIC_ENABLE_AGENT_V2. Disabled by default so Chatflow keeps
-   * showing only the legacy Agent node until this is explicitly turned on.
-   */
-  NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW: coercedBoolean.default(false),
+  NEXT_PUBLIC_ENABLE_AGENTATION: coercedBoolean.default(true),
   /**
    * Enable preview features that are still in development.
    * Currently gates the `/create` and `/refine` slash commands in the
@@ -190,10 +191,6 @@ export const env = createEnv({
      * Maximum length of segmentation tokens for indexing
      */
     INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: coercedNumber.default(4000),
-    /**
-     * Disable Next.js Telemetry (https://nextjs.org/telemetry)
-     */
-    NEXT_TELEMETRY_DISABLED: coercedBoolean.optional(),
     PORT: coercedNumber.default(3000),
     /**
      * The timeout for the text generation in millisecond
@@ -208,8 +205,24 @@ export const env = createEnv({
      */
     WORKFLOW_GENERATION_TIMEOUT_MS: coercedNumber.default(180000),
   },
+  clientPrefix: CLIENT_ENV_PREFIX,
+  isServer,
   client: clientSchema,
-  experimental__runtimeEnv: {
+  runtimeEnvStrict: {
+    CONSOLE_API_URL: isServer ? process.env.CONSOLE_API_URL : undefined,
+    SERVER_CONSOLE_API_URL: isServer ? process.env.SERVER_CONSOLE_API_URL : undefined,
+    INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: isServer
+      ? process.env.INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH
+      : undefined,
+    PORT: isServer ? process.env.PORT : undefined,
+    TEXT_GENERATION_TIMEOUT_MS: isServer ? process.env.TEXT_GENERATION_TIMEOUT_MS : undefined,
+    WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET: isServer
+      ? process.env.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET
+      : undefined,
+    WEBAPP_ACCESS_PREFLIGHT_URL: isServer ? process.env.WEBAPP_ACCESS_PREFLIGHT_URL : undefined,
+    WORKFLOW_GENERATION_TIMEOUT_MS: isServer
+      ? process.env.WORKFLOW_GENERATION_TIMEOUT_MS
+      : undefined,
     NEXT_PUBLIC_ALLOW_EMBED: isServer
       ? process.env.NEXT_PUBLIC_ALLOW_EMBED
       : getRuntimeEnv('allowEmbed'),
@@ -225,6 +238,9 @@ export const env = createEnv({
     NEXT_PUBLIC_API_PREFIX: isServer
       ? process.env.NEXT_PUBLIC_API_PREFIX
       : getRuntimeEnv('apiPrefix'),
+    NEXT_PUBLIC_APP_WEB_URL: isServer
+      ? process.env.NEXT_PUBLIC_APP_WEB_URL
+      : getRuntimeEnv('appWebUrl'),
     NEXT_PUBLIC_BASE_PATH: isServer ? process.env.NEXT_PUBLIC_BASE_PATH : getRuntimeEnv('basePath'),
     NEXT_PUBLIC_BATCH_CONCURRENCY: isServer
       ? process.env.NEXT_PUBLIC_BATCH_CONCURRENCY
@@ -235,6 +251,9 @@ export const env = createEnv({
     NEXT_PUBLIC_COOKIEYES_SITE_KEY: isServer
       ? process.env.NEXT_PUBLIC_COOKIEYES_SITE_KEY
       : getRuntimeEnv('cookieyesSiteKey'),
+    NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: isServer
+      ? process.env.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY
+      : getRuntimeEnv('webappCookieyesSiteKey'),
     NEXT_PUBLIC_CSP_WHITELIST: isServer
       ? process.env.NEXT_PUBLIC_CSP_WHITELIST
       : getRuntimeEnv('cspWhitelist'),
@@ -250,9 +269,9 @@ export const env = createEnv({
     NEXT_PUBLIC_ENABLE_AGENT_V2: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_AGENT_V2
       : getRuntimeEnv('enableAgentV2'),
-    NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW: isServer
-      ? process.env.NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW
-      : getRuntimeEnv('enableAgentV2InChatflow'),
+    NEXT_PUBLIC_ENABLE_AGENTATION: isServer
+      ? process.env.NEXT_PUBLIC_ENABLE_AGENTATION
+      : getRuntimeEnv('enableAgentation'),
     NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW
       : getRuntimeEnv('enableFeaturePreview'),

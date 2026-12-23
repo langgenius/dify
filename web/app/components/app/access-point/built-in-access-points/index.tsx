@@ -1,19 +1,20 @@
 'use client'
 
-import type { AccessPoint } from '@/app/components/app/deploy/utils/access-point'
+import type { AccessPoint } from '@/models/app-access-point'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { useAppWorkflow } from '@/service/use-workflow'
+import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { useAccessPointActions } from '../shared/use-access-point-actions'
 import { getPublishedWorkflowState, isAdvancedApp } from '../shared/utils'
 import { MCPAccessPointCard } from './mcp-card'
@@ -55,7 +56,8 @@ export function BuiltInAccessPoints({
     data: workflow,
     isError: workflowError,
     isPending: workflowLoading,
-  } = useAppWorkflow(shouldFetchWorkflow ? appId : '', {
+  } = useQuery({
+    ...appWorkflowQueryOptions(shouldFetchWorkflow ? appId : ''),
     retry: (failureCount, error) => {
       if (getHttpErrorStatus(error) === 403) return false
 
@@ -67,8 +69,7 @@ export function BuiltInAccessPoints({
     useWorkflowSummary && appInfo?.mode === 'workflow' && Boolean(appInfo.workflow?.id)
   const triggersQuery = useQuery(
     consoleQuery.apps.byAppId.triggers.get.queryOptions({
-      input: appInfo?.mode === 'workflow' ? { params: { app_id: appId } } : skipToken,
-      enabled: needsPublishedTriggers,
+      input: needsPublishedTriggers ? { params: { app_id: appId } } : skipToken,
       retry: false,
     }),
   )
@@ -128,7 +129,7 @@ export function BuiltInAccessPoints({
             <Link
               href={`/app/${appId}/workflow`}
               className={cn(
-                buttonVariants({ variant: 'primary', size: 'medium' }),
+                buttonVariants({ variant: 'primary', size: 'md' }),
                 'flex items-center gap-1',
               )}
             >
@@ -136,7 +137,7 @@ export function BuiltInAccessPoints({
               <span aria-hidden className="i-ri-arrow-right-line size-4" />
             </Link>
           ) : (
-            <Button variant="primary" size="medium" disabled className="flex items-center gap-1">
+            <Button variant="primary" size="md" disabled className="flex items-center gap-1">
               {t(($) => $['studio.accessPoint.goToPublish'], { ns: 'deployments' })}
               <span aria-hidden className="i-ri-arrow-right-line size-4" />
             </Button>
@@ -151,7 +152,6 @@ export function BuiltInAccessPoints({
           canDeploy={canDeploy}
           canManageAccessPoint={canManageAccessPoint}
           showAccessControl={systemFeatures.webapp_auth.enabled}
-          onRefreshApp={actions.refreshAppDetail}
           onSaveSiteConfig={actions.saveSiteConfig}
           workflow={workflow}
           highlighted={highlightedAccessPoint === 'webApp'}
@@ -186,14 +186,9 @@ export function BuiltInAccessPoints({
             {t(($) => $['studio.accessPoint.triggerExclusiveNotice'], {
               ns: 'deployments',
             })}{' '}
-            <Link
-              href={docLink('/use-dify/nodes/start')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-text-accent hover:underline"
-            >
+            <TextLink href={docLink('/use-dify/nodes/start')} target="_blank">
               {t(($) => $['operation.learnMore'], { ns: 'common' })}
-            </Link>
+            </TextLink>
           </span>
         </div>
       )}

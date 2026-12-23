@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test -- Audit the opt-in exports with the native compiler and actual contracts. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,11 +9,10 @@ import {
   renderCompatibilityTypes,
   selectCommunityDocument,
 } from '../../contracts/scripts/export-compatibility-types.ts'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
 const contracts = resolve(root, '../contracts')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 test('all published contracts names and types remain compatible, including snapshot-only enterprise exports', async (t) => {
   const dir = mkdtempSync(join(root, 'integration/.contracts-'))

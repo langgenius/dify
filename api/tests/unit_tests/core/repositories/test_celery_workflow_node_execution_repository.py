@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
-from core.repositories.factory import OrderConfig, WorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.node_execution import WorkflowNodeExecution as _workflow_node_execution_batch_WorkflowNodeExecution
 from core.workflow.node_execution import WorkflowNodeExecution as _workflow_node_execution_callers_WorkflowNodeExecution
@@ -36,7 +35,9 @@ from models.model import UploadFile
 from models.workflow import WorkflowNodeExecutionModel as _workflow_node_execution_batch_WorkflowNodeExecutionModel
 from models.workflow import WorkflowNodeExecutionModel as _workflow_node_execution_callers_WorkflowNodeExecutionModel
 from models.workflow import WorkflowNodeExecutionOffload, WorkflowNodeExecutionTriggeredFrom
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.file_adapters import build_file_service
+from services.workflow.persistence import WorkflowNodeExecutionRepository
 from tasks import workflow_node_execution_tasks
 from tasks.workflow_node_execution_tasks import (
     save_workflow_node_execution_task,
@@ -56,10 +57,33 @@ for workflow node execution data.
 RESOURCE_TENANT_ID = "resource-tenant-id"
 
 
+def _repository(
+    session_factory: sessionmaker[Session],
+    tenant_id: str,
+    user: Account | EndUser,
+    app_id: str | None,
+    triggered_from: WorkflowNodeExecutionTriggeredFrom | None,
+) -> CeleryWorkflowNodeExecutionRepository:
+    return CeleryWorkflowNodeExecutionRepository(
+        session_factory=session_factory,
+        tenant_id=tenant_id,
+        user=user,
+        app_id=app_id,
+        triggered_from=triggered_from,
+        files=build_file_service(session_factory=session_factory),
+    )
+
+
+def _run_id(execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution) -> str:
+    """Return the workflow execution id of a sample node execution, asserting it is set."""
+    assert execution.workflow_execution_id is not None
+    return execution.workflow_execution_id
+
+
 class TestCeleryWorkflowNodeExecutionRepositoryCases:
     @staticmethod
     @pytest.fixture
-    def account():
+    def account() -> Account:
         """Create an Account user."""
         account = Account(name="Test Account", email="test@example.com")
         account.id = str(uuid4())
@@ -69,7 +93,7 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
 
     @staticmethod
     @pytest.fixture
-    def end_user():
+    def end_user() -> EndUser:
         """Create an EndUser."""
         user = EndUser(
             id=str(uuid4()),
@@ -79,7 +103,7 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
 
     @staticmethod
     @pytest.fixture
-    def sample_workflow_node_execution():
+    def sample_workflow_node_execution() -> _celery_workflow_node_execution_repository_WorkflowNodeExecution:
         """Sample WorkflowNodeExecution for testing."""
         return _celery_workflow_node_execution_repository_WorkflowNodeExecution(
             id=str(uuid4()),
@@ -100,9 +124,13 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
 
         @pytest.mark.parametrize("writer", ["save", "save_many"])
         def test_async_save_preserves_typed_cache_and_plain_history(
-            self, writer, sqlite_session_factory, account, sample_workflow_node_execution
-        ):
-            repo = CeleryWorkflowNodeExecutionRepository(
+            self,
+            writer: str,
+            sqlite_session_factory: sessionmaker[Session],
+            account: Account,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -133,7 +161,7 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
 
             expected_outputs = {
                 "text": "done",
-                "files": [],
+                "files": list[object](),
                 "json": [literal_object],
                 "literal_object": literal_object,
             }
@@ -146,31 +174,39 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
                 assert stored.process_data_dict == {"nested": {"messages": ["processing"]}}
                 assert stored.outputs_dict == expected_outputs
 
-            (cached,) = repo.get_by_workflow_execution(execution.workflow_execution_id)
+            (cached,) = repo.get_by_workflow_execution(_run_id(execution))
             assert cached is execution
+            assert cached.inputs is not None
+            assert cached.process_data is not None
+            assert cached.outputs is not None
+            nested_messages = cached.process_data["nested"]
+            assert isinstance(nested_messages, dict)
             assert isinstance(cached.inputs["prompt"], StringSegment)
-            assert isinstance(cached.process_data["nested"]["messages"][0], StringSegment)
+            assert isinstance(nested_messages["messages"][0], StringSegment)
             assert isinstance(cached.outputs["text"], StringSegment)
             assert isinstance(cached.outputs["files"], ArrayFileSegment)
             assert isinstance(cached.outputs["json"], ArrayObjectSegment)
             assert cached.outputs["literal_object"] == literal_object
 
-            history_repo = CeleryWorkflowNodeExecutionRepository(
+            history_repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
                 app_id="test-app",
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
             )
-            (restored,) = history_repo.get_by_workflow_execution(execution.workflow_execution_id)
+            (restored,) = history_repo.get_by_workflow_execution(_run_id(execution))
             assert restored.inputs == {"prompt": "input"}
             assert restored.process_data == {"nested": {"messages": ["processing"]}}
             assert restored.outputs == expected_outputs
 
         def test_trace_read_keeps_source_nodes_out_of_runtime_cache(
-            self, sqlite_session_factory, end_user, sample_workflow_node_execution
-        ):
-            caller = CeleryWorkflowNodeExecutionRepository(
+            self,
+            sqlite_session_factory: sessionmaker[Session],
+            end_user: EndUser,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
+            caller = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=end_user,
@@ -188,15 +224,19 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
                 }
             )
             source.save_synchronously(child)
-            assert [node.id for node in caller.get_by_workflow_execution(root.workflow_execution_id)] == [root.id]
-            assert [node.id for node in source.get_by_workflow_execution(root.workflow_execution_id)] == [child.id]
-            assert [node.id for node in caller.get_by_workflow_execution(root.workflow_execution_id)] == [root.id]
+            assert [node.id for node in caller.get_by_workflow_execution(_run_id(root))] == [root.id]
+            assert [node.id for node in source.get_by_workflow_execution(_run_id(root))] == [child.id]
+            assert [node.id for node in caller.get_by_workflow_execution(_run_id(root))] == [root.id]
 
         @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
         def test_workflow_tool_scope_keeps_async_backend_and_isolates_same_app_history(
-            self, mock_task, sqlite_session_factory, end_user, sample_workflow_node_execution
-        ):
-            caller = CeleryWorkflowNodeExecutionRepository(
+            self,
+            mock_task: Mock,
+            sqlite_session_factory: sessionmaker[Session],
+            end_user: EndUser,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
+            caller = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=end_user,
@@ -212,14 +252,10 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             source_node.outputs = {"answer": "ok"}
             source.save_with_execution_data(source_node)
 
-            assert [node.id for node in caller.get_by_workflow_execution(root_node.workflow_execution_id)] == [
-                root_node.id
-            ]
-            assert [node.id for node in source.get_by_workflow_execution(root_node.workflow_execution_id)] == [
-                source_node.id
-            ]
+            assert [node.id for node in caller.get_by_workflow_execution(_run_id(root_node))] == [root_node.id]
+            assert [node.id for node in source.get_by_workflow_execution(_run_id(root_node))] == [source_node.id]
             restored_source = caller.for_workflow_tool("caller-app")
-            assert [node.id for node in restored_source.get_by_workflow_execution(root_node.workflow_execution_id)] == [
+            assert [node.id for node in restored_source.get_by_workflow_execution(_run_id(root_node))] == [
                 source_node.id
             ]
             mock_task.delay.assert_called_once_with(
@@ -231,12 +267,12 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
                 creator_user_role="end_user",
             )
 
-        def test_init_with_sessionmaker(self, sqlite_session_factory, account):
+        def test_init_with_sessionmaker(self, sqlite_session_factory: sessionmaker[Session], account: Account) -> None:
             """Test repository initialization with sessionmaker."""
             app_id = "test-app-id"
             triggered_from = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN
 
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -250,9 +286,11 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             assert repo._creator_user_id == account.id
             assert repo._creator_user_role is not None
 
-        def test_init_with_cache_initialized(self, sqlite_session_factory, account):
+        def test_init_with_cache_initialized(
+            self, sqlite_session_factory: sessionmaker[Session], account: Account
+        ) -> None:
             """Test repository initialization with cache properly initialized."""
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -263,9 +301,9 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             assert repo._execution_cache == {}
             assert repo._workflow_execution_mapping == {}
 
-        def test_init_with_end_user(self, sqlite_session_factory, end_user):
+        def test_init_with_end_user(self, sqlite_session_factory: sessionmaker[Session], end_user: EndUser) -> None:
             """Test repository initialization with EndUser."""
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=end_user,
@@ -275,14 +313,14 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
 
             assert repo._tenant_id == RESOURCE_TENANT_ID
 
-        def test_init_without_tenant_id_raises_error(self, sqlite_session_factory):
+        def test_init_without_tenant_id_raises_error(self, sqlite_session_factory: sessionmaker[Session]) -> None:
             """Test that initialization fails without tenant_id."""
             # Create an Account with no tenant_id.
             user = Account(name="Test Account", email="test@example.com")
             user.id = str(uuid4())
 
             with pytest.raises(ValueError, match="tenant_id is required"):
-                CeleryWorkflowNodeExecutionRepository(
+                _repository(
                     session_factory=sqlite_session_factory,
                     tenant_id="",
                     user=user,
@@ -290,11 +328,13 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
                     triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
                 )
 
-        def test_init_uses_resource_tenant_when_account_has_no_current_tenant(self, sqlite_session_factory):
+        def test_init_uses_resource_tenant_when_account_has_no_current_tenant(
+            self, sqlite_session_factory: sessionmaker[Session]
+        ) -> None:
             user = Account(name="Test Account", email="test@example.com")
             user.id = str(uuid4())
 
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=user,
@@ -307,10 +347,14 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
 
         @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
         def test_save_caches_and_queues_celery_task(
-            self, mock_task, sqlite_session_factory, account, sample_workflow_node_execution
-        ):
+            self,
+            mock_task: Mock,
+            sqlite_session_factory: sessionmaker[Session],
+            account: Account,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
             """Test that save operation caches execution and queues a Celery task."""
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -335,37 +379,48 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             assert repo._execution_cache[sample_workflow_node_execution.id] == sample_workflow_node_execution
 
             # Verify workflow execution mapping is updated
-            assert sample_workflow_node_execution.workflow_execution_id in repo._workflow_execution_mapping
+            assert _run_id(sample_workflow_node_execution) in repo._workflow_execution_mapping
             assert (
                 sample_workflow_node_execution.id
-                in repo._workflow_execution_mapping[sample_workflow_node_execution.workflow_execution_id]
+                in repo._workflow_execution_mapping[_run_id(sample_workflow_node_execution)]
             )
 
         def test_save_synchronously_uses_sql_repository_without_queueing(
-            self, sqlite_session_factory, account, sample_workflow_node_execution
-        ):
-            repo = CeleryWorkflowNodeExecutionRepository(
+            self,
+            sqlite_session_factory: sessionmaker[Session],
+            account: Account,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
                 app_id="test-app",
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
             )
-            repo._sql_repository.save_synchronously = Mock()
-
             repo.save_synchronously(sample_workflow_node_execution)
 
-            repo._sql_repository.save_synchronously.assert_called_once_with(sample_workflow_node_execution)
+            with sqlite_session_factory() as observer:
+                stored = observer.get(
+                    _celery_workflow_node_execution_repository_WorkflowNodeExecutionModel,
+                    sample_workflow_node_execution.id,
+                )
+                assert stored is not None
+                assert stored.id == sample_workflow_node_execution.id
             assert repo._execution_cache[sample_workflow_node_execution.id] is sample_workflow_node_execution
 
         @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
         def test_save_handles_celery_failure(
-            self, mock_task, sqlite_session_factory, account, sample_workflow_node_execution
-        ):
+            self,
+            mock_task: Mock,
+            sqlite_session_factory: sessionmaker[Session],
+            account: Account,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
             """Test that save operation handles Celery task failures."""
             mock_task.delay.side_effect = Exception("Celery is down")
 
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -378,10 +433,14 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
 
         @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
         def test_get_by_workflow_execution_from_cache(
-            self, mock_task, sqlite_session_factory, account, sample_workflow_node_execution
-        ):
+            self,
+            mock_task: Mock,
+            sqlite_session_factory: sessionmaker[Session],
+            account: Account,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
             """Test that get_by_workflow_execution retrieves executions from cache."""
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -392,19 +451,19 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             # Save execution to cache first
             repo.save(sample_workflow_node_execution)
 
-            workflow_execution_id = sample_workflow_node_execution.workflow_execution_id
-            order_config = OrderConfig(order_by=["index"], order_direction="asc")
-
-            result = repo.get_by_workflow_execution(workflow_execution_id, order_config)
+            workflow_execution_id = _run_id(sample_workflow_node_execution)
+            result = repo.get_by_workflow_execution(workflow_execution_id)
 
             # Verify results were retrieved from cache
             assert len(result) == 1
             assert result[0].id == sample_workflow_node_execution.id
             assert result[0] is sample_workflow_node_execution
 
-        def test_get_by_workflow_execution_without_order_config(self, sqlite_session_factory, account):
+        def test_get_by_workflow_execution_without_order_config(
+            self, sqlite_session_factory: sessionmaker[Session], account: Account
+        ) -> None:
             """Test get_by_workflow_execution without order configuration."""
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -418,9 +477,12 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             assert len(result) == 0
 
         def test_get_by_workflow_execution_loads_persisted_executions_on_cache_miss(
-            self, sqlite_session_factory, account, sample_workflow_node_execution
-        ):
-            repo = CeleryWorkflowNodeExecutionRepository(
+            self,
+            sqlite_session_factory: sessionmaker[Session],
+            account: Account,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -430,19 +492,23 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             repo._sql_repository = Mock()
             repo._sql_repository.get_by_workflow_execution.return_value = [sample_workflow_node_execution]
 
-            result = repo.get_by_workflow_execution(sample_workflow_node_execution.workflow_execution_id)
+            result = repo.get_by_workflow_execution(_run_id(sample_workflow_node_execution))
 
             assert result == [sample_workflow_node_execution]
             assert repo._execution_cache[sample_workflow_node_execution.id] is sample_workflow_node_execution
-            assert repo._workflow_execution_mapping[sample_workflow_node_execution.workflow_execution_id] == [
+            assert repo._workflow_execution_mapping[_run_id(sample_workflow_node_execution)] == [
                 sample_workflow_node_execution.id
             ]
 
         @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
         def test_get_by_workflow_execution_merges_database_and_newer_cache(
-            self, mock_task, sqlite_session_factory, account, sample_workflow_node_execution
-        ):
-            repo = CeleryWorkflowNodeExecutionRepository(
+            self,
+            mock_task: Mock,
+            sqlite_session_factory: sessionmaker[Session],
+            account: Account,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -465,18 +531,24 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             repo._sql_repository = Mock()
             repo._sql_repository.get_by_workflow_execution.return_value = [persisted_current, historical]
 
-            result = repo.get_by_workflow_execution(
-                sample_workflow_node_execution.workflow_execution_id,
-                OrderConfig(order_by=["index"], order_direction="asc"),
+            result = repo.get_by_workflow_execution(_run_id(sample_workflow_node_execution))
+
+            assert {execution.id for execution in result} == {historical.id, sample_workflow_node_execution.id}
+            assert (
+                next(item for item in result if item.id == sample_workflow_node_execution.id)
+                is sample_workflow_node_execution
             )
 
-            assert [execution.id for execution in result] == [historical.id, sample_workflow_node_execution.id]
-            assert result[1] is sample_workflow_node_execution
-
         @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
-        def test_cache_operations(self, mock_task, sqlite_session_factory, account, sample_workflow_node_execution):
+        def test_cache_operations(
+            self,
+            mock_task: Mock,
+            sqlite_session_factory: sessionmaker[Session],
+            account: Account,
+            sample_workflow_node_execution: _celery_workflow_node_execution_repository_WorkflowNodeExecution,
+        ) -> None:
             """Test cache operations work correctly."""
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -491,14 +563,16 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             assert sample_workflow_node_execution.id in repo._execution_cache
 
             # Test retrieving from cache
-            result = repo.get_by_workflow_execution(sample_workflow_node_execution.workflow_execution_id)
+            result = repo.get_by_workflow_execution(_run_id(sample_workflow_node_execution))
             assert len(result) == 1
             assert result[0].id == sample_workflow_node_execution.id
 
         @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
-        def test_multiple_executions_same_workflow(self, mock_task, sqlite_session_factory, account):
+        def test_multiple_executions_same_workflow(
+            self, mock_task: Mock, sqlite_session_factory: sessionmaker[Session], account: Account
+        ) -> None:
             """Test multiple executions for the same workflow."""
-            repo = CeleryWorkflowNodeExecutionRepository(
+            repo = _repository(
                 session_factory=sqlite_session_factory,
                 tenant_id=RESOURCE_TENANT_ID,
                 user=account,
@@ -547,63 +621,22 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             result = repo.get_by_workflow_execution(workflow_execution_id)
             assert len(result) == 2
 
-        @patch("core.repositories.celery_workflow_node_execution_repository.save_workflow_node_execution_task")
-        def test_ordering_functionality(self, mock_task, sqlite_session_factory, account):
-            """Test ordering functionality works correctly."""
-            repo = CeleryWorkflowNodeExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=account.current_tenant_id,
-                user=account,
-                app_id="test-app",
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-            )
+    def test_get_by_workflow_execution_empty(
+        self, sqlite_session_factory: sessionmaker[Session], account: Account
+    ) -> None:
+        """Test get_by_workflow_execution when nothing has been stored."""
+        repo = _repository(
+            session_factory=sqlite_session_factory,
+            tenant_id=RESOURCE_TENANT_ID,
+            user=account,
+            app_id="test-app",
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        )
 
-            # Create executions with different indices
-            workflow_execution_id = str(uuid4())
-            exec1 = _celery_workflow_node_execution_repository_WorkflowNodeExecution(
-                id=str(uuid4()),
-                node_execution_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                workflow_execution_id=workflow_execution_id,
-                index=2,
-                node_id="node2",
-                node_type=BuiltinNodeTypes.START,
-                title="Node 2",
-                inputs={},
-                status=_celery_workflow_node_execution_repository_WorkflowNodeExecutionStatus.RUNNING,
-                created_at=naive_utc_now(),
-            )
-            exec2 = _celery_workflow_node_execution_repository_WorkflowNodeExecution(
-                id=str(uuid4()),
-                node_execution_id=str(uuid4()),
-                workflow_id=str(uuid4()),
-                workflow_execution_id=workflow_execution_id,
-                index=1,
-                node_id="node1",
-                node_type=BuiltinNodeTypes.LLM,
-                title="Node 1",
-                inputs={},
-                status=_celery_workflow_node_execution_repository_WorkflowNodeExecutionStatus.RUNNING,
-                created_at=naive_utc_now(),
-            )
+        result = repo.get_by_workflow_execution("workflow-run-id")
 
-            # Save in random order
-            repo.save(exec1)
-            repo.save(exec2)
-
-            # Test ascending order
-            order_config = OrderConfig(order_by=["index"], order_direction="asc")
-            result = repo.get_by_workflow_execution(workflow_execution_id, order_config)
-            assert len(result) == 2
-            assert result[0].index == 1
-            assert result[1].index == 2
-
-            # Test descending order
-            order_config = OrderConfig(order_by=["index"], order_direction="desc")
-            result = repo.get_by_workflow_execution(workflow_execution_id, order_config)
-            assert len(result) == 2
-            assert result[0].index == 2
-            assert result[1].index == 1
+        # Should return empty list since nothing in cache
+        assert len(result) == 0
 
 
 """Batch cleanup persists exact records without losing ownership or stored data."""
@@ -642,6 +675,7 @@ class TestWorkflowNodeExecutionBatchCases:
             make_account(),
             "source-app",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            files=build_file_service(session_factory=expiring_session_factory),
         )
         existing, missing, untouched = (_execution() for _ in range(3))
         sql.save(existing)
@@ -672,7 +706,7 @@ class TestWorkflowNodeExecutionBatchCases:
         if backend == "celery":
             task = workflow_node_execution_tasks.save_workflow_node_executions_task
             monkeypatch.setattr(task, "delay", lambda **kwargs: queued.append(kwargs))
-            repository = CeleryWorkflowNodeExecutionRepository(
+            repository = _repository(
                 expiring_session_factory,
                 "tenant",
                 make_account(),
@@ -696,6 +730,7 @@ class TestWorkflowNodeExecutionBatchCases:
                 make_account(),
                 "source-app",
                 WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+                files=build_file_service(session_factory=expiring_session_factory),
             )
         else:
             repository = sql
@@ -759,6 +794,7 @@ class TestWorkflowNodeExecutionBatchCases:
             make_account(),
             "source-app",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            files=build_file_service(session_factory=sqlite_session_factory),
         )
         valid, foreign = _execution(), _execution()
         repository.save(valid)
@@ -811,7 +847,7 @@ class TestWorkflowNodeExecutionBatchCases:
         batch_task = workflow_node_execution_tasks.save_workflow_node_executions_task
         monkeypatch.setattr(start_task, "delay", lambda **kwargs: queued.append(kwargs))
         monkeypatch.setattr(batch_task, "delay", lambda **kwargs: queued.append(kwargs))
-        repository = CeleryWorkflowNodeExecutionRepository(
+        repository = _repository(
             sqlite_session_factory,
             "tenant",
             make_account(),
@@ -858,6 +894,7 @@ class TestWorkflowNodeExecutionCallersCases:
             make_account(),
             "source-app",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            files=build_file_service(session_factory=sqlite_session_factory),
         )
         execution = _workflow_node_execution_callers_WorkflowNodeExecution(
             id=str(uuid4()),
@@ -880,7 +917,7 @@ class TestWorkflowNodeExecutionCallersCases:
                 save_workflow_node_execution_task.run(**loads(payload, content_type, encoding, accept={content_type}))
 
             monkeypatch.setattr(save_workflow_node_execution_task, "delay", deliver)
-            repository = CeleryWorkflowNodeExecutionRepository(
+            repository = _repository(
                 sqlite_session_factory,
                 "tenant",
                 make_account(),
@@ -903,6 +940,7 @@ class TestWorkflowNodeExecutionCallersCases:
                 make_account(),
                 "source-app",
                 WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+                files=build_file_service(session_factory=sqlite_session_factory),
             )
         else:
             repository = sql
@@ -924,7 +962,7 @@ class TestWorkflowNodeExecutionCallersCases:
                     "LogstoreAPIWorkflowNodeExecutionRepository"
                 ),
             )
-            api_repository = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
+            api_repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
                 sqlite_session_factory
             )
             model = api_repository.get_execution_by_id(execution.id, "tenant")
@@ -956,6 +994,7 @@ class TestWorkflowNodeExecutionCallersCases:
             make_account(),
             "source-app",
             WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            files=build_file_service(session_factory=sqlite_session_factory),
         )
         stored_content: dict[str, bytes] = {}
 
@@ -966,7 +1005,7 @@ class TestWorkflowNodeExecutionCallersCases:
             stored_content[file.key] = content
             return file
 
-        monkeypatch.setattr(repository._file_service, "upload_file", upload_file)
+        monkeypatch.setattr(repository._files, "upload_file", upload_file)
         monkeypatch.setattr(
             "core.repositories.sqlalchemy_workflow_node_execution_repository.storage.load", stored_content.__getitem__
         )

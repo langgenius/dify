@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
@@ -17,14 +16,14 @@ type AuthenticationSectionProps = {
   onCredentialsChange: (value: string) => void
 }
 
-const AuthenticationSection: FC<AuthenticationSectionProps> = ({
+const AuthenticationSection = ({
   isDynamicRegistration,
   onDynamicRegistrationChange,
   clientID,
   onClientIDChange,
   credentials,
   onCredentialsChange,
-}) => {
+}: AuthenticationSectionProps) => {
   const { t } = useTranslation(['tools'])
   const dynamicRegistrationLabelId = useId()
   const clientIdInputId = useId()
@@ -78,6 +77,7 @@ const AuthenticationSection: FC<AuthenticationSectionProps> = ({
         <Input
           id={clientSecretInputId}
           value={credentials}
+          autoComplete="off"
           onChange={(e) => onCredentialsChange(e.target.value)}
           placeholder={t(($) => $['mcp.modal.clientSecretPlaceholder'], { ns: 'tools' })}
           disabled={isDynamicRegistration}

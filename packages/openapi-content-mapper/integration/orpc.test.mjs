@@ -1,10 +1,8 @@
-/* oxlint-disable vitest/no-import-node-test -- Compare native mapper types with the repository's generated contracts. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
 const contracts = resolve(root, '../contracts')
@@ -100,7 +98,7 @@ export const upgrade: [Ext<NewUpgrade, OldUpgrade>, Ext<OldUpgrade, NewUpgrade>]
     const result = spawnSync(
       process.execPath,
       [
-        join(root, 'node_modules/typescript/bin/tsc'),
+        join(root, '../../node_modules/tsrs/bin/tsrs'),
         '--runExternalCode',
         '--pretty',
         'false',

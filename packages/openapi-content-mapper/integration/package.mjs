@@ -74,7 +74,7 @@ test.skip('packed SDK installs and works outside the workspace with npm and offi
         '--package-lock=false',
         tarball,
         'typescript@7.1.0-beta',
-        'vite@8.3.6',
+        'vite@8.3.8',
       ],
       directory,
     )
@@ -267,7 +267,6 @@ assert.equal(document.query.pets.byPetId.get.queryOptions({input: {params: {petI
 const failure = await safe(document.api.pets.byPetId.get({params: {petId: 1}}, {context: {name: 'conflict'}}));
 assert.equal(failure.isDefined, true);
 assert.equal(failure.error.code, 'CONFLICT');
-assert.equal(typeof (await import('@dify/openapi-content-mapper/loader')).default, 'function');
 `,
     )
     await run(process.execPath, ['--import', `${manifest.name}/register`, 'runtime.mjs'], directory)

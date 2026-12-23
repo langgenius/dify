@@ -1,9 +1,15 @@
 'use client'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import Link from '@/next/link'
 import { useSelectedLayoutSegment } from '@/next/navigation'
+
+type LinkNavigationEventProps = Pick<
+  ComponentProps<typeof Link>,
+  'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
+>
 
 export type NavLinkProps = {
   name: string
@@ -19,7 +25,7 @@ export type NavLinkProps = {
   pathname?: string
   active?: boolean
   onClick?: () => void
-}
+} & LinkNavigationEventProps
 
 const NavLink = ({
   name,
@@ -31,6 +37,10 @@ const NavLink = ({
   pathname,
   active,
   onClick,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
 }: NavLinkProps) => {
   const segment = useSelectedLayoutSegment()
   const formatSegment = (value?: string | null) => {
@@ -46,7 +56,7 @@ const NavLink = ({
   const iconClassName = isActive ? iconMap.selected : iconMap.normal
 
   const isCollapsed = mode !== 'expand'
-  const borderClassName = 'border-t-[0.75px] border-r-[0.25px] border-b-[0.25px] border-l-[0.75px]'
+  const borderClassName = 'border-t-[0.75px] border-e-[0.25px] border-b-[0.25px] border-s-[0.75px]'
   const linkClassName = cn(
     borderClassName,
     isActive
@@ -56,7 +66,7 @@ const NavLink = ({
       ? 'flex size-8 items-center justify-center p-1.5'
       : 'flex h-8 items-center rounded-lg ps-3 pe-1',
     'rounded-lg',
-    'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
   )
 
   const renderIcon = () => (
@@ -128,7 +138,16 @@ const NavLink = ({
   }
 
   return (
-    <Link key={name} href={href} className={linkClassName} title={mode === 'collapse' ? name : ''}>
+    <Link
+      key={name}
+      href={href}
+      className={linkClassName}
+      title={mode === 'collapse' ? name : ''}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
+    >
       {renderIcon()}
       <span
         className={cn(
@@ -142,4 +161,4 @@ const NavLink = ({
   )
 }
 
-export default React.memo(NavLink)
+export default memo(NavLink)

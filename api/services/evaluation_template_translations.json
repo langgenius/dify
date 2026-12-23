@@ -12,7 +12,7 @@
     "index": "填写不重复的整数作为本条测试的序号，方便定位评测结果。",
     "input": "填写本条测试的输入内容，例如用户问题、指令或该字段要求的值。",
     "expectedOutput": "填写该节点对本条输入应给出的参考答案，用于对照实际输出。",
-    "retrievalExpectedOutput": "填写本条问题的参考答案或关键事实，用于评估检索内容的相关性和覆盖程度。",
+    "retrievalExpectedOutput": "填写本条问题的参考答案或关键事实，用于评测检索内容的相关性和覆盖程度。",
     "successCriteria": "填写 Agent 完成任务必须满足的条件，每行一条；评测会逐条判断。没有额外条件可留空。",
     "expectedToolCalls": "以 JSON 数组填写 Agent 预期调用的工具和参数。",
     "notice": "该行为示例说明请删除本行后进行上传评估。"
@@ -21,7 +21,7 @@
     "index": "填寫不重複的整數作為本筆測試的序號，方便定位評測結果。",
     "input": "填寫本筆測試的輸入內容，例如使用者問題、指令或此欄位要求的值。",
     "expectedOutput": "填寫此節點對本筆輸入應給出的參考答案，用於對照實際輸出。",
-    "retrievalExpectedOutput": "填寫本筆問題的參考答案或關鍵事實，用於評估檢索內容的相關性與涵蓋程度。",
+    "retrievalExpectedOutput": "填寫本筆問題的參考答案或關鍵事實，用於評測檢索內容的相關性與涵蓋程度。",
     "successCriteria": "填寫 Agent 完成任務必須符合的條件，每行一項；評測會逐項判斷。沒有額外條件可留空。",
     "expectedToolCalls": "以 JSON 陣列填寫 Agent 預期呼叫的工具與參數。",
     "notice": "此行為範例說明，請刪除此行後再上傳進行評估。"
@@ -64,7 +64,7 @@
   },
   "ja-JP": {
     "index": "テスト行と結果を特定できるよう、重複しない整数を入力します。",
-    "input": "この行の入力値を入力します。質問、指示、またはこの項目に必要な値などを指定してください。",
+    "input": "このテスト行の入力（質問、指示、またはこの項目に必要な値など）を入力します。",
     "expectedOutput": "このテスト行でノードが出力すべき参照回答を入力します。実際の出力との比較に使用します。",
     "retrievalExpectedOutput": "検索結果の関連性と網羅性を評価するため、この質問の参照回答または重要な事実を入力します。",
     "successCriteria": "Agent が満たすべき条件を 1 行に 1 つずつ入力します。各条件を個別に評価します。追加条件がなければ空欄にできます。",
@@ -73,9 +73,9 @@
   },
   "ko-KR": {
     "index": "테스트 행과 결과를 식별할 수 있도록 중복되지 않는 정수를 입력하세요.",
-    "input": "이 행의 입력값을 입력하세요. 질문, 지시 또는 이 필드에 필요한 값 등을 입력할 수 있습니다.",
-    "expectedOutput": "이 테스트 행에서 노드가 생성해야 할 기준 답변을 입력하세요. 실제 출력과 비교하는 데 사용됩니다.",
-    "retrievalExpectedOutput": "검색 결과의 관련성과 포괄성을 평가할 수 있도록 질문의 기준 답변이나 핵심 사실을 입력하세요.",
+    "input": "이 테스트 행의 입력값을 입력하세요. 질문, 지시 또는 이 필드에 필요한 값 등을 입력할 수 있습니다.",
+    "expectedOutput": "이 테스트 행에서 노드가 생성해야 할 참조 답변을 입력하세요. 실제 출력과 비교하는 데 사용됩니다.",
+    "retrievalExpectedOutput": "검색 결과의 관련성과 포괄성을 평가할 수 있도록 이 쿼리의 참조 답변이나 핵심 사실을 입력하세요.",
     "successCriteria": "Agent가 충족해야 할 조건을 한 줄에 하나씩 입력하세요. 각 조건은 개별 평가됩니다. 추가 조건이 없으면 비워 두세요.",
     "expectedToolCalls": "Agent가 사용해야 할 도구와 인수를 JSON 배열로 입력하세요.",
     "notice": "이 행은 예시 설명입니다. 평가용 데이터셋을 업로드하기 전에 이 행을 삭제하세요."
@@ -84,7 +84,7 @@
     "index": "ໃສ່ຈຳນວນເຕັມທີ່ບໍ່ຊ້ຳກັນ ເພື່ອລະບຸແຖວທົດສອບ ແລະ ຄົ້ນຫາຜົນ.",
     "input": "ໃສ່ຂໍ້ມູນເຂົ້າຂອງແຖວນີ້ ເຊັ່ນ ຄຳຖາມ, ຄຳສັ່ງ ຫຼື ຄ່າທີ່ຊ່ອງນີ້ຕ້ອງການ.",
     "expectedOutput": "ໃສ່ຄຳຕອບອ້າງອີງທີ່ໂນດນີ້ຄວນສົ່ງອອກສຳລັບແຖວທົດສອບນີ້ ເພື່ອທຽບກັບຜົນຈິງ.",
-    "retrievalExpectedOutput": "ໃສ່ຄຳຕອບອ້າງອີງ ຫຼື ຂໍ້ເທັດຈິງສຳຄັນ ເພື່ອປະເມີນຄວາມກ່ຽວຂ້ອງ ແລະ ຄວາມຄອບຄຸມຂອງຜົນຄົ້ນຫາ.",
+    "retrievalExpectedOutput": "ໃສ່ຄຳຕອບອ້າງອີງ ຫຼື ຂໍ້ເທັດຈິງສຳຄັນຂອງຄຳຄົ້ນຫານີ້ ເພື່ອປະເມີນຄວາມກ່ຽວຂ້ອງ ແລະ ຄວາມຄອບຄຸມຂອງເນື້ອຫາທີ່ຄົ້ນຄືນມາ.",
     "successCriteria": "ໃສ່ເງື່ອນໄຂທີ່ Agent ຕ້ອງບັນລຸ ໜຶ່ງຂໍ້ຕໍ່ແຖວ. ແຕ່ລະຂໍ້ຈະຖືກປະເມີນແຍກກັນ. ປ່ອຍວ່າງຖ້າບໍ່ມີ.",
     "expectedToolCalls": "ໃສ່ເຄື່ອງມື ແລະ ອາກິວເມນທີ່ຄາດວ່າ Agent ຈະໃຊ້ໃນຮູບແບບອາເຣ JSON.",
     "notice": "ແຖວນີ້ແມ່ນຄຳອະທິບາຍຕົວຢ່າງ. ກະລຸນາລຶບແຖວນີ້ກ່ອນອັບໂຫຼດຊຸດຂໍ້ມູນເພື່ອປະເມີນ."
@@ -126,29 +126,29 @@
     "notice": "Hàng này chứa phần giải thích mẫu. Hãy xóa hàng này trước khi tải bộ dữ liệu lên để đánh giá."
   },
   "ro-RO": {
-    "index": "Folosește un număr întreg unic pentru a identifica acest rând de test și rezultatul său.",
-    "input": "Introdu datele de intrare pentru acest rând, cum ar fi o întrebare, o instrucțiune sau valoarea cerută de acest câmp.",
-    "expectedOutput": "Introdu răspunsul de referință pe care acest nod ar trebui să îl producă pentru acest rând. Este comparat cu rezultatul real.",
-    "retrievalExpectedOutput": "Introdu răspunsul de referință sau faptele esențiale pentru această interogare, pentru a evalua relevanța și acoperirea căutării.",
-    "successCriteria": "Introdu condițiile pe care Agentul trebuie să le îndeplinească, câte una pe rând. Fiecare este evaluată separat. Lasă necompletat dacă nu există.",
-    "expectedToolCalls": "Introdu instrumentele și argumentele pe care Agentul trebuie să le folosească sub forma unui tablou JSON.",
+    "index": "Folosiți un număr întreg unic pentru a identifica acest rând de test și rezultatul său.",
+    "input": "Introduceți datele de intrare pentru acest rând, cum ar fi o întrebare, o instrucțiune sau valoarea cerută de acest câmp.",
+    "expectedOutput": "Introduceți răspunsul de referință pe care acest nod ar trebui să îl producă pentru acest rând. Este comparat cu rezultatul real.",
+    "retrievalExpectedOutput": "Introduceți răspunsul de referință sau faptele esențiale pentru această interogare, pentru a evalua relevanța și acoperirea regăsirii.",
+    "successCriteria": "Introduceți condițiile pe care Agentul trebuie să le îndeplinească, câte una pe fiecare rând. Fiecare este evaluată separat. Lăsați necompletat dacă nu există.",
+    "expectedToolCalls": "Introduceți instrumentele și argumentele pe care Agentul trebuie să le folosească, sub forma unui tablou JSON.",
     "notice": "Acest rând conține explicații de exemplu. Ștergeți-l înainte de încărcarea datelor pentru evaluare."
   },
   "pl-PL": {
     "index": "Użyj unikalnej liczby całkowitej, aby oznaczyć ten wiersz testowy i znaleźć jego wynik.",
     "input": "Wpisz dane wejściowe dla tego wiersza, np. pytanie, polecenie lub wartość wymaganą przez to pole.",
     "expectedOutput": "Wpisz odpowiedź wzorcową, którą ten węzeł powinien zwrócić dla tego wiersza. Zostanie porównana z rzeczywistym wynikiem.",
-    "retrievalExpectedOutput": "Wpisz odpowiedź wzorcową lub kluczowe fakty dla tego zapytania, aby ocenić trafność i zakres wyszukanych treści.",
+    "retrievalExpectedOutput": "Wpisz odpowiedź wzorcową lub kluczowe fakty dla tego zapytania, aby ocenić trafność i pokrycie wyszukanych treści.",
     "successCriteria": "Wpisz warunki, które Agent musi spełnić, po jednym w wierszu. Każdy jest oceniany osobno. Jeśli ich nie ma, pozostaw pole puste.",
     "expectedToolCalls": "Wpisz narzędzia i argumenty, których Agent powinien użyć, jako tablicę JSON.",
     "notice": "Ten wiersz zawiera przykładowe objaśnienia. Usuń go przed przesłaniem zbioru danych do oceny."
   },
   "hi-IN": {
-    "index": "इस परीक्षण पंक्ति और उसके परिणाम की पहचान के लिए एक अलग पूर्णांक दर्ज करें।",
+    "index": "इस परीक्षण पंक्ति और उसके परिणाम की पहचान के लिए एक अद्वितीय पूर्णांक दर्ज करें।",
     "input": "इस पंक्ति का इनपुट दर्ज करें, जैसे प्रश्न, निर्देश या इस फ़ील्ड के लिए आवश्यक मान।",
     "expectedOutput": "इस परीक्षण पंक्ति के लिए इस नोड से अपेक्षित संदर्भ उत्तर दर्ज करें। इसकी तुलना वास्तविक आउटपुट से की जाती है।",
-    "retrievalExpectedOutput": "खोज की प्रासंगिकता और कवरेज जाँचने के लिए इस प्रश्न का संदर्भ उत्तर या मुख्य तथ्य दर्ज करें।",
-    "successCriteria": "एजेंट को पूरी करनी वाली शर्तें दर्ज करें, हर पंक्ति में एक। प्रत्येक का अलग मूल्यांकन होगा। अतिरिक्त शर्त न हो तो खाली छोड़ें।",
+    "retrievalExpectedOutput": "पुनर्प्राप्ति की प्रासंगिकता और कवरेज जाँचने के लिए इस क्वेरी का संदर्भ उत्तर या मुख्य तथ्य दर्ज करें।",
+    "successCriteria": "वे शर्तें दर्ज करें जिन्हें एजेंट को पूरा करना है, हर पंक्ति में एक। प्रत्येक का अलग से मूल्यांकन होगा। कोई शर्त न हो तो खाली छोड़ें।",
     "expectedToolCalls": "एजेंट से अपेक्षित टूल और आर्ग्युमेंट JSON ऐरे के रूप में दर्ज करें।",
     "notice": "इस पंक्ति में उदाहरण के रूप में स्पष्टीकरण दिए गए हैं। मूल्यांकन के लिए डेटा सेट अपलोड करने से पहले इस पंक्ति को हटा दें।"
   },
@@ -181,20 +181,20 @@
   },
   "th-TH": {
     "index": "ใช้จำนวนเต็มที่ไม่ซ้ำกันเพื่อระบุแถวทดสอบนี้และค้นหาผลลัพธ์",
-    "input": "กรอกข้อมูลนำเข้าของแถวนี้ เช่น คำถาม คำสั่ง หรือค่าที่ช่องนี้ต้องการ",
+    "input": "กรอกอินพุตของแถวทดสอบนี้ เช่น คำถาม คำสั่ง หรือค่าที่ช่องนี้ต้องการ",
     "expectedOutput": "กรอกคำตอบอ้างอิงที่โหนดนี้ควรให้สำหรับแถวทดสอบนี้ เพื่อเปรียบเทียบกับผลลัพธ์จริง",
-    "retrievalExpectedOutput": "กรอกคำตอบอ้างอิงหรือข้อเท็จจริงสำคัญของคำถามนี้ เพื่อประเมินความเกี่ยวข้องและความครอบคลุมของเนื้อหาที่ค้นคืน",
-    "successCriteria": "กรอกเงื่อนไขที่ Agent ต้องทำให้ได้ บรรทัดละหนึ่งข้อ แต่ละข้อจะถูกประเมินแยกกัน หากไม่มีเงื่อนไขเพิ่มเติมให้เว้นว่าง",
+    "retrievalExpectedOutput": "กรอกคำตอบอ้างอิงหรือข้อเท็จจริงสำคัญของคำค้นนี้ เพื่อประเมินความเกี่ยวข้องและความครอบคลุมของเนื้อหาที่ค้นคืน",
+    "successCriteria": "กรอกเงื่อนไขที่ Agent ต้องทำให้ได้ บรรทัดละหนึ่งข้อ แต่ละข้อจะถูกประเมินแยกกัน เว้นว่างไว้หากไม่มี",
     "expectedToolCalls": "กรอกเครื่องมือและอาร์กิวเมนต์ที่คาดว่า Agent จะใช้ในรูปแบบอาร์เรย์ JSON",
     "notice": "แถวนี้เป็นคำอธิบายตัวอย่าง โปรดลบแถวนี้ก่อนอัปโหลดชุดข้อมูลเพื่อประเมินผล"
   },
   "id-ID": {
     "index": "Gunakan bilangan bulat unik untuk mengidentifikasi baris pengujian ini dan menemukan hasilnya.",
     "input": "Masukkan input untuk baris ini, misalnya pertanyaan, instruksi, atau nilai yang diperlukan kolom ini.",
-    "expectedOutput": "Masukkan jawaban acuan yang seharusnya dihasilkan node ini untuk baris pengujian ini. Jawaban tersebut dibandingkan dengan keluaran sebenarnya.",
-    "retrievalExpectedOutput": "Masukkan jawaban acuan atau fakta utama untuk kueri ini guna menilai relevansi dan cakupan hasil pencarian.",
-    "successCriteria": "Masukkan syarat yang harus dipenuhi Agen, satu per baris. Setiap syarat dinilai terpisah. Kosongkan jika tidak ada.",
-    "expectedToolCalls": "Masukkan alat dan argumen yang diharapkan digunakan Agen sebagai array JSON.",
+    "expectedOutput": "Masukkan jawaban acuan yang seharusnya dihasilkan node ini untuk baris pengujian ini. Jawaban tersebut dibandingkan dengan output sebenarnya.",
+    "retrievalExpectedOutput": "Masukkan jawaban acuan atau fakta utama untuk kueri ini guna menilai relevansi dan cakupan hasil pengambilan.",
+    "successCriteria": "Masukkan syarat yang harus dipenuhi Agent, satu per baris. Setiap syarat dinilai terpisah. Kosongkan jika tidak ada.",
+    "expectedToolCalls": "Masukkan alat dan argumen yang diharapkan digunakan Agent sebagai array JSON.",
     "notice": "Baris ini berisi penjelasan contoh. Hapus baris ini sebelum mengunggah set data untuk evaluasi."
   },
   "ar-TN": {

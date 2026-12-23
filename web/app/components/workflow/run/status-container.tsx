@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 
@@ -7,14 +6,16 @@ type Props = {
   readonly status: string
   readonly children?: React.ReactNode
   readonly copyContent?: string
+  readonly announceChanges?: boolean
 }
 
-const StatusContainer: FC<Props> = ({ status, children, copyContent }) => {
+const StatusContainer = ({ status, children, copyContent, announceChanges = true }: Props) => {
   const isCopyable = copyContent !== undefined
 
   return (
     <div
       role="status"
+      aria-live={announceChanges ? undefined : 'off'}
       className={cn(
         'group/status relative rounded-lg border border-workflow-display-disabled-border-1 px-3 py-2.5 system-xs-regular break-all',
         isCopyable && 'focus-within:pe-10 hover:pe-10 [@media(hover:none)]:pe-10',
@@ -52,7 +53,7 @@ const StatusContainer: FC<Props> = ({ status, children, copyContent }) => {
       ></div>
       {children}
       {isCopyable && (
-        <div className="pointer-events-none absolute inset-e-1.5 top-1.5 z-10 opacity-0 transition-opacity group-focus-within/status:pointer-events-auto group-focus-within/status:opacity-100 group-hover/status:pointer-events-auto group-hover/status:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+        <div className="pointer-events-none absolute inset-e-1.5 top-1.5 opacity-0 transition-opacity group-focus-within/status:pointer-events-auto group-focus-within/status:opacity-100 group-hover/status:pointer-events-auto group-hover/status:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
           <CopyFeedback content={copyContent} />
         </div>
       )}

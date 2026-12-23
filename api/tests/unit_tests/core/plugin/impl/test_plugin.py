@@ -1,5 +1,7 @@
 import datetime
 import json
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any
 from unittest.mock import patch
 
@@ -56,6 +58,7 @@ from graphon.model_runtime.errors.invoke import (
 )
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from models.provider_ids import GenericProviderID
+from tests.helpers.unit.model_provider_daemon_fixtures import ModelProviderDaemon
 
 """
 Unit tests for Plugin Manager (PluginInstaller).
@@ -730,6 +733,31 @@ class TestPluginManagerCases:
                 assert len(result) == 1
                 assert result[0].plugin_id == "plugin-1"
                 mock_request.assert_called_once()
+
+        def test_fetch_plugin_installation_sources_by_ids_does_not_validate_declarations(
+            self, model_provider_daemon: ModelProviderDaemon
+        ) -> None:
+            model_provider_daemon.serve_installations(
+                {
+                    "plugin_id": "org/plugin1",
+                    "plugin_unique_identifier": "org/plugin1:1.0.0@checksum",
+                    "source": "marketplace",
+                    "declaration": {"this": "is not a plugin declaration"},
+                },
+                {"plugin_unique_identifier": "org/plugin2:2.0.0@checksum", "source": "remote"},
+            )
+
+            result = PluginInstaller().fetch_plugin_installation_sources_by_ids(
+                "test-tenant", ["org/plugin1", "org/plugin2"]
+            )
+
+            assert [(record.plugin_unique_identifier, record.source) for record in result] == [
+                ("org/plugin1:1.0.0@checksum", PluginInstallationSource.Marketplace),
+                ("org/plugin2:2.0.0@checksum", PluginInstallationSource.Remote),
+            ]
+            assert model_provider_daemon.installation_requests == [
+                ("test-tenant", {"plugin_ids": ["org/plugin1", "org/plugin2"]})
+            ]
 
         def test_dependency_chain_resolution(self, plugin_installer):
             """Test resolving a chain of dependencies."""
@@ -1524,9 +1552,18 @@ class TestPluginRuntimeCases:
             response.request = httpx.Request(method, url)
             return response
 
+        @contextmanager
+        def stream[**P](*args: P.args, **kwargs: P.kwargs) -> Generator[httpx.Response]:
+            with httpx.stream(*args, **kwargs) as response:
+                method, url = kwargs["method"], kwargs["url"]
+                assert isinstance(method, str)
+                assert isinstance(url, str)
+                response.request = httpx.Request(method, url)
+                yield response
+
         with (
             patch("core.plugin.impl.base._httpx_client.request", side_effect=request),
-            patch("core.plugin.impl.base._httpx_client.stream", side_effect=lambda **kw: httpx.stream(**kw)),
+            patch("core.plugin.impl.base._httpx_client.stream", side_effect=stream),
         ):
             yield
 
@@ -2509,7 +2546,7 @@ class TestPluginRuntimeCases:
                 first_result = next(results)
                 assert first_result.value == "valid"
 
-                with pytest.raises(ValueError, match="\\{invalid json\\}"):
+                with pytest.raises(PluginDaemonInternalServerError, match="Invalid response from plugin daemon"):
                     next(results)
 
         def test_request_with_bytes_data(self, plugin_client, mock_config):

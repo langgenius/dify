@@ -9,7 +9,7 @@ const src = 'about:blank?plugin=first'
 const closeName = 'common.operation.close'
 const previewMessage = { type: 'dify-marketplace:image-preview', open: true }
 
-const getFrame = () => screen.getByTitle(title) as HTMLIFrameElement
+const getFrame = () => screen.getByTitle<HTMLIFrameElement>(title)
 
 function sendMessage(data: unknown, options?: MessageEventInit) {
   fireEvent(
@@ -48,7 +48,7 @@ describe('MarketplaceDetailDialogFrame image preview', () => {
 
     sendMessage({ ...previewMessage, open: false })
     await user.click(screen.getByRole('button', { name: closeName }))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
   })
 
   it('accepts preview updates only from this iframe and its expected origin', () => {

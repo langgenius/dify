@@ -92,6 +92,15 @@ describe('SkillDetailPage navigation', () => {
     await waitFor(() => expect(supportBoundary.openZendesk).toHaveBeenCalledTimes(2))
   })
 
+  it('returns to the skill list from the sidebar', async () => {
+    renderSkillDetailPage()
+
+    expect(await screen.findByRole('link', { name: 'navigation.mainNav.skills' })).toHaveAttribute(
+      'href',
+      '/skills',
+    )
+  })
+
   it('opens Go to Anything from the sidebar search action', async () => {
     const user = userEvent.setup()
     renderSkillDetailPage()
@@ -133,7 +142,7 @@ describe('SkillDetailPage navigation', () => {
   })
 
   it('opens another skill in its editable draft without retaining the original view state', async () => {
-    const { default: SkillDetailPageRoute } = await import('../detail-page')
+    const { default: SkillDetailPageRoute } = await import('../detail/route')
     const user = userEvent.setup()
     const version = createSkillVersion({ id: 'original-version', version_name: 'Original version' })
     mocks.skillVersionsQueryOptions.mockImplementation(() => ({

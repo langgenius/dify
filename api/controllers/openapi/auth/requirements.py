@@ -9,48 +9,76 @@ Per-request caching belongs in `loaders.py`, which stores into `Context`.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from enum import IntEnum
 from typing import ClassVar, Final, override
 
 from flask import request
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable
 
 from configs import dify_config
 from constants.oauth_bearer import Scope, TokenType
-from controllers.common.rbac import PlainApp, RBACCheck, RBACPermission, Workspace, enforce_rbac_checks
+from controllers.common.rbac import (
+    PlainApp,
+    RBACCheck,
+    RBACPermission,
+    ResourceLocator,
+    Workspace,
+    enforce_rbac_checks,
+)
 from controllers.openapi._audit import emit_wrong_surface
 from controllers.openapi._errors import (
     AppModeMismatch,
+    KnowledgeBaseAgentAccessBlockedError,
     MemberLicenseExceeded,
     MemberLimitExceeded,
     PluginInstallForbidden,
+    PrivateAppAccessDenied,
     ServiceApiDisabled,
     SkillsDisabled,
     WebAppAccessRequiresEE,
+    WorkspaceAgentAccessDisabledError,
 )
 from controllers.openapi._models import Hint
+from controllers.openapi._transfer import require_file_transfers
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.loaders import load_app, load_caller, load_workspace, load_workspace_role
-from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject, Subject
-from enums import DeploymentEdition
+from controllers.openapi.auth.loaders import (
+    PathParam,
+    load_app,
+    load_caller,
+    load_path_param,
+    load_workspace,
+    load_workspace_role,
+    route_has_app,
+    route_has_workspace,
+)
+from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
+from enums import CloudPlan, DeploymentEdition
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from models import AppMode
 from models.account import TenantAccountRole, TenantPluginInstallPermission
-from models.enums import CreatorUserRole
-from services.enterprise.enterprise_service import EnterpriseService, WebAppAccessMode
+from services.app.run_access import (
+    AppLogin,
+    AppTarget,
+    MemberAppAccessRefusedError,
+    OutsideAppAccessRefusedError,
+)
 from services.entities.feature_entities import LicenseStatus
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
-from services.plugin.plugin_permission_service import PluginPermissionService
+from services.knowledge_agent.errors import AgentAccessDisabledError, KnowledgeBasesBlockedError
+from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
+from services.plugin.plugin_permission_service import PluginPermissionService, may_install_plugins
 from services.system_feature_service import SystemFeatureService
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 _DEAD_LICENSE_STATUSES = frozenset({LicenseStatus.INACTIVE, LicenseStatus.EXPIRED, LicenseStatus.LOST})
 
 
 class Rank(IntEnum):
-    """Three bands, coarsest first. Ties fall back to declaration order —
+    """Four bands, coarsest first. Ties fall back to declaration order —
     endpoint-declared ahead of pipeline-fixed — so `Pipeline.run`'s sort stays
     stable rather than needing every requirement in its own band.
     """
@@ -58,6 +86,7 @@ class Rank(IntEnum):
     FIRST = 0  # reject the caller before anything touches data
     EARLY = 10  # must precede permission checks
     NORMAL = 20  # default - declared order decides
+    LAST = 30  # spends a budget, so it runs after every check that refuses without spending
 
 
 class Requirement(ABC):
@@ -66,12 +95,21 @@ class Requirement(ABC):
     @abstractmethod
     def run(self, subject: Subject, ctx: Context, session: Session) -> None: ...
 
+    def admits(self, token_type: TokenType) -> bool:
+        """Whether a token of this kind can ever pass, before any request: true unless the requirement refuses the
+        kind itself."""
+        return True
+
 
 class CheckSubject(Requirement):
     rank = Rank.FIRST
 
     def __init__(self, *, allowed: Sequence[type[Subject]]) -> None:
         self.allowed = tuple(allowed)
+
+    @override
+    def admits(self, token_type: TokenType) -> bool:
+        return any(subject.subject_type == token_type.subject for subject in self.allowed)
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -87,7 +125,7 @@ class CheckSubject(Requirement):
 
 
 def assert_license_valid() -> None:
-    """The router's deployment-wide gate, answered before `extract_bearer`."""
+    """The router's deployment-wide gate, answered before `extract_bearer_token`."""
     if SystemFeatureService.get_public_system_features().license.status in _DEAD_LICENSE_STATUSES:
         raise Forbidden("license_invalid")
 
@@ -95,6 +133,13 @@ def assert_license_valid() -> None:
 # The routes live in `app_info`, which imports this module, so the op ids are spelled out; a test pins them.
 SET_SERVICE_API_OP: Final = "set.service_api"
 SET_AGENT_SERVICE_API_OP: Final = "set.service_api.agent"
+# The web-access routes live in `app_webapp`, which imports this module, so their op ids are defined here.
+SET_WEBAPP_ACCESS_OP: Final = "set.webapp_access"
+SET_AGENT_WEBAPP_ACCESS_OP: Final = "set.webapp_access.agent"
+PRIVATE_APP_ACCESS_HINT: Final = (
+    f"An editor of the app can let this login in with {SET_WEBAPP_ACCESS_OP}, "
+    f"or {SET_AGENT_WEBAPP_ACCESS_OP} for an agent app."
+)
 
 
 class CheckAppApiEnabled(Requirement):
@@ -114,15 +159,20 @@ class CheckWorkspaceMember(Requirement):
 
     Which workspace that is follows from the route — the app's on an app-scoped
     one, the path or query parameter otherwise — so this one requirement serves
-    both. It cannot be inferred and left implicit: `GET /apps` takes its
-    workspace from the query string, and `GET /workspaces/<workspace_id>` has
-    the path parameter but gets no membership check.
+    both. A request that addresses no workspace (`get.console_app` without
+    `workspace_id`) is not checked. An external SSO login belongs to no
+    workspace, so a workspace it names is refused as a non-member's is.
     """
 
     rank = Rank.EARLY
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        if not route_has_workspace(ctx):
+            return
+        if isinstance(subject, ExternalSsoSubject):
+            if not route_has_app(ctx):
+                raise NotFound("workspace not found")
         if subject.caller_role is not CreatorUserRole.ACCOUNT:
             return
         load_workspace_role(ctx)
@@ -131,6 +181,11 @@ class CheckWorkspaceMember(Requirement):
 class CheckScope(Requirement):
     def __init__(self, scope: Scope) -> None:
         self.scope = scope
+
+    @override
+    def admits(self, token_type: TokenType) -> bool:
+        scopes = token_type.subject.scopes
+        return Scope.FULL in scopes or self.scope in scopes
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -201,10 +256,7 @@ class CheckAppMode(Requirement):
 class CheckWebAppAuthEnterprise(Requirement):
     @staticmethod
     def available() -> bool:
-        return (
-            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
-            and SystemFeatureService.get_public_system_features().webapp_auth.enabled
-        )
+        return SystemFeatureService.is_webapp_auth_enabled()
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -222,6 +274,54 @@ class CheckAppQuota(Requirement):
         apps = FeatureService.get_features(load_workspace(ctx).id, exclude_vector_space=True).apps
         if 0 < apps.limit <= apps.size:
             raise Forbidden("The number of apps has reached the limit of your subscription.")
+
+
+class CheckKnowledgeRateLimit(Requirement):
+    """The cloud knowledge-base request rate limit the service API applies to
+    dataset and document writes and to a comparison of two entries. Inert outside Cloud. Each check counts a
+    request against the workspace, so it ranks last."""
+
+    rank = Rank.LAST
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        if not FeatureService.has_knowledge_subscription_limits():
+            return
+        try:
+            enforce_knowledge_rate_limit(load_workspace(ctx).id)
+        except KnowledgeRateLimitExceededError as error:
+            raise Forbidden(str(error)) from error
+
+
+class CheckVectorSpaceQuota(Requirement):
+    """The cloud vector-space capacity gate the service API applies before
+    creating or replacing a document."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        if not FeatureService.has_knowledge_subscription_limits():
+            return
+        workspace_id = load_workspace(ctx).id
+        vector_space = application_services().feature_queries.get_workspace_vector_space(workspace_id)
+        if vector_space.usage_unknown:
+            if FeatureService.get_workspace_plan(workspace_id) == CloudPlan.SANDBOX:
+                raise ServiceUnavailable("Unable to verify vector space usage right now. Please try again later.")
+        if 0 < vector_space.limit <= vector_space.size:
+            raise Forbidden("The capacity of the vector space has reached the limit of your subscription.")
+
+
+class CheckDocumentsUploadQuota(Requirement):
+    """The cloud documents-upload quota the service API applies before creating a document."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        if not FeatureService.has_knowledge_subscription_limits():
+            return
+        documents = FeatureService.get_features(
+            load_workspace(ctx).id, exclude_vector_space=True
+        ).documents_upload_quota
+        if 0 < documents.limit <= documents.size:
+            raise Forbidden("The number of documents has reached the limit of your subscription.")
 
 
 class CheckWorkspaceRole(Requirement):
@@ -242,6 +342,12 @@ class CheckWorkspaceRole(Requirement):
             raise Forbidden("insufficient workspace role")
 
 
+_PLUGIN_INSTALL_REFUSALS: Final = {
+    TenantPluginInstallPermission.ADMINS: "Plugin install is limited to admins in this workspace.",
+    TenantPluginInstallPermission.NOBODY: "Plugin install is turned off in this workspace.",
+}
+
+
 class CheckPluginInstallSetting(Requirement):
     """The console's `plugin_permission_required(install_required=True)`: the workspace's
     "who can install plugins" setting. Inert wherever RBAC is on, as in the console.
@@ -254,20 +360,32 @@ class CheckPluginInstallSetting(Requirement):
             return
         if dify_config.RBAC_ENABLED:
             return
-        setting = PluginPermissionService.get_permission(load_workspace(ctx).id, session=session)
-        if setting is None:
+        permissions = PluginPermissionService.get_effective_permissions(load_workspace(ctx).id, session=session)
+        if may_install_plugins(permissions.install, is_admin_or_owner=load_workspace_role(ctx) in ADMIN_ROLES):
             return
-        match setting.install_permission:
-            case TenantPluginInstallPermission.EVERYONE:
-                return
-            case TenantPluginInstallPermission.ADMINS:
-                if load_workspace_role(ctx) in ADMIN_ROLES:
-                    return
-                raise PluginInstallForbidden("Plugin install is limited to admins in this workspace.")
-            case TenantPluginInstallPermission.NOBODY:
-                raise PluginInstallForbidden("Plugin install is turned off in this workspace.")
-            case unknown:
-                raise PluginInstallForbidden(f"Plugin install setting {unknown!r} is not known to this server.")
+        raise PluginInstallForbidden(
+            _PLUGIN_INSTALL_REFUSALS.get(
+                permissions.install, f"Plugin install setting {permissions.install!r} is not known to this server."
+            )
+        )
+
+
+class CheckKnowledgeBaseOpenToAgents(Requirement):
+    """The workspace's agent switch and the knowledge base's "Personal agents" switch, as on the knowledge MCP
+    server. Declared after membership, so only a member learns that a switch is off."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        try:
+            application_services().knowledge_agent.policy.require_open_to_agents(
+                tenant_id=str(load_workspace(ctx).id),
+                account_id=str(subject.account_id),
+                control_space_id=load_path_param(ctx, PathParam.KNOWLEDGE_SPACE_ID),
+            )
+        except AgentAccessDisabledError as error:
+            raise WorkspaceAgentAccessDisabledError() from error
+        except KnowledgeBasesBlockedError as error:
+            raise KnowledgeBaseAgentAccessBlockedError() from error
 
 
 class CheckSkillEnabled(Requirement):
@@ -281,47 +399,44 @@ class CheckSkillEnabled(Requirement):
             raise SkillsDisabled()
 
 
-class CheckAppAccess(Requirement):
-    """Run-scope comes from the declaration site, so it is not re-checked here.
+class CheckFileTransfersEnabled(Requirement):
+    """Ranked ahead of membership and permission checks so every caller gets 503 while file transfers are off."""
 
-    The ACL is gated on `webapp_auth.enabled` and the private-app check is not:
-    the asymmetry is deliberate, not an oversight.
-    """
+    rank = Rank.EARLY
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if isinstance(subject, ResourceAccessSubject):
-            return
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-            return
-        access_mode = self._access_mode(load_app(ctx).id)
-        if SystemFeatureService.get_public_system_features().webapp_auth.enabled:
-            self._assert_mode_allowed(subject, access_mode)
-        if access_mode == WebAppAccessMode.PRIVATE:
-            self._assert_private_app_permission(subject, ctx, session)
+        require_file_transfers()
 
-    def _access_mode(self, app_id: str) -> WebAppAccessMode | None:
-        try:
-            settings = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(app_id=app_id)
-            if settings is None:
-                return None
-            return WebAppAccessMode(settings.access_mode)
-        except ValueError:
-            return None
 
-    def _assert_mode_allowed(self, subject: Subject, access_mode: WebAppAccessMode | None) -> None:
-        if access_mode is None:
-            raise Forbidden("app or access mode not loaded")
-        if access_mode not in subject.webapp_modes:
-            raise Forbidden("subject_not_allowed_for_access_mode")
+def _require_app_access(require: Callable[[AppLogin, AppTarget], None], subject: Subject, ctx: Context) -> None:
+    """Ask the shared access rules, which pick a rule by login kind, and map their refusals."""
+    app = load_app(ctx)
+    login = AppLogin(kind=subject.subject_type, account_id=str(subject.account_id) if subject.account_id else None)
+    try:
+        require(login, AppTarget(workspace_id=str(app.tenant_id), app_id=app.id))
+    except MemberAppAccessRefusedError as error:
+        raise PrivateAppAccessDenied(hint=PRIVATE_APP_ACCESS_HINT) from error
+    except OutsideAppAccessRefusedError as error:
+        raise Forbidden("subject_not_allowed_for_access_mode") from error
+    except WebAppAccessUnavailableError as error:
+        raise ServiceUnavailable("Your access to the app could not be checked. Please try again later.") from error
 
-    def _assert_private_app_permission(self, subject: Subject, ctx: Context, session: Session) -> None:
-        user_id = subject.webapp_user_id(session)
-        if user_id is None:
-            raise Forbidden("cannot resolve user for private app check")
-        app_id = load_app(ctx).id
-        if not EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp(user_id=user_id, app_id=app_id):
-            raise Forbidden("user_not_allowed_for_private_app")
+
+class CheckAppAccess(Requirement):
+    """Whether this login may run the app."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        _require_app_access(application_services().apps.run_access.require_run, subject, ctx)
+
+
+class CheckAppDescribeAccess(Requirement):
+    """Whether this login may read the app's detail."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        _require_app_access(application_services().apps.run_access.require_describe, subject, ctx)
 
 
 class ResolveCaller(Requirement):
@@ -347,14 +462,18 @@ def _role_gate(roles: Roles) -> tuple[Requirement, ...]:
 
 
 def workspace_write_guards(
-    permission: RBACPermission, *, roles: Roles, extra: tuple[Requirement, ...] = ()
+    permission: RBACPermission,
+    *,
+    roles: Roles,
+    extra: tuple[Requirement, ...] = (),
+    locator: ResourceLocator | None = None,
 ) -> tuple[Requirement, ...]:
-    """Guards for an account-only write to the workspace."""
+    """Guards for an account-only write to the workspace or one of its resources."""
     return (
         CheckSubject(allowed=(AccountSubject,)),
         CheckScope(Scope.WORKSPACE_WRITE),
         CheckWorkspaceMember(),
-        CheckRBACPermission(RBACCheck(permission, Workspace())),
+        CheckRBACPermission(RBACCheck(permission, locator or Workspace())),
         *_role_gate(roles),
         *extra,
     )

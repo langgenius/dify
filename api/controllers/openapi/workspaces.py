@@ -25,6 +25,7 @@ from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
+from controllers.openapi._errors import MemberLicenseExceeded, MemberLimitExceeded
 from controllers.openapi._models import (
     MemberActionResponse,
     MemberInvitePayload,
@@ -59,6 +60,8 @@ from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
     MemberNotInTenantError,
     RoleAlreadyAssignedError,
+    WorkspaceInvitationQuotaError,
+    WorkspaceMemberLicenseQuotaError,
     WorkspaceNotLinkedError,
 )
 from services.workspace.contracts import WorkspaceInvitation, WorkspaceMemberRecord, WorkspaceSnapshot
@@ -102,6 +105,7 @@ class WorkspacesApi(Resource):
 class WorkspaceByIdApi(Resource):
     @endpoint(
         op="describe.workspace",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Workspace detail",
         examples=(
@@ -218,6 +222,12 @@ class WorkspaceMembersApi(Resource):
             raise BadRequest(str(exc)) from exc
         except SeatsLimitExceededError as caught_error:
             raise BadRequest("licensed seats limit exceeded") from caught_error
+        except WorkspaceMemberLicenseQuotaError as caught_error:
+            raise MemberLicenseExceeded() from caught_error
+        except WorkspaceInvitationQuotaError as caught_error:
+            if caught_error.seats:
+                raise BadRequest("licensed seats limit exceeded") from caught_error
+            raise MemberLimitExceeded() from caught_error
         except AccountRegisterError as exc:
             raise BadRequest(str(exc)) from exc
 
@@ -312,12 +322,15 @@ def _parse_member_id(member_id: str) -> str:
 
 
 def _invitation_response(invitation: WorkspaceInvitation) -> MemberInviteResponse:
-    encoded_email = parse.quote(invitation.email)
+    invite_url = None
+    if invitation.token is not None:
+        email = parse.quote(invitation.email)
+        invite_url = f"{dify_config.CONSOLE_WEB_URL}/activate?email={email}&token={invitation.token}"
     return MemberInviteResponse(
         email=invitation.email,
         role=invitation.role,
         member_id=invitation.account_id,
-        invite_url=f"{dify_config.CONSOLE_WEB_URL}/activate?email={encoded_email}&token={invitation.token}",
+        invite_url=invite_url,
         tenant_id=invitation.workspace_id,
     )
 

@@ -1,4 +1,4 @@
-import type { SortType } from '@/service/datasets'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import { useCallback } from 'react'
 
 type RemoteSortField = 'hit_count' | 'created_at'

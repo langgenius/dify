@@ -29,7 +29,7 @@ export function EnvironmentTableEmpty(props: EnvironmentTableEmptyProps) {
   return (
     <div className="relative h-full w-full min-w-0 overflow-hidden">
       <EmptyTableSkeleton />
-      <div className="absolute inset-0 z-20 flex items-center justify-center p-2">
+      <div className="absolute inset-0 flex items-center justify-center p-2">
         <div className="flex w-full max-w-120 flex-col items-center justify-center gap-3 pt-6 pb-16">
           <div className="flex size-14 items-center justify-center rounded-[10px]">
             <div className="flex size-full items-center justify-center overflow-hidden rounded-xl border border-dashed border-divider-regular bg-components-card-bg p-1">
@@ -45,7 +45,7 @@ export function EnvironmentTableEmpty(props: EnvironmentTableEmptyProps) {
           </div>
           {props.state === 'error' ? (
             <Button variant="secondary" loading={props.isRetrying} onClick={props.onRetry}>
-              <span aria-hidden className="mr-1.5 i-ri-reset-left-line" />
+              <span aria-hidden className="me-1.5 i-ri-reset-left-line" />
               {tCommon(($) => $['operation.retry'])}
             </Button>
           ) : (

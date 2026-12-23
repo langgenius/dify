@@ -16,6 +16,7 @@ import contexts
 from configs import dify_config
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.db.session_factory import session_factory
 from core.helper.module_import_helper import load_single_subclass_from_source
 from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -31,6 +32,7 @@ from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.api_entities import ToolProviderApiEntity, ToolProviderTypeApiLiteral
 from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderAuthType,
     ApiProviderSchemaType,
@@ -61,6 +63,7 @@ from services.tools.tools_transform_service import ToolTransformService
 
 if TYPE_CHECKING:
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +71,25 @@ logger = logging.getLogger(__name__)
 class ApiProviderControllerItem(TypedDict):
     provider: ApiToolProvider
     controller: ApiToolProviderController
+
+
+class ApiToolProviderDetail(TypedDict):
+    """A custom API tool provider as ``ToolManager.user_get_api_provider`` returns it.
+
+    ``credentials`` are decrypted, and masked unless the caller asked otherwise.
+    ``privacy_policy`` is ``None`` when the provider has none. ``tools`` holds the
+    provider's parsed tool bundles.
+    """
+
+    schema_type: str
+    schema: str
+    tools: list[ApiToolBundle]
+    icon: EmojiIconDict
+    description: str
+    credentials: Mapping[str, Any]
+    privacy_policy: str | None
+    custom_disclaimer: str
+    labels: list[str]
 
 
 _credentials_adapter: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
@@ -98,7 +120,7 @@ class ToolCredentialResolver(Protocol):
         provider_id: str,
         workspace_id: str,
         credential_id: str | None,
-    ) -> tuple[Mapping[str, object], CredentialType]: ...
+    ) -> tuple[Mapping[str, object], CredentialType, str]: ...
 
 
 class ToolManager:
@@ -210,6 +232,7 @@ class ToolManager:
         tool_invoke_from: ToolInvokeFrom = ToolInvokeFrom.AGENT,
         credential_id: str | None = None,
         execution_driver: "WorkflowRunDriver | None" = None,
+        knowledge_retrieval: "KnowledgeRetriever | None" = None,
     ) -> BuiltinTool | PluginTool | ApiTool | WorkflowTool | MCPTool:
         """
         get the tool runtime
@@ -250,7 +273,7 @@ class ToolManager:
                 )
                 if cls._credential_resolver is None:
                     raise RuntimeError("Tool credential resolver is not configured")
-                credentials, credential_type = cls._credential_resolver(
+                credentials, credential_type, resolved_credential_id = cls._credential_resolver(
                     controller=provider_controller,
                     provider_id=provider_id,
                     workspace_id=tenant_id,
@@ -263,6 +286,7 @@ class ToolManager:
                         user_id=user_id,
                         credentials=dict(credentials),
                         credential_type=credential_type,
+                        credential_id=resolved_credential_id,
                         runtime_parameters={},
                         invoke_from=invoke_from,
                         tool_invoke_from=tool_invoke_from,
@@ -270,7 +294,8 @@ class ToolManager:
                 )
 
             case ToolProviderType.API:
-                api_provider, credentials = cls.get_api_provider_controller(tenant_id, provider_id)
+                with session_factory.create_session() as session:
+                    api_provider, credentials = cls.get_api_provider_controller(tenant_id, provider_id, session=session)
                 encrypter, _ = create_tool_provider_encrypter(
                     tenant_id=tenant_id,
                     controller=api_provider,
@@ -308,7 +333,13 @@ class ToolManager:
                         tool_invoke_from=tool_invoke_from,
                     )
                 )
-                workflow_tool.execution_driver = execution_driver
+                if knowledge_retrieval is not None:
+                    workflow_tool.bind_execution_dependencies(
+                        execution_driver=execution_driver,
+                        knowledge_retrieval=knowledge_retrieval,
+                    )
+                elif execution_driver is not None:
+                    raise ValueError("knowledge_retrieval is required to bind a workflow tool for execution")
                 return workflow_tool
             case ToolProviderType.APP:
                 raise NotImplementedError("app provider not implemented")
@@ -345,6 +376,7 @@ class ToolManager:
         allow_file_parameters: bool = False,
         use_default_for_missing_form_parameters: bool = False,
         execution_driver: "WorkflowRunDriver | None" = None,
+        knowledge_retrieval: "KnowledgeRetriever | None" = None,
     ) -> Tool:
         """
         get the agent tool runtime
@@ -359,6 +391,7 @@ class ToolManager:
             tool_invoke_from=ToolInvokeFrom.AGENT,
             credential_id=agent_tool.credential_id,
             execution_driver=execution_driver,
+            knowledge_retrieval=knowledge_retrieval,
         )
         runtime_parameters: dict[str, Any] = {}
         parameters = tool_entity.get_merged_runtime_parameters()
@@ -397,34 +430,42 @@ class ToolManager:
         variable_pool: "VariablePool | None" = None,
         execution_driver: "WorkflowRunDriver | None" = None,
         workflow_tool_definition: WorkflowTool | None = None,
+        *,
+        knowledge_retrieval: "KnowledgeRetriever",
+        tool_runtime: Tool | None = None,
     ) -> Tool:
         """
         get the workflow tool runtime
         """
 
-        if workflow_tool_definition is None:
-            tool_runtime = cls.get_tool_runtime(
-                provider_type=workflow_tool.provider_type,
-                provider_id=workflow_tool.provider_id,
-                tool_name=workflow_tool.tool_name,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                invoke_from=invoke_from,
-                tool_invoke_from=ToolInvokeFrom.WORKFLOW,
-                credential_id=workflow_tool.credential_id,
-                execution_driver=execution_driver,
-            )
-        else:
-            tool_runtime = workflow_tool_definition.fork_tool_runtime(
-                runtime=ToolRuntime(
+        if tool_runtime is None:
+            if workflow_tool_definition is None:
+                tool_runtime = cls.get_tool_runtime(
+                    provider_type=workflow_tool.provider_type,
+                    provider_id=workflow_tool.provider_id,
+                    tool_name=workflow_tool.tool_name,
                     tenant_id=tenant_id,
                     user_id=user_id,
-                    credentials={},
                     invoke_from=invoke_from,
                     tool_invoke_from=ToolInvokeFrom.WORKFLOW,
+                    credential_id=workflow_tool.credential_id,
+                    execution_driver=execution_driver,
+                    knowledge_retrieval=knowledge_retrieval,
                 )
-            )
-            tool_runtime.execution_driver = execution_driver
+            else:
+                tool_runtime = workflow_tool_definition.fork_tool_runtime(
+                    runtime=ToolRuntime(
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        credentials={},
+                        invoke_from=invoke_from,
+                        tool_invoke_from=ToolInvokeFrom.WORKFLOW,
+                    )
+                )
+                tool_runtime.bind_execution_dependencies(
+                    execution_driver=execution_driver,
+                    knowledge_retrieval=knowledge_retrieval,
+                )
 
         parameters = tool_runtime.get_merged_runtime_parameters()
         runtime_parameters = cls._convert_tool_parameters_type(
@@ -456,6 +497,8 @@ class ToolManager:
         user_id: str | None = None,
         credential_id: str | None = None,
         execution_driver: "WorkflowRunDriver | None" = None,
+        *,
+        knowledge_retrieval: "KnowledgeRetriever",
     ) -> Tool:
         """
         get tool runtime from plugin
@@ -470,6 +513,7 @@ class ToolManager:
             tool_invoke_from=ToolInvokeFrom.PLUGIN,
             credential_id=credential_id,
             execution_driver=execution_driver,
+            knowledge_retrieval=knowledge_retrieval,
         )
         runtime_parameters: dict[str, Any] = {}
         parameters = tool_entity.get_merged_runtime_parameters()
@@ -523,13 +567,12 @@ class ToolManager:
             yield from cls._list_hardcoded_providers()
 
     @classmethod
-    def list_plugin_providers(cls, tenant_id: str) -> list[PluginToolProviderController]:
-        """
-        list all the plugin providers
-        """
+    def list_plugin_providers(cls, tenant_id: str, *, complete: bool = False) -> list[PluginToolProviderController]:
+        """Read the Console provider page or verify the complete installed inventory."""
 
         manager = PluginToolManager()
-        provider_entities = manager.fetch_tool_providers(tenant_id)
+        fetch = manager.fetch_complete_tool_providers if complete else manager.fetch_tool_providers
+        provider_entities = fetch(tenant_id)
         return [
             PluginToolProviderController(
                 entity=provider.declaration,
@@ -742,7 +785,7 @@ class ToolManager:
                             db_provider=db_provider,
                             decrypt_credentials=False,
                             labels=provider_labels,
-                            session=db.session(),
+                            session=session,
                         )
                         result_providers[f"api_provider.{user_provider.name}"] = user_provider
 
@@ -788,17 +831,25 @@ class ToolManager:
 
     @classmethod
     def get_api_provider_controller(
-        cls, tenant_id: str, provider_id: str
+        cls, tenant_id: str, provider_id: str, *, session: Session
     ) -> tuple[ApiToolProviderController, dict[str, Any]]:
         """
         get the api provider
 
         :param tenant_id: the id of the tenant
         :param provider_id: the id of the provider
+        :param session: an open session bound to the application database
 
         :return: the provider controller, the credentials
+
+        Preconditions: ``session`` is open. The caller owns it and its transaction.
+        Postconditions: the provider row and its author are read through ``session``;
+        nothing is written, committed or closed. The controller reloads tools through a
+        session maker on the same bind, so it stays usable after ``session`` closes.
+        Raises ``ToolProviderNotFoundError`` when ``tenant_id`` has no provider
+        ``provider_id``.
         """
-        provider: ApiToolProvider | None = db.session.scalar(
+        provider: ApiToolProvider | None = session.scalar(
             select(ApiToolProvider)
             .where(
                 ApiToolProvider.id == provider_id,
@@ -820,7 +871,7 @@ class ToolManager:
         controller = ApiToolProviderController.from_db(
             provider,
             auth_type,
-            session=db.session(),
+            session=session,
         )
         controller.load_bundled_tools(provider.tools)
 
@@ -852,12 +903,20 @@ class ToolManager:
         return controller
 
     @classmethod
-    def user_get_api_provider(cls, provider: str, tenant_id: str, mask: bool = True):
+    def user_get_api_provider(
+        cls, provider: str, tenant_id: str, mask: bool = True, *, session: Session
+    ) -> ApiToolProviderDetail:
         """
         get api provider
+
+        Preconditions: ``session`` is open and bound to the application database. The
+        caller owns it and its transaction.
+        Postconditions: the provider row and its author are read through ``session``;
+        nothing is written, committed or closed. Raises ``ValueError`` when
+        ``tenant_id`` has no provider named ``provider``.
         """
         provider_name = provider
-        provider_obj: ApiToolProvider | None = db.session.scalar(
+        provider_obj: ApiToolProvider | None = session.scalar(
             select(ApiToolProvider)
             .where(
                 ApiToolProvider.tenant_id == tenant_id,
@@ -885,7 +944,7 @@ class ToolManager:
         controller = ApiToolProviderController.from_db(
             provider_obj,
             auth_type,
-            session=db.session(),
+            session=session,
         )
         # init tool configuration
         encrypter, _ = create_tool_provider_encrypter(
@@ -897,6 +956,7 @@ class ToolManager:
         else:
             masked_credentials = encrypter.decrypt(credentials)
 
+        icon: EmojiIconDict
         try:
             icon = emoji_icon_adapter.validate_json(provider_obj.icon)
         except Exception:
@@ -907,17 +967,17 @@ class ToolManager:
         schema_type = provider_obj.schema_type
         schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
 
-        return {
-            "schema_type": schema_type_value,
-            "schema": provider_obj.schema,
-            "tools": [tool.model_dump(mode="json") for tool in provider_obj.tools],
-            "icon": icon,
-            "description": provider_obj.description,
-            "credentials": masked_credentials,
-            "privacy_policy": provider_obj.privacy_policy,
-            "custom_disclaimer": provider_obj.custom_disclaimer,
-            "labels": labels,
-        }
+        return ApiToolProviderDetail(
+            schema_type=schema_type_value,
+            schema=provider_obj.schema,
+            tools=provider_obj.tools,
+            icon=icon,
+            description=provider_obj.description,
+            credentials=masked_credentials,
+            privacy_policy=provider_obj.privacy_policy,
+            custom_disclaimer=provider_obj.custom_disclaimer,
+            labels=labels,
+        )
 
     @classmethod
     def generate_builtin_tool_icon_url(cls, provider_id: str) -> str:
