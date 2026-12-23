@@ -1166,6 +1166,20 @@ def test_final_settle_window_and_all_invocations_must_finish(case: RecoveryCase)
         assert invocation.finalized is False
 
 
+def test_final_without_business_commit_times_out_as_failed_not_success(case: RecoveryCase) -> None:
+    invocations = case.collection.repository.invocations(case.collection.run.id)
+    with case.collection.sessions.begin() as session:
+        invocation = session.get(ApplicationTraceInvocation, invocations[0].id)
+        assert invocation is not None
+        invocation.finalized_at = case.now - timedelta(hours=1)
+    assert case.recover(case.collection.run, now=case.now) is False
+    stored = case.collection.repository.get(case.collection.run.id)
+    assert stored is not None
+    assert stored.state is TraceRunState.FAILED
+    assert stored.error_code == "business_terminal_not_persisted"
+    assert stored.outer_trace is None
+
+
 def test_explicit_message_failure_can_recover_without_fabricating_usage(case: RecoveryCase) -> None:
     with case.collection.sessions.begin() as session:
         message = session.get(Message, case.collection.run.source_id)
