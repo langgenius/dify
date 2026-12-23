@@ -6,13 +6,12 @@ import { useTranslation } from 'react-i18next'
 import AddCustomModel from '@/app/components/header/account-setting/model-provider-page/model-auth/add-custom-model'
 import ManageCustomModelCredentials from '@/app/components/header/account-setting/model-provider-page/model-auth/manage-custom-model-credentials'
 import { useLazyModelProviderDetail } from '../hooks'
-import { modelCredentialDialog, preloadModelCredentialDialog } from '../model-modal/handle'
+import { preloadModelCredentialDialog } from '../model-modal/handle'
 
 type ProviderSummary = ModelProviderSummaryResponse | ModelProvider
 
 export default function LazyCustomModelActions({ provider }: { provider: ProviderSummary }) {
   const { t } = useTranslation(['modelProvider'])
-  const [isAddOpen, setIsAddOpen] = useState(false)
   const [isManageOpen, setIsManageOpen] = useState(false)
   const { providerDetail, loadProviderDetail, isLoadingProviderDetail } =
     useLazyModelProviderDetail(provider.provider)
@@ -21,65 +20,33 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
       ? provider.custom_configuration.has_custom_models
       : !!provider.custom_configuration.custom_models?.length
 
-  const handleAddClick = async () => {
-    preloadModelCredentialDialog()
-    const detail = await loadProviderDetail()
-    if (!detail) return
-
-    if (detail.custom_configuration.can_added_models?.length) {
-      setIsAddOpen(true)
-      return
-    }
-
-    modelCredentialDialog.openWithPayload({ type: 'new-model', provider: detail })
-  }
-
   const handleManageClick = async () => {
-    preloadModelCredentialDialog()
-    const detail = await loadProviderDetail()
-    if (!detail) return
-
-    setIsManageOpen(true)
+    if (await loadProviderDetail()) setIsManageOpen(true)
   }
 
-  if (providerDetail) {
-    return (
-      <>
-        {hasCustomModels && (
+  return (
+    <>
+      {hasCustomModels &&
+        (providerDetail ? (
           <ManageCustomModelCredentials
             provider={providerDetail}
             open={isManageOpen}
             onOpenChange={setIsManageOpen}
           />
-        )}
-        <AddCustomModel provider={providerDetail} open={isAddOpen} onOpenChange={setIsAddOpen} />
-      </>
-    )
-  }
-
-  return (
-    <>
-      {hasCustomModels && (
-        <Button
-          variant="ghost"
-          size="sm"
-          loading={isLoadingProviderDetail}
-          onClick={handleManageClick}
-          className="me-0.5 text-text-tertiary"
-        >
-          {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}
-        </Button>
-      )}
-      <Button
-        variant="ghost"
-        size="sm"
-        loading={isLoadingProviderDetail}
-        onClick={handleAddClick}
-        className="text-text-tertiary"
-      >
-        <span className="me-1 i-ri-add-circle-fill size-3.5" />
-        {t(($) => $['modelProvider.addModel'], { ns: 'modelProvider' })}
-      </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={isLoadingProviderDetail}
+            onPointerEnter={preloadModelCredentialDialog}
+            onFocus={preloadModelCredentialDialog}
+            onClick={() => void handleManageClick()}
+            className="me-0.5 text-text-tertiary"
+          >
+            {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}
+          </Button>
+        ))}
+      <AddCustomModel providerName={provider.provider} />
     </>
   )
 }
