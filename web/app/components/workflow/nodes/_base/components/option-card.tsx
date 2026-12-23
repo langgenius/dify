@@ -1,4 +1,3 @@
-'use client'
 import type { VariantProps } from 'class-variance-authority'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'

@@ -1,5 +1,3 @@
-'use client'
-
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useEffect } from 'react'
 import { usePathname, useRouter, useSearchParams } from '@/next/navigation'

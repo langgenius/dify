@@ -1,4 +1,3 @@
-'use client'
 import type { AgentAppCreatePayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Ref } from 'react'

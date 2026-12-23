@@ -4,13 +4,13 @@ import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useNodes } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { useWorkflow } from '../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
 import { AssignerNodeInputType, WriteMode } from './types'
 
 export const useGetAvailableVars = () => {
   const nodes: Node[] = useNodes()
-  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
+  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const { getNodeAvailableVars } = useWorkflowVariables()
   const isChatflow = useAtomValue(isChatflowAtom)
   const getAvailableVars = useCallback(

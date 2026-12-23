@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceCreateResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { KnowledgeFsTaskFailureMessageKey } from '../knowledge-fs-task-error'
 import type { NewKnowledgeStartMode } from '../routes'

@@ -523,11 +523,11 @@ describe('resource search', () => {
   })
 
   it('falls back to all resources when the selected scope becomes unavailable', async () => {
-    const { user } = setup()
-    await user.type(await openSearch(), '@agents ')
-    const scopedInput = screen.getByRole('combobox', { name: 'agentRoster.roster.title' })
+    const { user, queryClient } = setup()
+    await user.type(await openSearch(), '@skill ')
+    const scopedInput = screen.getByRole('combobox', { name: 'skill.skillManagement.title' })
 
-    api.agentEnabled = false
+    await act(() => seedCurrentWorkspaceQuery(queryClient, { role: 'dataset_operator' }))
     await user.type(scopedInput, 'r')
 
     const input = screen.getByRole('combobox', { name: 'app.gotoAnything.searchTitle' })

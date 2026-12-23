@@ -1,4 +1,3 @@
-'use client'
 import type { Collection } from '@/app/components/tools/types'
 import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentTool } from '@/types/app'

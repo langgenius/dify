@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { inputType } from '@/hooks/use-metadata'
 import { cn } from '@langgenius/dify-ui/cn'

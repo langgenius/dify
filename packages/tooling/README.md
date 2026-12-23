@@ -274,6 +274,13 @@ compatible with the caller because it defines the default translation namespace.
 The rule has no automatic fix because choosing the dependencies requires reading
 the translation calls.
 
+### Client Directive Rule
+
+`dify/no-use-client` forbids the `use client` directive in `web/` and
+`packages/nuqs-jotai/`, where no code runs through React Server Components. Its fix
+removes the directive. `packages/dify-ui/` keeps the directive because the published
+package can be consumed by applications that use Server Components.
+
 ### TanStack Query Governance Rules
 
 - `dify/no-query-data-type-parameters` forbids explicit generic type arguments on

@@ -122,6 +122,31 @@ it('shows the unavailable state after an execution-log failure', async () => {
   ).not.toBeInTheDocument()
 })
 
+it.each(['succeeds', 'fails'])(
+  'keeps edited inputs when a background refresh %s',
+  async (outcome) => {
+    const user = userEvent.setup()
+    const queryClient = setup()
+    const input = await screen.findByRole('textbox', { name: /Separator/ })
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: logKey })).toBe(0))
+    await user.clear(input)
+    await user.type(input, 'edited')
+
+    const refresh = createDeferred<typeof log>()
+    mockLog.mockReturnValueOnce(refresh.promise)
+    act(() => void queryClient.refetchQueries({ queryKey: logKey }))
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: logKey })).toBe(1))
+    expect(input).toBeInTheDocument()
+
+    await act(async () => {
+      if (outcome === 'fails') refresh.reject(new Error('offline'))
+      else refresh.resolve(log)
+    })
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: logKey })).toBe(0))
+    expect(screen.getByRole('textbox', { name: /Separator/ })).toHaveValue('edited')
+  },
+)
+
 async function submitPipelineInputs({
   isPreview,
   buttonName,

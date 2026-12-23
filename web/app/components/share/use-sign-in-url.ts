@@ -1,5 +1,3 @@
-'use client'
-
 import { useSyncExternalStore } from 'react'
 import { usePathname, useSearchParams } from '@/next/navigation'
 import { parseWebAppAddress, removeWebAppBasePath } from '@/service/webapp-address'

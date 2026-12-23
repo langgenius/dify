@@ -1,4 +1,3 @@
-'use client'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
