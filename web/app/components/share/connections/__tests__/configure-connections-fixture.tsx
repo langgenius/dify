@@ -1,21 +1,19 @@
 import type { ComponentProps } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useState } from 'react'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import ConfigureConnectionsButton from '../configure-connections-button'
-import ConfigureConnectionsDialog from '../configure-connections-dialog'
+import { ConfigureConnectionsDialogContent } from '../configure-connections-dialog-content'
 
-type Props = Omit<ComponentProps<typeof ConfigureConnectionsDialog>, 'handle'>
+type Props = ComponentProps<typeof ConfigureConnectionsDialogContent>
 
 export default function ConfigureConnectionsFixture({ services, ...props }: Props) {
-  const [handle] = useState(() => createDialogHandle())
   return (
-    <>
-      <DialogTrigger handle={handle} render={<ConfigureConnectionsButton services={services} />} />
-      <DialogTrigger handle={handle} render={<Button variant="secondary-accent" />}>
+    <Dialog>
+      <DialogTrigger render={<ConfigureConnectionsButton services={services} />} />
+      <DialogTrigger render={<Button variant="secondary-accent" />}>
         Manage connection
       </DialogTrigger>
-      <ConfigureConnectionsDialog handle={handle} services={services} {...props} />
-    </>
+      <ConfigureConnectionsDialogContent services={services} {...props} />
+    </Dialog>
   )
 }

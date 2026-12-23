@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Kakovost",
   "retrievalTest.queryImages": "Slike poizvedbe",
   "retrievalTest.queryPlaceholder": "Vnesite poizvedbo za preskus pridobivanja…",
+  "retrievalTest.recordCount": "Število najdenih odsekov ({{count}})",
   "retrievalTest.recordSummary": "{{count}} odsekov v {{duration}}",
   "retrievalTest.records": "Zgodovina",
   "retrievalTest.removeImage": "Odstrani {{name}}",

@@ -79,11 +79,15 @@ class ErrorBoundaryInner extends Component<
     if (this.props.onError) this.props.onError(error, errorInfo)
   }
 
-  override componentDidUpdate(prevProps: ErrorBoundaryInner['props']) {
+  override componentDidUpdate(
+    prevProps: ErrorBoundaryInner['props'],
+    prevState: ErrorBoundaryState,
+  ) {
     const { resetKeys, resetOnPropsChange } = this.props
     const { hasError } = this.state
 
-    if (!hasError) return
+    // The update that failed may be the one that changed the keys. Resetting then would only repeat it.
+    if (!hasError || !prevState.hasError) return
 
     const hasResetKeysChanged =
       prevProps.resetKeys !== resetKeys &&

@@ -92,6 +92,15 @@ describe('SkillDetailPage navigation', () => {
     await waitFor(() => expect(supportBoundary.openZendesk).toHaveBeenCalledTimes(2))
   })
 
+  it('returns to the skill list from the sidebar', async () => {
+    renderSkillDetailPage()
+
+    expect(await screen.findByRole('link', { name: 'navigation.mainNav.skills' })).toHaveAttribute(
+      'href',
+      '/skills',
+    )
+  })
+
   it('opens Go to Anything from the sidebar search action', async () => {
     const user = userEvent.setup()
     renderSkillDetailPage()

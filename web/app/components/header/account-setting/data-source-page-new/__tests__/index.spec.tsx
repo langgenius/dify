@@ -174,7 +174,7 @@ it('shows empty-state guidance and marketplace recommendations when enabled', as
   })
   const url = new URL(link.getAttribute('href')!, window.location.href)
   expect(url.pathname).toBe('/plugins/datasource')
-  expect(url.searchParams.get('theme')).toBe('light')
+  expect(link).toHaveAttribute('target', '_blank')
   await expectAutoUpdateDialogOpens(user)
 })
 
@@ -300,18 +300,6 @@ it.each(['collection', 'search'] as const)(
     expect(await screen.findByText('Recommended Source')).toBeInTheDocument()
   },
 )
-
-it('opens the embedded marketplace through the supplied action', async () => {
-  const onOpenMarketplace = vi.fn()
-  const { user } = setup({ systemFeatures: { enable_marketplace: true } }, { onOpenMarketplace })
-  await user.click(
-    await screen.findByRole('button', { name: 'plugin.marketplace.difyMarketplace' }),
-  )
-  expect(onOpenMarketplace).toHaveBeenCalledOnce()
-  expect(
-    screen.queryByRole('link', { name: /plugin\.marketplace\.difyMarketplace/ }),
-  ).not.toBeInTheDocument()
-})
 
 it('refreshes installed sources and the pipeline catalog after removing a plugin from its real menu', async () => {
   api.installed.mockResolvedValue({

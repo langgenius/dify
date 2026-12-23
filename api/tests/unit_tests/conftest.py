@@ -58,6 +58,7 @@ pytest_plugins = (
     "tests.helpers.unit.audio_runtime_fixtures",
     "tests.helpers.unit.agent_runtime_fixtures",
     "tests.helpers.unit.log_export_fixtures",
+    "tests.helpers.unit.model_provider_daemon_fixtures",
     "tests.helpers.unit.model_provider_fixtures",
 )
 
@@ -451,6 +452,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
+        rbac_resources=rbac_domain.rbac.queries,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
             # Unit tests never reach a tracing vendor; an unexpected request fails the test.

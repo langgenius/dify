@@ -56,7 +56,7 @@ export function LogTable({ label, className, page, limit, children }: LogTablePr
 export function LogTableHead({ children }: { children: ReactNode }) {
   return (
     <thead className="sticky top-0 z-1 bg-components-panel-bg system-xs-medium-uppercase text-text-tertiary">
-      <tr className="h-7 *:bg-background-section-burn [&>:first-child]:rounded-s-lg [&>:last-child]:rounded-e-lg">
+      <tr className="h-7 *:bg-background-section-burn *:first:rounded-s-lg *:last:rounded-e-lg">
         {children}
       </tr>
     </thead>
@@ -154,7 +154,7 @@ export function LogTitleButton({ value, fallbackId, render, className }: LogTitl
 }
 
 type LogTableRowProps = {
-  selected: boolean
+  selected?: boolean
   children: ReactNode
 }
 
@@ -162,8 +162,10 @@ export function LogTableRow({ selected, children }: LogTableRowProps) {
   return (
     <tr
       className={cn(
-        'h-10 cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover [&>td:not([data-unread-cell])]:px-3',
-        selected && 'bg-background-default-hover',
+        'h-10 cursor-pointer border-b border-divider-subtle -outline-offset-2 outline-state-accent-solid hover:bg-background-default-hover has-[[data-log-detail-trigger]:focus-visible]:outline-2 has-[[data-log-detail-trigger]:focus-visible]:outline-solid [&_[data-log-detail-trigger]:focus-visible]:outline-none [&>td:not([data-unread-cell])]:px-3',
+        selected === undefined
+          ? 'has-[[data-log-detail-trigger][aria-expanded=true]]:bg-background-default-hover'
+          : selected && 'bg-background-default-hover',
       )}
       onClick={(event) => {
         const { target, currentTarget } = event

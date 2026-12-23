@@ -3,7 +3,7 @@
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import Link from '@/next/link'
 import { ContinueWorkItem } from './item'
 
@@ -37,7 +37,7 @@ export function ContinueWork({ apps, className }: ContinueWorkProps) {
           />
         </Link>
       </div>
-      <div className={cn('gap-2.5 pt-2', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}>
+      <div className={cn('gap-2.5 pt-2', RESOURCE_CARD_GRID_CLASS_NAME)}>
         {apps.map((app) => (
           <ContinueWorkItem key={app.id} app={app} />
         ))}

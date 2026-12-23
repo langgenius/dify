@@ -2,12 +2,13 @@
 import type { SegmentImportResult } from '@dify/contracts/api/console/datasets/types.gen'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { segmentImportStatus } from '@/types/dataset'
@@ -30,7 +31,7 @@ export function SegmentAdd({
   embedding,
 }: SegmentAddProps) {
   const { t } = useTranslation(['billing', 'datasetDocuments'])
-  const [isPlanUpgradeModalOpen, setIsPlanUpgradeModalOpen] = useState(false)
+  const [upgradeDialog] = useState(() => createDialogHandle())
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -47,7 +48,7 @@ export function SegmentAdd({
   const openSegmentDialog = (openDialog: () => void) => {
     if (isPlanUnavailable) return
     if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-      setIsPlanUpgradeModalOpen(true)
+      upgradeDialog.open(null)
       return
     }
 
@@ -138,7 +139,7 @@ export function SegmentAdd({
     >
       <button
         type="button"
-        className={`inline-flex items-center rounded-s-lg border-0 border-e border-e-divider-subtle bg-transparent px-2.5 py-2 text-start hover:bg-state-base-hover disabled:cursor-not-allowed disabled:hover:bg-transparent`}
+        className="inline-flex items-center rounded-s-lg border-0 border-e border-e-divider-subtle bg-transparent px-2.5 py-2 text-start hover:bg-state-base-hover disabled:cursor-not-allowed disabled:hover:bg-transparent"
         onClick={() => openSegmentDialog(showNewSegmentModal)}
         disabled={embedding || isPlanUnavailable}
       >
@@ -165,14 +166,12 @@ export function SegmentAdd({
           </MenuItem>
         </MenuContent>
       </Menu>
-      {isPlanUpgradeModalOpen && (
-        <PlanUpgradeModal
-          show
-          onClose={() => setIsPlanUpgradeModalOpen(false)}
+      <Dialog handle={upgradeDialog}>
+        <PlanUpgradeDialogContent
           title={t(($) => $['upgrade.addChunks.title'], { ns: 'billing' })}
           description={t(($) => $['upgrade.addChunks.description'], { ns: 'billing' })}
         />
-      )}
+      </Dialog>
     </div>
   )
 }

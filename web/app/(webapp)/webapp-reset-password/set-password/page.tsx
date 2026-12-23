@@ -5,6 +5,7 @@ import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
@@ -130,13 +131,15 @@ const ChangePasswordForm = () => {
                     {t(($) => $['account.newPassword'], { ns: 'accountSettings' })}
                   </FieldLabel>
                   <PasswordField>
-                    <PasswordFieldInput
-                      autoComplete="new-password"
-                      value={password}
-                      onValueChange={setPassword}
-                      placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
-                    />
-                    <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                    <PasswordFieldGroup>
+                      <PasswordFieldInput
+                        autoComplete="new-password"
+                        value={password}
+                        onValueChange={setPassword}
+                        placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
+                      />
+                      <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                    </PasswordFieldGroup>
                   </PasswordField>
                 </div>
                 <FieldDescription className="py-0 body-xs-regular text-text-secondary">
@@ -148,13 +151,15 @@ const ChangePasswordForm = () => {
                   {t(($) => $['account.confirmPassword'], { ns: 'accountSettings' })}
                 </FieldLabel>
                 <PasswordField>
-                  <PasswordFieldInput
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onValueChange={setConfirmPassword}
-                    placeholder={t(($) => $.confirmPasswordPlaceholder, { ns: 'login' })}
-                  />
-                  <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                  <PasswordFieldGroup>
+                    <PasswordFieldInput
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onValueChange={setConfirmPassword}
+                      placeholder={t(($) => $.confirmPasswordPlaceholder, { ns: 'login' })}
+                    />
+                    <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                  </PasswordFieldGroup>
                 </PasswordField>
               </Field>
               <Button type="submit" variant="primary" className="w-full">

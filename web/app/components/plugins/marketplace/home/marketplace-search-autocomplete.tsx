@@ -325,16 +325,10 @@ export function MarketplaceSearchAutocomplete({
           aria-hidden
           className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
         />
-        <AutocompleteInput
-          aria-label={placeholder}
-          placeholder={placeholder}
-          size="lg"
-          type="text"
-        />
+        <AutocompleteInput aria-label={placeholder} placeholder={placeholder} type="text" />
         {!!value && (
           <AutocompleteClear
             aria-label={tPlugin(($) => $.clearSearch, { ns: 'plugin', label: placeholder })}
-            size="lg"
           />
         )}
       </AutocompleteInputGroup>

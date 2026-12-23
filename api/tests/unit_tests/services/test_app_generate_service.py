@@ -20,7 +20,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import rate_limit as rate_limit_module
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError
-from enums import DeploymentEdition, QuotaType
+from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.ext_database import db
 from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
@@ -31,12 +31,15 @@ from models.workflow import Workflow, WorkflowType
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
+    PinnedWorkflowVersionNotAllowedError,
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
     WorkflowNotPublishedError,
 )
+from services.feature_service import FeatureService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.quota_service import QuotaService
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -965,6 +968,70 @@ class TestAppGenerateServiceCases:
             )
             reserve_mock.assert_called_once_with(QuotaType.WORKFLOW, "tenant-id")
             quota_charge.commit.assert_called_once()
+
+        @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+        @pytest.mark.parametrize("invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI])
+        @pytest.mark.parametrize(
+            ("plan", "refusal"),
+            [(CloudPlan.SANDBOX, PinnedWorkflowVersionNotAllowedError), (None, RuntimeError)],
+            ids=["sandbox", "unreadable plan"],
+        )
+        def test_a_refused_version_uses_no_quota(
+            self,
+            monkeypatch: pytest.MonkeyPatch,
+            config_overrides: Callable[..., None],
+            mode: AppMode,
+            invoke_from: InvokeFrom,
+            plan: CloudPlan | None,
+            refusal: type[Exception],
+        ) -> None:
+            config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+            def read_plan(tenant_id: str) -> CloudPlan:
+                assert tenant_id == "tenant-id"
+                if plan is None:
+                    raise RuntimeError("billing is down")
+                return plan
+
+            def reserve(*_args: object) -> None:
+                pytest.fail("A refused run must not reserve quota")
+
+            monkeypatch.setattr(FeatureService, "get_workspace_plan", read_plan)
+            monkeypatch.setattr(QuotaService, "reserve", reserve)
+
+            with pytest.raises(refusal):
+                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                    app_model=_make_app(mode),
+                    user=_make_user(),
+                    args={"inputs": {}, "workflow_id": str(uuid.uuid4())},
+                    invoke_from=invoke_from,
+                    streaming=True,
+                    session=self.session,
+                )
+
+        @pytest.mark.parametrize("plan", [None, CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
+        def test_other_plans_and_self_hosted_run_a_chosen_version(
+            self, monkeypatch: pytest.MonkeyPatch, plan: CloudPlan | None
+        ) -> None:
+            monkeypatch.setattr(FeatureService, "get_workspace_plan", {"tenant-id": plan}.__getitem__)
+            AppGenerateService._require_pinned_version_allowed("tenant-id")
+
+        @pytest.mark.parametrize(
+            ("mode", "invoke_from", "pinned"),
+            [
+                (AppMode.WORKFLOW, InvokeFrom.OPENAPI, "version"),
+                (AppMode.ADVANCED_CHAT, InvokeFrom.SERVICE_API, "version"),
+                (AppMode.WORKFLOW, InvokeFrom.WEB_APP, None),
+                (AppMode.ADVANCED_CHAT, InvokeFrom.EXPLORE, None),
+                (AppMode.CHAT, InvokeFrom.SERVICE_API, None),
+            ],
+        )
+        def test_only_graph_apps_called_outside_the_web_app_take_a_version(
+            self, mode: AppMode, invoke_from: InvokeFrom, pinned: str | None
+        ) -> None:
+            assert AppGenerateService._pinned_workflow_id(_make_app(mode), {"workflow_id": "version"}, invoke_from) == (
+                pinned
+            )
 
         def test_billing_quota_exceeded_raises_rate_limit_error(
             self, mocker: MockerFixture, config_overrides: Callable[..., None]

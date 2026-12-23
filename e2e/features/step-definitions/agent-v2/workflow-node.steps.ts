@@ -93,7 +93,7 @@ Then(
     const detailsDialog = page.getByRole('dialog', { exact: true, name: agentName })
 
     await expect(detailsDialog).toBeVisible()
-    await expect(detailsDialog.getByText(agentName, { exact: true })).toBeVisible()
+    await expect(detailsDialog.getByRole('heading', { exact: true, name: agentName })).toBeVisible()
     if (agentRole) await expect(detailsDialog.getByText(agentRole, { exact: true })).toBeVisible()
     await expect(detailsDialog.getByText(stableModel.name, { exact: true })).toBeVisible()
     await expect(detailsDialog.getByText(normalAgentPrompt)).toBeVisible()

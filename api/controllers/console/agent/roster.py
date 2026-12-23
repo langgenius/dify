@@ -40,6 +40,7 @@ from controllers.console.app.app import (
 from controllers.console.app.app import (
     UpdateAppPayload as GenericUpdateAppPayload,
 )
+from controllers.console.app.error import AppDeployUnavailableError, AppInUseError
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
 from controllers.console.flask_admission import console_account_admission
@@ -101,6 +102,7 @@ from services.agent.observability_contracts import (
     AgentObservabilityNotFoundError,
 )
 from services.agent.observability_contracts import AgentStatisticsQuery as AgentObservabilityStatisticsQuery
+from services.agent.statistics_service import AgentStatisticsReport
 from services.agent.version_store import (
     AgentVersionPlanRequiredError,
     AgentVersionUnavailableError,
@@ -109,6 +111,7 @@ from services.agent.version_store import (
 from services.entities.agent_entities import RosterListQuery
 from services.entities.app_entities import AppListParams, CreateAppParams, UpdateAppParams
 from services.entities.log_identity import ConsoleLogIdentitySource
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
@@ -598,7 +601,7 @@ class AgentAppApi(Resource):
             raise AgentNameConflictError from exc
         return _agent_app_detail_response(detail)
 
-    @error_responses(AgentNotFoundError)
+    @error_responses(AgentNotFoundError, AppInUseError, AppDeployUnavailableError)
     @console_ns.response(HTTPStatus.NO_CONTENT, "Agent app deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
@@ -611,6 +614,10 @@ class AgentAppApi(Resource):
             application_services().agent_apps.lifecycle.delete(request_context, str(agent_id))
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError from exc
+        except AppStillDeployedError as exc:
+            raise AppInUseError from exc
+        except AppDeploymentCheckError as exc:
+            raise AppDeployUnavailableError from exc
         return "", HTTPStatus.NO_CONTENT
 
 
@@ -860,6 +867,40 @@ class AgentLogSourcesApi(Resource):
         return dump_response(AgentLogSourceListResponse, payload)
 
 
+def _agent_statistics_response(report: AgentStatisticsReport) -> dict[str, object]:
+    """Render the ordered daily metrics as the Console's eight chart series."""
+    charts = {
+        "daily_messages": [{"date": day, "message_count": metrics.total_messages} for day, metrics in report.daily],
+        "daily_conversations": [
+            {"date": day, "conversation_count": metrics.total_conversations} for day, metrics in report.daily
+        ],
+        "daily_end_users": [{"date": day, "terminal_count": metrics.total_end_users} for day, metrics in report.daily],
+        "token_usage": [
+            {
+                "date": day,
+                "token_count": metrics.total_tokens,
+                "total_price": metrics.total_price,
+                "currency": metrics.currency,
+            }
+            for day, metrics in report.daily
+        ],
+        "average_session_interactions": [
+            {"date": day, "interactions": metrics.average_session_interactions} for day, metrics in report.daily
+        ],
+        "average_response_time": [
+            {"date": day, "latency": metrics.average_response_time} for day, metrics in report.daily
+        ],
+        "tokens_per_second": [{"date": day, "tps": metrics.tokens_per_second} for day, metrics in report.daily],
+        "user_satisfaction_rate": [
+            {"date": day, "rate": metrics.user_satisfaction_rate} for day, metrics in report.daily
+        ],
+    }
+    return dump_response(
+        AgentStatisticSummaryEnvelopeResponse,
+        {"source": report.source, "summary": report.summary, "charts": charts},
+    )
+
+
 @console_ns.route("/agent/<uuid:agent_id>/statistics/summary")
 class AgentStatisticsSummaryApi(Resource):
     @error_responses(AgentNotFoundError)
@@ -874,7 +915,7 @@ class AgentStatisticsSummaryApi(Resource):
     def get(self, req_data: AgentStatisticsQuery, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return Agent monitoring data using the admitted account's timezone."""
         try:
-            payload = application_services().agent_observability.statistics(
+            report = application_services().agent_statistics.summary(
                 context,
                 str(agent_id),
                 AgentObservabilityStatisticsQuery(source=req_data.source, start=req_data.start, end=req_data.end),
@@ -883,7 +924,7 @@ class AgentStatisticsSummaryApi(Resource):
             raise AgentNotFoundError from exc
         except ValueError as exc:
             abort(HTTPStatus.BAD_REQUEST, description=str(exc))
-        return dump_response(AgentStatisticSummaryEnvelopeResponse, payload)
+        return _agent_statistics_response(report)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/versions")

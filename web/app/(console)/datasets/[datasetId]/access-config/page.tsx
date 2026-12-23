@@ -1,13 +1,8 @@
 import DatasetAccessConfigPage from '@/app/components/datasets/access-config'
+import { useParams } from '@/next/navigation'
 
-type Props = {
-  params: Promise<{ datasetId: string }>
-}
-
-const AccessConfig = async (props: Props) => {
-  const params = await props.params
-
-  const { datasetId } = params
+const AccessConfig = () => {
+  const { datasetId = '' } = useParams<{ datasetId: string }>()
 
   return <DatasetAccessConfigPage datasetId={datasetId} />
 }
