@@ -25,10 +25,12 @@ class TestOpenDALFsDefaultRoot:
         """A missing root directory is created from the argument, the environment or the default."""
         # The default root is relative, and a .env file in the working directory would be read.
         monkeypatch.chdir(tmp_path)
-        monkeypatch.delenv("OPENDAL_FS_ROOT", raising=False)
         root = tmp_path / directory
-        if source == "environment":
-            monkeypatch.setenv("OPENDAL_FS_ROOT", str(root))
+        if source == "default":
+            monkeypatch.delenv("OPENDAL_FS_ROOT", raising=False)
+        else:
+            # An explicit root takes precedence over the configured one.
+            monkeypatch.setenv("OPENDAL_FS_ROOT", str(tmp_path / "env_storage"))
 
         if source == "explicit":
             storage = OpenDALStorage(scheme="fs", root=str(root))

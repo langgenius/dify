@@ -34,17 +34,17 @@ class TestTencentCos(BaseStorageTest):
         assert destination.read_bytes() == get_example_data()
 
 
+@pytest.mark.parametrize("scheme", ["https", "http"])
 @pytest.mark.parametrize(
-    ("custom_domain", "scheme", "endpoint"),
+    ("custom_domain", "region", "host"),
     [
-        ("cos.example.com", "https", {"Domain": "cos.example.com"}),
-        (None, "https", {"Region": "ap-guangzhou"}),
-        (None, "http", {"Region": "ap-guangzhou"}),
+        ("cos.example.com", None, "cos.example.com"),
+        (None, "ap-guangzhou", "dify-1250000000.cos.ap-guangzhou.myqcloud.com"),
     ],
-    ids=["custom-domain", "region", "region-over-http"],
+    ids=["custom-domain", "region"],
 )
 def test_init_uses_custom_domain_or_region(
-    custom_domain: str | None, scheme: str, endpoint: dict[str, str], config_overrides: Callable[..., None]
+    custom_domain: str | None, region: str | None, host: str, scheme: str, config_overrides: Callable[..., None]
 ) -> None:
     config_overrides(
         TENCENT_COS_CUSTOM_DOMAIN=custom_domain,
@@ -53,13 +53,9 @@ def test_init_uses_custom_domain_or_region(
         TENCENT_COS_SECRET_KEY="test-secret-key",
         TENCENT_COS_SCHEME=scheme,
     )
-    with (
-        patch("extensions.storage.tencent_cos_storage.CosConfig", autospec=True) as mock_cos_config,
-        patch("extensions.storage.tencent_cos_storage.CosS3Client", autospec=True) as mock_client,
-    ):
-        TencentCosStorage()
 
-    mock_cos_config.assert_called_once_with(
-        **endpoint, SecretId="test-secret-id", SecretKey="test-secret-key", Scheme=scheme
-    )
-    mock_client.assert_called_once_with(mock_cos_config.return_value)
+    config = TencentCosStorage().client.get_conf()
+
+    assert config.uri(bucket="dify-1250000000", path="test.txt") == f"{scheme}://{host}/test.txt"
+    assert config._region == region
+    assert (config._secret_id, config._secret_key) == ("test-secret-id", "test-secret-key")
