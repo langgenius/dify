@@ -40,6 +40,8 @@ from core.mcp.types import (
 SSE_HEADERS = {"content-type": "text/event-stream"}
 CREATE_CLIENT = "core.mcp.client.streamable_client.create_ssrf_proxy_mcp_http_client"
 NOTIFICATION: dict[str, object] = {"jsonrpc": "2.0", "method": "notifications/something"}
+# The source sends this positive value; JSON-RPC defines -32600, so it is probably a mistake, not a promise.
+SENT_ERROR_CODE = 32600
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -576,7 +578,7 @@ class TestHandlePostRequest:
         with _client_returning(httpx.Response(404)) as client:
             t._handle_post_request(_make_ctx(t, q, client, _make_request_msg("tools/list", 77)))
         assert _payloads(q) == [
-            {"jsonrpc": "2.0", "id": 77, "error": {"code": 32600, "message": "Session terminated by server"}}
+            {"jsonrpc": "2.0", "id": 77, "error": {"code": SENT_ERROR_CODE, "message": "Session terminated by server"}}
         ]
 
     def test_404_on_initialization_includes_url_in_error(self):
@@ -588,7 +590,7 @@ class TestHandlePostRequest:
         assert isinstance(item, SessionMessage)
         assert isinstance(item.message.root, JSONRPCError)
         assert item.message.root.id == 1
-        assert item.message.root.error.code == 32600
+        assert item.message.root.error.code == SENT_ERROR_CODE
         assert "404 Not Found" in item.message.root.error.message
         assert "http://example.com/mcp/server/abc123/mcp" in item.message.root.error.message
 
@@ -723,7 +725,7 @@ def test_send_session_terminated_error_default_message():
     q: queue.Queue = queue.Queue()
     t._send_session_terminated_error(q, 42)
     assert _payloads(q) == [
-        {"jsonrpc": "2.0", "id": 42, "error": {"code": 32600, "message": "Session terminated by server"}}
+        {"jsonrpc": "2.0", "id": 42, "error": {"code": SENT_ERROR_CODE, "message": "Session terminated by server"}}
     ]
 
 
@@ -1071,8 +1073,9 @@ class TestStreamablehttpClientContextManager:
             assert not stream.closed.is_set()
 
         assert stream.closed.is_set()
+        # The writer submits the GET stream, so both futures are recorded once the writer has finished.
+        submissions[0].result(timeout=2)
         assert len(submissions) == 2
-        for future in submissions:
-            future.result(timeout=2)
+        submissions[1].result(timeout=2)
         get_requests = [request for request in requests if request.method == "GET"]
         assert [request.headers[MCP_SESSION_ID] for request in get_requests] == ["active-session"]

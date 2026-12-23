@@ -454,11 +454,11 @@ class TestPostWriter:
         assert _drain(write_queue) == [exc, None]
 
     @pytest.mark.parametrize(
-        ("error", "is_reported"),
+        ("error", "is_queued"),
         [(httpx.ReadError("connection dropped"), False), (RuntimeError("boom"), True)],
         ids=["read_error", "runtime_error"],
     )
-    def test_request_failure(self, make_http_client: MakeHTTPClient, error: Exception, is_reported: bool) -> None:
+    def test_request_failure(self, make_http_client: MakeHTTPClient, error: Exception, is_queued: bool) -> None:
         write_queue: WriteQueue = queue.Queue()
         write_queue.put(_ping_message())
 
@@ -466,10 +466,11 @@ class TestPostWriter:
         SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
 
         assert len(requests) == 1
-        assert _drain(write_queue) == ([error, None] if is_reported else [None])
+        assert _drain(write_queue) == ([error, None] if is_queued else [None])
 
     @pytest.mark.parametrize("status", [401, 500])
-    def test_error_status_is_reported(self, make_http_client: MakeHTTPClient, status: int) -> None:
+    def test_error_status_is_put_in_the_write_queue(self, make_http_client: MakeHTTPClient, status: int) -> None:
+        """Suspected defect: only the writer reads this queue, so the caller never sees the error."""
         write_queue: WriteQueue = queue.Queue()
         write_queue.put(_ping_message())
 
