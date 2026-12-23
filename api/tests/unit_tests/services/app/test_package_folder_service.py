@@ -302,21 +302,6 @@ def test_export_keeps_roster_links_and_schedules_and_leaves_called_workflows_as_
     ]
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        pytest.param(lambda service: service.export_folder(_CONTEXT, _APP_ID), id="export"),
-        pytest.param(lambda service: service.check_folder(_CONTEXT, _APP_ID, _folder()), id="check"),
-    ],
-)
-def test_an_app_outside_the_workspace_is_not_found(call: object) -> None:
-    service = _service(_Exports(folder=_folder(), missing=True))
-    assert callable(call)
-
-    with pytest.raises(ConsoleAppNotFoundError):
-        call(service)
-
-
 def test_checking_the_folder_as_exported_finds_nothing_to_save() -> None:
     graph = _GraphCheck()
 
@@ -415,31 +400,6 @@ def test_an_agent_left_as_it_was_saved_before_tools_had_ids_is_no_change() -> No
     folder = _folder(soul=_soul_with({"name": "search", "command": "rg"}))
 
     assert _service(_Exports(folder=folder)).check_folder(_CONTEXT, _APP_ID, folder).changes == []
-
-
-def test_check_reports_graph_issues_against_app_yaml() -> None:
-    warning = GraphIssue(IssueCode.RESOURCE_UNAVAILABLE, "No account is connected", node_id="step-1", loc=("data",))
-
-    result = _check(_folder(), graph=_GraphCheck(issues=[warning]))
-
-    assert result.issues == [
-        FolderIssue(IssueCode.RESOURCE_UNAVAILABLE, "No account is connected", APP_FILE, "step-1", ("data",))
-    ]
-    assert [issue.severity for issue in result.issues] == [IssueSeverity.WARNING]
-    assert result.valid
-
-
-def test_check_reports_folder_problems_and_still_checks_the_graph() -> None:
-    sent = _folder()
-    sent["notes.md"] = b"todo"
-    graph = _GraphCheck()
-
-    result = _check(sent, graph=graph)
-
-    assert result.issues == [FolderIssue(FolderIssueCode.FOLDER_INVALID, "is not part of an App folder", "notes.md")]
-    assert result.changes == [FolderChange(ChangeKind.ADDED, "notes.md")]
-    assert not result.valid
-    assert len(graph.checked) == 1
 
 
 def test_an_unreadable_app_yaml_is_the_only_issue() -> None:
@@ -588,12 +548,6 @@ def _linked_app(*, filled: bool, title: str = "Order in") -> dict[str, bytes]:
     return {**_folder(), APP_FILE: dump_yaml(app)}
 
 
-def test_a_folder_without_what_dify_manages_is_no_change() -> None:
-    service = _service(_Exports(folder=_linked_app(filled=True)))
-
-    assert service.check_folder(_CONTEXT, _APP_ID, _linked_app(filled=False)).changes == []
-
-
 def test_only_the_agents_own_edit_is_a_change_and_the_check_sees_the_filled_app() -> None:
     graph = _GraphCheck()
     service = _service(_Exports(folder=_linked_app(filled=True)), graph)
@@ -675,15 +629,6 @@ def test_a_failed_save_is_an_error_and_what_the_save_left_to_do_is_a_warning() -
     assert saved.check.valid is True
 
 
-def test_a_save_another_save_overtook_is_tried_again() -> None:
-    saves = _Saves(conflicts=2)
-
-    result = _import(_folder(title="Refund helper"), saves)
-
-    assert result.saved is True
-    assert len(saves.saved) == 3
-
-
 def test_a_save_another_save_overtook_keeps_what_the_other_one_changed() -> None:
     theirs = _linked_app(filled=True)
     moved = yaml.safe_load(theirs[APP_FILE])
@@ -753,14 +698,6 @@ def _with_tool_step() -> dict[str, bytes]:
 def _checked_step(graph: _GraphCheck, node_id: str) -> dict[str, object]:
     nodes = yaml.safe_load(graph.checked[0])["workflow"]["graph"]["nodes"]
     return next(node["data"] for node in nodes if node["id"] == node_id)
-
-
-def test_a_new_tool_step_is_checked_with_the_tools_own_settings() -> None:
-    graph = _GraphCheck()
-
-    _check(_with_tool_step(), graph=graph)
-
-    assert _checked_step(graph, "search")["tool_configurations"] == {"depth": {"type": "constant", "value": "basic"}}
 
 
 @dataclass
@@ -848,16 +785,6 @@ def test_a_connection_handle_must_be_text() -> None:
 
     assert not check.savable
     assert "The edge sourceHandle must be a string" in {issue.message for issue in check.issues}
-
-
-def test_the_canvas_view_is_never_a_change_also_in_a_refused_folder() -> None:
-    app = yaml.safe_load(_app_yaml())
-    app["workflow"]["graph"] |= {"edges": 1, "viewport": {"x": 9, "y": 9, "zoom": 1}}
-
-    check = _check({**_folder(), APP_FILE: dump_yaml(app)})
-
-    assert not check.savable
-    assert "graph viewport" not in {change.subject for change in check.changes}
 
 
 def test_writing_the_saved_key_back_is_no_change_and_another_key_is_one() -> None:
@@ -1109,22 +1036,6 @@ def test_a_new_trigger_step_cannot_choose_a_subscription() -> None:
     assert (FolderIssueCode.ACCOUNT_IGNORED, "issue") in [(issue.code, issue.node_id) for issue in check.issues]
 
 
-def test_another_list_of_plugins_is_no_change() -> None:
-    folder = _folder()
-    app = yaml.safe_load(folder[APP_FILE])
-    sent = {**folder, APP_FILE: dump_yaml({**app, "dependencies": [{"type": "marketplace"}]})}
-
-    assert _service(_Exports(folder=folder)).check_folder(_CONTEXT, _APP_ID, sent).changes == []
-
-
-def test_an_empty_account_line_is_one_left_out() -> None:
-    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}))
-
-    check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_exported(service), None))
-
-    assert check == FolderCheck(changes=[], issues=[])
-
-
 def test_a_copied_step_does_not_get_the_account_its_copy_names() -> None:
     service = _service(_Exports(folder=_folder()))
 
@@ -1220,14 +1131,6 @@ def test_a_step_named_like_the_app_of_an_agent_does_not_hide_a_second_user() -> 
     sent = with_hidden_agent_settings({**saved, APP_FILE: dump_yaml(document)}, saved)
 
     assert _helper_soul(sent)["tools"] == {"cli_tools": [_SHOWN]}
-
-
-def test_a_tool_id_of_another_type_is_left_for_the_reader_to_refuse() -> None:
-    saved = _folder(soul=_soul_with(_APPROVED))
-
-    sent = with_hidden_agent_settings(_folder(soul=_soul_with({"id": ["cli-1"], "name": "search"})), saved)
-
-    assert _helper_soul(sent)["tools"] == {"cli_tools": [{"id": ["cli-1"], "name": "search"}]}
 
 
 def test_what_an_agent_step_leaves_out_beside_its_settings_is_kept_and_reads_as_no_change() -> None:

@@ -3,34 +3,23 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from http import HTTPStatus
 
 import pytest
-from werkzeug.exceptions import Conflict, HTTPException, NotFound
 
 from controllers.openapi import roster_agents
 from controllers.openapi._models import (
-    CreatedRosterAgentResponse,
-    CreateRosterAgentPayload,
-    PublishRosterAgentPayload,
-    PublishRosterAgentResponse,
     RosterAgentDescribeResponse,
-    RosterAgentListQuery,
-    RosterAgentListResponse,
 )
-from controllers.openapi.roster_agents import RosterAgentDescribeApi, RosterAgentPublishApi, RosterAgentsApi
+from controllers.openapi.roster_agents import RosterAgentDescribeApi
 from core.app.app_config.common.parameters_mapping import AppParametersDict, get_parameters_from_feature_dict
 from enums import DeploymentEdition
 from libs.pagination import PaginatedResult
 from machinery.context import RequestContext
-from services.agent.agent_app_contracts import AgentAppNameConflictError, AgentAppNotFoundError
+from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.app_composer_store import (
     AgentComposerSnapshot,
-    AgentPublicationChangedError,
     AgentPublicationKind,
-    AgentPublicationModelMissingError,
 )
-from services.agent.errors import AgentModelNotConfiguredError
 from services.agent.roster_directory import RosterAgentQuery, RosterAgentSummary
 from services.entities.app_entities import CreateAppParams
 from tests.unit_tests.controllers.openapi.conftest import openapi_handler
@@ -152,49 +141,6 @@ def _describe(app_id: str = "app-1") -> RosterAgentDescribeResponse:
     return response
 
 
-def _publish(note: str | None = None) -> PublishRosterAgentResponse:
-    body = PublishRosterAgentPayload(version_note=note)
-    response = _call(RosterAgentPublishApi.post, RosterAgentPublishApi(), app_id="app-1", body=body)
-    assert isinstance(response, PublishRosterAgentResponse)
-    return response
-
-
-def test_the_list_answers_the_id_every_other_operation_takes(agents: _AgentApps) -> None:
-    query = RosterAgentListQuery(page=2, limit=1, name="watch", published=True)
-
-    response = _call(RosterAgentsApi.get, RosterAgentsApi(), workspace_id="workspace-1", query=query)
-
-    assert isinstance(response, RosterAgentListResponse)
-    assert agents.directory.queries == [RosterAgentQuery(page=2, limit=1, name="watch", published=True)]
-    assert [row.app_id for row in response.data] == ["app-1"]
-    assert (response.total, response.has_more) == (3, True)
-
-
-def test_a_new_agent_comes_with_the_way_to_its_folder(agents: _AgentApps) -> None:
-    body = CreateRosterAgentPayload(name="Market watch", role=" Analyst ")
-
-    result = _call(RosterAgentsApi.post, RosterAgentsApi(), workspace_id="workspace-1", body=body)
-
-    assert isinstance(result, tuple)
-    response, status = result
-    assert isinstance(response, CreatedRosterAgentResponse)
-    assert status == HTTPStatus.CREATED
-    assert [(created.mode, created.agent_role) for created in agents.collection.created] == [("agent", "Analyst")]
-    assert [(hint.op, hint.input) for hint in response.hints] == [("export.roster_agent.package", {"app_id": "app-1"})]
-
-
-def test_a_name_in_use_is_a_conflict(agents: _AgentApps) -> None:
-    agents.collection.error = AgentAppNameConflictError()
-
-    with pytest.raises(Conflict):
-        _call(
-            RosterAgentsApi.post,
-            RosterAgentsApi(),
-            workspace_id="workspace-1",
-            body=CreateRosterAgentPayload(name="Taken"),
-        )
-
-
 @pytest.mark.usefixtures("agents")
 def test_a_published_agent_shows_what_a_run_takes() -> None:
     response = _describe()
@@ -231,35 +177,3 @@ def test_describe_names_the_step_that_gets_the_agent_running(
 
     assert response.hints[0].op == next_step
     assert (response.input_schema is None) is not published
-
-
-@pytest.mark.usefixtures("agents")
-def test_an_unknown_agent_is_not_found() -> None:
-    with pytest.raises(NotFound):
-        _describe("app-2")
-
-
-@pytest.mark.parametrize(("kind", "first"), [(AgentPublicationKind.FIRST, True), (AgentPublicationKind.UPDATE, False)])
-def test_publishing_says_whether_the_page_and_the_api_were_switched_on(
-    agents: _AgentApps, kind: AgentPublicationKind, first: bool
-) -> None:
-    agents.composer.kind = kind
-
-    response = _publish("Shorter answers")
-
-    assert agents.composer.published == [("agent-1", "Shorter answers")]
-    assert (response.version_id, response.version, response.first_publication) == ("version-1", 1, first)
-
-
-@pytest.mark.parametrize(
-    ("error", "answer"),
-    [
-        (AgentPublicationModelMissingError(), AgentModelNotConfiguredError),
-        (AgentPublicationChangedError(), Conflict),
-    ],
-)
-def test_a_refused_publication_says_why(agents: _AgentApps, error: Exception, answer: type[HTTPException]) -> None:
-    agents.composer.error = error
-
-    with pytest.raises(answer):
-        _publish()

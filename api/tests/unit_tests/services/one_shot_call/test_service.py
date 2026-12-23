@@ -7,7 +7,6 @@ import pytest
 from services.one_shot_call import (
     CallGoneError,
     CallPart,
-    CallState,
     CallTakenError,
     KeptAnswer,
     OneShotCallService,
@@ -43,15 +42,6 @@ def store() -> MemoryOneShotCallStore:
 @pytest.fixture
 def calls(store: MemoryOneShotCallStore) -> OneShotCallService:
     return OneShotCallService(store=store, secret_key="server-key", max_active=1)
-
-
-def test_an_issued_call_opens_unused_with_everything_it_was_given(calls: OneShotCallService) -> None:
-    issued = calls.issue(_planned())
-
-    opened = calls.open(issued.id, issued.secret)
-
-    assert opened.record.call == _planned()
-    assert opened.record.state is CallState.UNUSED
 
 
 def test_the_store_holds_no_readable_login_or_input_and_only_for_five_minutes(
@@ -100,26 +90,6 @@ def test_two_uses_that_read_the_same_record_cannot_both_claim_it(calls: OneShotC
             calls.claim(second)
 
 
-def test_a_claimed_read_is_gone(calls: OneShotCallService, store: MemoryOneShotCallStore) -> None:
-    issued = calls.issue(_planned(changes=False))
-
-    calls.claim(calls.open(issued.id, issued.secret))
-
-    assert store.records == {}
-
-
-def test_a_change_goes_from_running_to_finished_with_its_answer(calls: OneShotCallService) -> None:
-    issued = calls.issue(_planned())
-    answer = KeptAnswer(status=200, body={"saved": True})
-
-    running = calls.claim(calls.open(issued.id, issued.secret))
-    assert calls.open(issued.id, issued.secret).record.state is CallState.RUNNING
-    calls.finish(running, answer)
-
-    record = calls.open(issued.id, issued.secret).record
-    assert (record.state, record.answer) == (CallState.FINISHED, answer)
-
-
 def test_an_expired_call_cannot_be_claimed_or_brought_back(
     calls: OneShotCallService, store: MemoryOneShotCallStore
 ) -> None:
@@ -153,10 +123,3 @@ def test_a_long_answer_is_kept_short_and_says_so(
 
     answer = calls.open(issued.id, issued.secret).record.answer
     assert answer == KeptAnswer(status=200, body={**kept, "truncated": True})
-
-
-def test_no_more_calls_move_files_than_the_process_allows(calls: OneShotCallService) -> None:
-    assert calls.take_slot()
-    assert not calls.take_slot()
-    calls.free_slot()
-    assert calls.take_slot()

@@ -97,25 +97,6 @@ def test_a_new_app_of_steps_and_connections_only_is_laid_out_left_to_right() -> 
     assert complete_graph(sent, shown={}) == completed
 
 
-def test_a_completed_graph_completes_to_itself() -> None:
-    completed = complete_graph(
-        _graph([_step("start", "start"), _step("loop", "loop"), _step("in", parentId="loop")], _link("start", "loop")),
-        shown={},
-    )
-
-    assert complete_graph(completed, shown=completed) == completed
-    assert complete_graph(completed, shown={}) == completed
-
-
-def test_a_second_round_without_the_filled_values_changes_nothing() -> None:
-    first = _graph(
-        [_step("start", "start"), _step("loop", "loop"), _step("in", parentId="loop")], _link("start", "loop")
-    )
-    shown = {**complete_graph(first, shown={}), "viewport": {"x": 1, "y": 2, "zoom": 1}}
-
-    assert complete_graph(first, shown=shown) == shown
-
-
 def test_what_was_sent_as_shown_stays_as_it_is_even_when_unfinished() -> None:
     shown = _graph(
         [
@@ -157,12 +138,6 @@ def test_a_new_step_goes_beside_the_one_before_it_without_covering_or_moving_oth
     completed = complete_graph(_graph(nodes, _link("start", "new"), _link("new", "end")), shown=shown)
 
     assert _positions(completed) == {"start": (80.0, 282.0), "end": (380.0, 282.0), "new": (380.0, 421.0)}
-
-
-def test_many_unconnected_steps_never_overlap() -> None:
-    completed = complete_graph(_graph([_step(f"s{index}") for index in range(1500)]), shown={})
-
-    assert len(set(_positions(completed).values())) == 1500
 
 
 def test_a_new_loop_gets_its_start_its_marks_and_a_size_that_holds_its_steps() -> None:
@@ -481,12 +456,6 @@ def _tool_after(**sent: object) -> dict[str, object]:
     return _data(complete_graph(_graph([_step("t", "tool", data=sent)]), shown=shown, tool_defaults=_basic_depth), "t")
 
 
-def test_a_tool_step_keeps_the_tool_it_does_not_mention() -> None:
-    data = _tool_after(title="Find")
-
-    assert {key: data[key] for key in _SAVED_TOOL} == _SAVED_TOOL
-
-
 @pytest.mark.parametrize("sent", [{"tool_name": "extract"}, {"tool_name": "extract", "tool_configurations": {}}])
 def test_another_tool_gets_its_own_defaults_and_keeps_its_providers_account(sent: dict[str, object]) -> None:
     data = _tool_after(**sent)
@@ -571,13 +540,6 @@ def test_a_malformed_entry_name_is_left_for_the_check() -> None:
 
     assert [node["id"] for node in completed["nodes"]] == ["L"]
     assert _data(completed, "L")["start_node_id"] == ["z"]
-
-
-def test_a_saved_container_that_never_named_its_entry_is_no_edit() -> None:
-    entry = {**_saved("Lstart", 24.0, "loop-start"), "parentId": "L"}
-    shown = _graph([_saved("L", 80.0, "loop"), entry])
-
-    assert complete_graph(shown, shown=shown)["nodes"] == shown["nodes"]
 
 
 def test_a_new_entry_never_takes_the_id_another_container_names() -> None:

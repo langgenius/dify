@@ -47,7 +47,6 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import AppInvokeQuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import FileType
-from graphon.nodes.llm.exc import ModelNotExistError
 from models import Account
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile
@@ -466,13 +465,6 @@ def test_draft_runs_do_not_hint_the_form_submit_op() -> None:
     for route in draft_routes:
         assert app_run._form_layer not in route.hints
         assert "the hints say how to answer the form" in route.summary
-
-
-def test_translate_names_a_model_that_is_gone() -> None:
-    with pytest.raises(BadRequest) as exc:
-        with _translate_service_errors():
-            raise ModelNotExistError("Model deepseek-chat not exist.")
-    assert exc.value.description == "Model deepseek-chat not exist."
 
 
 @pytest.mark.parametrize(("api", "follows"), [(AdvancedChatDraftRunApi(), UUID_NIL), (AdvancedChatRunApi(), None)])

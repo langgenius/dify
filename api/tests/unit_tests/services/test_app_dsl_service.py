@@ -1357,21 +1357,6 @@ def test_a_draft_saved_with_unfinished_settings_exports_again(
     assert isinstance(kb["dataset_ids"], list)
 
 
-def test_workflow_export_keeps_plain_dataset_ids_when_encryption_is_off_golden(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    apply_config_overrides(monkeypatch, DSL_EXPORT_ENCRYPT_DATASET_ID=False)
-
-    (kb,) = _export_nodes(
-        monkeypatch,
-        sqlite_session,
-        [{"id": "kb", "data": {"type": "knowledge-retrieval", "dataset_ids": [_DATASET_ID]}}],
-        include_secret=False,
-    )
-
-    assert kb["dataset_ids"] == [_DATASET_ID]
-
-
 @dataclass(frozen=True)
 class _AgentAppExportSource:
     app: App

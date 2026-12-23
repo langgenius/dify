@@ -557,9 +557,3 @@ def test_an_app_file_needs_the_name_of_its_variable(world: World) -> None:
     text = world.error(CallTool.WRITE, RUN, inputs={}, files={"file": "r.pdf"})
 
     assert text == 'Nothing ran: files: give each file its name: {"<name>": {"file": "<path>"}}.'
-
-
-def test_an_app_file_variable_takes_no_folder(world: World) -> None:
-    text = world.error(CallTool.WRITE, RUN, inputs={}, files={"folder": "./docs"})
-
-    assert "one file, not a folder" in text

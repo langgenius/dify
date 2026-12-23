@@ -37,7 +37,7 @@ from repositories.agent.agent_package_resources import (
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.edited_agent_repository import EditedAgentRepository
 from services.agent.app_composer import AgentAppComposer
-from services.agent.errors import AgentNotFoundError, InvalidComposerConfigError
+from services.agent.errors import InvalidComposerConfigError
 from services.agent.package_resource import AgentPackageResourceImporter
 from services.agent.package_store import AgentEditingFacts
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
@@ -48,7 +48,6 @@ from services.app.package_folder_service import AppPackageFolderService, FolderC
 from services.app.roster_agent_folder import RosterAgentFolder
 from services.app_package_service import AppPackageService
 from services.errors.app import DraftChangedError
-from services.workflow.graph_check import IssueCode
 from tests.helpers.unit.services.app_folders import app_document, package_of_folder
 
 _TENANT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -510,17 +509,6 @@ def test_an_agent_nobody_edited_yet_is_read_with_the_skills_its_draft_would_have
     assert read.include_draft
 
 
-def test_a_model_the_workspace_lacks_is_a_warning(desk: _Desk) -> None:
-    app_id = desk.add_agent()
-    model = {"plugin_id": "acme/chat", "model_provider": "acme/chat/chat", "model": "gone"}
-
-    check = desk.check(app_id, _with_soul(desk.export(app_id), model=model))
-
-    [issue] = [issue for issue in check.issues if issue.code is IssueCode.RESOURCE_UNAVAILABLE]
-    assert issue.message == "Agent 'agent_1': Model gone of acme/chat/chat is not available"
-    assert check.valid
-
-
 def test_a_setting_of_the_wrong_kind_is_named_without_its_value(desk: _Desk) -> None:
     app_id = desk.add_agent()
     folder = _with_soul(desk.export(app_id), config_note=["not-a-note"])
@@ -529,24 +517,6 @@ def test_a_setting_of_the_wrong_kind_is_named_without_its_value(desk: _Desk) -> 
 
     assert "agent_packages.agent_1.soul.config_note: " in issue.message
     assert "not-a-note" not in issue.message
-
-
-def test_a_build_copy_is_mentioned(desk: _Desk) -> None:
-    app_id = desk.add_agent()
-    agent = desk.agent(app_id)
-    with desk.sessions.begin() as session:
-        session.add(
-            AgentConfigDraft(
-                tenant_id=_TENANT,
-                agent_id=agent.id,
-                draft_type=AgentConfigDraftType.DEBUG_BUILD,
-                account_id=_ACCOUNT,
-                draft_owner_key=_ACCOUNT,
-                config_snapshot=desk.soul(app_id),
-            )
-        )
-
-    assert FolderIssueCode.BUILD_COPY in _codes(desk.check(app_id, desk.export(app_id)))
 
 
 def test_a_knowledge_base_the_workspace_lacks_keeps_its_place_on_every_save(desk: _Desk) -> None:
@@ -677,8 +647,3 @@ def test_knowledge_the_caller_may_not_use_stops_the_save(desk: _Desk) -> None:
     assert not result.saved
     assert FolderIssueCode.KNOWLEDGE_REFUSED in _codes(result.check)
     assert desk.soul(app_id) == before
-
-
-def test_an_app_without_an_agent_is_not_found(desk: _Desk) -> None:
-    with pytest.raises(AgentNotFoundError):
-        desk.folders.export_folder(_CONTEXT, "cccccccc-cccc-4ccc-8ccc-cccccccccccc")

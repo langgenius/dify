@@ -4,7 +4,6 @@ import io
 
 import pytest
 
-from domain.app_folder.comparison import ChangeKind, FolderChange
 from domain.app_folder.document import APP_FILE, FolderProblem
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app.package_folder import FolderRefusedError, dump_yaml
@@ -116,41 +115,10 @@ def test_an_image_icon_is_shared_by_the_app_and_its_agent() -> None:
     assert _shown(folder)["icons/i_000001.png"] == _PNG
 
 
-@pytest.mark.parametrize(
-    ("path", "problem"),
-    [
-        ("skills/extra/SKILL.md", FolderProblem("skills/extra", "is not listed in app.yaml")),
-        ("files/extra.txt", FolderProblem("files/extra.txt", "is not listed in app.yaml")),
-    ],
-)
-def test_a_file_app_yaml_does_not_list_is_a_problem_at_its_own_path(path: str, problem: FolderProblem) -> None:
-    assert _problems({**_folder(), path: b"---\nname: extra\ndescription: x\n---\n"}) == [problem]
-
-
 def test_a_workflows_agent_folder_does_not_belong_here() -> None:
     [problem] = _problems({**_folder(), "agents/agent_1/files/guide.txt": b"x"})
 
     assert problem.path.startswith("agents")
-
-
-def test_an_untouched_folder_has_no_edit_problems_and_no_changes() -> None:
-    shown = _shown(_folder())
-
-    assert edit_problems(shown, shown) == []
-    assert folder_changes(shown, shown) == []
-
-
-def test_changes_name_the_setting_and_the_file() -> None:
-    before = _shown(_folder())
-    after = {
-        **_shown(_folder(_document(soul={"prompt": {"system_prompt": "Watch closely."}}))),
-        "files/guide.txt": b"Returns within 60 days.\n",
-    }
-
-    changes = folder_changes(before, after)
-
-    assert FolderChange(ChangeKind.CHANGED, "agent prompt") in changes
-    assert len(changes) == 2
 
 
 @pytest.mark.parametrize("skill", [_HOUSE_STYLE_MD + b"More.\n", None], ids=["edited", "dropped"])

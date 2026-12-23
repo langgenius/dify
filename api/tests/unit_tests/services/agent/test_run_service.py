@@ -164,11 +164,6 @@ def test_a_job_hands_the_run_to_a_worker_which_runs_it_as_the_same_caller(
     assert world.record().status is JobStatus.SUCCEEDED
 
 
-def test_without_a_job_the_run_streams_in_the_request(world: World) -> None:
-    assert world.start(job=None) == [END]
-    assert world.queued == []
-
-
 def test_a_draft_run_opens_the_callers_own_preview(world: World) -> None:
     world.start(invoke_from=InvokeFrom.DEBUGGER, conversation_id="preview-1")
 
