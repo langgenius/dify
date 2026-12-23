@@ -331,6 +331,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "Hubungkan juga {{count}} simpul lain yang belum terhubung",
   "roster.nodeSelector.createInlineFailed": "Gagal membuat agen inline. Segarkan dan coba lagi.",
   "roster.nodeSelector.dialogLabel": "Pilih agen",
+  "roster.nodeSelector.emptySearch": "Tidak ada agen yang ditemukan.",
   "roster.nodeSelector.manageInAgentConsole": "Kelola di Agents",
   "roster.nodeSelector.previouslyUsedAgent": "Sebelumnya menggunakan {{name}} · Alur kerja ini",
   "roster.nodeSelector.searchPlaceholder": "Cari agen…",

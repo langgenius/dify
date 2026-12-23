@@ -530,6 +530,7 @@ export default interface Resources {
       | 'Also connect {{count}} other unconnected nodes'
     'roster.nodeSelector.createInlineFailed': 'Failed to create inline agent. Refresh and try again.'
     'roster.nodeSelector.dialogLabel': 'Select an agent'
+    'roster.nodeSelector.emptySearch': 'No agents found.'
     'roster.nodeSelector.manageInAgentConsole': 'Manage in Agents'
     'roster.nodeSelector.previouslyUsedAgent': 'Previously used {{name}} · This workflow'
     'roster.nodeSelector.searchPlaceholder': 'Search agents…'

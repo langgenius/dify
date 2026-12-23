@@ -154,6 +154,10 @@ export function CallAgentPicker({
     (variant === 'mention' || source !== 'dify') &&
     capabilities.data?.enabled &&
     available.data?.pages[0]?.can_connect_external
+  const emptySearch =
+    variant === 'configure'
+      ? t(($) => $['roster.nodeSelector.emptySearch'])
+      : t(($) => $['roster.emptySearch'])
 
   return (
     <AgentSelectorContent
@@ -223,7 +227,7 @@ export function CallAgentPicker({
           ))}
           {!isSearching && items.length === 0 && (
             <p role="status" className="px-3 py-2 system-sm-regular text-text-tertiary">
-              {keyword ? t(($) => $['roster.emptySearch']) : t(($) => $['roster.empty'])}
+              {keyword ? emptySearch : t(($) => $['roster.empty'])}
             </p>
           )}
           {available.hasNextPage && !isSearching && (

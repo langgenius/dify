@@ -331,6 +331,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "연결되지 않은 다른 노드 {{count}}개도 연결",
   "roster.nodeSelector.createInlineFailed": "인라인 에이전트 생성에 실패했습니다. 새로 고침 후 다시 시도하세요.",
   "roster.nodeSelector.dialogLabel": "에이전트 선택",
+  "roster.nodeSelector.emptySearch": "에이전트를 찾을 수 없습니다.",
   "roster.nodeSelector.manageInAgentConsole": "Agents에서 관리",
   "roster.nodeSelector.previouslyUsedAgent": "이전에 사용한 에이전트 {{name}} · 이 워크플로",
   "roster.nodeSelector.searchPlaceholder": "에이전트 검색…",

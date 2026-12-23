@@ -335,6 +335,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "Collega anche altri {{count}} nodi non connessi",
   "roster.nodeSelector.createInlineFailed": "Impossibile creare l’agente inline. Aggiorna e riprova.",
   "roster.nodeSelector.dialogLabel": "Seleziona un agente",
+  "roster.nodeSelector.emptySearch": "Nessun agente trovato.",
   "roster.nodeSelector.manageInAgentConsole": "Gestisci in Agents",
   "roster.nodeSelector.previouslyUsedAgent": "Prima usava {{name}} · Questo flusso di lavoro",
   "roster.nodeSelector.searchPlaceholder": "Cerca agenti…",
