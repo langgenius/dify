@@ -19,6 +19,8 @@ import { useNodesMetaData } from './use-nodes-meta-data'
 
 const SUPPORT_OUTPUT_VARS_SET = new Set<string>(SUPPORT_OUTPUT_VARS_NODE)
 
+type WorkflowConnections = readonly Pick<Edge, 'source' | 'target'>[]
+
 type WorkflowGraphIndex = {
   nodeMap: Map<string, Node>
   incomersMap: Map<string, Node[]>
@@ -34,7 +36,7 @@ const getOrCreate = <K, V>(map: Map<K, V>, key: K, create: () => V): V => {
   return value
 }
 
-const buildWorkflowGraphIndex = (nodes: Node[], edges: Edge[]): WorkflowGraphIndex => {
+const buildWorkflowGraphIndex = (nodes: Node[], edges: WorkflowConnections): WorkflowGraphIndex => {
   const nodeMap = new Map<string, Node>()
   for (const node of nodes) nodeMap.set(node.id, node)
 
@@ -114,14 +116,22 @@ const includesConnectionBlock = (blocks: readonly BlockEnum[], type: BlockEnum) 
 type WorkflowGraph = { nodes: Node[]; edges: Edge[] }
 
 const createWorkflowGraphQueries = (
-  readGraph: () => WorkflowGraph,
+  readGraph: () => { nodes: Node[]; edges: WorkflowConnections },
   nodesMap: ReturnType<typeof useNodesMetaData>['nodesMap'],
 ) => {
+  // Callers query every node of one graph in a row, so keep the index of the last graph.
+  let indexed: { nodes: Node[]; edges: WorkflowConnections; index: WorkflowGraphIndex } | undefined
+  const getIndex = (nodes: Node[], edges: WorkflowConnections) => {
+    if (indexed?.nodes !== nodes || indexed.edges !== edges)
+      indexed = { nodes, edges, index: buildWorkflowGraphIndex(nodes, edges) }
+    return indexed.index
+  }
+
   const getNodeById = (nodeId: string) => readGraph().nodes.find((node) => node.id === nodeId)
 
   const getTreeLeafNodes = (nodeId: string) => {
     const { nodes, edges } = readGraph()
-    const { nodeMap, incomersMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
+    const { nodeMap, incomersMap, outgoersMap } = getIndex(nodes, edges)
     const currentNode = nodeMap.get(nodeId)
 
     let startNodes =
@@ -169,7 +179,7 @@ const createWorkflowGraphQueries = (
 
   const resolveBeforeNodes = (nodeId: string, newNodes?: Node[], newEdges?: Edge[]) => {
     const { nodes, edges } = readGraph()
-    const index = buildWorkflowGraphIndex(newNodes || nodes, newEdges || edges)
+    const index = getIndex(newNodes || nodes, newEdges || edges)
     return { beforeNodes: getBeforeNodesInSameBranchFromIndex(nodeId, index), index }
   }
 
@@ -191,7 +201,7 @@ const createWorkflowGraphQueries = (
 
   const getAfterNodesInSameBranch = (nodeId: string) => {
     const { nodes, edges } = readGraph()
-    const { nodeMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
+    const { nodeMap, outgoersMap } = getIndex(nodes, edges)
     const currentNode = nodeMap.get(nodeId)
 
     if (!currentNode) return []
@@ -295,6 +305,16 @@ const selectWorkflowGraph = ({ getNodes, nodeInternals, edges }: ReactFlowState)
  */
 export const useWorkflowGraphSnapshot = () => useReactFlowStore(selectWorkflowGraph)
 
+/** Graph queries over nodes and connections that the caller already subscribes to. */
+export const useWorkflowGraphQueries = (nodes: Node[], edges: WorkflowConnections) => {
+  const { nodesMap } = useNodesMetaData()
+
+  return useMemo(
+    () => createWorkflowGraphQueries(() => ({ nodes, edges }), nodesMap),
+    [nodes, edges, nodesMap],
+  )
+}
+
 /**
  * Graph queries for rendering. They read a subscribed snapshot, so the component updates with the
  * graph, and they change identity with it, so memoized results are recomputed.
@@ -302,10 +322,9 @@ export const useWorkflowGraphSnapshot = () => useReactFlowStore(selectWorkflowGr
  * In event handlers use `useWorkflow`, whose stable functions read the latest graph when called.
  */
 export const useWorkflowGraph = () => {
-  const graph = useWorkflowGraphSnapshot()
-  const { nodesMap } = useNodesMetaData()
+  const { nodes, edges } = useWorkflowGraphSnapshot()
 
-  return useMemo(() => createWorkflowGraphQueries(() => graph, nodesMap), [graph, nodesMap])
+  return useWorkflowGraphQueries(nodes, edges)
 }
 
 /**
