@@ -327,9 +327,12 @@ export type AppMcpServerPatch = {
 export type AppMcpServerResponse = {
   description?: string
   enabled: boolean
-  parameters?: {
-    [key: string]: unknown
-  }
+  parameters?:
+    | {
+        [key: string]: unknown
+      }
+    | Array<unknown>
+    | string
 }
 
 export type AppMode =
@@ -2658,6 +2661,7 @@ export type WebAppAccessMode = 'private' | 'private_all' | 'public' | 'sso_verif
 
 export type WebAppAccessPayload = {
   access_mode: WebAppAccessMode
+  group_ids?: Array<string> | null
   member_ids?: Array<string> | null
 }
 

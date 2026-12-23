@@ -5,13 +5,12 @@ The server's address is as good as a password, so no answer holds it. A person c
 
 from __future__ import annotations
 
-import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from http import HTTPStatus
 
 from flask_restx import Resource
-from werkzeug.exceptions import Conflict, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, NotFound
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
@@ -26,9 +25,11 @@ from machinery.context import RequestContext
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
+    AppMCPServerDescriptionTooLongError,
     AppMCPServerNotFoundError,
     AppMCPServerRecord,
     AppMCPServerStatus,
+    read_parameters,
 )
 
 
@@ -40,13 +41,15 @@ def _server_errors() -> Generator[None]:
         raise NotFound(str(error)) from error
     except AppMCPServerAlreadyExistsError as error:
         raise Conflict(str(error)) from error
+    except AppMCPServerDescriptionTooLongError as error:
+        raise BadRequest(str(error)) from error
 
 
 def _response(server: AppMCPServerRecord) -> AppMcpServerResponse:
     return AppMcpServerResponse(
         enabled=server.status is AppMCPServerStatus.ACTIVE,
         description=server.description,
-        parameters=json.loads(server.parameters),
+        parameters=read_parameters(server.parameters),
     )
 
 
@@ -95,15 +98,7 @@ class AppMcpServerApi(Resource):
     def patch(self, ctx: RequestContext, app_id: str, *, body: AppMcpServerPatch):
         servers = application_services().app_mcp_servers
         with _server_errors():
-            saved = servers.get(ctx, app_id) or servers.create(
-                ctx, app_id, description=body.description, parameters=body.parameters or {}
-            )
-            server = servers.update(
-                ctx,
-                app_id,
-                server_id=saved.id,
-                description=saved.description if body.description is None else body.description,
-                parameters=json.loads(saved.parameters) if body.parameters is None else body.parameters,
-                status=AppMCPServerStatus.ACTIVE if body.enabled else AppMCPServerStatus.INACTIVE,
+            server = servers.switch(
+                ctx, app_id, enabled=body.enabled, description=body.description, parameters=body.parameters
             )
         return _response(server)

@@ -45,6 +45,7 @@ from libs.datetime_utils import to_utc_iso
 from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_timestamp, uuid_value
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
+from services.app.mcp_server_service import DESCRIPTION_MAX_LENGTH
 from services.app.package_folder_issues import FolderIssue
 from services.app.package_folder_service import FolderCheck, FolderImport
 from services.entities.app_entities import SupportedAppType
@@ -954,7 +955,7 @@ class RosterAgentVersionRow(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    version: int
+    version: int = Field(validation_alias="snapshot_version", description="The number its publish answered")
     version_note: str | None
     created_by: str | None
     created_at: int | None
@@ -965,7 +966,7 @@ class RosterAgentVersionListResponse(PaginationEnvelope[RosterAgentVersionRow]):
 
 
 class RestoredRosterAgentResponse(BaseModel):
-    version_id: str = Field(description="The version the draft now is a copy of")
+    version_id: str = Field(description="The version now in the draft; shared skills stay as they were")
 
 
 class RosterAgentSkillsPayload(BaseModel):
@@ -1019,14 +1020,21 @@ class StepAccountResponse(BaseModel):
 class AppMcpServerResponse(BaseModel):
     enabled: bool
     description: str = Field("", description="What the tool does; an agent reads it to decide when to call it")
-    parameters: dict[str, Any] = Field(default_factory=dict, description="What each input means, by input name")
+    parameters: dict[str, Any] | list[Any] | str = Field(
+        default_factory=dict, description="What each input means, by input name; an older server may hold another shape"
+    )
 
 
 class AppMcpServerPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool
-    description: str | None = Field(None, description="What the tool does; the app's own description when never set")
+    description: str | None = Field(
+        None,
+        min_length=1,
+        max_length=DESCRIPTION_MAX_LENGTH,
+        description="What the tool does; the app's own description when never set",
+    )
     parameters: dict[str, str] | None = Field(None, description="What each input means, by input name")
 
 
@@ -1360,15 +1368,17 @@ class WebAppAccessPayload(BaseModel):
 
     access_mode: WebAppAccessMode = Field(description="private lets in only the people and groups picked for the app")
     member_ids: list[str] | None = Field(
-        None,
-        description="Only with private: everyone let in one by one, by id from get.workspace.member. "
-        "Left out, the list stays. The groups always stay",
+        None, description="With private: every person let in by name, by id. One left out loses access"
+    )
+    group_ids: list[str] | None = Field(
+        None, description="With private: every group let in, by id. One left out loses access"
     )
 
     @model_validator(mode="after")
-    def _members_only_when_private(self) -> Self:
-        if self.member_ids is not None and self.access_mode is not WebAppAccessMode.PRIVATE:
-            raise ValueError("member_ids goes with access_mode private")
+    def _both_lists_exactly_when_private(self) -> Self:
+        private = self.access_mode is WebAppAccessMode.PRIVATE
+        if any((ids is not None) is not private for ids in (self.member_ids, self.group_ids)):
+            raise ValueError("access_mode private takes both member_ids and group_ids, and no other mode takes them")
         return self
 
 

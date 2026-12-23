@@ -317,7 +317,7 @@ export const zAppInfoPatch = z.object({
  * AppMcpServerPatch
  */
 export const zAppMcpServerPatch = z.object({
-  description: z.string().nullish(),
+  description: z.string().min(1).max(255).nullish(),
   enabled: z.boolean(),
   parameters: z.record(z.string(), z.string()).nullish(),
 })
@@ -328,7 +328,9 @@ export const zAppMcpServerPatch = z.object({
 export const zAppMcpServerResponse = z.object({
   description: z.string().optional().default(''),
   enabled: z.boolean(),
-  parameters: z.record(z.string(), z.unknown()).optional(),
+  parameters: z
+    .union([z.record(z.string(), z.unknown()), z.array(z.unknown()), z.string()])
+    .optional(),
 })
 
 /**
@@ -3693,6 +3695,7 @@ export const zWebAppAccessMode = z.enum(['private', 'private_all', 'public', 'ss
  */
 export const zWebAppAccessPayload = z.object({
   access_mode: zWebAppAccessMode,
+  group_ids: z.array(z.string()).nullish(),
   member_ids: z.array(z.string()).nullish(),
 })
 

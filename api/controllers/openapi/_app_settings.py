@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Final, cast
 
@@ -255,17 +255,7 @@ def webapp_access(ctx: Context) -> WebAppAccess:
 
 
 def update_webapp_access(ctx: Context, body: WebAppAccessPayload) -> WebAppAccessResult:
-    """A private save replaces both lists, so the groups, and members not sent, are saved again as they are."""
-    access = application_services().apps.webapp_access_settings
-    change = WebAppAccessChange(mode=body.access_mode)
+    change = WebAppAccessChange(mode=body.access_mode, group_ids=body.group_ids or (), member_ids=body.member_ids or ())
     with _access_errors():
-        if body.access_mode is WebAppAccessMode.PRIVATE:
-            allowed = access.get_allowed_subjects(*_member_and_app(ctx))
-            kept = [member.id for member in allowed.members]
-            change = replace(
-                change,
-                group_ids=[group.id for group in allowed.groups],
-                member_ids=kept if body.member_ids is None else body.member_ids,
-            )
-        access.update(*_member_and_app(ctx), change)
+        application_services().apps.webapp_access_settings.update(*_member_and_app(ctx), change)
     return WebAppAccessResult(access_mode=body.access_mode)

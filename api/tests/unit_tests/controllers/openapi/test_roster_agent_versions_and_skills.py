@@ -61,7 +61,7 @@ def _summary(number: int) -> AgentVersionSummary:
         agent_id="agent-1",
         version=number,
         display_version=number,
-        snapshot_version=number,
+        snapshot_version=number + 1,
         summary=None,
         version_note=None,
         created_by="account-1",
@@ -112,7 +112,7 @@ def test_versions_come_newest_first_in_pages() -> None:
     page = _call(RosterAgentVersionsApi.get, RosterAgentVersionsApi(), query=PageQuery(page=1, limit=2))
 
     assert isinstance(page, RosterAgentVersionListResponse)
-    assert [row.version for row in page.data] == [3, 2]
+    assert [row.version for row in page.data] == [4, 3]
     assert (page.total, page.has_more) == (3, True)
 
 

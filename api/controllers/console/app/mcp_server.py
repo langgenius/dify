@@ -1,4 +1,3 @@
-import json
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -24,6 +23,7 @@ from services.app.mcp_server_service import (
     AppMCPServerAppNotFoundError,
     AppMCPServerNotFoundError,
     AppMCPServerStatus,
+    read_parameters,
 )
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
@@ -60,12 +60,7 @@ class AppMCPServerResponse(ResponseModel):
     @field_validator("parameters", mode="before")
     @classmethod
     def _normalize_parameters(cls, value: Any) -> Any:
-        if isinstance(value, str):
-            try:
-                return json.loads(value)
-            except (json.JSONDecodeError, TypeError):
-                return value
-        return value
+        return read_parameters(value) if isinstance(value, str) else value
 
     @field_validator("created_at", "updated_at", mode="before")
     @classmethod

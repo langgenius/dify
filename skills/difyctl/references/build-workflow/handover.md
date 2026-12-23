@@ -32,7 +32,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
      difyctl set service_api --app-id <app_id> --enabled --json
      ```
 
-   - Who may open the web app. `webapp_access_requires_ee` means this Dify is not Enterprise: skip this. On Enterprise, a new app starts `private`: only the people and groups picked for it can open it. `difyctl describe webapp_access --app-id <app_id>` shows them. To pick people, pass `--access-mode private --member-ids <id>,<id>` with everyone who should get in; ids come from `difyctl get workspace member`. Groups stay as they are: a person picks them in Dify. The other modes are `public`, `private_all` and `sso_verified`. `difyctl run` obeys this too, so the logged-in account must be allowed for the smoke test. `public` exits 4 with `webapp_public_access_disabled` when the server disables public web apps; offer the human `private_all` or `sso_verified`.
+   - Who may open the web app. `webapp_access_requires_ee` means this Dify is not Enterprise: skip this. On Enterprise, a new app starts `private`: only the people and groups picked for it can open it. `difyctl describe webapp_access --app-id <app_id>` shows them. To pick people, pass `--access-mode private` with everyone who should get in: `--member-ids <id>` and `--group-ids <id>`, once per id. The two lists replace the saved ones, so start from what `describe` shows. Member ids come from `difyctl get workspace member`. For an empty list, pass the input as JSON with `[]`. The other modes are `public`, `private_all` and `sso_verified`. `difyctl run` obeys this too, so the logged-in account must be allowed for the smoke test. `public` exits 4 with `webapp_public_access_disabled` when the server disables public web apps; offer the human `private_all` or `sso_verified`.
 
      ```bash
      difyctl set webapp_access --app-id <app_id> --access-mode <access_mode> --json
@@ -62,6 +62,6 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
   difyctl publish roster_agent --app-id <app_id> --version-note "<what changed>" --json
   ```
 
-- Step 4: the publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `draft_is_live: true`. An Agent's first publish is version 2. `difyctl get roster_agent version` lists the versions; `difyctl restore roster_agent version` copies one into the draft, and you publish again to make it live.
+- Step 4: the publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `draft_is_live: true`. An Agent's first publish is version 2. `difyctl get roster_agent version` lists the versions; `difyctl restore roster_agent version` copies one into the draft, and you publish again to make it live. The draft keeps its shared skills: check `difyctl get roster_agent skill` before you publish.
 - Step 5: use `difyctl describe webapp agent`, `difyctl set webapp agent`, `difyctl set service_api agent`, `difyctl set webapp_access agent` and `difyctl set tracing agent` with the same flags.
 - Step 6: `difyctl run roster_agent --app-id <app_id> --query "<message>" --json`. To continue the conversation, pass its `conversation_id`.
