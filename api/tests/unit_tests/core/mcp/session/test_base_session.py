@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, RootModel
 
 from core.mcp.error import MCPAuthError, MCPConnectionError
 from core.mcp.session.base_session import BaseSession, RequestResponder
+from core.mcp.session.client_session import ClientSession
 from core.mcp.types import (
     CancelledNotification,
     ClientNotification,
@@ -642,3 +643,46 @@ def test_send_request_session_timeout_retry_6(streams: Streams) -> None:
     with patch.object(session, "check_receiver_status", side_effect=[None, RuntimeError("timeout_broken")]):
         with pytest.raises(RuntimeError, match="timeout_broken"):
             session.send_request(request, MockResult)
+
+
+@pytest.mark.timeout(10)
+def test_exit_shuts_down_executor_after_real_receiver_failure() -> None:
+    """A failed receiver must not leave its executor accepting work after exit."""
+    read_stream: queue.Queue[Exception | None] = queue.Queue()
+    write_stream: queue.Queue[SessionMessage | None] = queue.Queue()
+    session = ClientSession(read_stream, write_stream)
+    session.__enter__()
+    executor = session._executor
+    receiver = session._receiver_future
+    assert executor is not None
+    assert receiver is not None
+    try:
+        read_stream.put(ValueError("controlled transport failure"))
+        with pytest.raises(ValueError, match="controlled transport failure") as receive_error:
+            receiver.result(timeout=2)
+        with pytest.raises(ValueError, match="controlled transport failure") as exit_error:
+            session.__exit__(None, None, None)
+        assert exit_error.value is receive_error.value
+        with pytest.raises(RuntimeError, match="cannot schedule new futures after shutdown"):
+            executor.submit(lambda: None)
+    finally:
+        executor.shutdown(wait=True)
+
+
+@pytest.mark.timeout(10)
+def test_exit_shuts_down_executor_after_normal_receiver_completion() -> None:
+    """Normal exit still terminates the receiver and closes its executor."""
+    session = ClientSession(queue.Queue(), queue.Queue())
+    session.__enter__()
+    executor = session._executor
+    receiver = session._receiver_future
+    assert executor is not None
+    assert receiver is not None
+    try:
+        session.__exit__(None, None, None)
+        assert receiver.done()
+        assert receiver.exception() is None
+        with pytest.raises(RuntimeError, match="cannot schedule new futures after shutdown"):
+            executor.submit(lambda: None)
+    finally:
+        executor.shutdown(wait=True)
