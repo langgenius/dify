@@ -475,7 +475,7 @@ class TestWorkflowTrace:
     def test_emits_span_companion_log_and_metrics(self, telemetry: _Telemetry):
         log = telemetry.trace(make_workflow_info())
 
-        span_attributes = {
+        span_attributes: dict[str, AttributeValue | None] = {
             "dify.trace_id": "run-001",
             "dify.tenant_id": "tenant-abc",
             "dify.app_id": "app-001",
@@ -602,7 +602,7 @@ class TestNodeExecutionTrace:
     def test_emits_span_companion_log_and_metrics(self, telemetry: _Telemetry):
         log = telemetry.trace(make_node_info())
 
-        span_attributes = {
+        span_attributes: dict[str, AttributeValue | None] = {
             "dify.trace_id": "run-001",
             "dify.tenant_id": "tenant-abc",
             "dify.app_id": "app-001",
