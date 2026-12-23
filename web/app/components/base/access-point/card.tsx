@@ -108,7 +108,7 @@ export function AccessPointCard({
               )}
             >
               {isLoading ? (
-                <StatusDotSkeleton className="animate-pulse motion-reduce:animate-none" />
+                <StatusDotSkeleton />
               ) : (
                 <StatusDot status={status === 'inService' ? 'success' : 'disabled'} />
               )}
