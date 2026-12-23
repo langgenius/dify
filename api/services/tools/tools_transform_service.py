@@ -506,6 +506,50 @@ class ToolTransformService:
                         return all_of_type
             return "string"
 
+        def resolve_local_ref(
+            prop: Any, seen: frozenset[str] = frozenset(), seen_objects: set[int] | None = None, depth: int = 0
+        ) -> Any:
+            """
+            Inline local JSON schema references so a property that is only a reference keeps its own type and fields.
+
+            Only local pointers (``#/$defs/...`` and ``#/definitions/...``) are resolved; remote references are
+            left untouched, as are cyclic ones.
+            """
+            if seen_objects is None:
+                seen_objects = set()
+            if depth >= ToolTransformService._MCP_SCHEMA_TYPE_RESOLUTION_MAX_DEPTH:
+                return prop
+            if isinstance(prop, list):
+                if id(prop) in seen_objects:
+                    return prop
+                seen_objects.add(id(prop))
+                return [resolve_local_ref(item, seen, seen_objects, depth + 1) for item in prop]
+            if not isinstance(prop, dict):
+                return prop
+            if id(prop) in seen_objects:
+                return prop
+            seen_objects.add(id(prop))
+
+            ref = prop.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/"):
+                if ref in seen:
+                    return prop
+                target: Any = schema
+                for part in ref[2:].split("/"):
+                    key = part.replace("~1", "/").replace("~0", "~")
+                    if not isinstance(target, dict) or key not in target:
+                        return prop
+                    target = target[key]
+                if not isinstance(target, dict):
+                    return prop
+                resolved = resolve_local_ref(target, seen | {ref}, seen_objects, depth + 1)
+                if not isinstance(resolved, dict):
+                    return prop
+                # Keep the keywords written next to the reference, such as a description.
+                return {**resolved, **{key: value for key, value in prop.items() if key != "$ref"}}
+
+            return {key: resolve_local_ref(value, seen, seen_objects, depth + 1) for key, value in prop.items()}
+
         def create_parameter(
             name: str, description: str, param_type: str, required: bool, input_schema: dict[str, Any] | None = None
         ) -> ToolParameter:
@@ -531,6 +575,7 @@ class ToolTransformService:
 
             parameters = []
             for name, prop in props.items():
+                prop = resolve_local_ref(prop)
                 current_description = prop.get("description", "")
                 prop_type = resolve_property_type(prop)
                 if prop_type in type_mapping:
