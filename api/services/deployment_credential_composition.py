@@ -15,7 +15,13 @@ from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from libs.credential_cipher import BoundCredentialCipher, CredentialKeyUnavailableError
 from libs.key_providers.deployment_local import LocalDeploymentKeyBackend
-from services.deployment_credential_service import DeploymentCredentialService, DeploymentKeyBackend, DeploymentKeyLease
+from services.deployment_credential_service import (
+    DeploymentCredentialService,
+    DeploymentKeyBackend,
+    DeploymentKeyLease,
+    provision_deployment_credential_key_after_upgrade,
+)
+from services.system_feature_service import SystemFeatureService
 
 logger = logging.getLogger(__name__)
 _LEASE_SECONDS = 120
@@ -107,3 +113,13 @@ def build_deployment_credential_cipher(
 ) -> BoundCredentialCipher:
     """Require provisioned setup; build a read-only bound cipher for this process's operation."""
     return build_deployment_credential_service(session_maker=session_maker).build_cipher()
+
+
+def initialize_deployment_credential_key_after_upgrade() -> bool:
+    """Require a successful schema upgrade; report whether Enterprise initialization ran."""
+    if not SystemFeatureService.initializes_deployment_credential_key_on_upgrade():
+        return False
+    sessions = sessionmaker(bind=db.engine, expire_on_commit=False)
+    return provision_deployment_credential_key_after_upgrade(
+        sessions, lambda: build_deployment_credential_service(session_maker=sessions)
+    )

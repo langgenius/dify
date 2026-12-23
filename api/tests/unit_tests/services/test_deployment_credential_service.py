@@ -4,7 +4,7 @@ from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Event, Lock
+from threading import Barrier, Event, Lock
 from typing import override
 
 import pytest
@@ -15,7 +15,11 @@ from extensions.storage.opendal_storage import OpenDALStorage
 from libs.credential_cipher import CredentialKeyUnavailableError
 from libs.key_providers.deployment_local import LocalDeploymentKeyBackend
 from models.model import DifySetup
-from services.deployment_credential_service import DeploymentCredentialService, DeploymentKeyLease
+from services.deployment_credential_service import (
+    DeploymentCredentialService,
+    DeploymentKeyLease,
+    provision_deployment_credential_key_after_upgrade,
+)
 
 
 class _Storage:
@@ -75,6 +79,37 @@ def test_concurrent_provisioning_keeps_one_key(
     cipher = service.build_cipher()
     assert service.build_cipher().decrypt(cipher.encrypt("test credential")) == "test credential"
     assert service.provision() == references[0]
+
+
+def test_concurrent_upgrades_share_one_legacy_identity_and_key(
+    credential_service: tuple[DeploymentCredentialService, _Storage],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    service, storage = credential_service
+    with sqlite_session_factory.begin() as session:
+        setup = session.get_one(DifySetup, "test")
+        setup.instance_id = None
+
+    both_ready = Barrier(2, timeout=10)
+
+    def build_service() -> DeploymentCredentialService:
+        both_ready.wait()
+        return service
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        attempts = [
+            executor.submit(provision_deployment_credential_key_after_upgrade, sqlite_session_factory, build_service)
+            for _ in range(2)
+        ]
+        assert all(attempt.result(timeout=15) for attempt in attempts)
+
+    with sqlite_session_factory() as session:
+        setup = session.get_one(DifySetup, "test")
+        assert setup.instance_id is not None
+        assert setup.deployment_credential_key_ref is not None
+    assert list(storage.files) == [f"privkeys/deployments/{setup.instance_id}/private.pem"]
+    cipher = service.build_cipher()
+    assert service.build_cipher().decrypt(cipher.encrypt("test credential")) == "test credential"
 
 
 def test_recovery_after_database_commit_failure(
