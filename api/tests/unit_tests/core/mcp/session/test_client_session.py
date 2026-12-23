@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from pydantic import AnyUrl, BaseModel, FileUrl
+from pydantic import AnyUrl, FileUrl
 
 from configs import dify_config
 from core.mcp import types
@@ -24,6 +24,12 @@ pytestmark = pytest.mark.timeout(15)
 
 Streams = tuple[queue.Queue[types.SessionMessage | Exception], queue.Queue[types.SessionMessage]]
 
+INITIALIZE_RESULT: dict[str, object] = {
+    "protocolVersion": types.LATEST_PROTOCOL_VERSION,
+    "capabilities": {},
+    "serverInfo": {"name": "mock-server", "version": "0.1.0"},
+}
+
 IncomingMessage = RequestResponder[types.ServerRequest, types.ClientResult] | types.ServerNotification | Exception
 
 
@@ -34,34 +40,6 @@ def streams() -> Streams:
 
 def _message(payload: dict[str, Any]) -> types.SessionMessage:
     return types.SessionMessage(message=types.JSONRPCMessage.model_validate({"jsonrpc": "2.0", **payload}))
-
-
-def _payload(model: BaseModel) -> dict[str, Any]:
-    """Serialize a protocol model as it is sent."""
-    return model.model_dump(by_alias=True, mode="json", exclude_none=True)
-
-
-def _request(
-    request_id: int | str, request: types.CreateMessageRequest | types.ListRootsRequest | types.PingRequest
-) -> types.SessionMessage:
-    return _message({"id": request_id, **_payload(request)})
-
-
-def _notification(
-    notification: types.LoggingMessageNotification | types.ResourceListChangedNotification,
-) -> types.SessionMessage:
-    return _message(_payload(notification))
-
-
-def _initialize_result(
-    protocol_version: str = types.LATEST_PROTOCOL_VERSION, instructions: str | None = None
-) -> types.InitializeResult:
-    return types.InitializeResult(
-        protocolVersion=protocol_version,
-        capabilities=types.ServerCapabilities(),
-        serverInfo=types.Implementation(name="mock-server", version="0.1.0"),
-        instructions=instructions,
-    )
 
 
 def _written(streams: Streams) -> list[dict[str, Any] | None]:
@@ -104,7 +82,7 @@ def _custom_list_roots_callback(
 class TestInitialize:
     @staticmethod
     def test_handshake(streams: Streams) -> None:
-        server_result = _payload(_initialize_result(instructions="The server instructions."))
+        server_result = {**INITIALIZE_RESULT, "instructions": "The server instructions."}
 
         with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
             answered = server.submit(_answer, streams, server_result)
@@ -138,7 +116,7 @@ class TestInitialize:
         client_info = types.Implementation(name=name, version=version)
 
         with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams, client_info=client_info) as session:
-            answered = server.submit(_answer, streams, _payload(_initialize_result()))
+            answered = server.submit(_answer, streams, INITIALIZE_RESULT)
             session.initialize()
             request = answered.result(timeout=5)
 
@@ -170,7 +148,7 @@ class TestInitialize:
                 *streams, sampling_callback=sampling_callback, list_roots_callback=list_roots_callback
             ) as session,
         ):
-            answered = server.submit(_answer, streams, _payload(_initialize_result()))
+            answered = server.submit(_answer, streams, INITIALIZE_RESULT)
             session.initialize()
             request = answered.result(timeout=5)
 
@@ -198,14 +176,13 @@ class TestInitialize:
                 client_info=types.Implementation(name="Custom", version="1.0"),
             ) as session,
         ):
-            answered = server.submit(_answer, streams, _payload(_initialize_result()))
+            answered = server.submit(_answer, streams, INITIALIZE_RESULT)
             session.initialize()
             request = answered.result(timeout=5)
-            sampling_params = types.CreateMessageRequestParams(messages=[], maxTokens=100)
-            streams[0].put(_request(1, types.CreateMessageRequest(params=sampling_params)))
-            streams[0].put(_request(2, types.ListRootsRequest()))
-            log_params = types.LoggingMessageNotificationParams(level="info", data="x")
-            streams[0].put(_notification(types.LoggingMessageNotification(params=log_params)))
+            params: dict[str, object] = {"messages": [], "maxTokens": 100}
+            streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": params}))
+            streams[0].put(_message({"id": 2, "method": "roots/list"}))
+            streams[0].put(_message({"method": "notifications/message", "params": {"level": "info", "data": "x"}}))
 
         assert request["params"] == {
             "protocolVersion": types.LATEST_PROTOCOL_VERSION,
@@ -239,14 +216,14 @@ class TestInitialize:
     @pytest.mark.parametrize("version", ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"])
     def test_supported_server_version(streams: Streams, version: str) -> None:
         with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
-            server.submit(_answer, streams, _payload(_initialize_result(version)))
+            server.submit(_answer, streams, {**INITIALIZE_RESULT, "protocolVersion": version})
             assert session.initialize().protocolVersion == version
 
     @staticmethod
     @pytest.mark.parametrize("version", ["99.99.99", "0.0.1"])
     def test_unsupported_server_version(streams: Streams, version: str) -> None:
         with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
-            server.submit(_answer, streams, _payload(_initialize_result(version)))
+            server.submit(_answer, streams, {**INITIALIZE_RESULT, "protocolVersion": version})
             with pytest.raises(RuntimeError) as exc:
                 session.initialize()
 
@@ -498,13 +475,11 @@ def test_send_roots_list_changed(streams: Streams) -> None:
 class TestServerRequests:
     """Requests from the server go through the receive loop and are answered there."""
 
-    @staticmethod
-    def _sampling_params() -> types.CreateMessageRequestParams:
-        return types.CreateMessageRequestParams(
-            messages=[types.SamplingMessage(role="user", content=types.TextContent(type="text", text="hi"))],
-            maxTokens=100,
-            _meta=types.RequestParams.Meta(progressToken="tok"),
-        )
+    SAMPLING_PARAMS = {
+        "messages": [{"role": "user", "content": {"type": "text", "text": "hi"}}],
+        "maxTokens": 100,
+        "_meta": {"progressToken": "tok"},
+    }
 
     @staticmethod
     def test_sampling_callback(streams: Streams) -> None:
@@ -522,11 +497,16 @@ class TestServerRequests:
             assert context.meta == types.RequestParams.Meta(progressToken="tok")
             assert context.session is session
             assert context.lifespan_context is None
-            assert params == TestServerRequests._sampling_params()
+            assert params == types.CreateMessageRequestParams(
+                messages=[types.SamplingMessage(role="user", content=types.TextContent(type="text", text="hi"))],
+                maxTokens=100,
+                _meta=types.RequestParams.Meta(progressToken="tok"),
+            )
             return replies.pop()
 
         with ClientSession(*streams, sampling_callback=sample) as session:
-            streams[0].put(_request(5, types.CreateMessageRequest(params=TestServerRequests._sampling_params())))
+            params = TestServerRequests.SAMPLING_PARAMS
+            streams[0].put(_message({"id": 5, "method": "sampling/createMessage", "params": params}))
 
         assert _responses(streams) == [
             {
@@ -554,8 +534,8 @@ class TestServerRequests:
             return replies.pop()
 
         with ClientSession(*streams, sampling_callback=sample) as session:
-            request_params = types.CreateMessageRequestParams(messages=[], maxTokens=7)
-            streams[0].put(_request(1, types.CreateMessageRequest(params=request_params)))
+            request_params: dict[str, object] = {"messages": [], "maxTokens": 7}
+            streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": request_params}))
 
         result = {"role": "user", "content": {"type": "text", "text": "short"}, "model": "small"}
         assert _responses(streams) == [{"jsonrpc": "2.0", "id": 1, "result": result}]
@@ -580,7 +560,7 @@ class TestServerRequests:
             return replies.pop()
 
         with ClientSession(*streams, list_roots_callback=list_roots) as session:
-            streams[0].put(_request("roots-1", types.ListRootsRequest()))
+            streams[0].put(_message({"id": "roots-1", "method": "roots/list"}))
 
         assert _responses(streams) == [{"jsonrpc": "2.0", "id": "roots-1", "result": {"roots": expected}}]
 
@@ -593,9 +573,10 @@ class TestServerRequests:
             handled.append(message)
 
         with ClientSession(*streams, message_handler=handle) as session:
-            streams[0].put(_request(1, types.CreateMessageRequest(params=TestServerRequests._sampling_params())))
-            streams[0].put(_request(2, types.ListRootsRequest()))
-            streams[0].put(_request("ping-3", types.PingRequest()))
+            params = TestServerRequests.SAMPLING_PARAMS
+            streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": params}))
+            streams[0].put(_message({"id": 2, "method": "roots/list"}))
+            streams[0].put(_message({"id": "ping-3", "method": "ping"}))
 
         assert _responses(streams) == [
             {
@@ -615,13 +596,9 @@ class TestServerRequests:
 
 
 class TestIncomingMessages:
-    LOG_INFO = types.LoggingMessageNotification(
-        params=types.LoggingMessageNotificationParams(level="info", data={"msg": "test"})
-    )
-    LOG_ERROR = types.LoggingMessageNotification(
-        params=types.LoggingMessageNotificationParams(level="error", data="disk full")
-    )
-    RESOURCES_CHANGED = types.ResourceListChangedNotification()
+    LOG_INFO = {"method": "notifications/message", "params": {"level": "info", "data": {"msg": "test"}}}
+    LOG_ERROR = {"method": "notifications/message", "params": {"level": "error", "data": "disk full"}}
+    RESOURCES_CHANGED = {"method": "notifications/resources/list_changed"}
 
     @staticmethod
     def test_custom_handlers(streams: Streams) -> None:
@@ -636,9 +613,9 @@ class TestIncomingMessages:
             handled.append(message)
 
         with ClientSession(*streams, logging_callback=log, message_handler=handle):
-            streams[0].put(_notification(TestIncomingMessages.LOG_INFO))
-            streams[0].put(_notification(TestIncomingMessages.LOG_ERROR))
-            streams[0].put(_notification(TestIncomingMessages.RESOURCES_CHANGED))
+            streams[0].put(_message(TestIncomingMessages.LOG_INFO))
+            streams[0].put(_message(TestIncomingMessages.LOG_ERROR))
+            streams[0].put(_message(TestIncomingMessages.RESOURCES_CHANGED))
             streams[0].put(error)
 
         # Only log messages reach the logging callback; the handler gets everything in order.
@@ -664,7 +641,7 @@ class TestIncomingMessages:
             logged.append(params)
 
         with ClientSession(*streams, logging_callback=log):
-            streams[0].put(_notification(TestIncomingMessages.LOG_INFO))
+            streams[0].put(_message(TestIncomingMessages.LOG_INFO))
 
         assert logged == [types.LoggingMessageNotificationParams(level="info", data={"msg": "test"})]
 
@@ -685,8 +662,8 @@ class TestIncomingMessages:
     def test_default_handlers_ignore_notifications(streams: Streams, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level(logging.WARNING, logger="core.mcp.session.base_session"):
             with ClientSession(*streams):
-                streams[0].put(_notification(TestIncomingMessages.LOG_INFO))
-                streams[0].put(_notification(TestIncomingMessages.RESOURCES_CHANGED))
+                streams[0].put(_message(TestIncomingMessages.LOG_INFO))
+                streams[0].put(_message(TestIncomingMessages.RESOURCES_CHANGED))
 
         assert _written(streams) == [None]
         # A failing callback or handler would only be logged.
