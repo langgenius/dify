@@ -13,6 +13,7 @@ from tenacity import before_sleep_log, retry, retry_if_exception, stop_after_att
 from core.rag.index_processor.constant.query_type import QueryType
 from enums.creator import CreatorUserRole
 from libs.helper import parse_uuid_str_or_none
+from libs.uuid_utils import filter_uuid_strings
 from models.dataset import Dataset, DatasetMetadata, Document, DocumentSegment, SegmentAttachmentBinding
 from models.enums import DatasetQuerySource
 from models.model import UploadFile
@@ -146,6 +147,16 @@ class SQLAlchemyRetrievalRepository:
     def get_available_dataset(self, *, tenant_id: str, dataset_id: str) -> RetrievalDatasetSnapshot | None:
         datasets = self.list_available_datasets(tenant_id=tenant_id, dataset_ids=(dataset_id,))
         return datasets[0] if datasets else None
+
+    def list_existing_dataset_ids(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> set[str]:
+        # Ids come from user-editable app config; a malformed id can never match a row.
+        valid_ids = filter_uuid_strings(dataset_ids)
+        if not valid_ids:
+            return set()
+        with self._sessions() as session:
+            return set(
+                session.scalars(select(Dataset.id).where(Dataset.tenant_id == tenant_id, Dataset.id.in_(valid_ids)))
+            )
 
     def list_metadata_field_names(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[str]:
         if not dataset_ids:

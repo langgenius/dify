@@ -1,5 +1,6 @@
 """Shared errors for internal and external knowledge retrieval."""
 
+from collections.abc import Sequence
 from enum import StrEnum
 
 from services.errors.base import BaseServiceError
@@ -31,6 +32,14 @@ class InvalidModelTypeError(KnowledgeRetrievalError):
 
 class RateLimitExceededError(KnowledgeRetrievalError):
     """Raised when the knowledge retrieval rate limit is exceeded."""
+
+
+class KnowledgeDatasetsNotFoundError(KnowledgeRetrievalError):
+    """Raised when every configured dataset of a retrieval has been deleted."""
+
+    def __init__(self, dataset_ids: Sequence[str]):
+        self.dataset_ids = tuple(dataset_ids)
+        super().__init__(f"Knowledge bases not found, they may have been deleted: {', '.join(self.dataset_ids)}")
 
 
 class KnowledgeUnavailableReason(StrEnum):

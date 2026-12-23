@@ -1,5 +1,6 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { DatasetsLookup } from '../datasets-detail-store/lookup'
 import type { AgentNodeType } from '../nodes/agent/types'
 import type { DataSourceNodeType } from '../nodes/data-source/types'
 import type { KnowledgeBaseNodeType } from '../nodes/knowledge-base/types'
@@ -44,11 +45,12 @@ import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external
 import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/workflow-preview/validation'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { IndexingType as IndexMethodEnum } from '@/models/datasets'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { CUSTOM_NODE } from '../constants'
+import { lookupDatasets } from '../datasets-detail-store/lookup'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
 import { getNodeUsedVars } from '../nodes/_base/components/variable/utils'
 import { isSpecialVar } from '../nodes/_base/components/variable/var-prefix'
@@ -101,6 +103,20 @@ export const hasWorkflowError = (item: ChecklistItem) =>
   item.errorMessages.length > 0 || !!item.unConnected
 
 type CheckValidExtraData = Record<string, unknown> | undefined
+
+const getKnowledgeRetrievalCheckData = (
+  data: CommonNodeType<KnowledgeRetrievalNodeType>,
+  datasetsDetail: Record<string, DatasetDetailWithPartialMembersResponse>,
+  deletedDatasetIds: string[],
+): CommonNodeType<KnowledgeRetrievalNodeType> => ({
+  ...data,
+  _datasets: data.dataset_ids.flatMap((id) => {
+    const dataset = datasetsDetail[id]
+    return dataset ? [dataset] : []
+  }),
+  _deletedDatasetIds: data.dataset_ids.filter((id) => deletedDatasetIds.includes(id)),
+})
+
 type NodeValidator = NonNullable<
   ReturnType<typeof useNodesMetaData>['nodesMap']
 >[BlockEnum]['checkValid']
@@ -299,6 +315,7 @@ export const useChecklist = (
   )
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
+  const deletedDatasetIds = useDatasetsDetailStore((s) => s.deletedDatasetIds)
   const getToolIconSources = useGetToolIconSources()
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const shouldCheckStartNode = resourceKind === 'app'
@@ -488,18 +505,11 @@ export const useChecklist = (
     (data: CommonNodeType) => {
       let checkData = data
       if (data.type === BlockEnum.KnowledgeRetrieval) {
-        const datasetIds = (data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
-        const _datasets = datasetIds.reduce<DatasetDetailWithPartialMembersResponse[]>(
-          (acc, id) => {
-            if (datasetsDetail[id]) acc.push(datasetsDetail[id])
-            return acc
-          },
-          [],
+        checkData = getKnowledgeRetrievalCheckData(
+          data as CommonNodeType<KnowledgeRetrievalNodeType>,
+          datasetsDetail,
+          deletedDatasetIds,
         )
-        checkData = {
-          ...data,
-          _datasets,
-        } as CommonNodeType<KnowledgeRetrievalNodeType>
       } else if (data.type === BlockEnum.KnowledgeBase) {
         const modelProviderName = (data as CommonNodeType<KnowledgeBaseNodeType>)
           .embedding_model_provider
@@ -514,7 +524,13 @@ export const useChecklist = (
       }
       return checkData
     },
-    [datasetsDetail, embeddingModelList, knowledgeBaseProviderModelMap, rerankModelList],
+    [
+      datasetsDetail,
+      deletedDatasetIds,
+      embeddingModelList,
+      knowledgeBaseProviderModelMap,
+      rerankModelList,
+    ],
   )
 
   const { displayItems, testConnections } = useMemo(() => {
@@ -869,6 +885,7 @@ export const useChecklistBeforePublish = ({
     }),
   )
   const updateDatasetsDetail = useDatasetsDetailStore((s) => s.updateDatasetsDetail)
+  const markDatasetsDeleted = useDatasetsDetailStore((s) => s.markDatasetsDeleted)
   const updateTimeRef = useRef(0)
   const workflowStore = useWorkflowStore()
   const { getNodesAvailableVarList } = useGetNodesAvailableVarList()
@@ -903,29 +920,16 @@ export const useChecklistBeforePublish = ({
   const getCheckData = useCallback(
     (
       data: CommonNodeType<object>,
-      datasets: DatasetDetailWithPartialMembersResponse[],
+      datasetsLookup: DatasetsLookup,
       embeddingProviderModelMap?: Partial<Record<string, ModelItem[]>>,
     ) => {
       let checkData = data
       if (data.type === BlockEnum.KnowledgeRetrieval) {
-        const datasetIds = (data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
-        const datasetsDetail = datasets.reduce<
-          Record<string, DatasetDetailWithPartialMembersResponse>
-        >((acc, dataset) => {
-          acc[dataset.id] = dataset
-          return acc
-        }, {})
-        const _datasets = datasetIds.reduce<DatasetDetailWithPartialMembersResponse[]>(
-          (acc, id) => {
-            if (datasetsDetail[id]) acc.push(datasetsDetail[id])
-            return acc
-          },
-          [],
+        checkData = getKnowledgeRetrievalCheckData(
+          data as CommonNodeType<KnowledgeRetrievalNodeType>,
+          Object.fromEntries(datasetsLookup.datasets.map((dataset) => [dataset.id, dataset])),
+          datasetsLookup.deletedDatasetIds,
         )
-        checkData = {
-          ...data,
-          _datasets,
-        } as CommonNodeType<KnowledgeRetrievalNodeType>
       } else if (data.type === BlockEnum.KnowledgeBase) {
         const modelProviderName = (data as CommonNodeType<KnowledgeBaseNodeType>)
           .embedding_model_provider
@@ -1009,9 +1013,7 @@ export const useChecklistBeforePublish = ({
       return modelMap
     }
 
-    const fetchLatestDatasets = async (): Promise<
-      DatasetDetailWithPartialMembersResponse[] | null
-    > => {
+    const fetchLatestDatasets = async (): Promise<DatasetsLookup | null> => {
       const allDatasetIds = new Set<string>()
       filteredNodes.forEach((node) => {
         if (node.data.type !== BlockEnum.KnowledgeRetrieval) return
@@ -1020,23 +1022,22 @@ export const useChecklistBeforePublish = ({
         datasetIds.forEach((id) => allDatasetIds.add(id))
       })
 
-      if (allDatasetIds.size === 0) return []
+      if (allDatasetIds.size === 0) return { datasets: [], deletedDatasetIds: [] }
 
       updateTimeRef.current = updateTimeRef.current + 1
       const currUpdateTime = updateTimeRef.current
-      let datasetsDetail: DatasetDetailWithPartialMembersResponse[] | undefined
+      let datasetsLookup: DatasetsLookup
       try {
-        ;({ data: datasetsDetail } = await consoleClient.datasets.get({
-          query: { page: 1, ids: [...allDatasetIds] },
-        }))
+        datasetsLookup = await lookupDatasets([...allDatasetIds])
       } catch (error) {
         // A failed lookup blocks the publish; the callers treat `null` as not publishable.
         reportRequestError(error)
         return null
       }
       if (currUpdateTime < updateTimeRef.current) return null
-      if (datasetsDetail?.length) updateDatasetsDetail(datasetsDetail)
-      return datasetsDetail || []
+      if (datasetsLookup.datasets.length) updateDatasetsDetail(datasetsLookup.datasets)
+      markDatasetsDeleted(datasetsLookup.deletedDatasetIds)
+      return datasetsLookup
     }
 
     const fetchLatestContactLookup = async () => {
@@ -1299,6 +1300,7 @@ export const useChecklistBeforePublish = ({
     nodesExtraData,
     t,
     updateDatasetsDetail,
+    markDatasetsDeleted,
     buildInTools,
     customTools,
     workflowTools,

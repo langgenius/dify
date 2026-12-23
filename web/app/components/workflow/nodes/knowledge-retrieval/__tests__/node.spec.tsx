@@ -37,9 +37,11 @@ const createData = (
 const renderWithDatasets = (
   data: KnowledgeRetrievalNodeType,
   datasets: DatasetDetailWithPartialMembersResponse[] = [],
+  deletedDatasetIds: string[] = [],
 ) => {
   const store = createDatasetsDetailStore()
   store.getState().updateDatasetsDetail(datasets)
+  store.getState().markDatasetsDeleted(deletedDatasetIds)
 
   return render(
     <DatasetsDetailContext value={store}>
@@ -67,6 +69,19 @@ describe('knowledge-retrieval/node', () => {
     expect(await screen.findByText('Dataset Name')).toBeInTheDocument()
     expect(screen.getByText('Second Dataset')).toBeInTheDocument()
     expect(screen.queryByText('Unselected Dataset')).not.toBeInTheDocument()
+  })
+
+  it('shows a deleted knowledge base next to the live ones', async () => {
+    renderWithDatasets(
+      createData({ dataset_ids: ['dataset-1', 'deleted-dataset'] }),
+      [createDataset()],
+      ['deleted-dataset'],
+    )
+
+    expect(await screen.findByText('Dataset Name')).toBeInTheDocument()
+    expect(
+      screen.getByText('workflow.nodes.knowledgeRetrieval.deletedKnowledge'),
+    ).toBeInTheDocument()
   })
 
   it('renders nothing when the node has no dataset ids or no matching dataset details', () => {

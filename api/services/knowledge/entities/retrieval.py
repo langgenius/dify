@@ -116,6 +116,8 @@ class KnowledgeRetrievalResult:
     Empty results have no attachments or trace. Attachments carry internal
     storage identities and are exposed to models only by the application
     adapter; public responses serialize ``sources`` instead of this result.
+    ``missing_dataset_ids`` lists requested datasets that no longer exist,
+    as opposed to existing datasets with nothing indexed.
     """
 
     sources: list[Source]
@@ -123,6 +125,7 @@ class KnowledgeRetrievalResult:
     context: str = ""
     attachments: tuple[RetrievedAttachment, ...] = ()
     trace: KnowledgeRetrievalTrace | None = None
+    missing_dataset_ids: tuple[str, ...] = ()
 
 
 class RetrievalMode(StrEnum):

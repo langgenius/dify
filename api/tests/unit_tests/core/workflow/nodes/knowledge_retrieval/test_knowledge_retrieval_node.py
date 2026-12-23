@@ -10,6 +10,7 @@ from core.workflow.nodes.knowledge_retrieval.entities import (
     SingleRetrievalConfig,
 )
 from core.workflow.nodes.knowledge_retrieval.knowledge_retrieval_node import (
+    MISSING_DATASET_IDS_PROCESS_DATA_KEY,
     KnowledgeRetrievalNode,
     _normalize_metadata_filter_scalar,
     _normalize_metadata_filter_sequence_item,
@@ -19,7 +20,7 @@ from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import ArrayObjectSegment, SecretSegment, SecretVariable, StringSegment
-from services.errors.knowledge_retrieval import RateLimitExceededError
+from services.errors.knowledge_retrieval import KnowledgeDatasetsNotFoundError, RateLimitExceededError
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalResult, Source, SourceMetadata
 from services.knowledge.entities.retrieval_settings import RerankingModelConfig
@@ -127,6 +128,83 @@ def sample_node_data():
             ),
         ),
     )
+
+
+def _node_with_query(
+    *,
+    node_data: KnowledgeRetrievalNodeData,
+    init_params,
+    runtime_state: RuntimeState,
+    retrieval: RecordingKnowledgeRetriever,
+) -> KnowledgeRetrievalNode:
+    query_selector = ["start", "query"]
+    runtime_state.variable_pool.add(query_selector, StringSegment(value="What is Python?"))
+    node_data.query_variable_selector = query_selector
+    return KnowledgeRetrievalNode(
+        node_id=str(uuid.uuid4()),
+        data=node_data,
+        init_params=init_params,
+        runtime_state=runtime_state,
+        retrieval=retrieval,
+    )
+
+
+class TestDeletedDatasets:
+    def test_run_fails_when_every_configured_dataset_was_deleted(
+        self, mock_graph_init_params, mock_graph_runtime_state, mock_rag_retrieval, sample_node_data
+    ) -> None:
+        deleted_dataset_id = sample_node_data.dataset_ids[0]
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(
+            sources=[], usage=LLMUsage.empty_usage(), missing_dataset_ids=(deleted_dataset_id,)
+        )
+        node = _node_with_query(
+            node_data=sample_node_data,
+            init_params=mock_graph_init_params,
+            runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
+        )
+
+        result = node._run()
+
+        assert result.status == WorkflowNodeExecutionStatus.FAILED
+        assert result.error_type == KnowledgeDatasetsNotFoundError.__name__
+        assert deleted_dataset_id in result.error
+
+    def test_run_records_deleted_dataset_when_another_is_live(
+        self, mock_graph_init_params, mock_graph_runtime_state, mock_rag_retrieval, sample_node_data
+    ) -> None:
+        deleted_dataset_id = str(uuid.uuid4())
+        sample_node_data.dataset_ids = [*sample_node_data.dataset_ids, deleted_dataset_id]
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(
+            sources=[_source()], usage=LLMUsage.empty_usage(), missing_dataset_ids=(deleted_dataset_id,)
+        )
+        node = _node_with_query(
+            node_data=sample_node_data,
+            init_params=mock_graph_init_params,
+            runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
+        )
+
+        result = node._run()
+
+        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+        assert result.process_data[MISSING_DATASET_IDS_PROCESS_DATA_KEY] == [deleted_dataset_id]
+        assert len(result.outputs["result"].value) == 1
+
+    def test_run_records_nothing_when_no_dataset_was_deleted(
+        self, mock_graph_init_params, mock_graph_runtime_state, mock_rag_retrieval, sample_node_data
+    ) -> None:
+        node = _node_with_query(
+            node_data=sample_node_data,
+            init_params=mock_graph_init_params,
+            runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
+        )
+
+        result = node._run()
+
+        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+        assert MISSING_DATASET_IDS_PROCESS_DATA_KEY not in result.process_data
 
 
 def test_metadata_filter_normalizers_preserve_numeric_scalars_and_stringify_other_values() -> None:
