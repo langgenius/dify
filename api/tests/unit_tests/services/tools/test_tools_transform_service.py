@@ -340,13 +340,13 @@ def _parameter(name: str, label: str, form: ToolParameter.ToolParameterForm) -> 
         pytest.param([], {}, [], id="empty"),
         pytest.param(None, {}, [], id="none"),
         pytest.param(
-            ["param1", "param2", "param3"],
-            {"param2": FORM, "param4": FORM},
+            ["param3", "param1", "param4"],
+            {"param1": FORM, "param2": FORM},
             [
-                ("param1", "Base param1"),
-                ("param2", "Runtime param2"),
                 ("param3", "Base param3"),
-                ("param4", "Runtime param4"),
+                ("param1", "Runtime param1"),
+                ("param4", "Base param4"),
+                ("param2", "Runtime param2"),
             ],
             id="order",
         ),
@@ -526,7 +526,7 @@ class TestRepackProvider:
     ) -> None:
         config_overrides(CONSOLE_API_URL=None)
         entity = ToolProviderApiEntity(
-            id="slack",
+            id="slack-id",
             author="test_author",
             name="slack",
             description=I18nObject(en_US="Slack"),
