@@ -5,12 +5,8 @@ from services.one_shot_call.contracts import (
     CALL_LIFE,
     CallGoneError,
     CallPart,
-    CallState,
-    CallTakenError,
     IssuedCall,
-    KeptAnswer,
     OneShotCallStore,
-    OpenedCall,
     PlannedCall,
 )
 from services.one_shot_call.service import OneShotCallService
@@ -20,12 +16,8 @@ __all__ = [
     "CALL_LIFE",
     "CallGoneError",
     "CallPart",
-    "CallState",
-    "CallTakenError",
     "IssuedCall",
-    "KeptAnswer",
     "OneShotCallService",
     "OneShotCallStore",
-    "OpenedCall",
     "PlannedCall",
 ]

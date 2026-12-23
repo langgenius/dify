@@ -1711,7 +1711,6 @@ export type OpenApiErrorCode =
   | 'one_shot_call_files_differ'
   | 'one_shot_call_gone'
   | 'one_shot_call_outdated'
-  | 'one_shot_call_unfinished'
   | 'plugin_install_forbidden'
   | 'plugin_not_installed'
   | 'plugin_service_unavailable'

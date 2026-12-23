@@ -19,12 +19,11 @@ type ArrivedFile = FileStorage | dict[str, FileStorage]
 
 
 class CallStep(StrEnum):
-    """What a request does with its operation, as the audit line says it. Only ``RAN`` runs it; the others stop after
-    the checks that decide access."""
+    """What a request does with its operation, as the audit line says it. Only ``RAN`` runs it; ``CHECKED`` stops
+    after the checks that decide access."""
 
     CHECKED = "checked"
     RAN = "ran"
-    ANSWERED_AGAIN = "answered_again"
 
 
 @dataclass

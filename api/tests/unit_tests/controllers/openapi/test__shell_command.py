@@ -151,7 +151,7 @@ def test_a_change_goes_from_the_printed_sha256_to_the_saved_folder(
     first, second = machine.run(line), machine.run(line)
 
     assert json.loads(first.stdout)["saved"] is True
-    assert json.loads(second.stdout) == json.loads(first.stdout)
+    assert "one_shot_call_gone" in second.stdout + second.stderr
     assert world.folders.imported == [FOLDER]
 
 

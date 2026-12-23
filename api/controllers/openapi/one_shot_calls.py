@@ -7,7 +7,6 @@ login of whoever prepared it. The operation then runs through its own route and 
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 from collections.abc import Mapping, Sequence
 from functools import partial
@@ -18,7 +17,6 @@ from typing import Final
 
 from flask import Response, after_this_request, request, url_for
 from flask_restx import Resource
-from redis.exceptions import RedisError
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import NotFound, RequestEntityTooLarge
 from werkzeug.wrappers import Response as RawResponse
@@ -32,7 +30,6 @@ from controllers.openapi._errors import (
     OneShotCallFilesDiffer,
     OneShotCallGone,
     OneShotCallOutdated,
-    OneShotCallUnfinished,
     RequestOverRouteLimits,
     TransfersBusy,
     UploadArchiveInvalid,
@@ -53,16 +50,7 @@ from libs.archive_writer import (
     is_os_junk,
     read_entries,
 )
-from services.one_shot_call import (
-    BUSY_RETRY_AFTER,
-    CallGoneError,
-    CallPart,
-    CallState,
-    CallTakenError,
-    KeptAnswer,
-    OpenedCall,
-    PlannedCall,
-)
+from services.one_shot_call import BUSY_RETRY_AFTER, CallGoneError, CallPart, PlannedCall
 
 logger = logging.getLogger(__name__)
 
@@ -83,96 +71,37 @@ class OneShotCallApi(Resource):
     def post(self, call_id: str):
         """Precondition: the call's secret in ``X-Dify-One-Shot-Secret`` and its files as the form parts it names.
 
-        Postcondition: the operation's own answer. A call that changes something runs at most once, and the same
-        request again gets the same answer. Refusals use nothing up: 404 unknown, expired, used or wrong secret, 409
-        started but not finished here, 412 made before the server changed, 413 and 400 for the files, 429 when the
+        Postcondition: the operation's own answer; the call runs at most once. Refusals use nothing up: 404 unknown,
+        expired, used or wrong secret, 412 made before the server changed, 413 and 400 for the files, 429 when the
         process already moves as many files as it may.
         """
         if not dify_config.OPENAPI_MCP_ENABLED:
             raise NotFound()
-        return _answered(call_id, request.headers.get(HEADER_NAME_ONE_SHOT_SECRET, ""))
+        try:
+            return _run(call_id, request.headers.get(HEADER_NAME_ONE_SHOT_SECRET, ""))
+        except CallGoneError as error:
+            raise OneShotCallGone() from error
 
 
-def _answered(call_id: str, secret: str) -> Response:
-    """Postcondition: the answer for the state the call is in now."""
-    try:
-        opened = application_services().one_shot_calls.open(call_id, secret)
-    except CallGoneError as error:
-        raise OneShotCallGone() from error
-    return _ANSWERS[opened.record.state](opened)
-
-
-def _run(opened: OpenedCall) -> Response:
-    """Precondition: ``opened`` is unused. Postcondition: it ran here, or it was refused and is still unused."""
-    call = opened.record.call
+def _run(call_id: str, secret: str) -> Response:
+    """Postcondition: the call ran here, or it was refused and nothing was used up."""
+    calls = application_services().one_shot_calls
+    call = calls.open(call_id, secret)
     if _is_outdated(call):
         raise OneShotCallOutdated()
     held = _hold_slot()
     held.files = _arrived_files(call)
-    calls = application_services().one_shot_calls
-    try:
-        running = calls.claim(opened)
-    except CallTakenError:
-        # It expired, or another request moved it on, while the files arrived. A call never becomes unused again.
-        return _answered(opened.id, opened.secret)
-    answer = open_op(_op_call(call, InnerCall(step=CallStep.RAN, held=held)))
-    if not call.changes:
-        return _passed_on(answer, call)
-    return _kept(running, answer)
+    calls.claim(call_id)
+    inner = InnerCall(step=CallStep.RAN, held=held)
+    answer = open_op(
+        OpCall(op=call.op, input=call.input, authorization=call.authorization, trace_id=call.trace_id, inner=inner)
+    )
+    return _passed_on(answer, call)
 
 
 def _is_outdated(call: PlannedCall) -> bool:
     _, catalog = current_catalog()
     return call.catalog != catalog
-
-
-def _unfinished(opened: OpenedCall) -> Response:
-    raise OneShotCallUnfinished()
-
-
-def _answer_again(opened: OpenedCall) -> Response:
-    """Postcondition: the kept answer, once the login and its access have been checked again."""
-    call = opened.record.call
-    if _is_outdated(call):
-        raise OneShotCallOutdated(
-            "This command ran before, and the server changed since, so its answer cannot be given again. "
-            "Look at the current state."
-        )
-    answer = opened.record.answer
-    assert answer is not None, "a finished call always keeps its answer"
-    admitted = open_op(_op_call(call, InnerCall(step=CallStep.ANSWERED_AGAIN)))
-    if admitted.status_code >= HTTPStatus.BAD_REQUEST:
-        return _passed_on(admitted, call)
-    admitted.close()
-    return _json_response(answer)
-
-
-_ANSWERS: Final = {
-    CallState.UNUSED: _run,
-    CallState.RUNNING: _unfinished,
-    CallState.FINISHED: _answer_again,
-}
-
-
-def _op_call(call: PlannedCall, inner: InnerCall) -> OpCall:
-    return OpCall(op=call.op, input=call.input, authorization=call.authorization, trace_id=call.trace_id, inner=inner)
-
-
-def _kept(running: OpenedCall, answer: RawResponse) -> Response:
-    """Postcondition: the answer, read whole and kept for the same command run again. The operation has run, so a
-    store that is down now loses only the kept copy."""
-    body = answer.get_json(silent=True) if answer.is_json else None
-    response = _passed_on(answer, running.record.call)
-    response.get_data()
-    try:
-        application_services().one_shot_calls.finish(running, KeptAnswer(status=answer.status_code, body=body))
-    except RedisError:
-        logger.exception("The answer of a one-shot call could not be kept")
-    return response
-
-
-def _json_response(answer: KeptAnswer) -> Response:
-    return Response(json.dumps(answer.body), status=answer.status, mimetype="application/json")
 
 
 def _passed_on(answer: RawResponse, call: PlannedCall) -> Response:

@@ -13,7 +13,6 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 from werkzeug.wrappers import Response as RawResponse
@@ -182,16 +181,6 @@ def test_the_command_uses_the_configured_public_address_not_the_one_a_proxy_forw
     assert "http://" not in lines
 
 
-def test_an_import_runs_once_and_the_same_command_again_gets_the_same_answer(world: World) -> None:
-    command = world.import_command(ZIP)
-
-    first, second = world.use(command, ZIP), world.use(command, ZIP)
-
-    assert first.get_json()["saved"] is True
-    assert (second.status_code, second.get_json()) == (first.status_code, first.get_json())
-    assert world.folders.imported == [FOLDER]
-
-
 def test_a_change_without_a_sha256_answers_the_lines_that_print_it(world: World) -> None:
     answer = world.answer(CallTool.WRITE, IMPORT, files={"folder": "./my-app"})
 
@@ -270,17 +259,8 @@ def test_a_second_use_while_the_first_runs_does_not_run_it(world: World) -> None
 
     assert world.use(command, ZIP).status_code == 200
 
-    assert [response.get_json()["code"] for response in meanwhile] == ["one_shot_call_unfinished"]
+    assert [response.get_json()["code"] for response in meanwhile] == ["one_shot_call_gone"]
     assert len(world.folders.imported) == 1
-
-
-def test_a_call_whose_server_died_in_it_never_runs_again(world: World) -> None:
-    command = world.import_command(ZIP)
-    call_id = command.url.rsplit("/", 1)[1]
-    world.calls.claim(world.calls.open(call_id, command.secret))
-
-    assert world.use(command, ZIP).status_code == 409
-    assert world.folders.imported == []
 
 
 def test_an_operation_that_fails_is_not_run_again_either(world: World) -> None:
@@ -292,22 +272,17 @@ def test_an_operation_that_fails_is_not_run_again_either(world: World) -> None:
 
     first, second = world.use(command, ZIP), world.use(command, ZIP)
 
-    assert (first.status_code, first.get_json()) == (second.status_code, second.get_json())
-    assert first.status_code == 409
+    assert (first.status_code, second.status_code) == (409, 404)
     assert len(world.folders.imported) == 1
 
 
-def test_lost_access_is_refused_at_use_and_when_the_answer_is_given_again(
-    world: World, sqlite_session: Session
-) -> None:
-    used, unused = world.import_command(ZIP), world.import_command(ZIP)
-    assert world.use(used, ZIP).status_code == 200
+def test_lost_access_is_refused_at_use(world: World, sqlite_session: Session) -> None:
+    command = world.import_command(ZIP)
     sqlite_session.query(TenantAccountJoin).delete()
     sqlite_session.commit()
 
-    assert world.use(used, ZIP).status_code == 404
-    assert world.use(unused, ZIP).status_code == 404
-    assert len(world.folders.imported) == 1
+    assert world.use(command, ZIP).get_json()["code"] == "not_found"
+    assert world.folders.imported == []
 
 
 def test_a_command_from_before_the_server_changed_runs_nothing(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -320,20 +295,7 @@ def test_a_command_from_before_the_server_changed_runs_nothing(world: World, mon
     assert world.folders.imported == []
 
 
-def test_an_answer_from_before_the_server_changed_is_not_given_again(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    command = world.import_command(ZIP)
-    world.use(command, ZIP)
-    monkeypatch.setattr(one_shot_calls, "current_catalog", lambda: (_catalog.current_catalog()[0], "newer"))
-
-    response = world.use(command, ZIP)
-
-    assert (response.status_code, response.get_json()["code"]) == (412, "one_shot_call_outdated")
-    assert "ran before" in response.get_json()["message"]
-
-
-def test_a_call_that_moved_on_while_its_files_arrived_answers_for_the_state_it_is_in(
+def test_a_call_used_or_expired_while_its_files_arrived_does_not_run(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     arrived_files = one_shot_calls._arrived_files
@@ -345,17 +307,10 @@ def test_a_call_that_moved_on_while_its_files_arrived_answers_for_the_state_it_i
         return files
 
     monkeypatch.setattr(one_shot_calls, "_arrived_files", slow)
-    expired = world.import_command(ZIP)
-
+    command = world.import_command(ZIP)
     meanwhile.append(world.store.records.clear)
-    gone = world.use(expired, ZIP)
-    taken = world.import_command(ZIP)
-    taken_id = taken.url.rsplit("/", 1)[1]
-    meanwhile.append(lambda: world.calls.claim(world.calls.open(taken_id, taken.secret)))
-    unfinished = world.use(taken, ZIP)
 
-    assert gone.get_json()["code"] == "one_shot_call_gone"
-    assert unfinished.get_json()["code"] == "one_shot_call_unfinished"
+    assert world.use(command, ZIP).get_json()["code"] == "one_shot_call_gone"
     assert world.folders.imported == []
     assert world.calls.take_slot()
 
@@ -376,20 +331,6 @@ def test_the_slot_comes_back_when_the_answer_cannot_be_closed(world: World, monk
 
 def _cannot_close() -> None:
     raise OSError("the stream is gone")
-
-
-def test_the_answer_reaches_the_agent_when_it_cannot_be_kept(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    command = world.import_command(ZIP)
-
-    def down() -> None:
-        def refuse(*_args: object, **_kwargs: object) -> bool:
-            raise RedisConnectionError()
-
-        monkeypatch.setattr(world.store, "replace", refuse)
-
-    world.folders.during_import = down
-
-    assert world.use(command, ZIP).get_json()["saved"] is True
 
 
 def test_a_busy_process_says_when_to_try_again_and_the_slot_comes_back(world: World) -> None:
@@ -542,10 +483,7 @@ def test_a_run_gets_its_file_and_frees_the_slot_before_it_is_read(
     doc = {"file": "/home/me/r.pdf", "sha256": hashlib.sha256(PDF).hexdigest()}
     command = world.command(CallTool.WRITE, RUN, inputs={}, files={"doc": doc})
 
-    first, second = world.use(command, PDF), world.use(command, PDF)
-
-    assert first.status_code == 200
-    assert second.get_json() == first.get_json()
+    assert world.use(command, PDF).status_code == 200
     assert files.received == [("r.pdf", PDF, "application/pdf")]
     assert slot_free_when_read == [True]
     assert len(jobs.generator.calls) == 1

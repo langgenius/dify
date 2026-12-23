@@ -7,25 +7,22 @@ import pytest
 from services.one_shot_call import (
     CallGoneError,
     CallPart,
-    CallTakenError,
-    KeptAnswer,
     OneShotCallService,
     PlannedCall,
 )
-from services.one_shot_call.contracts import CALL_LIFE, MAX_KEPT_ANSWER_BYTES
+from services.one_shot_call.contracts import CALL_LIFE
 from tests.helpers.unit.one_shot_calls import MemoryOneShotCallStore
 
 LOGIN = "Bearer dfoa_very_private"
 
 
-def _planned(*, changes: bool = True) -> PlannedCall:
+def _planned() -> PlannedCall:
     return PlannedCall(
         op="import.console_app.package",
         input={"app_id": "a1", "files": "p0", "odd": "\ud800"},
         catalog="c1",
         authorization=LOGIN,
         trace_id=None,
-        changes=changes,
         parts=(
             CallPart(
                 name="p0", field="files", file_name="my.zip", mime_type="application/zip", folder=True, sha256="ab"
@@ -79,47 +76,12 @@ def test_a_record_moved_to_another_id_does_not_open(calls: OneShotCallService, s
         calls.open("moved", issued.secret)
 
 
-def test_two_uses_that_read_the_same_record_cannot_both_claim_it(calls: OneShotCallService) -> None:
-    for changes in (True, False):
-        issued = calls.issue(_planned(changes=changes))
-        first, second = calls.open(issued.id, issued.secret), calls.open(issued.id, issued.secret)
-
-        calls.claim(first)
-
-        with pytest.raises(CallTakenError):
-            calls.claim(second)
-
-
-def test_an_expired_call_cannot_be_claimed_or_brought_back(
-    calls: OneShotCallService, store: MemoryOneShotCallStore
-) -> None:
-    issued, late = calls.issue(_planned()), calls.issue(_planned())
-    opened = calls.open(issued.id, issued.secret)
-    running = calls.claim(calls.open(late.id, late.secret))
-    store.records.clear()
-
-    with pytest.raises(CallTakenError):
-        calls.claim(opened)
-    calls.finish(running, KeptAnswer(status=200, body={}))
-
-    assert store.records == {}
-
-
-@pytest.mark.parametrize(
-    ("body", "kept"),
-    [
-        ({"saved": True, "job": None, "big": ["x" * MAX_KEPT_ANSWER_BYTES]}, {"saved": True, "job": None}),
-        ({"answer": "x" * MAX_KEPT_ANSWER_BYTES, "saved": True, "id": "j"}, {"saved": True, "id": "j"}),
-        (["x" * MAX_KEPT_ANSWER_BYTES], {}),
-    ],
-    ids=["long list", "long text", "not an object"],
-)
-def test_a_long_answer_is_kept_short_and_says_so(
-    calls: OneShotCallService, body: object, kept: dict[str, object]
-) -> None:
+def test_two_uses_that_read_the_same_call_cannot_both_claim_it(calls: OneShotCallService) -> None:
     issued = calls.issue(_planned())
+    for _ in range(2):
+        calls.open(issued.id, issued.secret)
 
-    calls.finish(calls.claim(calls.open(issued.id, issued.secret)), KeptAnswer(status=200, body=body))
+    calls.claim(issued.id)
 
-    answer = calls.open(issued.id, issued.secret).record.answer
-    assert answer == KeptAnswer(status=200, body={**kept, "truncated": True})
+    with pytest.raises(CallGoneError):
+        calls.claim(issued.id)

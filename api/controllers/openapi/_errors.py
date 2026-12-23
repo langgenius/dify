@@ -150,7 +150,6 @@ class OpenApiErrorCode(StrEnum):
     UPLOAD_ARCHIVE_INVALID = "upload_archive_invalid"
     TRANSFERS_BUSY = "transfers_busy"
     ONE_SHOT_CALL_GONE = "one_shot_call_gone"
-    ONE_SHOT_CALL_UNFINISHED = "one_shot_call_unfinished"
     ONE_SHOT_CALL_OUTDATED = "one_shot_call_outdated"
     ONE_SHOT_CALL_FILES_DIFFER = "one_shot_call_files_differ"
     APP_TRIGGER_NOT_FOUND = "app_trigger_not_found"
@@ -850,12 +849,6 @@ class OneShotCallGone(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.ONE_SHOT_CALL_GONE
     description = "This command has expired or was used. An earlier try may have run. Look before you try again."
-
-
-class OneShotCallUnfinished(OpenApiError):  # noqa: N818
-    code = 409
-    error_code = OpenApiErrorCode.ONE_SHOT_CALL_UNFINISHED
-    description = "This command started and has not finished here. Look at the current state before you try again."
 
 
 class OneShotCallOutdated(OpenApiError):  # noqa: N818

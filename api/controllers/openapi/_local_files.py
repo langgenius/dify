@@ -280,7 +280,6 @@ def command_answer(
             catalog=catalog,
             authorization=authorization,
             trace_id=trace_id,
-            changes=_changes(registered),
             parts=tuple(file.as_part() for file in call.files),
         )
     )
