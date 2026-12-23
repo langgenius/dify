@@ -19,6 +19,7 @@ from core.mcp.session.client_session import (
 )
 
 # A request without a response waits forever, so every test is bounded.
+# Waiting on after a read timeout is a suspected defect, not a promise.
 pytestmark = pytest.mark.timeout(15)
 
 Streams = tuple[queue.Queue[types.SessionMessage | Exception], queue.Queue[types.SessionMessage]]
@@ -143,6 +144,65 @@ class TestInitialize:
             request = answered.result(timeout=5)
 
         assert request["params"]["capabilities"] == capabilities
+
+    @staticmethod
+    def test_all_customizations_together(streams: Streams) -> None:
+        logged: list[types.LoggingMessageNotificationParams] = []
+        handled: list[object] = []
+
+        def log(params: types.LoggingMessageNotificationParams) -> None:
+            logged.append(params)
+
+        def handle(message: object) -> None:
+            handled.append(message)
+
+        with (
+            ThreadPoolExecutor(max_workers=1) as server,
+            ClientSession(
+                *streams,
+                sampling_callback=_custom_sampling_callback,
+                list_roots_callback=_custom_list_roots_callback,
+                logging_callback=log,
+                message_handler=handle,
+                client_info=types.Implementation(name="Custom", version="1.0"),
+            ) as session,
+        ):
+            answered = server.submit(_answer, streams, INITIALIZE_RESULT)
+            session.initialize()
+            request = answered.result(timeout=5)
+            params = {"messages": [], "maxTokens": 100}
+            streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": params}))
+            streams[0].put(_message({"id": 2, "method": "roots/list"}))
+            streams[0].put(_message({"method": "notifications/message", "params": {"level": "info", "data": "x"}}))
+
+        assert request["params"] == {
+            "protocolVersion": types.LATEST_PROTOCOL_VERSION,
+            "capabilities": {"sampling": {}, "roots": {"listChanged": True}},
+            "clientInfo": {"name": "Custom", "version": "1.0"},
+        }
+        error = {"code": -32600, "message": "not supported", "data": None}
+        assert _written(streams) == [
+            {"jsonrpc": "2.0", "method": "notifications/initialized", "params": None},
+            {"jsonrpc": "2.0", "id": 1, "error": error},
+            {"jsonrpc": "2.0", "id": 2, "error": error},
+            None,
+        ]
+        assert logged == [types.LoggingMessageNotificationParams(level="info", data="x")]
+        assert len(handled) == 1
+        assert isinstance(handled[0], types.ServerNotification)
+
+    @staticmethod
+    def test_server_result_with_null_fields(streams: Streams) -> None:
+        expected = types.InitializeResult(
+            protocolVersion=types.LATEST_PROTOCOL_VERSION,
+            capabilities=types.ServerCapabilities(),
+            serverInfo=types.Implementation(name="test-server", version="1.0"),
+        )
+
+        with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
+            # Optional fields are sent as null instead of being left out.
+            server.submit(_answer, streams, expected.model_dump(by_alias=True))
+            assert session.initialize() == expected
 
     @staticmethod
     @pytest.mark.parametrize("version", ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"])
@@ -450,6 +510,31 @@ class TestServerRequests:
         ]
 
     @staticmethod
+    def test_sampling_callback_with_minimal_request(streams: Streams) -> None:
+        calls: list[tuple[RequestContext[ClientSession, object], types.CreateMessageRequestParams]] = []
+
+        def sample(
+            context: RequestContext[ClientSession, object], params: types.CreateMessageRequestParams
+        ) -> types.CreateMessageResult | types.ErrorData:
+            calls.append((context, params))
+            return types.CreateMessageResult(
+                role="user", content=types.TextContent(type="text", text="short"), model="small"
+            )
+
+        with ClientSession(*streams, sampling_callback=sample) as session:
+            params = {"messages": [], "maxTokens": 7}
+            streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": params}))
+
+        assert calls == [
+            (
+                RequestContext(request_id=1, meta=None, session=session, lifespan_context=None),
+                types.CreateMessageRequestParams(messages=[], maxTokens=7),
+            )
+        ]
+        result = {"role": "user", "content": {"type": "text", "text": "short"}, "model": "small"}
+        assert _written(streams) == [{"jsonrpc": "2.0", "id": 1, "result": result}, None]
+
+    @staticmethod
     @pytest.mark.parametrize(
         ("roots", "expected"),
         [
@@ -545,6 +630,31 @@ class TestIncomingMessages:
         ]
         assert [root.params for root in roots] == [*logged, None]
         assert handled[3] is error
+
+    @staticmethod
+    def test_only_logging_callback(streams: Streams) -> None:
+        logged: list[types.LoggingMessageNotificationParams] = []
+
+        def log(params: types.LoggingMessageNotificationParams) -> None:
+            logged.append(params)
+
+        with ClientSession(*streams, logging_callback=log):
+            streams[0].put(_message(TestIncomingMessages.LOG_INFO))
+
+        assert logged == [types.LoggingMessageNotificationParams(level="info", data={"msg": "test"})]
+
+    @staticmethod
+    def test_only_message_handler(streams: Streams) -> None:
+        handled: list[object] = []
+        error = ValueError("broken transport")
+
+        def handle(message: object) -> None:
+            handled.append(message)
+
+        with ClientSession(*streams, message_handler=handle):
+            streams[0].put(error)
+
+        assert handled == [error]
 
     @staticmethod
     def test_default_handlers_ignore_notifications(streams: Streams, caplog: pytest.LogCaptureFixture) -> None:

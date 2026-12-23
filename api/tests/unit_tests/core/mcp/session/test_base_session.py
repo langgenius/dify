@@ -1,9 +1,10 @@
 import logging
 import queue
 import threading
+from collections.abc import Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
-from typing import Any, override
+from typing import override
 from unittest.mock import patch
 
 import pytest
@@ -34,6 +35,7 @@ from core.mcp.types import (
 )
 
 # A request without a response waits forever, so every test is bounded.
+# Waiting on after a read timeout is a suspected defect, not a promise.
 pytestmark = pytest.mark.timeout(15)
 
 
@@ -109,7 +111,7 @@ def streams() -> Streams:
     return queue.Queue(), queue.Queue()
 
 
-def _message(payload: dict[str, Any]) -> SessionMessage:
+def _message(payload: Mapping[str, object]) -> SessionMessage:
     return SessionMessage(message=JSONRPCMessage.model_validate({"jsonrpc": "2.0", **payload}))
 
 
@@ -119,12 +121,12 @@ def _http_error(status_code: int, message: str, headers: dict[str, str] | None =
     return HTTPStatusError(message, request=request, response=response)
 
 
-def _written(stream: WriteStream) -> list[dict[str, Any] | None]:
+def _written(stream: WriteStream) -> list[dict[str, object] | None]:
     """Return everything written so far; None is the end-of-stream marker."""
     return [None if message is None else message.message.root.model_dump() for message in stream.queue]
 
 
-def _answer(streams: Streams, outcome: dict[str, Any] | ErrorData | Exception) -> SessionMessage:
+def _answer(streams: Streams, outcome: Mapping[str, object] | ErrorData | Exception) -> SessionMessage:
     """Answer the next request as the server would and return the request message."""
     read_stream, write_stream = streams
     sent = write_stream.get(timeout=5)
@@ -272,16 +274,21 @@ def test_send_request_matches_responses_by_id(streams: Streams) -> None:
         return root.id
 
     with ThreadPoolExecutor(max_workers=2) as callers, session:
-        first = callers.submit(send, "first")
-        first_id = sent_id()
-        second = callers.submit(send, "second")
-        second_id = sent_id()
+        try:
+            first = callers.submit(send, "first")
+            first_id = sent_id()
+            second = callers.submit(send, "second")
+            second_id = sent_id()
 
-        read_stream.put(_message({"id": second_id, "result": {"result": "for second"}}))
-        assert second.result(timeout=5) == "for second"
-        assert not first.done()
-        read_stream.put(_message({"id": first_id, "result": {"result": "for first"}}))
-        assert first.result(timeout=5) == "for first"
+            read_stream.put(_message({"id": second_id, "result": {"result": "for second"}}))
+            assert second.result(timeout=5) == "for second"
+            assert not first.done()
+            read_stream.put(_message({"id": first_id, "result": {"result": "for first"}}))
+            assert first.result(timeout=5) == "for first"
+        finally:
+            # Release callers that got no answer, or their threads would block the exit.
+            for response_stream in list(session._response_streams.values()):
+                response_stream.put(None)
 
 
 @pytest.mark.parametrize(
@@ -301,6 +308,7 @@ def test_send_request_keeps_waiting_after_read_timeout(
     session_timeout: timedelta | None,
     expected: float,
 ) -> None:
+    # Records today's behavior: never giving up after the timeout is a suspected defect, not a promise.
     read_stream, write_stream = streams
     session = MockSession(
         read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=session_timeout
@@ -366,23 +374,33 @@ def test_send_request_auth_error(streams: Streams, message: str) -> None:
     assert session._response_streams == {}
 
 
-def test_send_request_http_status_auth_error(streams: Streams) -> None:
+@pytest.mark.parametrize(
+    ("headers", "metadata_url", "scope"),
+    [
+        pytest.param(
+            {"WWW-Authenticate": 'Bearer resource_metadata="https://mcp.test/metadata", scope="tools:read"'},
+            "https://mcp.test/metadata",
+            "tools:read",
+            id="with-hints",
+        ),
+        pytest.param(None, None, None, id="without-header"),
+    ],
+)
+def test_send_request_http_status_auth_error(
+    streams: Streams, headers: dict[str, str] | None, metadata_url: str | None, scope: str | None
+) -> None:
     """A 401 keeps its response, because the OAuth flow reads the WWW-Authenticate hints."""
     read_stream, write_stream = streams
     session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
-    error = _http_error(
-        401,
-        "Unauthorized",
-        {"WWW-Authenticate": 'Bearer resource_metadata="https://mcp.test/metadata", scope="tools:read"'},
-    )
+    error = _http_error(401, "Unauthorized", headers)
 
     with ThreadPoolExecutor(max_workers=1) as server, session:
         server.submit(_answer, streams, error)
         with pytest.raises(MCPAuthError) as exc:
             session.send_request(MockRequest(), MockResult)
 
-    assert exc.value.resource_metadata_url == "https://mcp.test/metadata"
-    assert exc.value.scope_hint == "tools:read"
+    assert exc.value.resource_metadata_url == metadata_url
+    assert exc.value.scope_hint == scope
     assert session._response_streams == {}
 
 
@@ -566,20 +584,18 @@ def test_receive_loop_exception(streams: Streams) -> None:
 def test_receive_loop_http_status_error(
     streams: Streams, error: HTTPStatusError, converted: JSONRPCError | None
 ) -> None:
-    """An HTTP error has no request id, so it goes to the latest request."""
+    # The error has no request id and goes to the latest one, the wrong caller if several requests wait.
     read_stream, write_stream = streams
     session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
-    older: ResponseQueue = queue.Queue()
     latest: ResponseQueue = queue.Queue()
     session._request_id = 3
-    session._response_streams = {1: older, 2: latest}
+    session._response_streams = {2: latest}
 
     with session:
         read_stream.put(error)
 
     assert latest.get_nowait() == (error if converted is None else converted)
     assert latest.empty()
-    assert older.empty()
     assert session.handled_incoming == []
 
 
@@ -590,7 +606,7 @@ def test_receive_loop_http_status_error(
         pytest.param({"id": 999, "error": {"code": 500, "message": "late"}}, id="error"),
     ],
 )
-def test_receive_loop_unknown_request_id(streams: Streams, payload: dict[str, Any]) -> None:
+def test_receive_loop_unknown_request_id(streams: Streams, payload: Mapping[str, object]) -> None:
     read_stream, write_stream = streams
     session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
 
