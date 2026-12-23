@@ -129,7 +129,6 @@ export const passthroughRequestErrorCodes = [
   'role_already_assigned',
   'roster_agent_package_export_failed',
   'roster_agent_package_too_large',
-  'service_unavailable',
   'skill_conflict',
   'skill_name_conflict',
   'skill_name_mismatch',
