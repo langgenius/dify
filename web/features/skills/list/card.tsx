@@ -58,7 +58,6 @@ export function SkillCard({
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const router = useRouter()
   const cardRef = useRef<HTMLLIElement>(null)
-  const nameId = useId()
   const descriptionId = useId()
   const draftStatusId = useId()
   const duplicateMutation = useMutation(
@@ -114,16 +113,15 @@ export function SkillCard({
   }
 
   return (
-    <ResourceCard ref={cardRef} aria-labelledby={nameId}>
+    <ResourceCard ref={cardRef}>
       <ResourceCardLink
         render={<Link href={`/skills/${skill.id}`} />}
-        aria-labelledby={nameId}
         aria-describedby={accessibleDescriptionIds}
       >
         <ResourceCardHeader>
           <SkillIcon />
           <ResourceCardHeading>
-            <ResourceCardTitle id={nameId}>{skill.display_name}</ResourceCardTitle>
+            <ResourceCardTitle>{skill.display_name}</ResourceCardTitle>
             {!skill.name.startsWith('untitled-skill-') && (
               <ResourceCardSubtitle>{skill.name}</ResourceCardSubtitle>
             )}

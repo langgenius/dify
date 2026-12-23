@@ -55,7 +55,7 @@ const DatasetCard = ({
 }: DatasetCardProps) => {
   const itemRef = useRef<HTMLLIElement>(null)
   const { t } = useTranslation(['app', 'dataset'])
-  const nameId = useId()
+  const descriptionId = useId()
   const statusId = useId()
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -122,12 +122,12 @@ const DatasetCard = ({
     ],
   })
 
-  const describedBy = dataset.embedding_available ? undefined : statusId
+  const describedBy = dataset.embedding_available ? descriptionId : `${statusId} ${descriptionId}`
 
   const content = (
     <>
-      <DatasetCardHeader dataset={dataset} nameId={nameId} />
-      <ResourceCardDescription>{dataset.description}</ResourceCardDescription>
+      <DatasetCardHeader dataset={dataset} />
+      <ResourceCardDescription id={descriptionId}>{dataset.description}</ResourceCardDescription>
     </>
   )
 
@@ -142,7 +142,6 @@ const DatasetCard = ({
     >
       {isPreviewOnly ? (
         <ResourceCardButton
-          aria-labelledby={nameId}
           aria-describedby={describedBy}
           className="cursor-not-allowed"
           onClick={showPreviewOnlyAccessWarning}
@@ -152,7 +151,6 @@ const DatasetCard = ({
       ) : (
         <ResourceCardLink
           render={<Link href={href} />}
-          aria-labelledby={nameId}
           aria-describedby={describedBy}
           {...intentHandlers}
         >

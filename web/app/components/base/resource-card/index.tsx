@@ -3,6 +3,7 @@
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useRender } from '@langgenius/dify-ui/use-render'
+import { createContext, use, useId } from 'react'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from './grid'
 
@@ -17,8 +18,20 @@ export function ResourceCardGrid({ className, ...props }: ComponentProps<'ul'>) 
   )
 }
 
+const TitleIdContext = createContext<string | undefined>(undefined)
+
+type ResourceCardMedia = 'icon' | 'avatar'
+
 type ResourceCardProps = ComponentProps<'li'> & {
-  /** Hover and popup states only apply to cards people can act on. */
+  /**
+   * What leads the heading: a 40px icon or a 48px round avatar. Sets the card height to match.
+   * @default 'icon'
+   */
+  media?: ResourceCardMedia
+  /**
+   * Hover and popup states only apply to cards people can act on.
+   * @default true
+   */
   interactive?: boolean
   /** Fades the content parts while the status badge and actions stay legible. */
   dimmed?: boolean
@@ -26,42 +39,55 @@ type ResourceCardProps = ComponentProps<'li'> & {
 }
 
 /**
- * A workspace resource in a list. Render the parts in reading order, which is also the Tab order:
- * entry, `CardStatus`, actions, tags, footer.
+ * A workspace resource in a list, named by its `ResourceCardTitle`. Render the parts in reading
+ * order, which is also the Tab order: entry, `CardStatus`, actions, tags, footer.
+ *
+ * The entry fills the card and the other parts sit on top of it. Only links and buttons in the tags
+ * and footer take clicks; everything else there belongs to the entry.
  */
 export function ResourceCard({
+  media = 'icon',
   interactive = true,
   dimmed = false,
   highlighted = false,
   className,
   ...props
 }: ResourceCardProps) {
+  const titleId = useId()
+
   return (
-    <li
-      data-dimmed={dimmed || undefined}
-      className={cn(
-        "group/resource-card relative isolate col-span-1 flex h-41.5 min-w-0 flex-col overflow-hidden rounded-xl bg-components-card-bg transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>[data-resource-card-entry]:focus-visible]:after:outline-2 has-[>[data-resource-card-entry]:focus-visible]:after:-outline-offset-2 has-[>[data-resource-card-entry]:focus-visible]:after:outline-state-accent-solid has-[>[data-resource-card-entry]:focus-visible]:after:outline-solid motion-reduce:transition-none",
-        highlighted
-          ? 'border-2 border-state-accent-solid shadow-[0_0_12px_4px_rgba(21,94,239,0.18)]'
-          : 'border-[0.5px] border-solid border-components-card-border shadow-xs shadow-shadow-shadow-3',
-        interactive &&
-          'focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]',
-        className,
-      )}
-      {...props}
-    />
+    <TitleIdContext value={titleId}>
+      <li
+        aria-labelledby={titleId}
+        data-media={media}
+        data-dimmed={dimmed || undefined}
+        className={cn(
+          "group/resource-card relative isolate col-span-1 flex h-41.5 min-w-0 flex-col overflow-hidden rounded-xl bg-components-card-bg transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>[data-resource-card-entry]:focus-visible]:after:outline-2 has-[>[data-resource-card-entry]:focus-visible]:after:-outline-offset-2 has-[>[data-resource-card-entry]:focus-visible]:after:outline-state-accent-solid has-[>[data-resource-card-entry]:focus-visible]:after:outline-solid data-[media=avatar]:h-43 motion-reduce:transition-none",
+          highlighted
+            ? 'border-2 border-state-accent-solid shadow-[0_0_12px_4px_rgba(21,94,239,0.18)]'
+            : 'border-[0.5px] border-solid border-components-card-border shadow-xs shadow-shadow-shadow-3',
+          interactive &&
+            'focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]',
+          className,
+        )}
+        {...props}
+      />
+    </TitleIdContext>
   )
 }
 
 const entryClassName =
-  "block touch-manipulation rounded-t-xl text-start outline-hidden before:absolute before:inset-0 before:rounded-xl before:content-['']"
+  'flex size-full touch-manipulation flex-col rounded-xl text-start outline-hidden'
 
-/** The card's destination. Its hit area stretches over the whole card. */
+/** The card's destination. It fills the card. */
 export function ResourceCardLink({ render, className, ...props }: useRender.ComponentProps<'a'>) {
+  const titleId = use(TitleIdContext)
+
   return useRender({
     render,
     defaultTagName: 'a',
     props: {
+      'aria-labelledby': titleId,
       ...props,
       'data-resource-card-entry': '',
       className: cn(entryClassName, className),
@@ -69,27 +95,35 @@ export function ResourceCardLink({ render, className, ...props }: useRender.Comp
   })
 }
 
-/** The card's action when it has no destination. Its hit area stretches over the whole card. */
+/** The card's action when it has no destination. It fills the card. */
 export function ResourceCardButton({
   className,
   ...props
 }: Omit<ComponentProps<'button'>, 'type'>) {
+  const titleId = use(TitleIdContext)
+
   return (
     <button
       type="button"
       data-resource-card-entry=""
-      className={cn(entryClassName, 'w-full', className)}
+      aria-labelledby={titleId}
+      className={cn(entryClassName, className)}
       {...props}
     />
   )
 }
 
 const dimmedContentClassName = 'group-data-dimmed/resource-card:opacity-30'
+const overEntryClassName = 'pointer-events-none [&_:is(a,button)]:pointer-events-auto'
 
 export function ResourceCardHeader({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
-      className={cn('flex items-center gap-3 px-4 pt-4 pb-2', dimmedContentClassName, className)}
+      className={cn(
+        'flex items-center gap-3 px-4 pt-4 pb-2 group-data-[media=avatar]/resource-card:ps-3.5 group-data-[media=avatar]/resource-card:pt-3.5',
+        dimmedContentClassName,
+        className,
+      )}
       {...props}
     />
   )
@@ -99,9 +133,18 @@ export function ResourceCardHeading({ className, ...props }: ComponentProps<'div
   return <div className={cn('flex min-w-0 grow flex-col gap-0.5 py-px', className)} {...props} />
 }
 
-export function ResourceCardTitle({ className, children, ...props }: ComponentProps<'h2'>) {
+/** Names the card and its entry. */
+export function ResourceCardTitle({
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<'h2'>, 'id'>) {
   return (
-    <h2 className={cn('truncate system-md-semibold text-text-secondary', className)} {...props}>
+    <h2
+      id={use(TitleIdContext)}
+      className={cn('truncate system-md-semibold text-text-secondary', className)}
+      {...props}
+    >
       {children}
     </h2>
   )
@@ -156,12 +199,12 @@ export function ResourceCardActions({
   )
 }
 
-/** Only the controls inside take clicks; the rest of the row belongs to the entry. */
 export function ResourceCardTags({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       className={cn(
-        'pointer-events-none absolute inset-x-3 bottom-9 flex h-6.5 min-w-0 items-start [&_button]:pointer-events-auto',
+        'absolute inset-x-3 bottom-9 flex h-6.5 min-w-0 items-start',
+        overEntryClassName,
         dimmedContentClassName,
         className,
       )}
@@ -170,14 +213,13 @@ export function ResourceCardTags({ className, ...props }: ComponentProps<'div'>)
   )
 }
 
-/** Give interactive children `relative` so they stay above the stretched entry. */
 export function ResourceCardFooter({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       className={cn(
-        'mt-auto flex min-w-0 items-center gap-1.5 px-4 pt-2 pb-3 system-xs-regular whitespace-nowrap text-text-tertiary',
+        'absolute inset-x-0 bottom-0 flex min-w-0 items-center gap-1.5 px-4 pt-2 pb-3 system-xs-regular whitespace-nowrap text-text-tertiary',
+        overEntryClassName,
         dimmedContentClassName,
-        'group-data-dimmed/resource-card:pointer-events-none group-data-dimmed/resource-card:[&_button]:pointer-events-auto',
         className,
       )}
       {...props}
@@ -215,18 +257,27 @@ export function ResourceCardFooterText({ className, ...props }: ComponentProps<'
 }
 
 type ResourceCardSkeletonProps = {
+  /** @default 6 */
   count?: number
-  /** Matches cards whose heading carries a second line. */
+  /**
+   * Matches cards whose heading carries a second line.
+   * @default false
+   */
   subtitle?: boolean
-  /** Matches cards led by a round avatar instead of an icon. */
-  avatar?: boolean
+  /**
+   * Matches the `media` of the loaded cards.
+   * @default 'icon'
+   */
+  media?: ResourceCardMedia
 }
 
 export function ResourceCardSkeleton({
   count = 6,
   subtitle = false,
-  avatar = false,
+  media = 'icon',
 }: ResourceCardSkeletonProps) {
+  const avatar = media === 'avatar'
+
   return Array.from({ length: count }, (_, index) => (
     <div
       key={index}

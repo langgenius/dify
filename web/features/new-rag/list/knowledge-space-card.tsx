@@ -42,7 +42,6 @@ export function KnowledgeSpaceCard({
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeOverview'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const itemRef = useRef<HTMLLIElement>(null)
-  const nameId = useId()
   const descriptionId = useId()
   const linkedAppsDescriptionId = useId()
   const summary = knowledgeSpace.technical_summary
@@ -69,7 +68,6 @@ export function KnowledgeSpaceCard({
     <ResourceCard ref={itemRef} highlighted={highlighted}>
       <ResourceCardLink
         render={<Link href={href} />}
-        aria-labelledby={nameId}
         aria-describedby={`${descriptionId} ${linkedAppsDescriptionId}`}
         {...intentHandlers}
       >
@@ -82,7 +80,7 @@ export function KnowledgeSpaceCard({
             />
           </div>
           <ResourceCardHeading>
-            <ResourceCardTitle id={nameId}>{name}</ResourceCardTitle>
+            <ResourceCardTitle>{name}</ResourceCardTitle>
           </ResourceCardHeading>
         </ResourceCardHeader>
         <ResourceCardDescription id={descriptionId}>

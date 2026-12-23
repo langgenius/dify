@@ -101,7 +101,6 @@ function ExternalAgentCard({
 }) {
   const { t } = useTranslation(['agentRoster'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const nameId = useId()
   const descriptionId = useId()
   const statusId = useId()
   const itemRef = useRef<HTMLLIElement>(null)
@@ -116,11 +115,7 @@ function ExternalAgentCard({
   }
 
   return (
-    <ResourceCard
-      ref={itemRef}
-      aria-labelledby={nameId}
-      className={cn('h-43', !agent.enabled && 'opacity-60')}
-    >
+    <ResourceCard ref={itemRef} media="avatar" className={agent.enabled ? undefined : 'opacity-60'}>
       <ResourceCardLink
         render={
           <Link
@@ -131,8 +126,7 @@ function ExternalAgentCard({
             }
           />
         }
-        aria-labelledby={nameId}
-        aria-describedby={`${descriptionId}${agent.enabled ? '' : ` ${statusId}`}`}
+        aria-describedby={agent.enabled ? descriptionId : `${statusId} ${descriptionId}`}
       >
         <AgentCardHeader
           icon={agent.icon}
@@ -141,7 +135,6 @@ function ExternalAgentCard({
             background: 'var(--color-components-icon-bg-midnight-soft)',
           }}
           name={agent.name}
-          nameId={nameId}
           role={agent.role}
         />
         <ResourceCardDescription id={descriptionId}>{agent.description}</ResourceCardDescription>
@@ -243,7 +236,7 @@ function ExternalAgentReferences({ agent }: { agent: ExternalAgentListItem }) {
     <Menu modal={false}>
       <MenuTrigger
         aria-label={label}
-        className="relative -m-1 flex h-6 shrink-0 items-center gap-1 rounded-md p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
+        className="-m-1 flex h-6 shrink-0 items-center gap-1 rounded-md p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
       >
         {count}
       </MenuTrigger>

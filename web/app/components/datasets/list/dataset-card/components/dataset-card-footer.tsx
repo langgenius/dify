@@ -56,7 +56,7 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
             <Button
               variant="ghost"
               size="sm"
-              className="relative -mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
+              className="-mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
             />
           }
         >
@@ -79,7 +79,7 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
               <Button
                 variant="ghost"
                 size="sm"
-                className="relative -mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
+                className="-mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
               />
             }
           >

@@ -22,7 +22,6 @@ const isChunkingMode = (value: string | null): value is ChunkingMode => {
 
 type DatasetCardHeaderProps = {
   dataset: DatasetCardItem
-  nameId?: string
   nameTitle?: string
 }
 
@@ -94,7 +93,7 @@ const DocModeInfo = ({ dataset, isExternalProvider, isShowDocModeInfo }: DocMode
 }
 
 // Main DatasetCardHeader component
-const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProps) => {
+const DatasetCardHeader = ({ dataset, nameTitle }: DatasetCardHeaderProps) => {
   const isExternalProvider = dataset.provider === EXTERNAL_PROVIDER
   const docForm = isChunkingMode(dataset.doc_form) ? dataset.doc_form : null
   const retrievalSearchMethod =
@@ -135,9 +134,7 @@ const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProp
         )}
       </div>
       <ResourceCardHeading className="gap-1">
-        <ResourceCardTitle id={nameId} title={nameTitle}>
-          {dataset.name}
-        </ResourceCardTitle>
+        <ResourceCardTitle title={nameTitle}>{dataset.name}</ResourceCardTitle>
         <DocModeInfo
           dataset={dataset}
           isExternalProvider={isExternalProvider}

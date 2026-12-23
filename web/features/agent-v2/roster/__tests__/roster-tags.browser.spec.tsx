@@ -408,19 +408,33 @@ it('tabs from the Agent link to its actions, tags and workflow references', asyn
 })
 
 it.each([
-  { entry: 'with a destination', permissions: [AgentPermission.Edit, AgentPermission.Delete] },
-  { entry: 'without a destination', permissions: [AgentPermission.Delete] },
-])('opens the context menu from the footer of an Agent card $entry', async ({ permissions }) => {
-  // Real hit testing proves the entry covers the footer, which renders outside of it.
-  fake.console.agent.get.mockImplementation(() =>
-    rosterPage([{ ...analyst, permission_keys: permissions }]),
-  )
-  await renderRoster([])
-  const card = page.getByRole('listitem', { name: 'Analyst' })
-  await expect.element(card).toBeVisible()
-  const { height, width } = card.element().getBoundingClientRect()
-  await card.click({ button: 'right', position: { x: width - 40, y: height - 16 } })
-  await expect
-    .element(page.getByRole('menuitem', { name: 'common.operation.delete' }))
-    .toBeVisible()
-})
+  {
+    entry: 'with a destination',
+    permissions: [AgentPermission.Edit],
+    item: 'agentRoster.roster.editInfo',
+  },
+  {
+    entry: 'with preview access only',
+    permissions: [AgentPermission.Preview],
+    item: 'common.operation.duplicate',
+  },
+  {
+    entry: 'without a destination',
+    permissions: [AgentPermission.Delete],
+    item: 'common.operation.delete',
+  },
+])(
+  'opens the context menu from the footer of an Agent card $entry',
+  async ({ permissions, item }) => {
+    // Real hit testing proves the entry covers the footer, which renders outside of it.
+    fake.console.agent.get.mockImplementation(() =>
+      rosterPage([{ ...analyst, permission_keys: permissions }]),
+    )
+    await renderRoster([AgentPermission.Create])
+    const card = page.getByRole('listitem', { name: 'Analyst' })
+    await expect.element(card).toBeVisible()
+    const { height, width } = card.element().getBoundingClientRect()
+    await card.click({ button: 'right', position: { x: width - 40, y: height - 16 } })
+    await expect.element(page.getByRole('menuitem', { name: item })).toBeVisible()
+  },
+)

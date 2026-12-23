@@ -11,7 +11,7 @@ export function AgentRosterSkeleton({ className }: { className?: string }) {
       <span role="status" className="sr-only col-span-full">
         {t(($) => $.loading)}
       </span>
-      <ResourceCardSkeleton avatar subtitle />
+      <ResourceCardSkeleton media="avatar" subtitle />
     </div>
   )
 }

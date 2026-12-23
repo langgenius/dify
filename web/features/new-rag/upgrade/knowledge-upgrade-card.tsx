@@ -133,7 +133,6 @@ export function KnowledgeUpgradeCard({
       {succeeded && job.new_control_space_id ? (
         <ResourceCardLink
           render={<Link href={newKnowledgeOverviewPath(job.new_control_space_id)} />}
-          aria-label={dataset.name}
         >
           {headline}
         </ResourceCardLink>

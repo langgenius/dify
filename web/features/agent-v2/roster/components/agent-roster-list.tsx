@@ -207,7 +207,6 @@ function AgentRosterCard({
   const { t: tApp } = useTranslation(['app'])
   const { formatTime } = useTimestamp()
   const itemRef = useRef<HTMLLIElement>(null)
-  const nameId = useId()
   const descriptionId = useId()
   const draftStatusId = useId()
   const { exportAppDsl, isExporting } = useExportAppDsl()
@@ -257,7 +256,7 @@ function AgentRosterCard({
 
   const cardContent = (
     <>
-      <AgentCardHeader icon={agent} name={agent.name} nameId={nameId} role={agent.role} />
+      <AgentCardHeader icon={agent} name={agent.name} role={agent.role} />
       <ResourceCardDescription id={descriptionId}>{agent.description}</ResourceCardDescription>
     </>
   )
@@ -265,10 +264,10 @@ function AgentRosterCard({
   return (
     <ResourceCard
       ref={itemRef}
-      interactive={!isPreviewOnly}
-      aria-labelledby={nameId}
+      media="avatar"
+      interactive={!isPreviewOnly || hasActions}
       aria-describedby={defaultSection ? undefined : accessibleDescriptionIds || undefined}
-      className={cn('h-43', isPreviewOnly && 'opacity-60')}
+      className={isPreviewOnly ? 'opacity-60' : undefined}
     >
       <ContextMenu>
         <ContextMenuTrigger
@@ -276,14 +275,12 @@ function AgentRosterCard({
             defaultSection ? (
               <ResourceCardLink
                 render={<Link href={`/agents/${agent.id}/${defaultSection}`} />}
-                aria-labelledby={nameId}
                 aria-describedby={accessibleDescriptionIds || undefined}
               >
                 {cardContent}
               </ResourceCardLink>
             ) : isPreviewOnly ? (
               <ResourceCardButton
-                aria-labelledby={nameId}
                 aria-describedby={accessibleDescriptionIds || undefined}
                 className="cursor-not-allowed"
                 onClick={showPreviewOnlyAccessWarning}
@@ -291,9 +288,7 @@ function AgentRosterCard({
                 {cardContent}
               </ResourceCardButton>
             ) : (
-              <div className="before:absolute before:inset-0 before:content-['']">
-                {cardContent}
-              </div>
+              <div className="size-full">{cardContent}</div>
             )
           }
         />
