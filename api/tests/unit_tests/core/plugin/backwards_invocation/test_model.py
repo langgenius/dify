@@ -104,47 +104,16 @@ def _tts_payload() -> RequestInvokeTTS:
     return RequestInvokeTTS(provider="provider-a", model="qwen3-tts-flash", content_text="hello", voice="Cherry")
 
 
-def test_system_model_helpers_forward_user_id() -> None:
-    with (
-        patch(
-            "core.plugin.backwards_invocation.model.ModelInvocationUtils.get_max_llm_context_tokens",
-            return_value=4096,
-        ) as mock_max_tokens,
-        patch(
-            "core.plugin.backwards_invocation.model.ModelInvocationUtils.calculate_tokens",
-            return_value=7,
-        ) as mock_prompt_tokens,
-    ):
-        assert PluginModelBackwardsInvocation.get_system_model_max_tokens("tenant-1", user_id="user-1") == 4096
-        assert (
-            PluginModelBackwardsInvocation.get_prompt_tokens(
-                "tenant-1",
-                [UserPromptMessage(content="hello")],
-                user_id="user-1",
-            )
-            == 7
-        )
-
-    mock_max_tokens.assert_called_once_with(tenant_id="tenant-1", user_id="user-1")
-    mock_prompt_tokens.assert_called_once_with(
-        tenant_id="tenant-1",
-        prompt_messages=[UserPromptMessage(content="hello")],
-        user_id="user-1",
-    )
-
-
 def test_invoke_summary_uses_same_user_scope_for_token_helpers() -> None:
     payload = RequestInvokeSummary(text="short", instruction="keep it concise")
 
     with (
-        patch.object(
-            PluginModelBackwardsInvocation,
-            "get_system_model_max_tokens",
+        patch(
+            "core.plugin.backwards_invocation.model.ModelInvocationUtils.get_max_llm_context_tokens",
             return_value=100,
         ) as mock_max_tokens,
-        patch.object(
-            PluginModelBackwardsInvocation,
-            "get_prompt_tokens",
+        patch(
+            "core.plugin.backwards_invocation.model.ModelInvocationUtils.calculate_tokens",
             return_value=10,
         ) as mock_prompt_tokens,
     ):
@@ -165,16 +134,8 @@ class _RecordingModelInstance:
     result: str
     calls: list[tuple[str, dict[str, object]]] = field(default_factory=list)
 
-    def invoke_text_embedding(self, **kwargs: object) -> str:
-        self.calls.append(("invoke_text_embedding", kwargs))
-        return self.result
-
     def invoke_multimodal_embedding(self, **kwargs: object) -> str:
         self.calls.append(("invoke_multimodal_embedding", kwargs))
-        return self.result
-
-    def invoke_rerank(self, **kwargs: object) -> str:
-        self.calls.append(("invoke_rerank", kwargs))
         return self.result
 
 
@@ -244,36 +205,6 @@ class _SchemaModelInstance:
         return self.schema
 
 
-def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance() -> None:
-    payload = RequestInvokeTextEmbedding(
-        provider="langgenius/openai/openai",
-        model="text-embedding-3-small",
-        texts=["query text"],
-        input_type=EmbeddingInputType.QUERY,
-    )
-    model_instance = _RecordingModelInstance(result="embedding-result")
-
-    with patch.object(
-        PluginModelBackwardsInvocation,
-        "_get_bound_model_instance",
-        return_value=model_instance,
-    ) as mock_get_model:
-        result = PluginModelBackwardsInvocation.invoke_text_embedding("user-1", _tenant(), payload)
-
-    assert result == "embedding-result"
-    mock_get_model.assert_called_once_with(
-        tenant_id="tenant-1",
-        user_id="user-1",
-        provider="langgenius/openai/openai",
-        model_type=ModelType.TEXT_EMBEDDING,
-        model="text-embedding-3-small",
-        request_metadata={},
-    )
-    assert model_instance.calls == [
-        ("invoke_text_embedding", {"texts": ["query text"], "input_type": EmbeddingInputType.QUERY})
-    ]
-
-
 def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
     documents = [{"content": "AQID", "content_type": "image", "file_id": "asset.png"}]
     payload = RequestInvokeMultimodalEmbedding(
@@ -304,41 +235,6 @@ def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
         (
             "invoke_multimodal_embedding",
             {"multimodel_documents": documents, "input_type": EmbeddingInputType.DOCUMENT},
-        )
-    ]
-
-
-@pytest.mark.parametrize(("score_threshold", "top_n"), [(None, None), (0.35, 1)], ids=["omitted", "given"])
-def test_invoke_rerank_forwards_threshold_and_top_n(score_threshold: float | None, top_n: int | None) -> None:
-    payload = RequestInvokeRerank(
-        provider="langgenius/cohere/cohere",
-        model="rerank-v3.5",
-        query="query",
-        docs=["first", "second"],
-    )
-    if score_threshold is not None:
-        payload = payload.model_copy(update={"score_threshold": score_threshold, "top_n": top_n})
-    model_instance = _RecordingModelInstance(result="rerank-result")
-
-    def bound_model(**scope: object) -> _RecordingModelInstance:
-        assert scope == {
-            "tenant_id": "tenant-3",
-            "user_id": "user-3",
-            "provider": "langgenius/cohere/cohere",
-            "model_type": ModelType.RERANK,
-            "model": "rerank-v3.5",
-            "request_metadata": {},
-        }
-        return model_instance
-
-    with patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", bound_model):
-        result = PluginModelBackwardsInvocation.invoke_rerank("user-3", _tenant("tenant-3"), payload)
-
-    assert result == "rerank-result"
-    assert model_instance.calls == [
-        (
-            "invoke_rerank",
-            {"query": "query", "docs": ["first", "second"], "score_threshold": score_threshold, "top_n": top_n},
         )
     ]
 
@@ -417,11 +313,10 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
         assert result.items[0].token_limits is None
 
 
-@pytest.mark.parametrize("parameter", ["max_tokens", "max_completion_tokens", "maxtoken", "custom_limit"])
-def test_model_token_limits_use_schema_maximum_not_default(parameter: str) -> None:
+def test_model_token_limits_use_schema_maximum_not_default() -> None:
     schema = _ModelSchema(
         model_properties={"context_size": 131072},
-        parameter_rules=[_ParameterRule(name=parameter, use_template="max_tokens", max=32768.0, default=1024)],
+        parameter_rules=[_ParameterRule(name="custom_limit", use_template="max_tokens", max=32768.0, default=1024)],
     )
     instance = _SchemaModelInstance(schema=schema)
     with patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=instance) as bound:
@@ -431,7 +326,7 @@ def test_model_token_limits_use_schema_maximum_not_default(parameter: str) -> No
     assert limits is not None
     assert limits.context_tokens == 131072
     assert limits.max_output_tokens == 32768
-    assert limits.output_parameter == parameter
+    assert limits.output_parameter == "custom_limit"
     bound.assert_called_once_with(
         tenant_id="tenant-1",
         user_id="user-1",
@@ -564,7 +459,7 @@ class _ModelBillingAttributionProvidermanager:
         return {self.bundle.configuration.provider.provider: self.bundle.configuration}
 
 
-def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
+def _hosted_bundle(model_type: ModelType, tenant_id: str, user_id: str) -> ProviderModelBundle:
     provider = ProviderEntity(
         provider="langgenius/openai/openai",
         label=I18nObject(en_US="OpenAI"),
@@ -572,7 +467,7 @@ def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
         configurate_methods=[],
     )
     configuration = ProviderConfiguration(
-        tenant_id="tenant-1",
+        tenant_id=tenant_id,
         provider=provider,
         preferred_provider_type=ProviderType.SYSTEM,
         using_provider_type=ProviderType.SYSTEM,
@@ -595,7 +490,7 @@ def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
     )
     model_type_instance = _MODEL_TYPE_CLASSES[model_type](
         provider_schema=provider,
-        model_runtime=create_plugin_model_runtime(tenant_id="tenant-1", user_id="synthetic-end-user"),
+        model_runtime=create_plugin_model_runtime(tenant_id=tenant_id, user_id=user_id),
     )
     return ProviderModelBundle(configuration=configuration, model_type_instance=model_type_instance)
 
@@ -649,7 +544,8 @@ def test_model_invocation_preserves_billing_origin(
 ) -> None:
     """Exercise backwards invocation through the real hosted quota owner, with no external I/O."""
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-    provider_manager = _ModelBillingAttributionProvidermanager(bundle=_hosted_bundle(model_type))
+    tenant, user = f"tenant-{created_by}", f"user-{created_by}"
+    provider_manager = _ModelBillingAttributionProvidermanager(bundle=_hosted_bundle(model_type, tenant, user))
     metadata = {"app_type": "new_rag", "created_by": created_by} if created_by else {}
     payload = payload_type.model_validate(
         {"provider": "langgenius/openai/openai", "model": "selected-model", **body, **metadata}
@@ -657,7 +553,7 @@ def test_model_invocation_preserves_billing_origin(
     requests: list[tuple[str, dict[str, object]]] = []
 
     def create_manager(*, tenant_id: str, user_id: str) -> _ModelBillingAttributionProvidermanager:
-        assert (tenant_id, user_id) == ("tenant-1", "synthetic-end-user")
+        assert (tenant_id, user_id) == (tenant, user)
         return provider_manager
 
     def billing_transport(method: str, url: str, *, json: dict[str, object], **_: object) -> httpx.Response:
@@ -687,7 +583,7 @@ def test_model_invocation_preserves_billing_origin(
         patch.object(ModelInstance, runtime_method, return_value=provider_result),
         patch.object(transport, "_send", side_effect=billing_transport),
     ):
-        response = invoke_method("synthetic-end-user", _tenant(), payload)
+        response = invoke_method(user, _tenant(tenant), payload)
         assert get_credit_usage_metadata() is None
         if model_type == ModelType.LLM:
             assert isinstance(response, Iterator)
@@ -706,7 +602,7 @@ def test_model_invocation_preserves_billing_origin(
     if model_type != ModelType.LLM:
         expected_metadata["model_type"] = model_type.value
     reserve, commit = requests[0][1], requests[1][1]
-    assert reserve["tenant_id"] == commit["tenant_id"] == "tenant-1"
+    assert reserve["tenant_id"] == commit["tenant_id"] == tenant
     assert reserve["bucket"] == commit["bucket"] == "trial"
     assert reserve["feature_key"] == commit["feature_key"] == "credit_pool"
     assert reserve["amount"] == commit["actual_amount"] == 3

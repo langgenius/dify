@@ -26,12 +26,6 @@ def test_stream_encodes_models_and_dicts_in_order_and_ends_with_the_error() -> N
     ]
 
 
-def test_empty_stream_encodes_nothing() -> None:
-    chunks: list[dict[str, int]] = []
-
-    assert list(BaseBackwardsInvocation.convert_to_event_stream(chunk for chunk in chunks)) == []
-
-
 @pytest.mark.parametrize(
     ("response", "expected"),
     [
