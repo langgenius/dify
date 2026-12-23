@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { DetailSidebarMode } from '@/app/components/detail-sidebar/cookie'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -40,7 +38,7 @@ const MainNavLayout = ({
   return (
     <div
       className={cn(
-        'flex h-0 min-h-0 min-w-0 grow overflow-hidden bg-background-body',
+        'flex h-0 min-h-0 min-w-0 grow overflow-clip bg-background-body',
         showMainNav && 'max-md:flex-col',
       )}
     >
@@ -55,7 +53,7 @@ const MainNavLayout = ({
       <main
         id={MAIN_CONTENT_ID}
         className={cn(
-          'flex min-h-0 min-w-0 grow flex-col overflow-hidden',
+          'flex min-h-0 min-w-0 grow flex-col overflow-clip',
           pathname.startsWith('/integrations/') && 'max-md:overflow-y-auto',
         )}
       >

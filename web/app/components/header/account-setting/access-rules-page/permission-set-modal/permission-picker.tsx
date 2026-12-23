@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPolicyResourceType } from '@/models/access-control'
 import PermissionGroupList from '../../permission-group-list'
 import { usePermissionsGroups } from './hooks'

@@ -26,6 +26,22 @@ const zAgentNameConflictError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zAppInUseError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_in_use'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zAppDeployUnavailableError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_deploy_unavailable'),
+      status: z.literal(503),
+    }),
+  ))()
+
 const zAgentNotPublishedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -800,7 +816,11 @@ export const get39Errors = {
 
 export const get40Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
-export const delete7Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
+export const delete7Errors = {
+  agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  app_deploy_unavailable: { status: 503, data: zAppDeployUnavailableError },
+  app_in_use: { status: 409, data: zAppInUseError },
+}
 
 export const get41Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 

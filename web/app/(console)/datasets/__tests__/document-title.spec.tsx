@@ -6,11 +6,6 @@ import { generateMetadata as generateNewKnowledgeMetadata } from '../new/create/
 
 vi.mock('server-only', () => ({}))
 
-vi.mock('@/i18n/server', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/i18n/server')>()),
-  getLocaleOnServer: async () => 'en-US',
-}))
-
 describe('dataset creation document titles', () => {
   it.each([
     [generateConnectMetadata, 'Connect to an external knowledge base'],

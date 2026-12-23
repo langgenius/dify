@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useState } from 'react'
@@ -21,7 +19,6 @@ type PluginCategoryPageProps = {
   canUpdatePlugin?: boolean
   category: PluginCategoryEnum
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-  onSwitchToMarketplace?: () => void
   toolbarAction?: ReactNode
 }
 
@@ -32,7 +29,6 @@ const PluginCategoryPageContent = ({
   canUpdatePlugin = true,
   category,
   layout,
-  onSwitchToMarketplace,
   toolbarAction,
 }: PluginCategoryPageProps) => {
   const { t } = useTranslation(['datasetCreation'])
@@ -63,7 +59,6 @@ const PluginCategoryPageContent = ({
         contentInset="compact"
         fixedCategory={category}
         layout={layout}
-        onSwitchToMarketplace={onSwitchToMarketplace}
         toolbarAction={toolbarAction}
       />
       {retainedFile && (
@@ -91,7 +86,6 @@ const PluginCategoryPage = ({
   canUpdatePlugin = true,
   category,
   layout,
-  onSwitchToMarketplace,
   toolbarAction,
 }: PluginCategoryPageProps) => {
   const initialFilters = useMemo(
@@ -112,7 +106,6 @@ const PluginCategoryPage = ({
         canUpdatePlugin={canUpdatePlugin}
         category={category}
         layout={layout}
-        onSwitchToMarketplace={onSwitchToMarketplace}
         toolbarAction={toolbarAction}
       />
     </PluginPageContextProvider>

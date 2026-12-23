@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -71,7 +70,7 @@ const GetSchema = ({ onChange }: Props) => {
                 value={importUrl}
                 onValueChange={(value) => setImportUrl(value)}
               />
-              <InputGroupAddon align="inline-end" className="pe-1">
+              <InputGroupAddon align="inline-end">
                 <Button
                   type="submit"
                   size="sm"

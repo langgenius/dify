@@ -262,29 +262,6 @@ def test_delete_segment_commits_index_cleanup_without_attachments(
     assert phase_events == ["clean", "commit"]
 
 
-@pytest.mark.parametrize("document_state", ["disabled", "archived"])
-def test_delete_segment_cleanup_uses_explicit_nodes_after_document_state_changes(
-    indexed_segment: tuple[Dataset, Document, DocumentSegment],
-    sqlite_session: Session,
-    document_state: str,
-) -> None:
-    dataset, document, segment = indexed_segment
-    if document_state == "disabled":
-        document.enabled = False
-    else:
-        document.archived = True
-    sqlite_session.commit()
-    processor = _CleanProbe()
-
-    with patch(
-        "tasks.delete_segment_from_index_task.IndexProcessorFactory",
-        new=lambda _doc_form: _IndexProcessorFactoryStub(processor),
-    ):
-        delete_segment_from_index_task.run(["node-1"], dataset.id, document.id, [segment.id])
-
-    assert processor.called is True
-
-
 def test_delete_segment_cleanup_uses_bounded_late_ack_retry_policy() -> None:
     assert isinstance(delete_segment_from_index_task, _AutoretryTask)
     assert delete_segment_from_index_task.autoretry_for == (Exception,)

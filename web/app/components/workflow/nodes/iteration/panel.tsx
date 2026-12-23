@@ -155,7 +155,7 @@ const Panel = ({ id, data }: NodePanelProps<IterationNodeType>) => {
                 }}
               >
                 <NumberFieldGroup>
-                  <NumberFieldInput aria-label={maxParallelismLabel} className="px-2" />
+                  <NumberFieldInput aria-label={maxParallelismLabel} />
                   <NumberFieldControls>
                     <NumberFieldIncrement />
                     <NumberFieldDecrement />

@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Chất lượng",
   "retrievalTest.queryImages": "Ảnh truy vấn",
   "retrievalTest.queryPlaceholder": "Nhập truy vấn để kiểm thử truy xuất…",
+  "retrievalTest.recordCount": "{{count}} đoạn",
   "retrievalTest.recordSummary": "{{count}} đoạn trong {{duration}}",
   "retrievalTest.records": "Lịch sử",
   "retrievalTest.removeImage": "Xóa {{name}}",

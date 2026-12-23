@@ -1,4 +1,3 @@
-'use client'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { IconInfo } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'

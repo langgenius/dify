@@ -1,6 +1,5 @@
-'use client'
-
 import type { AgentConfigFileItemResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { UseMutationResult } from '@tanstack/react-query'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
@@ -22,7 +21,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
@@ -87,7 +86,7 @@ function AgentFileDropzone({
           {t(($) => $['agentDetail.configure.files.upload.dropzone'])}
           <FileDropTrigger
             aria-describedby={describedBy}
-            className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
+            className="ms-1 rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
           >
             {t(($) => $['agentDetail.configure.files.upload.browse'])}
           </FileDropTrigger>
@@ -255,15 +254,15 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
 
 export function AgentFileUploadDialog({
   apiContext,
+  handle,
   open,
   onOpenChange,
   onUploaded,
-}: {
+}: Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'> & {
   apiContext: AgentConfigApiContext
-  open: boolean
-  onOpenChange: (open: boolean) => void
   onUploaded: (files: AgentFileNode[]) => void
 }) {
+  const actionsRef = useRef<DialogActions>(null)
   const uploadFiles = useMutation({
     meta: { errorToast: false },
     mutationFn: async (pendingFiles: PendingAgentFile[]): Promise<AgentFilesUploadResult> => {
@@ -304,20 +303,28 @@ export function AgentFileUploadDialog({
     },
     onSuccess: ({ files, failures }) => {
       if (files.length > 0) onUploaded(files.map(toAgentFileNode))
-      if (failures.length === 0) onOpenChange(false)
+      if (failures.length === 0) actionsRef.current?.close()
     },
   })
 
   return (
     <Dialog
+      handle={handle}
       open={open}
+      actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && uploadFiles.isPending) details.cancel()
-        else onOpenChange(nextOpen)
+        if (!nextOpen && details.reason !== 'imperative-action' && uploadFiles.isPending) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) uploadFiles.reset()
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <AgentFileUploadPanel uploadFiles={uploadFiles} />
       </DialogContent>
     </Dialog>

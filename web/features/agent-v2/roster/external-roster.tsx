@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetExternalAgentsData } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type {
@@ -12,7 +10,6 @@ import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import {
@@ -37,6 +34,7 @@ import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FilterCheckbox } from '@/app/components/base/filter-checkbox'
 import { SearchInput } from '@/app/components/base/search-input'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -296,22 +294,17 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
               placeholder={t(($) => $['external.searchPlaceholder'])}
               value={filters.external_keyword}
               onValueChange={(value) => void setFilters({ external_keyword: value })}
-              className="h-8 w-full min-w-0 sm:w-50"
+              className="w-full min-w-0 sm:w-50"
             />
             <div aria-hidden className="hidden h-4 shrink-0 px-1 sm:flex">
               <div className="h-full w-px bg-divider-regular" />
             </div>
-            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-components-input-bg-normal px-2 py-1 whitespace-nowrap">
-              <Checkbox
-                checked={filters.external_connected_by_me}
-                onCheckedChange={(checked) =>
-                  void setFilters({ external_connected_by_me: checked === true })
-                }
-              />
-              <span className="p-1 system-sm-regular text-text-tertiary">
-                {t(($) => $['external.filters.connectedByMe'])}
-              </span>
-            </label>
+            <FilterCheckbox
+              checked={filters.external_connected_by_me}
+              onCheckedChange={(checked) => void setFilters({ external_connected_by_me: checked })}
+            >
+              {t(($) => $['external.filters.connectedByMe'])}
+            </FilterCheckbox>
             <TagFilter
               type="agent"
               value={tagIds}

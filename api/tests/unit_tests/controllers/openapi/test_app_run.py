@@ -36,7 +36,10 @@ from controllers.openapi.app_run import (
 )
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import Subject, subject_from_auth
-from controllers.service_api.app.error import TriggerWorkflowServiceModeUnavailableError
+from controllers.service_api.app.error import (
+    TriggerWorkflowServiceModeUnavailableError,
+    WorkflowVersionExecutionNotAllowedError,
+)
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import AppInvokeQuotaExceededError
@@ -47,10 +50,10 @@ from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile
 from services.app_task_service import AppTaskControlService
 from services.entities.upload_file import FileUploadActor
+from services.errors.app import PinnedWorkflowVersionNotAllowedError, WorkflowNotPublishedError
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
-from services.errors.app import WorkflowNotPublishedError
 from services.errors.llm import InvokeRateLimitError
 from services.workflow_test_credentials import (
     TestCredentialNotReadyError,
@@ -89,6 +92,13 @@ def test_translate_maps_trigger_workflow_to_stable_unavailable_error() -> None:
             raise TriggerWorkflowServiceModeUnavailableServiceError()
     assert exc.value.error_code == "trigger_workflow_service_mode_unavailable"
     assert exc.value.code == 403
+
+
+def test_translate_maps_a_version_the_plan_does_not_allow_to_the_upgrade_error() -> None:
+    with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc:
+        with _translate_service_errors():
+            raise PinnedWorkflowVersionNotAllowedError()
+    assert (exc.value.code, exc.value.error_code) == (403, "workflow_version_execution_not_allowed")
 
 
 def test_translate_maps_value_error_to_a_fixed_bad_request() -> None:
@@ -239,14 +249,13 @@ def test_stop_task_enforces_resolved_caller_ownership(
         app=App(id="app-1", tenant_id="tenant-1", mode=mode),
     )
     api = AppTaskStopApi()
-    allowed = owns_task or subject.caller_role == CreatorUserRole.ACCOUNT
     with app.test_request_context(f"/openapi/v1/apps/app-1/tasks/{task_id}:stop", method="POST"):
-        if allowed:
+        if owns_task:
             assert unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id) == TaskStopResponse(result="success")
         else:
             with pytest.raises(NotFound, match="Task not found"):
                 unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id)
-    if allowed:
+    if owns_task:
         assert redis.values[f"generate_task_stopped:{task_id}"] == b"1"
     else:
         assert redis.operations == []

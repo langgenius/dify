@@ -1,6 +1,5 @@
-'use client'
-
 import type { SkillFileResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { SegmentedControlProps } from '@langgenius/dify-ui/segmented-control'
 import type {
   ChangeEvent,
   ComponentPropsWithoutRef,
@@ -378,7 +377,7 @@ export function MarkdownModeSwitch({
   onChange,
 }: {
   mode: 'live' | 'source'
-  onChange: (mode: 'live' | 'source') => void
+  onChange: NonNullable<SegmentedControlProps<'live' | 'source'>['onValueChange']>
 }) {
   const { t } = useTranslation(['skill', 'common'])
 

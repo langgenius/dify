@@ -1,4 +1,3 @@
-'use client'
 import type { Props } from './var-picker'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'

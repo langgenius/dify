@@ -14,7 +14,7 @@ import {
 } from '@/app/components/workflow/editor-resource/state'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import useConfigVision from '../../hooks/use-config-vision'
-import { useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
+import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
 import { useStore } from '../../store/workflow'
 import { BlockEnum, VarType } from '../../types'
 import useAvailableVarList from '../_base/hooks/use-available-var-list'
@@ -26,7 +26,7 @@ const useConfig = (id: string, payload: QuestionClassifierNodeType) => {
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const isSnippetFlow = resourceKind === 'snippet'
   const defaultConfig = useStore((s) => s.nodesDefaultConfigs)?.[payload.type]
-  const { getBeforeNodesInSameBranch } = useWorkflow()
+  const { getBeforeNodesInSameBranch } = useWorkflowGraph()
   const startNode = getBeforeNodesInSameBranch(id).find(
     (node) => node.data.type === BlockEnum.Start,
   )

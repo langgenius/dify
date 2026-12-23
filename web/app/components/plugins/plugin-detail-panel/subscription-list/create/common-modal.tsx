@@ -1,4 +1,3 @@
-'use client'
 import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -32,7 +31,6 @@ export const CommonCreateModal = ({ open = true, onClose, createType, builder }:
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()} disablePointerDismissal>
       <DialogContent
-        backdropProps={{ forceRender: true }}
         className={cn(
           'max-h-[80dvh] min-h-[min(22.5rem,calc(100dvh-2rem))]',
           createType === SupportedCreationMethods.MANUAL && 'w-160',

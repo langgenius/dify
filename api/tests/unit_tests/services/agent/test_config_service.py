@@ -41,6 +41,10 @@ from models.agent_config_entities import (
     AgentEnvVariableConfig,
     AgentFileRefConfig,
     AgentSoulConfig,
+    AgentSoulEnvConfig,
+    AgentSoulModelConfig,
+    AgentSoulModelSettings,
+    AgentSoulPromptConfig,
 )
 from models.enums import CreatorUserRole
 from models.model import UploadFile
@@ -85,9 +89,28 @@ class _PromptTarget(TypedDict, closed=True):
     config_version_kind: AgentConfigVersionKind
 
 
-def _soul(**updates) -> AgentSoulConfig:
+def _soul(
+    *,
+    prompt: AgentSoulPromptConfig | None = None,
+    config_note: str | None = None,
+    config_files: list[AgentConfigFileRefConfig] | None = None,
+    config_skills: list[AgentConfigSkillRefConfig] | None = None,
+    env: AgentSoulEnvConfig | None = None,
+    model: AgentSoulModelConfig | None = None,
+) -> AgentSoulConfig:
     payload = AgentSoulConfig().model_dump(mode="json")
-    payload.update(updates)
+    if prompt is not None:
+        payload["prompt"] = prompt
+    if config_note is not None:
+        payload["config_note"] = config_note
+    if config_files is not None:
+        payload["config_files"] = config_files
+    if config_skills is not None:
+        payload["config_skills"] = config_skills
+    if env is not None:
+        payload["env"] = env
+    if model is not None:
+        payload["model"] = model
     return AgentSoulConfig.model_validate(payload)
 
 
@@ -217,7 +240,7 @@ def test_get_prompt_returns_raw_text_for_each_visible_version(
     kind: AgentConfigVersionKind, sqlite_session: Session
 ) -> None:
     prompt = "  请参考 [§skill:research:Research§] 和 [§file:guide.md:Guide§]。\r\n\n"
-    soul = _soul(prompt={"system_prompt": prompt})
+    soul = _soul(prompt=AgentSoulPromptConfig(system_prompt=prompt))
     version = (
         _snapshot(soul=soul)
         if kind == AgentConfigVersionKind.SNAPSHOT
@@ -249,17 +272,17 @@ def test_update_prompt_persists_only_system_prompt_and_keeps_built_requests(
     prompt: str, sqlite_session: Session
 ) -> None:
     original = _soul(
-        prompt={"system_prompt": "Original instructions"},
+        prompt=AgentSoulPromptConfig(system_prompt="Original instructions"),
         config_note="Keep this note",
         config_files=[AgentConfigFileRefConfig(name="guide.md", file_kind="upload_file", file_id=UPLOAD_FILE)],
         config_skills=[AgentConfigSkillRefConfig(name="research", file_id=SKILL_FILE, description="Research")],
-        env={"variables": [{"name": "API_KEY", "value": "configured"}]},
-        model={
-            "plugin_id": "langgenius/openai",
-            "model_provider": "openai",
-            "model": "gpt-test",
-            "model_settings": {"temperature": 0.2},
-        },
+        env=AgentSoulEnvConfig(variables=[AgentEnvVariableConfig(name="API_KEY", value="configured")]),
+        model=AgentSoulModelConfig(
+            plugin_id="langgenius/openai",
+            model_provider="openai",
+            model="gpt-test",
+            model_settings=AgentSoulModelSettings(temperature=0.2),
+        ),
     )
     _persist_target(
         sqlite_session,
@@ -315,7 +338,7 @@ def test_update_prompt_persists_only_system_prompt_and_keeps_built_requests(
 @pytest.mark.parametrize("kind", [AgentConfigVersionKind.SNAPSHOT, AgentConfigVersionKind.DRAFT])
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
 def test_update_prompt_rejects_read_only_versions(kind: AgentConfigVersionKind, sqlite_session: Session) -> None:
-    soul = _soul(prompt={"system_prompt": "unchanged"})
+    soul = _soul(prompt=AgentSoulPromptConfig(system_prompt="unchanged"))
     version = _snapshot(soul=soul) if kind == AgentConfigVersionKind.SNAPSHOT else _draft(soul=soul)
     _persist_target(sqlite_session, version)
 
@@ -344,7 +367,7 @@ def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: s
         version_id=BUILD_DRAFT,
         draft_type=AgentConfigDraftType.DEBUG_BUILD,
         account_id=USER,
-        soul=_soul(prompt={"system_prompt": "private"}),
+        soul=_soul(prompt=AgentSoulPromptConfig(system_prompt="private")),
     )
     if mismatch == "version_tenant":
         version.tenant_id = OTHER_TENANT
@@ -1158,8 +1181,8 @@ def test_manifest_uses_items_shape_without_download_urls(sqlite_session: Session
 
 def test_manifest_preserves_missing_config_assets_and_download_rejects_them(sqlite_session: Session) -> None:
     soul = _soul(
-        config_skills=[{"name": "alpha", "file_id": "", "is_missing": True}],
-        config_files=[{"name": "guide.txt", "file_kind": "upload_file", "file_id": "", "is_missing": True}],
+        config_skills=[AgentConfigSkillRefConfig(name="alpha", file_id="", is_missing=True)],
+        config_files=[AgentConfigFileRefConfig(name="guide.txt", file_kind="upload_file", file_id="", is_missing=True)],
     )
     _persist_target(sqlite_session, _draft(soul=soul))
     service = _service(sqlite_session)
@@ -1248,7 +1271,9 @@ def test_manifest_prefers_attached_skills_and_editor_lists_only_attachments(sqli
         ("beta", beta.id),
     ]
     result = service.list_skills(**target)
-    assert [item["name"] for item in result["items"]] == ["alpha"]
+    items = result["items"]
+    assert isinstance(items, list)
+    assert [item["name"] for item in items] == ["alpha"]
 
 
 @pytest.mark.parametrize("case", ["tool-file", "upload-file", "foreign-tool-file"])
@@ -1499,9 +1524,9 @@ def test_push_files_for_console_merges_batch_atomically_with_last_same_name_winn
     sqlite_session: Session, build_draft: bool
 ) -> None:
     original = _soul(
-        prompt={"system_prompt": "Keep these instructions"},
+        prompt=AgentSoulPromptConfig(system_prompt="Keep these instructions"),
         config_note="Keep note",
-        env={"variables": [{"name": "TOKEN", "value": "keep"}]},
+        env=AgentSoulEnvConfig(variables=[AgentEnvVariableConfig(name="TOKEN", value="keep")]),
         config_files=[AgentConfigFileRefConfig(name="keep.txt", file_kind="upload_file", file_id="kept")],
     )
     draft = _draft(

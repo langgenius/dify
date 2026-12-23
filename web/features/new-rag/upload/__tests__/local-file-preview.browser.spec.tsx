@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import {
@@ -6,15 +6,14 @@ import {
   guardPreviewFetch,
   hasPaintedPdfText,
 } from '@/test/fixtures/preview-files'
-import { LocalFilePreview } from '../local-file-preview'
+import { LocalFilePreviewContent } from '../local-file-preview'
 
 function Preview({ file }: { file: File }) {
-  const [open, setOpen] = useState(false)
   return (
-    <>
-      <button onClick={() => setOpen(true)}>Preview file</button>
-      <LocalFilePreview file={file} open={open} onOpenChange={setOpen} />
-    </>
+    <Dialog>
+      <DialogTrigger render={<button type="button" />}>Preview file</DialogTrigger>
+      <LocalFilePreviewContent file={file} />
+    </Dialog>
   )
 }
 

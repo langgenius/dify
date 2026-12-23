@@ -9,7 +9,7 @@ import type { Edge, Node } from '@/app/components/workflow/types'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { createRef, useImperativeHandle } from 'react'
+import { createRef, use, useImperativeHandle } from 'react'
 import ReactFlow, { ReactFlowProvider, useNodes, useReactFlow } from 'reactflow'
 import { usePluginStore } from '@/app/components/plugins/plugin-detail-panel/store'
 import { createDatasourceProvider } from '@/app/components/rag-pipeline/__tests__/datasource-fixtures'
@@ -114,13 +114,16 @@ const result = () =>
     status: NodeRunningStatus.Succeeded,
     outputs: { result: 'Finished transformation' },
   })
+let panelContentLoad: Promise<void> | undefined
 beforeEach(() => {
+  panelContentLoad = undefined
   usePluginStore.setState({ detail: undefined })
   api.run.mockReset().mockResolvedValue(result())
   api.lastRun.mockReset().mockResolvedValue(result())
 })
 
 function PanelContent() {
+  if (panelContentLoad) use(panelContentLoad)
   return <h3>Node settings</h3>
 }
 type UpdateNodeData = ReturnType<typeof useNodeDataUpdate>['handleNodeDataUpdate']
@@ -278,6 +281,19 @@ const toolProvider = (isAuthorized = false) =>
     allow_delete: true,
     is_team_authorization: isAuthorized,
   })
+
+it('shows the node settings together with the sections below them', async () => {
+  const load = createDeferred<void>()
+  panelContentLoad = load.promise
+  renderPanel()
+  expect(panel().getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+  expect(panel().queryByText('workflow.nodes.common.errorHandle.title')).not.toBeInTheDocument()
+
+  await act(async () => load.resolve())
+  expect(await panel().findByRole('heading', { name: 'Node settings' })).toBeInTheDocument()
+  expect(panel().getByText('workflow.nodes.common.errorHandle.title')).toBeInTheDocument()
+  expect(panel().queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
+})
 
 it('keeps Authorization in Settings before tool configuration and preserves navigation without Workspace authorization', async () => {
   const user = userEvent.setup()

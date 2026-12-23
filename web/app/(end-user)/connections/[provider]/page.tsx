@@ -1,6 +1,7 @@
 import ProviderConnectionsPage from '@/app/components/end-user/connections/provider-connections-page'
 import { decodeConnectionProviderRouteParam } from '@/app/components/end-user/connections/provider-route'
 import { getRouteMetadata } from '@/app/route-metadata'
+import { useParams } from '@/next/navigation'
 
 type Props = {
   params: Promise<{ provider: string }>
@@ -15,8 +16,8 @@ export async function generateMetadata({ params }: Props) {
   return { ...metadata, title }
 }
 
-export default async function Page({ params }: Props) {
-  const { provider } = await params
+export default function Page() {
+  const { provider = '' } = useParams<{ provider: string }>()
   const providerId = decodeConnectionProviderRouteParam(provider)
   return <ProviderConnectionsPage key={providerId} providerId={providerId} />
 }
