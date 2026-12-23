@@ -35,7 +35,11 @@ from controllers.console.workspace.tool_providers import (
     ToolOAuthCustomClient,
     ToolOAuthCustomClientPayload,
     ToolPluginOAuthApi,
+    ToolWorkflowProviderCreateApi,
     ToolWorkflowProviderGetApi,
+    ToolWorkflowProviderUpdateApi,
+    WorkflowToolCreatePayload,
+    WorkflowToolUpdatePayload,
     is_valid_url,
 )
 from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
@@ -84,6 +88,10 @@ class TestOauthCustomClientPermissionsCases:
 
 def empty_mapping() -> dict[str, object]:
     return {}
+
+
+def empty_list() -> list[object]:
+    return []
 
 
 def emoji_icon() -> dict[str, str]:
@@ -281,6 +289,56 @@ class TestToolProviderApisCases:
             assert update_api_tool_provider.call_args.args[4] == emoji_icon()
 
     class TestWorkflowApis:
+        def test_create(self, app: Flask) -> None:
+            api = ToolWorkflowProviderCreateApi()
+            method = unwrap(api.post)
+
+            payload = {
+                "workflow_app_id": "123e4567-e89b-12d3-a456-426614174000",
+                "name": "n",
+                "label": "l",
+                "description": "d",
+                "icon": emoji_icon(),
+                "parameters": empty_list(),
+            }
+
+            with (
+                app.test_request_context("/", json=payload),
+                patch(
+                    "controllers.console.workspace.tool_providers.WorkflowToolManageService.create_workflow_tool",
+                    return_value={"result": "success"},
+                ) as create_workflow_tool,
+            ):
+                assert method(api, WorkflowToolCreatePayload(**payload), "t", make_account()) == {"result": "success"}
+
+            create_workflow_tool.assert_called_once()
+            assert create_workflow_tool.call_args.kwargs["icon"] == emoji_icon()
+
+        def test_update_invalid(self, app: Flask) -> None:
+            api = ToolWorkflowProviderUpdateApi()
+            method = unwrap(api.post)
+
+            payload = {
+                "workflow_tool_id": "123e4567-e89b-12d3-a456-426614174000",
+                "name": "Tool",
+                "label": "Tool Label",
+                "description": "A tool",
+                "icon": emoji_icon(),
+            }
+
+            with (
+                app.test_request_context("/", json=payload),
+                patch(
+                    "controllers.console.workspace.tool_providers.WorkflowToolManageService.update_workflow_tool",
+                    return_value={"result": "success"},
+                ) as update_workflow_tool,
+            ):
+                result = method(api, WorkflowToolUpdatePayload(**payload), "t", make_account())
+                assert result == {"result": "success"}
+
+            update_workflow_tool.assert_called_once()
+            assert update_workflow_tool.call_args.args[5] == emoji_icon()
+
         def test_get_error(self, app: Flask) -> None:
             api = ToolWorkflowProviderGetApi()
             method = unwrap(api.get)
