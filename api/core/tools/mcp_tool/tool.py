@@ -3,9 +3,12 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import posixpath
+import unicodedata
 from collections.abc import Generator, Mapping
 from copy import deepcopy
 from typing import Any, cast, override
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy.orm import Session
 
@@ -35,6 +38,50 @@ logger = logging.getLogger(__name__)
 # stomping on the workspace-scoped Authorization header (provider OAuth /
 # user-supplied custom credentials), which would silently break those flows.
 FORWARDED_IDENTITY_HEADER = "X-Dify-SSO-Token"
+
+
+# ToolFile.name is a String(255) column, so the limit counts characters, not bytes.
+MAX_RESOURCE_FILENAME_LENGTH = 255
+# ToolFileManager.create_file_by_raw appends an extension guessed from the MIME type to a name that has
+# no dot; the longest one mimetypes.guess_extension returns is 26 characters.
+_RESERVED_EXTENSION_LENGTH = 32
+
+
+def _fit_resource_filename(name: str) -> str:
+    """Shorten a file name so that it still fits ToolFile.name once ToolFileManager has stored it.
+
+    A name with no dot is cut short enough to take the extension ToolFileManager appends. A longer name
+    keeps its extension and loses the end of its stem instead.
+    """
+    if "." not in name:
+        return name[: MAX_RESOURCE_FILENAME_LENGTH - _RESERVED_EXTENSION_LENGTH]
+    if len(name) <= MAX_RESOURCE_FILENAME_LENGTH:
+        return name
+    stem, extension = posixpath.splitext(name)
+    if 1 < len(extension) <= _RESERVED_EXTENSION_LENGTH:
+        return stem[: MAX_RESOURCE_FILENAME_LENGTH - len(extension)] + extension
+    return name[: MAX_RESOURCE_FILENAME_LENGTH - _RESERVED_EXTENSION_LENGTH]
+
+
+def filename_from_resource_uri(uri: str) -> str | None:
+    """Return the last path segment of an embedded resource's URI as a file name, or None.
+
+    MCP servers name an embedded blob through its URI (for example ``file:///reports/q3.xlsx`` or
+    ``app://files/7/q3.xlsx``). The name is only used as the tool file's display name; storage keeps
+    its generated key. Segments that are empty, ``.`` or ``..``, or that hold a separator or a control
+    character after decoding, are ignored. A name too long for ToolFile.name is shortened, keeping its
+    extension.
+    """
+    try:
+        path = urlsplit(uri).path
+    except ValueError:
+        return None
+    name = unquote(posixpath.basename(path)).strip()
+    if not name or name in {".", ".."} or "/" in name or "\\" in name:
+        return None
+    if any(unicodedata.category(ch) == "Cc" for ch in name):
+        return None
+    return _fit_resource_filename(name)
 
 
 def schema_accepts_multiple_types(schema: Mapping[str, Any]) -> bool:
@@ -114,9 +161,11 @@ class MCPTool(Tool):
                             yield self.create_text_message(resource.text)
                         case BlobResourceContents():
                             mime_type = resource.mimeType or "application/octet-stream"
-                            yield self.create_blob_message(
-                                blob=base64.b64decode(resource.blob), meta={"mime_type": mime_type}
-                            )
+                            meta: dict[str, Any] = {"mime_type": mime_type}
+                            filename = filename_from_resource_uri(str(resource.uri))
+                            if filename:
+                                meta["filename"] = filename
+                            yield self.create_blob_message(blob=base64.b64decode(resource.blob), meta=meta)
                         case _:
                             raise ToolInvokeError(f"Unsupported embedded resource type: {type(resource)}")
                 case _:
