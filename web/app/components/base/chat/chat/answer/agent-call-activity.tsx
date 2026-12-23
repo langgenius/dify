@@ -17,6 +17,7 @@ import { consoleQuery } from '@/service/console'
 import { AgentCallAuthorization } from './agent-call-authorization'
 import { AgentCallInputGap } from './agent-call-input-gap'
 import { callIcon, readTextField } from './agent-call-presentation'
+import { useAgentCallStatusMessage } from './use-agent-call-status-message'
 
 type AgentMessageSource =
   GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsData['path']
@@ -176,19 +177,17 @@ export function AgentCallExchange({
   call,
   isFollowUp,
   recorded = false,
+  visibleName,
   messageSource,
 }: {
   call: ConsoleCallLogDetail
   isFollowUp: boolean
   recorded?: boolean
+  visibleName?: string
   messageSource?: AgentMessageSource
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
-  const statusMessage =
-    call.status === 'succeeded'
-      ? undefined
-      : readTextField(call, 'status_message')?.trim() ||
-        (call.status === 'failed' ? call.error_message : undefined)
+  const statusMessage = useAgentCallStatusMessage(call, visibleName)
   const gap =
     'input_gap' in call && call.input_gap && typeof call.input_gap === 'object'
       ? call.input_gap
@@ -252,11 +251,17 @@ export function AgentCallActivity({
 
   const isTemporary = firstCall.target_kind === 'temporary'
   const isExternal = firstCall.target_kind === 'external'
-  const targetName =
-    firstCall.target_kind === 'dify' && readTextField(firstCall, 'target_name')?.trim()
+  const unstarted = firstCall.status === 'not_executed'
+  const forbidden =
+    latestCall.status === 'not_executed' && latestCall.status_details.reason === 'forbidden'
+  const visibleName = forbidden ? undefined : name?.trim()
+  // A denied follow-up cannot supply a directory fallback or revoke the first call's snapshot.
+  const hasSnapshot = !unstarted && firstCall.target_kind === 'dify'
+  const targetName = hasSnapshot && readTextField(firstCall, 'target_name')?.trim()
+  const targetIcon = hasSnapshot ? callIcon(firstCall) : undefined
   const displayName = isTemporary
     ? firstCall.task_name?.trim() || t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
-    : targetName || name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
+    : targetName || visibleName || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
   const isRunning = status === 'dispatching' || status === 'running'
   const isPending = status === 'queued' || isRunning
@@ -286,7 +291,7 @@ export function AgentCallActivity({
               <span aria-hidden className="i-ri-robot-2-line size-4 shrink-0" />
             ) : (
               <AppIcon
-                icon={isExternal ? icon : (callIcon(firstCall) ?? icon)}
+                icon={targetIcon ?? (forbidden ? undefined : icon)}
                 shape="circle"
                 size="xs"
                 className="shrink-0"
@@ -298,7 +303,7 @@ export function AgentCallActivity({
               />
             )}
             <span className="min-w-0 wrap-break-word">{displayName}</span>
-            {!targetName && !name && !isTemporary && (
+            {!unstarted && !forbidden && !targetName && !visibleName && !isTemporary && (
               <span className="sr-only">{firstCall.target_id}</span>
             )}
             {isExternal && (
@@ -338,6 +343,7 @@ export function AgentCallActivity({
               <AgentCallExchange
                 key={call.call_id}
                 call={call}
+                visibleName={visibleName}
                 messageSource={messageSource}
                 isFollowUp={index > 0}
               />

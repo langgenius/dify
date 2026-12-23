@@ -454,6 +454,24 @@ const firstCall: CallLogSummary = {
   status_details: { lifecycle_status: 'succeeded' },
 }
 
+it('explains an unstarted call with the readable target name in Agent logs', async () => {
+  const call = {
+    ...firstCall,
+    status: 'not_executed',
+    status_details: { lifecycle_status: 'not_executed', reason: 'deleted' },
+  } as const
+  const screen = await renderDetailPanel(
+    createMessageList([createLogMessage({ id: MESSAGE_ID_1 })]),
+    ({ query }) =>
+      query?.call_id
+        ? { detail: { ...call, input: { task: 'Check delivery' } } }
+        : { page: { items: [call] } },
+  )
+  await screen.getByRole('button', { name: /Thinking/ }).click()
+  await screen.getByRole('button', { name: /Delivery analyst.*Not executed/ }).click()
+  await expect.element(screen.getByText('Delivery analyst was deleted.')).toBeVisible()
+})
+
 // spec: agent-v2-conversation-runtime/inspect-calls-across-turns
 it('orders recorded calls with thoughts and tools, isolates turns and pages exchanges independently', async () => {
   const secondCall = {

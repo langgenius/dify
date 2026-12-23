@@ -36,9 +36,14 @@ function matchesCall(call: CallLogSummary, detail: CallLogSummary) {
   )
 }
 
-type RecordedExchangeProps = { source: CallLogSource; callId: string; expected?: CallLogSummary }
+type RecordedExchangeProps = {
+  source: CallLogSource
+  callId: string
+  expected?: CallLogSummary
+  visibleName?: string
+}
 
-export function RecordedExchange({ source, callId, expected }: RecordedExchangeProps) {
+export function RecordedExchange({ source, callId, expected, visibleName }: RecordedExchangeProps) {
   const { t } = useTranslation(['agentV2', 'workflow'])
   const { detailPages, detail } = useCallDetail(source, callId, true)
   if (detailPages.isPending || detailPages.isRefetching) return <CallLogLoading />
@@ -52,7 +57,12 @@ export function RecordedExchange({ source, callId, expected }: RecordedExchangeP
   const agentLogHref = getAgentLogHref(detail.target_execution)
   return (
     <div className="flex flex-col">
-      <AgentCallExchange call={detail} isFollowUp={!!detail.previous_call_id} recorded />
+      <AgentCallExchange
+        call={detail}
+        visibleName={visibleName}
+        isFollowUp={!!detail.previous_call_id}
+        recorded
+      />
       {detailPages.hasNextPage && (
         <Button
           variant="ghost"
@@ -84,7 +94,12 @@ export function RecordedCall({
   // Observe the existing exchange query. Only the expanded panel requests it.
   const { detail } = useCallDetail(source, call.call_id, false)
   const display =
-    detail && call.target_kind === 'dify' && matchesCall(call, detail) ? detail : undefined
+    detail &&
+    detail.status !== 'not_executed' &&
+    call.target_kind === 'dify' &&
+    matchesCall(call, detail)
+      ? detail
+      : undefined
   const name =
     display && 'target_name' in display && typeof display.target_name === 'string'
       ? display.target_name.trim()
@@ -105,6 +120,7 @@ export function RecordedCall({
           source={source}
           callId={exchange.call_id}
           expected={exchange}
+          visibleName={agent?.name}
         />
       ))}
     </AgentCallActivity>

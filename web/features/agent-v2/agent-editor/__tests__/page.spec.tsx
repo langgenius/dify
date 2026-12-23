@@ -140,6 +140,96 @@ describe('Configure page loading and access', () => {
     },
   )
 
+  async function previewUnstartedCall({
+    kind,
+    reason,
+    edit,
+    cached = false,
+  }: {
+    kind: AgentCallCandidateRef['kind']
+    reason: string
+    edit: boolean
+    cached?: boolean
+  }) {
+    const user = userEvent.setup()
+    const env = createEnvironment({
+      permissions: [
+        AgentPermission.Preview,
+        AgentPermission.TestAndRun,
+        ...(edit ? [AgentPermission.Edit] : []),
+      ],
+    })
+    const asset = createExternalAgentAsset({ enabled: false, name: 'Delivery analyst' })
+    const references = {
+      items: [{ target: { id: asset.id, kind }, name: asset.name, state: 'disabled' as const }],
+    }
+    api.getCallAgentReferences.mockResolvedValue(references)
+    if (cached) {
+      env.queryClient.setQueryData(
+        consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
+          input: { params: { agent_id: 'agent-1' } },
+        }),
+        references,
+      )
+    }
+    env.queryClient.setQueryData(
+      consoleQuery.externalAgents.byAgentId.get.queryKey({
+        input: { params: { agent_id: asset.id } },
+      }),
+      createExternalAgentDetail({ asset }),
+    )
+    env.render('?mode=preview')
+    await send(user, 'preview')
+    await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+    await act(async () => {
+      ssePost.mock.calls[0]![2].onAgentCall?.({
+        conversation_id: 'preview-1',
+        message_id: 'message-0',
+        task_id: 'task-0',
+        data: {
+          call_id: 'call-1',
+          target_kind: kind,
+          target_id: asset.id,
+          status: 'not_executed',
+          status_details: { lifecycle_status: 'not_executed', reason },
+          reply_state: 'no_reply',
+          created_at: '2026-12-18T02:55:37Z',
+        },
+      })
+    })
+    const trigger = await screen.findByRole('button', { name: /toolCallLimit.notExecuted/ })
+    await user.click(trigger)
+    return { asset, trigger }
+  }
+
+  it.each([
+    { kind: 'dify', reason: 'deleted', edit: false, cached: false },
+    { kind: 'external', reason: 'disabled', edit: false, cached: true },
+    { kind: 'dify', reason: 'forbidden', edit: true, cached: false },
+    { kind: 'external', reason: 'forbidden', edit: true, cached: false },
+  ] as const)(
+    'skips preview directory lookups for $kind $reason (edit: $edit, cached: $cached)',
+    async (options) => {
+      const { asset, trigger } = await previewUnstartedCall(options)
+      expect(api.getCallAgentReferences).not.toHaveBeenCalled()
+      expect(screen.queryByText(asset.name)).not.toBeInTheDocument()
+      expect(trigger).not.toHaveTextContent(asset.id)
+      expect(screen.getByRole('note')).not.toHaveTextContent(asset.name)
+    },
+  )
+
+  it('shows a disabled target by its readable name in Preview', async () => {
+    const { asset, trigger } = await previewUnstartedCall({
+      kind: 'external',
+      reason: 'disabled',
+      edit: true,
+    })
+    expect(await within(trigger).findByText(asset.name)).toBeVisible()
+    expect(api.getCallAgentReferences).toHaveBeenCalledExactlyOnceWith({
+      params: { agent_id: 'agent-1' },
+    })
+  })
+
   it('keeps the normal draft editable when the build draft is missing despite existing chat history', async () => {
     createEnvironment().render()
     expect(

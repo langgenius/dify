@@ -554,6 +554,7 @@ function AgentRosterEditorContent({
                   answerActionPosition="below"
                   agentName={agentQuery.data?.name}
                   agentSoulConfig={buildDraft.agentSoulConfig}
+                  canReadCallAgentReferences={canReadCallAgentReferences}
                   clearChatList={clearChatByMode[rightPanelChatMode]}
                   controllerRef={rightPanelChatControllerRef}
                   conversationIds={conversationIds}

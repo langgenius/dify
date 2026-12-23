@@ -16,7 +16,7 @@ import type { AgentComposerModel } from '@/features/agent-v2/agent-composer/form
 import type { Inputs } from '@/models/debug'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import {
   useCallback,
   useEffect,
@@ -98,23 +98,33 @@ function PreviewRosterCallActivity({
   calls: ConsoleCallLogDetail[]
   responding?: boolean
 }) {
-  const { data: name } = useQuery(
+  const latest = calls.at(-1)
+  const needsReference =
+    latest?.status === 'not_executed'
+      ? latest.status_details.reason !== 'forbidden'
+      : target.kind === 'external'
+  const reference = useQuery(
     consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryOptions({
-      input: { params: { agent_id: agentId } },
+      input: needsReference ? { params: { agent_id: agentId } } : skipToken,
       select: ({ items }) =>
-        items.find((item) => item.target.id === target.id && item.target.kind === target.kind)
-          ?.name,
+        items.find(
+          (item) =>
+            item.target.id === target.id &&
+            item.target.kind === target.kind &&
+            item.state !== 'forbidden',
+        )?.name,
       meta: { errorToast: false },
     }),
   )
-  const { icon } = useCallAgentPresentation(target, name)
+  const name = needsReference && reference.isSuccess ? reference.data : undefined
+  const { icon } = useCallAgentPresentation(target, target.kind === 'external' ? name : undefined)
 
   return (
     <AgentCallActivity
       calls={calls}
       messageSource={messageSource}
       name={name ?? undefined}
-      icon={icon}
+      icon={name ? icon : undefined}
       responding={responding}
     />
   )
@@ -126,6 +136,7 @@ export function AgentPreviewChatConversation({
   answerActionPosition,
   agentSoulConfig,
   chatContentClassName,
+  canReadCallAgentReferences,
   clearChatList,
   config,
   conversationId,
@@ -151,6 +162,7 @@ export function AgentPreviewChatConversation({
   answerActionPosition?: AnswerActionPosition
   agentSoulConfig?: AgentSoulConfig
   chatContentClassName: string
+  canReadCallAgentReferences?: boolean
   clearChatList: boolean
   config: AgentPreviewChatConfig
   conversationId?: string | null
@@ -376,7 +388,7 @@ export function AgentPreviewChatConversation({
                 message_id: props.item.id,
               }
             : undefined
-          return kind !== 'external' ? (
+          return kind === 'temporary' || !canReadCallAgentReferences ? (
             <AgentCallActivity
               calls={calls}
               messageSource={messageSource}
@@ -394,7 +406,7 @@ export function AgentPreviewChatConversation({
         }}
       />
     ),
-    [agentId],
+    [agentId, canReadCallAgentReferences],
   )
   useImperativeHandle(ref, () => ({ send: doSend, stop: doStopResponding }), [
     doSend,

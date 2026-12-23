@@ -20,6 +20,7 @@ export type AgentChatRuntimeProps = {
   answerActionPosition?: AnswerActionPosition
   agentName?: string
   agentSoulConfig?: AgentSoulConfig
+  canReadCallAgentReferences?: boolean
   clearChatList: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   conversationId?: string | null
@@ -52,6 +53,7 @@ export function AgentChatRuntime({
   answerActionPosition,
   agentName,
   agentSoulConfig,
+  canReadCallAgentReferences,
   clearChatList,
   controllerRef,
   conversationId,
@@ -134,6 +136,7 @@ export function AgentChatRuntime({
       answerActionPosition={answerActionPosition}
       agentName={agentName}
       agentSoulConfig={agentSoulConfig}
+      canReadCallAgentReferences={canReadCallAgentReferences}
       clearChatList={clearChatList}
       controllerRef={controllerRef}
       conversationId={conversationId}

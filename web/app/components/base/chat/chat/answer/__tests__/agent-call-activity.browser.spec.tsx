@@ -2,6 +2,7 @@ import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/typ
 import { page } from 'vite-plus/test/browser'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { chatItem, renderChatOwner } from '../../__tests__/chat-owner-preset'
+import { readHistoryAgentCalls } from '../../agent-call-history'
 import Chat from '../../index'
 import { AgentCallActivity } from '../agent-call-activity'
 import { AgentRosterResponseContent } from '../agent-roster-response-content'
@@ -41,6 +42,104 @@ it('shows a queued WebApp call as running only after dispatch starts', async () 
   await expect.element(trigger.getByText('Running')).toBeVisible()
   await expect.element(trigger.getByText('Queued')).not.toBeInTheDocument()
 })
+
+it('explains an unstarted preview call using the visible target and the latest reason', async () => {
+  const renderCall = (reason: string) => {
+    const stopped = {
+      ...call,
+      target_kind: 'external',
+      status: 'not_executed',
+      status_details: { lifecycle_status: 'not_executed', reason },
+      status_message: 'The Agent did not start.',
+    } as const
+    return <AgentCallActivity calls={[stopped]} name="Delivery analyst" />
+  }
+  const screen = await renderChatOwner(renderCall('disabled'))
+  await page.getByRole('button', { name: /Delivery analyst.*Not executed/ }).click()
+  await expect.element(page.getByText('Delivery analyst is disabled.')).toBeVisible()
+  await expect.element(page.getByText('The Agent did not start.')).not.toBeInTheDocument()
+  await screen.rerender(renderCall('not_connected'))
+  await expect.element(page.getByText('Delivery analyst is not connected.')).toBeVisible()
+  await screen.rerender(renderCall('forbidden'))
+  await expect.element(page.getByText('Access to the Agent was denied.')).toBeVisible()
+  await expect.element(page.getByText(/Delivery analyst/)).not.toBeInTheDocument()
+})
+
+// spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
+it('preserves the admitted WebApp snapshot when a follow-up is denied', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const calls = readHistoryAgentCalls({
+    agent_calls: [
+      { ...snapshot, output: '42 boxes in stock.' },
+      {
+        ...call,
+        call_id: 'call-2',
+        previous_call_id: call.call_id,
+        status: 'not_executed',
+        status_details: { lifecycle_status: 'not_executed', reason: 'forbidden' },
+        target_name: 'Private name',
+        target_icon: { icon_type: 'emoji', icon: '🔒' },
+      },
+    ],
+  })
+  await renderChatOwner(<AgentRosterResponseContent item={chatItem({ agent_calls: calls })} />)
+  await page.getByRole('button', { name: 'Thinking' }).click()
+  const trigger = page.getByRole('button', { name: /Not executed/ })
+  await expect.element(trigger.getByText('Stock checker')).toBeVisible()
+  await expect.element(trigger.getByText('📦')).toBeVisible()
+  await trigger.click()
+  await expect.element(page.getByText('42 boxes in stock.')).toBeVisible()
+  await expect.element(page.getByRole('note')).toHaveTextContent('Access to the Agent was denied.')
+  await expect.element(page.getByText(/Private name|🔒|child/)).not.toBeInTheDocument()
+})
+
+it('keeps an individually denied call anonymous even with a cached directory entry', async () => {
+  const denied = {
+    ...snapshot,
+    status: 'not_executed',
+    status_details: { lifecycle_status: 'not_executed', reason: 'forbidden' },
+  } as const
+  await renderChatOwner(
+    <AgentCallActivity
+      calls={[denied]}
+      name="Cached name"
+      icon={{ icon_type: 'emoji', icon: '🔒' }}
+    />,
+  )
+  const trigger = page.getByRole('button', { name: 'Agent Not executed' })
+  await trigger.click()
+  await expect.element(page.getByRole('note')).toHaveTextContent('Access to the Agent was denied.')
+  await expect
+    .element(page.getByText(/Stock checker|Cached name|child|📦|🔒/))
+    .not.toBeInTheDocument()
+})
+
+it.each([
+  ['deleted', 'The Agent did not start.', 'The Agent was deleted.'],
+  ['disabled', undefined, 'The Agent is disabled.'],
+  ['unknown_code', 'The request expired.', 'The request expired.'],
+  [null, undefined, 'The Agent did not start.'],
+])(
+  'explains %s in WebApp history without inferring a target name',
+  async (reason, message, text) => {
+    onTestFinished(guardUnexpectedFetch())
+    const calls = readHistoryAgentCalls({
+      agent_calls: [
+        {
+          ...snapshot,
+          status: 'not_executed',
+          status_details: { lifecycle_status: 'not_executed', reason },
+          status_message: message,
+        },
+      ],
+    })
+    await renderChatOwner(<AgentRosterResponseContent item={chatItem({ agent_calls: calls })} />)
+    await page.getByRole('button', { name: 'Thinking' }).click()
+    await page.getByRole('button', { name: /Not executed/ }).click()
+    await expect.element(page.getByText(text)).toBeVisible()
+    await expect.element(page.getByText(/Stock checker|unknown_code/)).not.toBeInTheDocument()
+  },
+)
 
 // spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
 it('keeps the called Agent across preview candidate changes and a confirmed stop', async () => {
