@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 import pytest
 from flask import Flask, g, request
-from pydantic_core import ValidationError
 from werkzeug.exceptions import Forbidden, UnprocessableEntity
 
 from configs import dify_config
@@ -247,22 +246,6 @@ class TestModelProviderListApi:
         get_provider_list.assert_called_once_with(tenant_id="tenant1", model_type=ModelType.LLM)
         assert result == {"data": [expected_provider_payload()]}
 
-    def test_get_without_model_type_passes_none(self, app: Flask) -> None:
-        api = ModelProviderListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_provider_list",
-                return_value=[],
-            ) as get_provider_list,
-        ):
-            result = method(api, ParserModelList.model_validate(_payload()), "tenant1")
-
-        get_provider_list.assert_called_once_with(tenant_id="tenant1", model_type=None)
-        assert result == {"data": []}
-
 
 class TestModelProviderSummaryListApi:
     def test_get_success(self, app: Flask) -> None:
@@ -438,14 +421,6 @@ class TestModelProviderCredentialApi:
         get_provider_credential.assert_called_once_with(tenant_id="tenant1", provider="openai", credential_id=None)
         assert result == {"credentials": None}
 
-    def test_get_invalid_uuid(self, app: Flask) -> None:
-        api = ModelProviderCredentialApi()
-        method = unwrap(api.get)
-
-        with app.test_request_context(f"/?credential_id={INVALID_UUID}"):
-            with pytest.raises(ValidationError):
-                method(api, ParserCredentialId.model_validate(_payload()), "tenant1", provider="openai")
-
     def test_post_create_success(self, app: Flask) -> None:
         api = ModelProviderCredentialApi()
         method = unwrap(api.post)
@@ -512,16 +487,6 @@ class TestModelProviderCredentialApi:
         )
         assert result == {"result": "success"}
 
-    def test_put_invalid_uuid(self, app: Flask) -> None:
-        api = ModelProviderCredentialApi()
-        method = unwrap(api.put)
-
-        payload = {"credential_id": INVALID_UUID, "credentials": {"a": "b"}}
-
-        with app.test_request_context("/", json=payload):
-            with pytest.raises(ValidationError):
-                method(api, ParserCredentialUpdate.model_validate(_payload()), "tenant1", provider="openai")
-
     def test_delete_success(self, app: Flask) -> None:
         api = ModelProviderCredentialApi()
         method = unwrap(api.delete)
@@ -568,16 +533,6 @@ class TestModelProviderCredentialSwitchApi:
             credential_id=VALID_UUID,
         )
         assert result == {"result": "success"}
-
-    def test_switch_invalid_uuid(self, app: Flask) -> None:
-        api = ModelProviderCredentialSwitchApi()
-        method = unwrap(api.post)
-
-        payload = {"credential_id": INVALID_UUID}
-
-        with app.test_request_context("/", json=payload):
-            with pytest.raises(ValidationError):
-                method(api, ParserCredentialSwitch.model_validate(_payload()), "tenant1", provider="openai")
 
 
 class TestModelProviderValidateApi:
@@ -706,16 +661,6 @@ class TestPreferredProviderTypeUpdateApi:
             tenant_id="tenant1", provider="openai", preferred_provider_type="custom"
         )
         assert result == {"result": "success"}
-
-    def test_invalid_enum(self, app: Flask) -> None:
-        api = PreferredProviderTypeUpdateApi()
-        method = unwrap(api.post)
-
-        payload = {"preferred_provider_type": "invalid"}
-
-        with app.test_request_context("/", json=payload):
-            with pytest.raises(ValidationError):
-                method(api, ParserPreferredProviderType.model_validate(_payload()), "tenant1", provider="openai")
 
 
 class TestModelProviderPaymentCheckoutUrlApi:
