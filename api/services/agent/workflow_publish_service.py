@@ -19,6 +19,7 @@ from core.workflow.nodes.agent_v2.validators import (
     WorkflowAgentNodeValidator,
     retains_draft_roster_binding,
 )
+from libs.uuid_utils import canonical_uuid_or_none
 from models.account import TenantAccountJoin
 from models.agent import (
     Agent,
@@ -86,6 +87,16 @@ class _InlineAgentOwnershipError(ValueError):
 
 class _InlineAgentSnapshotError(ValueError):
     pass
+
+
+def _graph_reference(session: Session, value: str, field: str) -> str:
+    """Validate graph-supplied IDs before native UUID binds, preserving legacy text-column IDs."""
+    if not session.get_bind().dialect.supports_native_uuid:
+        return value
+    reference = canonical_uuid_or_none(value)
+    if reference is None:
+        raise WorkflowAgentNodeValidationError(f"Invalid Workflow Agent {field}.")
+    return reference
 
 
 class WorkflowAgentPublishService:
@@ -193,6 +204,7 @@ class WorkflowAgentPublishService:
         A concurrent binding change cannot publish an unchecked snapshot: the locked
         pass below requires the effective snapshot ID to have a matching result.
         """
+        app_id = _graph_reference(session, app_id, "app_id")
         sessions = sessionmaker_for(session)
         with sessions() as reader:
             draft = reader.scalar(
@@ -646,6 +658,7 @@ class WorkflowAgentPublishService:
         agent_id = node_binding.get("agent_id")
         if not isinstance(agent_id, str) or not agent_id:
             raise ValueError(f"Workflow Agent node {node_id} agent binding requires agent_id.")
+        agent_id = _graph_reference(session, agent_id, "agent_id")
 
         node_job_config = cls._node_job_config_from_node_data(
             existing_binding=existing_binding,
@@ -713,6 +726,7 @@ class WorkflowAgentPublishService:
             raw_current_snapshot_id = node_binding.get("current_snapshot_id")
             if not isinstance(raw_current_snapshot_id, str) or not raw_current_snapshot_id:
                 raise ValueError(f"Workflow Agent node {node_id} inline_agent binding requires current_snapshot_id.")
+            raw_current_snapshot_id = _graph_reference(session, raw_current_snapshot_id, "current_snapshot_id")
             # Preserve the latest Composer-managed snapshot so stale canvas autosaves
             # cannot silently roll back call_agents or fail node_job/task edits.
             current_snapshot_id = (

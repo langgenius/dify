@@ -14,6 +14,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.db.session_factory import session_factory
+from libs.uuid_utils import canonical_uuid_or_none, canonical_uuid_strings
 from models.agent import Agent, AgentKind, AgentScope, AgentStatus
 from models.enums import AppStatus
 from models.model import App, AppMode
@@ -94,8 +95,13 @@ def classify_app_row_availability_in_session(
         return AppAvailabilityStatus.MISSING
     if mode != AppMode.AGENT:
         return AppAvailabilityStatus.AVAILABLE
+    target_id = canonical_uuid_or_none(app_id)
+    if target_id is None:
+        return AppAvailabilityStatus.MISSING
     is_agent_disabled = (
-        session.scalar(select(App.id).where(App.tenant_id == tenant_id, App.id == app_id, ~available_agent_binding()))
+        session.scalar(
+            select(App.id).where(App.tenant_id == tenant_id, App.id == target_id, ~available_agent_binding())
+        )
         is not None
     )
     return AppAvailabilityStatus.DISABLED if is_agent_disabled else AppAvailabilityStatus.AVAILABLE
@@ -112,8 +118,11 @@ def app_availability_status_in_session(
     and any owning Agent is active, ``AppAvailabilityStatus.DISABLED`` when explicitly
     quota-locked, and ``AppAvailabilityStatus.MISSING`` otherwise without mutating state.
     """
+    target_id = canonical_uuid_or_none(app_id)
+    if target_id is None:
+        return AppAvailabilityStatus.MISSING
     row = session.execute(
-        select(App.status, App.mode).where(App.tenant_id == tenant_id, App.id == app_id)
+        select(App.status, App.mode).where(App.tenant_id == tenant_id, App.id == target_id)
     ).one_or_none()
     if row is None:
         return AppAvailabilityStatus.MISSING
@@ -131,8 +140,11 @@ def app_availability_status(
     tenant_id: str, app_id: str, *, sessions: Callable[[], Session] = session_factory.create_session
 ) -> AppAvailabilityStatus:
     """Classify a persisted execution target's availability without leaking internal details."""
+    target_id = canonical_uuid_or_none(app_id)
+    if target_id is None:
+        return AppAvailabilityStatus.MISSING
     with sessions() as session:
-        return app_availability_status_in_session(session, tenant_id=tenant_id, app_id=app_id)
+        return app_availability_status_in_session(session, tenant_id=tenant_id, app_id=target_id)
 
 
 def is_app_available(
@@ -162,8 +174,8 @@ def find_disabled_workflow_tool_provider_ids(
     tenant_id: str,
     provider_ids: Sequence[str],
 ) -> set[str]:
-    """Return workflow tool provider IDs in the tenant whose owning App is quota-disabled."""
-    ids = tuple(sorted({provider_id for provider_id in provider_ids if provider_id}))
+    """Only a real provider can be disabled. Leave unresolved references in the draft for tool validation."""
+    ids = canonical_uuid_strings(provider_ids)
     if not ids:
         return set()
     return set(
@@ -199,7 +211,7 @@ def load_workflow_tool_availability(
     provider_ids: Sequence[str],
 ) -> dict[str, DependencyAvailabilityRecord]:
     """Batch-load live availability for workflow tool providers in the tenant."""
-    ids = tuple(sorted({provider_id for provider_id in provider_ids if provider_id}))
+    ids = canonical_uuid_strings(provider_ids)
     if not ids:
         return {}
     rows = session.execute(
@@ -243,7 +255,7 @@ def load_roster_agent_availability(
     agent_ids: Sequence[str],
 ) -> dict[str, DependencyAvailabilityRecord]:
     """Batch-load live availability for Roster Agents in the tenant."""
-    ids = tuple(sorted({agent_id for agent_id in agent_ids if agent_id}))
+    ids = canonical_uuid_strings(agent_ids)
     if not ids:
         return {}
     rows = session.execute(

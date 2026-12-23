@@ -49,10 +49,12 @@ from services.human_input_service import (
 )
 from tests.helpers.unit.config_override import apply_config_overrides
 
+_APP_ID = "9c5b4f0c-8626-4ca2-a17d-51c2de824cf0"
+
 
 def _make_app(mode: AppMode) -> App:
     return App(
-        id="app-id",
+        id=_APP_ID,
         tenant_id="tenant-id",
         name="Test App",
         description="",
@@ -65,7 +67,7 @@ def _make_app(mode: AppMode) -> App:
 
 
 def _workflow_run() -> WorkflowRun:
-    return WorkflowRun(id="workflow-run-id", app_id="app-id")
+    return WorkflowRun(id="workflow-run-id", app_id=_APP_ID)
 
 
 @pytest.fixture
@@ -75,7 +77,7 @@ def sample_form_record() -> HumanInputFormRecord:
         workflow_run_id="workflow-run-id",
         node_id="node-id",
         tenant_id="tenant-id",
-        app_id="app-id",
+        app_id=_APP_ID,
         form_kind=HumanInputFormKind.RUNTIME,
         definition=FormDefinition(
             form_content="hello",
@@ -296,7 +298,7 @@ def test_get_form_definition_by_token_for_console_uses_repository(
 def _build_resumption_context_state(*, options: list[str], workflow_run_id: str) -> bytes:
     app_config = WorkflowUIBasedAppConfig(
         tenant_id="tenant-id",
-        app_id="app-id",
+        app_id=_APP_ID,
         app_mode=AppMode.WORKFLOW,
         workflow_id="workflow-id",
     )
@@ -604,7 +606,7 @@ def test_form_properties(sample_form_record: HumanInputFormRecord) -> None:
     assert form.id == "form-id"
     assert form.workflow_run_id == "workflow-run-id"
     assert form.tenant_id == "tenant-id"
-    assert form.app_id == "app-id"
+    assert form.app_id == _APP_ID
     assert form.recipient_id == "recipient-id"
     assert form.recipient_type == RecipientType.STANDALONE_WEB_APP
     assert form.status == HumanInputFormStatus.WAITING
@@ -775,7 +777,7 @@ def test_enqueue_resume_app_not_found(
     assert (
         "services.human_input_service",
         logging.ERROR,
-        "App not found for WorkflowRun, workflow_run_id=workflow-run-id, app_id=app-id",
+        f"App not found for WorkflowRun, workflow_run_id=workflow-run-id, app_id={_APP_ID}",
     ) in caplog.record_tuples
     resume_task.apply_async.assert_not_called()
 

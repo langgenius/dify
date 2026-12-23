@@ -5272,7 +5272,6 @@ def test_sync_draft_workflow_preserves_existing_disabled_workflow_tool_and_block
         parameter_configuration="[]",
         version="1",
     )
-    existing_provider.id = "provider-disabled-existing"
     new_provider = WorkflowToolProvider(
         tenant_id=app.tenant_id,
         app_id=new_disabled_app.id,
@@ -5284,7 +5283,6 @@ def test_sync_draft_workflow_preserves_existing_disabled_workflow_tool_and_block
         parameter_configuration="[]",
         version="1",
     )
-    new_provider.id = "provider-disabled-new"
     active_provider = WorkflowToolProvider(
         tenant_id=app.tenant_id,
         app_id=active_app.id,
@@ -5296,7 +5294,6 @@ def test_sync_draft_workflow_preserves_existing_disabled_workflow_tool_and_block
         parameter_configuration="[]",
         version="1",
     )
-    active_provider.id = "provider-active"
     initial_graph = {
         "nodes": [
             {"id": "start", "data": {"type": "start", "title": "START", "variables": []}},
@@ -5424,7 +5421,6 @@ def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and
         parameter_configuration="[]",
         version="1",
     )
-    available_provider.id = "provider-avail"
     disabled_provider = WorkflowToolProvider(
         tenant_id=app.tenant_id,
         app_id=disabled_wf_app.id,
@@ -5436,7 +5432,6 @@ def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and
         parameter_configuration="[]",
         version="1",
     )
-    disabled_provider.id = "provider-disabled"
     foreign_provider = WorkflowToolProvider(
         tenant_id="other-tenant",
         app_id=foreign_wf_app.id,
@@ -5448,7 +5443,6 @@ def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and
         parameter_configuration="[]",
         version="1",
     )
-    foreign_provider.id = "provider-foreign"
 
     backing_app = make_app(
         app_id="roster-backing-normal",
@@ -5457,7 +5451,7 @@ def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and
         status=AppStatus.NORMAL,
     )
     available_roster = Agent(
-        id="agent-roster-avail",
+        id=str(uuid4()),
         tenant_id=app.tenant_id,
         name="Available Roster",
         agent_kind=AgentKind.DIFY_AGENT,
@@ -5468,7 +5462,7 @@ def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and
         active_config_is_published=True,
     )
     disabled_roster = Agent(
-        id="agent-roster-disabled",
+        id=str(uuid4()),
         tenant_id=app.tenant_id,
         name="Disabled Roster",
         agent_kind=AgentKind.DIFY_AGENT,
@@ -5481,7 +5475,7 @@ def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and
         active_config_is_published=True,
     )
     external_a2a = Agent(
-        id="agent-roster-a2a",
+        id=str(uuid4()),
         tenant_id=app.tenant_id,
         name="External A2A",
         agent_kind=AgentKind.EXTERNAL_A2A,
@@ -5492,7 +5486,7 @@ def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and
         active_config_is_published=True,
     )
     archived_roster = Agent(
-        id="agent-roster-archived",
+        id=str(uuid4()),
         tenant_id=app.tenant_id,
         name="Archived Roster",
         agent_kind=AgentKind.DIFY_AGENT,
@@ -5695,7 +5689,6 @@ def test_sync_draft_workflow_blocks_new_disabled_workflow_tool_in_legacy_agent_v
         parameter_configuration="[]",
         version="1",
     )
-    provider_1.id = "provider-v1-disabled-1"
     provider_2 = WorkflowToolProvider(
         tenant_id=app.tenant_id,
         app_id=disabled_app_2.id,
@@ -5707,7 +5700,6 @@ def test_sync_draft_workflow_blocks_new_disabled_workflow_tool_in_legacy_agent_v
         parameter_configuration="[]",
         version="1",
     )
-    provider_2.id = "provider-v1-disabled-2"
 
     existing_graph = {
         "nodes": [
@@ -5807,7 +5799,6 @@ def test_get_draft_workflow_dependencies_scans_legacy_agent_v1_and_inline_agent_
         parameter_configuration="[]",
         version="1",
     )
-    avail_provider.id = "provider-nested-avail"
     disabled_provider = WorkflowToolProvider(
         tenant_id=app.tenant_id,
         app_id=disabled_wf_app.id,
@@ -5819,7 +5810,10 @@ def test_get_draft_workflow_dependencies_scans_legacy_agent_v1_and_inline_agent_
         parameter_configuration="[]",
         version="1",
     )
-    disabled_provider.id = "provider-nested-disabled"
+
+    # Dependency results for the same node are ordered by provider ID.
+    avail_provider.id = "00000000-0000-4000-8000-000000000001"
+    disabled_provider.id = "00000000-0000-4000-8000-000000000002"
 
     inline_snap_agent = Agent(
         id="agent-inline-snap",

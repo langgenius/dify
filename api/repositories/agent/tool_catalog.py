@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Callable
-from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,6 +10,7 @@ from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.mcp_tool.provider import MCPToolProviderController
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+from libs.uuid_utils import canonical_uuid_or_none
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
 from models.workflow import Workflow
@@ -21,18 +21,10 @@ class AgentToolCatalogRepository:
     def __init__(self, session_factory: Callable[[], Session]) -> None:
         self._session_factory = session_factory
 
-    @staticmethod
-    def _uuid(value: str) -> str | None:
-        """Bind only canonical UUIDs to native PostgreSQL UUID columns."""
-        try:
-            return str(UUID(value))
-        except ValueError:
-            return None
-
     def contains_apps(self, tenant_id: str, app_ids: set[str]) -> bool:
         normalized: set[str] = set()
         for reference in app_ids:
-            app_id = self._uuid(reference)
+            app_id = canonical_uuid_or_none(reference)
             if app_id is None:
                 return False
             normalized.add(app_id)
@@ -51,7 +43,7 @@ class AgentToolCatalogRepository:
                 return self._mcp(session, tenant_id, provider_id)
         if kind not in {ToolProviderType.API, ToolProviderType.WORKFLOW}:
             return None
-        provider_uuid = self._uuid(provider_id)
+        provider_uuid = canonical_uuid_or_none(provider_id)
         if provider_uuid is None:
             return None
         with self._session_factory() as session:
@@ -84,10 +76,10 @@ class AgentToolCatalogRepository:
             tool = WorkflowToolProviderController.build_tool(provider, workflow, author="")
             return {provider.name: tool.entity.parameters}
 
-    @classmethod
-    def _mcp(cls, session: Session, tenant_id: str, reference: str) -> ToolDeclarations | None:
+    @staticmethod
+    def _mcp(session: Session, tenant_id: str, reference: str) -> ToolDeclarations | None:
         stmt = select(MCPToolProvider.tools).where(MCPToolProvider.tenant_id == tenant_id)
-        provider_uuid = cls._uuid(reference)
+        provider_uuid = canonical_uuid_or_none(reference)
         tools = session.scalar(stmt.where(MCPToolProvider.id == provider_uuid)) if provider_uuid else None
         if tools is None:
             tools = session.scalar(stmt.where(MCPToolProvider.server_identifier == reference))

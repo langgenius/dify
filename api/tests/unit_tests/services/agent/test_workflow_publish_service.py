@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy import select, update
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
@@ -755,6 +755,34 @@ def test_output_routes_round_trip_through_sync_projection_and_publication(sqlite
     )
     assert projected["nodes"][0]["data"]["agent_output_routes"]["enabled"] is False
     assert WorkflowNodeJobConfig.model_validate(frozen.node_job_config_dict).output_routes.model_dump() == routes
+
+
+def test_native_uuid_graph_references_reject_invalid_ids_before_connecting() -> None:
+    engine = create_engine("postgresql+psycopg2://", creator=lambda: pytest.fail("unexpected database connection"))
+    try:
+        with Session(engine) as session:
+            with pytest.raises(WorkflowAgentNodeValidationError, match="app_id"):
+                WorkflowAgentPublishService.prepare_tool_checks(session=session, tenant_id="tenant", app_id="absent")
+            for agent_id, field in (
+                ("absent", "agent_id"),
+                ("015acdf5-fadc-4d43-a222-3dcb60a826a3", "current_snapshot_id"),
+            ):
+                with pytest.raises(WorkflowAgentNodeValidationError, match=field):
+                    WorkflowAgentPublishService._sync_agent_binding_for_node(
+                        session=session,
+                        draft_workflow=_workflow(),
+                        node_id="node",
+                        node_data={},
+                        node_binding={
+                            "binding_type": "inline_agent",
+                            "agent_id": agent_id,
+                            "current_snapshot_id": "bad",
+                        },
+                        existing_binding=None,
+                        account_id="owner",
+                    )
+    finally:
+        engine.dispose()
 
 
 class TestWorkflowAgentDraftBindingSync:

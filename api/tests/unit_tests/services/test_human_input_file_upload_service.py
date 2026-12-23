@@ -44,6 +44,8 @@ from services.human_input_file_upload_service import (
 from services.human_input_service import FormNotFoundError, FormSubmittedError
 from services.remote_file_service import RemoteFileService, RemoteFileUploadResult
 
+_APP_ID = "9c5b4f0c-8626-4ca2-a17d-51c2de824cf0"
+
 
 def _active_form(
     *,
@@ -56,7 +58,7 @@ def _active_form(
         form_id="form-1",
         recipient_id="recipient-1",
         tenant_id="tenant-1",
-        app_id="app-1",
+        app_id=_APP_ID,
         workflow_run_id=workflow_run_id,
         form_kind=form_kind,
         status=status,
@@ -255,7 +257,7 @@ def _assert_file_link(session_factory: sessionmaker[Session]) -> None:
         link = session.scalars(select(HumanInputFormUploadFile)).one()
         assert (link.tenant_id, link.app_id, link.form_id, link.upload_token_id, link.upload_file_id) == (
             "tenant-1",
-            "app-1",
+            _APP_ID,
             "form-1",
             "token-1",
             "file-1",
@@ -273,7 +275,7 @@ def _persist_upload(
 def _upload_context() -> HumanInputUploadContext:
     return HumanInputUploadContext(
         tenant_id="tenant-1",
-        app_id="app-1",
+        app_id=_APP_ID,
         form_id="form-1",
         recipient_id="recipient-1",
         upload_token_id="token-1",
@@ -351,14 +353,14 @@ def test_validate_upload_token_resolves_workflow_run_owner(
         created_by="owner-1",
         created_by_role=owner_role,
         tenant_id="tenant-1",
-        app_id="app-1",
+        app_id=_APP_ID,
     )
 
     context = _create_service(uploads=uploads, workflow_runs=workflow_runs).validate_upload_token("upload-token-1")
 
     assert context == HumanInputUploadContext(
         tenant_id="tenant-1",
-        app_id="app-1",
+        app_id=_APP_ID,
         form_id="form-1",
         recipient_id="recipient-1",
         upload_token_id="token-1",
@@ -368,14 +370,14 @@ def test_validate_upload_token_resolves_workflow_run_owner(
     assert context.owner.id == "owner-1"
     workflow_runs.get_workflow_run_by_id.assert_called_once_with(
         tenant_id="tenant-1",
-        app_id="app-1",
+        app_id=_APP_ID,
         run_id="run-1",
     )
     cast(MagicMock, uploads.get_upload_owner).assert_called_once_with(
         owner_id="owner-1",
         owner_role=owner_role,
         tenant_id="tenant-1",
-        app_id="app-1",
+        app_id=_APP_ID,
     )
 
 
@@ -390,7 +392,7 @@ def test_validate_upload_token_resolves_delivery_test_owner(upload_repository: U
     assert context.owner.id == "owner-1"
     assert context.owner.current_tenant_id == "tenant-1"
     cast(MagicMock, uploads.get_delivery_test_upload_owner).assert_called_once_with(
-        tenant_id="tenant-1", app_id="app-1"
+        tenant_id="tenant-1", app_id=_APP_ID
     )
     workflow_runs.get_workflow_run_by_id.assert_not_called()
 

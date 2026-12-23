@@ -1227,8 +1227,14 @@ def test_agent_composer_reads_snapshot_and_commits_only_the_shared_draft(harness
     }
 
 
+@pytest.mark.parametrize(
+    ("provider_type", "provider_id"),
+    [("api", "bd2d8b55-5f78-4c31-a8bc-84b2947a1231"), ("workflow", "absent"), ("workflow", "not-a-uuid")],
+)
 # spec: agent-v2-composer/repair-a-draft-with-a-missing-operation
-def test_invalid_tool_can_be_saved_but_validation_and_publication_reject_it(harness: Harness) -> None:
+def test_invalid_tool_can_be_saved_but_validation_and_publication_reject_it(
+    harness: Harness, provider_type: str, provider_id: str
+) -> None:
     agent_id, _ = harness.create_agent()
     snapshot_id = str(uuid4())
     with harness.sessions.begin() as session:
@@ -1255,11 +1261,11 @@ def test_invalid_tool_can_be_saved_but_validation_and_publication_reject_it(harn
             "tools": {
                 "dify_tools": [
                     {
-                        "provider_type": "api",
-                        "provider_id": str(uuid4()),
-                        "tool_name": "old_action",
+                        "provider_type": provider_type,
+                        "provider_id": provider_id,
+                        "tool_name": "op1",
                         "credential_type": "unauthorized",
-                        "runtime_parameters": {"setting": "private-value"},
+                        "runtime_parameters": {} if provider_type == "workflow" else {"setting": "private-value"},
                     }
                 ]
             },
@@ -1272,16 +1278,18 @@ def test_invalid_tool_can_be_saved_but_validation_and_publication_reject_it(harn
     assert checked.get_json()["result"] == "invalid"
     issue = checked.get_json()["tool_issues"][0]
     assert issue["code"] == "agent_tool_declaration_not_found"
-    assert issue["tool_name"] == "old_action"
+    assert issue["tool_name"] == "op1"
+    assert issue["provider_id"] == provider_id
+    assert issue["retryable"] is False
     assert "private-value" not in checked.get_data(as_text=True)
     published = harness.client.post(f"{path}/publish", headers=harness.headers, json={})
     assert published.status_code == HTTPStatus.BAD_REQUEST
+    assert published.get_json()["code"] == "invalid_composer_config_error"
     assert "agent_tool_declaration_not_found" in published.get_data(as_text=True)
     with harness.sessions() as session:
         assert session.get_one(Agent, agent_id).active_config_snapshot_id == snapshot_id
-        assert session.get_one(AgentConfigDraft, saved.get_json()["draft"]["id"]).config_snapshot_dict["tools"][
-            "dify_tools"
-        ]
+        draft = session.get_one(AgentConfigDraft, saved.get_json()["draft"]["id"])
+        assert draft.config_snapshot_dict["tools"]["dify_tools"][0]["provider_id"] == provider_id
 
 
 def test_agent_tool_draft_rejects_foreign_app_and_plaintext_secrets(harness: Harness) -> None:

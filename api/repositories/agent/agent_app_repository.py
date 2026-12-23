@@ -16,6 +16,7 @@ from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from events.app_event import app_model_config_was_updated
 from libs.agent_prompt_tokens import agent_mention_tokens
 from libs.datetime_utils import naive_utc_now
+from libs.uuid_utils import canonical_uuid_strings
 from machinery.context import RequestContext
 from models.agent import (
     Agent,
@@ -362,11 +363,11 @@ class AgentAppRepository:
                     )
                 )
                 agent.active_config_is_published = False
-                upload_file_ids = [
+                upload_file_ids = canonical_uuid_strings(
                     item.file_id
                     for item in soul.config_files
                     if item.file_kind == "upload_file" and not item.is_missing
-                ]
+                )
                 if upload_file_ids:
                     session.execute(
                         update(UploadFile)
@@ -626,12 +627,13 @@ class AgentAppRepository:
     @staticmethod
     def _load_app_backing_agents_by_app_id(session: Session, *, tenant_id: str, app_ids: list[str]) -> dict[str, Agent]:
         """Return non-archived app-backed Agents keyed by Agent App id."""
-        if not app_ids:
+        ids = canonical_uuid_strings(app_ids)
+        if not ids:
             return {}
         agents = session.scalars(
             select(Agent).where(
                 app_backed_agent_filter(tenant_id),
-                Agent.app_id.in_(app_ids),
+                Agent.app_id.in_(ids),
             )
         ).all()
         return {agent.app_id: agent for agent in agents if agent.app_id and agent.id}
@@ -639,12 +641,13 @@ class AgentAppRepository:
     @staticmethod
     def _load_app_ids_for_agents(session: Session, *, tenant_id: str, agent_ids: Sequence[str]) -> list[str]:
         """Return active Agent App ids for the requested roster Agents."""
-        if not agent_ids:
+        ids = canonical_uuid_strings(agent_ids)
+        if not ids:
             return []
         app_ids = session.scalars(
             select(Agent.app_id).where(
                 app_backed_agent_filter(tenant_id),
-                Agent.id.in_(agent_ids),
+                Agent.id.in_(ids),
                 Agent.app_id.is_not(None),
             )
         ).all()
