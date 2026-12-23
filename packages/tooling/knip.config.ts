@@ -15,6 +15,8 @@ const config: KnipConfig = {
         'app/entry-client.tsx!',
         // Route modules export `generateMetadata` / `metadata` consumed dynamically via `app/router-lazy.ts`.
         'app/**/{page,layout}.tsx!',
+        // Loaded by the OpenAPI Vite plugin next to `routes.openapi-source`.
+        'service/console/routes.openapi-source.config.ts!',
         'server/node.ts!',
         'server/worker.ts!',
         'scripts/**/*.{js,ts,mjs}',

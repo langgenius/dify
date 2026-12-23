@@ -113,7 +113,7 @@ export default defineConfig(({ mode }) => {
 
       if (isTest)
         return [
-          openapi(),
+          openapi({ singleModuleInDev: true }),
           nextStaticImageTestPlugin({ projectRoot, isTest: true }),
           localeBundles(),
           react(),
@@ -125,7 +125,7 @@ export default defineConfig(({ mode }) => {
       ])
 
       return [
-        openapi(),
+        openapi({ singleModuleInDev: true }),
         nextStaticImageTestPlugin({ projectRoot, isTest: false }),
         localeBundles(),
         !skipI18nAnalysis &&

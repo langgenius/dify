@@ -548,10 +548,9 @@ Existing oRPC Links and interceptors require explicit transport adapters; query 
 
 ## Repository setup
 
-The Dify workspace configures TypeScript 7.1, VS Code and Vite to support
-future OpenAPI imports. Production Console and Marketplace calls continue to use
-their existing oRPC clients. Application transports, query-policy migration and
-business call-site changes are deferred.
+Web compiles `consoleClient` and `consoleQuery` from the routes of the generated Console contract
+with the Vite plugin; see the [Console service]. Their types still come from the generated oRPC
+contracts, and Marketplace and Web App calls keep their oRPC clients.
 
 The repository Console source descriptor lives in
 `examples/repository/console.openapi-source`. Its command exports community Console
@@ -628,6 +627,7 @@ The default tag is `beta`. Publication is manual; merging changes or creating a 
 This package retains the repository's modified Apache 2.0 terms, including its additional conditions. See [LICENSE]; it is not licensed under unmodified Apache-2.0 or MIT.
 
 [CHANGELOG]: CHANGELOG.md
+[Console service]: ../../web/service/console/README.md
 [Development and release]: #development-and-release
 [LICENSE]: LICENSE
 [Petstore type examples]: examples/petstore/types.ts

@@ -1,0 +1,13 @@
+{
+  "command": ["node", "scripts/export-console-routes.ts"],
+  "cwd": "../../../packages/contracts",
+  "inputs": [
+    "scripts/export-console-routes.ts",
+    "console.ts",
+    "sso.ts",
+    "generated/api/console/router.gen.ts",
+    "generated/api/console/**/orpc.gen.ts",
+    "generated/enterprise/orpc.gen.ts",
+    "generated/enterprise-app-deploy/orpc.gen.ts"
+  ]
+}
