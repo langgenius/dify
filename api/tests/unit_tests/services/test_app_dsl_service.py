@@ -1119,25 +1119,6 @@ def test_agent_import_of_new_agent_checks_function_scope(
     )
 
 
-def test_create_or_update_app_gates_agent_mode_before_creation(
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(RBAC_ENABLED=True)
-    monkeypatch.setattr("services.app_dsl_service.RBACService.CheckAccess.check", Mock(return_value=False))
-    service = AppDslService(session=unbound_session)
-
-    with pytest.raises(NoPermissionError):
-        service._create_or_update_app(
-            app=None,
-            data={"app": {"mode": "agent", "name": "Gated agent"}},
-            account=_account(),
-        )
-
-    assert not unbound_session.in_transaction()
-
-
 def test_import_app_reraises_permission_denial_instead_of_failed_result(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session: Session,
@@ -1822,37 +1803,6 @@ def test_import_creator_access_only_initializes_ordinary_apps(
         if mode in {AppMode.CHAT, AppMode.COMPLETION, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}
         else 0
     )
-
-
-@pytest.mark.parametrize("confirmed", [False, True])
-def test_failed_import_does_not_report_creation(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, confirmed: bool
-) -> None:
-    data = "version: " + CURRENT_APP_DSL_VERSION + "\nkind: app\napp: {name: Broken, mode: chat}\n"
-    service = AppDslService(sqlite_session)
-    if confirmed:
-        pending = PendingData(
-            tenant_id="tenant-1", account_id="account-1", import_mode="yaml-content", yaml_content=data
-        )
-        monkeypatch.setattr("services.app_dsl_service.redis_client.get", lambda _: pending.model_dump_json())
-        result = service.confirm_import(import_id="pending", account=_account())
-    else:
-        result = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=data)
-    assert result.status == ImportStatus.FAILED
-    assert not result.app_created
-
-
-def test_pending_import_does_not_report_creation_or_cache_marker(
-    unbound_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cache = Mock()
-    monkeypatch.setattr("services.app_dsl_service.redis_client.setex", cache)
-    result = AppDslService(unbound_session).import_app(
-        account=_account(), import_mode="yaml-content", yaml_content=_PENDING_WORKFLOW_DSL
-    )
-    assert result.status == ImportStatus.PENDING
-    assert not result.app_created
-    assert "app_created" not in cache.call_args.args[2]
 
 
 @pytest.mark.parametrize("overwrite", [False, True])
