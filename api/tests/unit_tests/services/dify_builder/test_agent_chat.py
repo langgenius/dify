@@ -32,8 +32,10 @@ def test_respond_does_not_replace_an_already_streamed_partial_reply(monkeypatch:
 
 def test_respond_keeps_dynamic_history_and_ignores_legacy_notices(monkeypatch: pytest.MonkeyPatch) -> None:
     prompts: list[str] = []
+    systems: list[str] = []
 
-    def stream(_model: object, *, user: str, **_kwargs: object) -> Iterator[str]:
+    def stream(_model: object, *, system: str, user: str, **_kwargs: object) -> Iterator[str]:
+        systems.append(system)
         prompts.append(user)
         return iter(["动态 ", "response"])
 
@@ -52,5 +54,7 @@ def test_respond_keeps_dynamic_history_and_ignores_legacy_notices(monkeypatch: p
     assert "Original {{value}} <tag>" in prompts[0]
     assert "Earlier dynamic response" in prompts[0]
     assert "Legacy recovery notice" not in prompts[0]
+    assert "must never approve, publish, revert, run, or mutate the workflow" in systems[0]
+    assert "Do not claim this reply performed a new action" in systems[0]
     assert reply == "动态 response"
     assert deltas == ["动态 ", "response"]

@@ -210,7 +210,8 @@ def test_generated_parser_feeds_distinct_native_tool_parameters(
     monkeypatch: pytest.MonkeyPatch, repository: str
 ) -> None:
     graph, model = _generate(monkeypatch)
-    assert "Tool parameter semantics:" in model["planner"]
+    for prompt in ("planner", "node2", "node3"):
+        assert "Tool parameter semantics:" in model[prompt]
     assert "owner: string, form=llm, required" in model["node3"]
     assert "The repository name without its owner or URL" in model["node3"]
     assert "Repository (owner/repo or GitHub URL)" in model["node2"]
