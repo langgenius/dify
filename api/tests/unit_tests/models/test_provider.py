@@ -38,6 +38,22 @@ class TestProviderTypeEnum:
 class TestProviderQuotaTypeEnum:
     """Test suite for ProviderQuotaType enum validation."""
 
+    def test_provider_quota_type_value_of_paid(self) -> None:
+        """Test ProviderQuotaType.value_of returns PAID for 'paid' string."""
+        # Act
+        result = ProviderQuotaType.value_of("paid")
+
+        # Assert
+        assert result == ProviderQuotaType.PAID
+
+    def test_provider_quota_type_value_of_free(self) -> None:
+        """Test ProviderQuotaType.value_of returns FREE for 'free' string."""
+        # Act
+        result = ProviderQuotaType.value_of("free")
+
+        # Assert
+        assert result == ProviderQuotaType.FREE
+
     def test_provider_quota_type_value_of_trial(self) -> None:
         """Test ProviderQuotaType.value_of returns TRIAL for 'trial' string."""
         # Act

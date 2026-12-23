@@ -409,3 +409,16 @@ class TestTenantModel:
 
         # Assert
         assert tenant.custom_config == '{"remove_webapp_brand": true, "replace_webapp_logo": "value"}'
+
+
+class TestTenantStatusEnum:
+    """Test suite for TenantStatus enum."""
+
+    def test_tenant_status_enum_values(self) -> None:
+        """Test TenantStatus enum values."""
+        # Arrange & Act
+        from models.account import TenantStatus
+
+        # Assert
+        assert TenantStatus.NORMAL == "normal"
+        assert TenantStatus.ARCHIVE == "archive"
