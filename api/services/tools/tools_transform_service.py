@@ -544,5 +544,41 @@ class ToolTransformService:
             return parameters
 
         if schema.get("type") == "object" and "properties" in schema:
-            return process_properties(schema["properties"], schema.get("required", []))
+            properties = schema["properties"]
+            if "$defs" in schema or "definitions" in schema:
+                properties = ToolTransformService._inline_local_schema_refs(properties, schema)
+            return process_properties(properties, schema.get("required", []))
         return []
+
+    @staticmethod
+    def _inline_local_schema_refs(node: Any, root: Mapping[str, Any], seen: frozenset[str] = frozenset()) -> Any:
+        """
+        Replace local `#/$defs/<name>` and `#/definitions/<name>` references with the definition they point to.
+
+        MCP servers built on Pydantic (the official Python SDK, FastMCP) put every model-typed argument in
+        `$defs` and reference it with `$ref`. Dify only reads the properties of the input schema, so the
+        reference must be resolved here or the parameter has no type and its fields never reach the LLM.
+        Keywords next to `$ref` (such as `description`) are kept. A reference back into a definition that
+        is already being inlined, or to a missing definition, is dropped.
+        """
+        if isinstance(node, list):
+            return [ToolTransformService._inline_local_schema_refs(item, root, seen) for item in node]
+        if not isinstance(node, Mapping):
+            return node
+
+        resolved: dict[str, Any] = {}
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            parts = ref.split("/")
+            if len(parts) == 3 and parts[0] == "#" and parts[1] in ("$defs", "definitions"):
+                name = parts[2].replace("~1", "/").replace("~0", "~")
+                definitions = root.get(parts[1])
+                target = definitions.get(name) if isinstance(definitions, Mapping) else None
+                key = f"{parts[1]}/{name}"
+                if isinstance(target, Mapping) and key not in seen:
+                    resolved.update(ToolTransformService._inline_local_schema_refs(target, root, seen | {key}))
+                node = {k: v for k, v in node.items() if k != "$ref"}
+
+        for key, value in node.items():
+            resolved[key] = ToolTransformService._inline_local_schema_refs(value, root, seen)
+        return resolved

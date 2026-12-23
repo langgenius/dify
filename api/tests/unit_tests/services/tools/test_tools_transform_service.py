@@ -980,6 +980,86 @@ class TestToolsTransformServiceCases:
             schema: dict[str, object] = {"type": "object", "properties": {"f": prop}, "required": []}
             assert ToolTransformService.convert_mcp_schema_to_parameter(schema)[0].input_schema is None
 
+        def test_local_refs_to_defs_are_inlined(self) -> None:
+            """Pydantic-model arguments (MCP Python SDK, FastMCP) come as $defs + $ref and must keep their fields."""
+            schema: dict[str, object] = {
+                "type": "object",
+                "properties": {"request": {"$ref": "#/$defs/SearchRequest"}},
+                "required": ["request"],
+                "$defs": {
+                    "DateRange": {
+                        "type": "object",
+                        "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                        "required": ["start", "end"],
+                    },
+                    "SearchRequest": {
+                        "type": "object",
+                        "properties": {
+                            "customer_id": {"type": "string", "description": "Customer to search"},
+                            "period": {"$ref": "#/$defs/DateRange", "description": "Order dates"},
+                        },
+                        "required": ["customer_id", "period"],
+                    },
+                },
+            }
+
+            param = ToolTransformService.convert_mcp_schema_to_parameter(schema)[0]
+
+            assert param.name == "request"
+            assert param.required is True
+            assert param.type == ToolParameter.ToolParameterType.OBJECT
+            assert param.input_schema == {
+                "type": "object",
+                "properties": {
+                    "customer_id": {"type": "string", "description": "Customer to search"},
+                    "period": {
+                        "type": "object",
+                        "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                        "required": ["start", "end"],
+                        "description": "Order dates",
+                    },
+                },
+                "required": ["customer_id", "period"],
+            }
+
+        def test_local_refs_to_definitions_and_inside_unions_are_inlined(self) -> None:
+            schema: dict[str, object] = {
+                "type": "object",
+                "properties": {
+                    "tags": {"anyOf": [{"type": "array", "items": {"$ref": "#/definitions/Tag"}}, {"type": "null"}]}
+                },
+                "definitions": {"Tag": {"type": "string", "enum": ["a", "b"]}},
+            }
+
+            param = ToolTransformService.convert_mcp_schema_to_parameter(schema)[0]
+
+            assert param.type == ToolParameter.ToolParameterType.ARRAY
+            assert param.input_schema == {
+                "anyOf": [{"type": "array", "items": {"type": "string", "enum": ["a", "b"]}}, {"type": "null"}]
+            }
+
+        def test_recursive_and_unknown_refs_are_dropped(self) -> None:
+            schema: dict[str, object] = {
+                "type": "object",
+                "properties": {"tree": {"$ref": "#/$defs/Node"}, "other": {"$ref": "#/$defs/Missing"}},
+                "$defs": {
+                    "Node": {
+                        "type": "object",
+                        "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/Node"}}},
+                    }
+                },
+            }
+
+            tree, other = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+            assert tree.type == ToolParameter.ToolParameterType.OBJECT
+            assert tree.input_schema == {
+                "type": "object",
+                "properties": {"children": {"type": "array", "items": {}}},
+            }
+            assert other.type == ToolParameter.ToolParameterType.STRING
+            assert other.input_schema is None
+
         def test_missing_description_defaults_empty(self) -> None:
             schema: dict[str, object] = {"type": "object", "properties": {"f": {"type": "string"}}, "required": []}
             assert ToolTransformService.convert_mcp_schema_to_parameter(schema)[0].llm_description == ""
