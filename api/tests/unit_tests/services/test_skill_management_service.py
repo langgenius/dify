@@ -562,8 +562,7 @@ def test_list_tags_returns_distinct_tags_with_counts(service: SkillManagementSer
     ],
 )
 def test_list_skills_keyword_matches_literal_substrings(
-    service: SkillManagementService,
-    field: str, keyword: str, matching: str, nonmatching: str
+    service: SkillManagementService, field: str, keyword: str, matching: str, nonmatching: str
 ) -> None:
     for name, value in [("matching-skill", matching), ("other-skill", nonmatching)]:
         service.create_skill(

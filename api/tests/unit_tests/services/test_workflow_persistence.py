@@ -78,6 +78,7 @@ from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersi
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
 from tests.workflow_test_utils import build_test_graph_init_params
 
+
 class _RepoRecorder:
     def __init__(self) -> None:
         self.saved: list[object] = []
@@ -1218,7 +1219,7 @@ class TestPersistenceLayerCases:
             }
 
         def test_handle_node_retry_preserves_workflow_agent_binding_identity(self):
-            layer, _, _, _ = _make_layer(node_run_indices={"exec": 1})
+            layer, _, node_repo, _ = _make_layer(node_run_indices={"exec": 1})
             layer.on_event(GraphRunStartedEvent())
             started_at = _naive_utc_now()
             layer.on_event(
@@ -1251,6 +1252,7 @@ class TestPersistenceLayerCases:
 
             assert layer._node_execution_cache["exec"].process_data["workflow_agent_binding_id"] == "workflow-binding-1"
             assert layer._node_execution_cache["exec"].process_data["workflow_tool_invocation_id"] == "tool-call-1"
+            assert node_repo.saved_exec_data == [layer._node_execution_cache["exec"]]
 
         def test_get_node_execution_raises_for_missing(self):
             layer, _, _, _ = _make_layer()
