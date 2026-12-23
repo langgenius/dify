@@ -68,10 +68,14 @@ def _values(
     )
 
 
-def _assert_only_committed_strategy(session: Session, expected: TenantPluginAutoUpgradeStrategy) -> None:
+def _assert_only_committed_strategy(
+    session: Session, expected: TenantPluginAutoUpgradeStrategy
+) -> TenantPluginAutoUpgradeStrategy:
     session.rollback()
+    session.expire_all()
     stored = session.scalars(select(TenantPluginAutoUpgradeStrategy)).one()
     assert _values(stored) == _values(expected)
+    return stored
 
 
 class TestPluginAutoUpgradeServiceCases:
@@ -119,21 +123,32 @@ class TestPluginAutoUpgradeServiceCases:
 
     class TestChangeStrategy:
         @pytest.mark.parametrize(
-            "setting",
-            [TenantPluginAutoUpgradeStrategySetting.FIX_ONLY, TenantPluginAutoUpgradeStrategySetting.LATEST],
+            ("setting", "upgrade_time", "mode", "exclude", "include"),
+            [
+                (TenantPluginAutoUpgradeStrategySetting.FIX_ONLY, 3, _Mode.ALL, [], []),
+                (TenantPluginAutoUpgradeStrategySetting.LATEST, 3, _Mode.ALL, [], []),
+                (TenantPluginAutoUpgradeStrategySetting.FIX_ONLY, 0, _Mode.EXCLUDE, ["existing"], []),
+                (TenantPluginAutoUpgradeStrategySetting.FIX_ONLY, 0, _Mode.PARTIAL, [], ["p1", "p2"]),
+            ],
         )
         def test_creates_new_strategy(
-            self, sqlite_session: Session, setting: TenantPluginAutoUpgradeStrategySetting
+            self,
+            sqlite_session: Session,
+            setting: TenantPluginAutoUpgradeStrategySetting,
+            upgrade_time: int,
+            mode: TenantPluginAutoUpgradeMode,
+            exclude: list[str],
+            include: list[str],
         ) -> None:
             tenant_id = str(uuid4())
 
             result = PluginAutoUpgradeService.change_strategy(
                 tenant_id,
                 setting,
-                3,
-                TenantPluginAutoUpgradeMode.ALL,
-                [],
-                [],
+                upgrade_time,
+                mode,
+                list(exclude),
+                list(include),
                 category=_PLUGIN_AUTO_UPGRADE_SERVICE_PLUGIN_CATEGORY,
                 session=sqlite_session,
             )
@@ -141,7 +156,9 @@ class TestPluginAutoUpgradeServiceCases:
             assert result is True
             _assert_only_committed_strategy(
                 sqlite_session,
-                _strategy(tenant_id, setting=setting, mode=TenantPluginAutoUpgradeMode.ALL, upgrade_time=3),
+                _strategy(
+                    tenant_id, setting=setting, mode=mode, exclude=exclude, include=include, upgrade_time=upgrade_time
+                ),
             )
 
         @pytest.mark.parametrize(
@@ -160,7 +177,8 @@ class TestPluginAutoUpgradeServiceCases:
             include: list[str],
         ) -> None:
             tenant_id = str(uuid4())
-            sqlite_session.add(_strategy(tenant_id, mode=initial_mode))
+            existing = _strategy(tenant_id, mode=initial_mode)
+            sqlite_session.add(existing)
             sqlite_session.commit()
 
             result = PluginAutoUpgradeService.change_strategy(
@@ -175,7 +193,7 @@ class TestPluginAutoUpgradeServiceCases:
             )
 
             assert result is True
-            _assert_only_committed_strategy(
+            stored = _assert_only_committed_strategy(
                 sqlite_session,
                 _strategy(
                     tenant_id,
@@ -186,6 +204,7 @@ class TestPluginAutoUpgradeServiceCases:
                     upgrade_time=upgrade_time,
                 ),
             )
+            assert stored is existing
 
     class TestExcludePlugin:
         @pytest.mark.parametrize("plugin_id", ["plugin-1", "my-plugin"])
@@ -198,10 +217,10 @@ class TestPluginAutoUpgradeServiceCases:
 
             assert result is True
             sqlite_session.rollback()
+            sqlite_session.expire_all()
             strategy = sqlite_session.scalars(select(TenantPluginAutoUpgradeStrategy)).one()
             assert strategy.tenant_id == tenant_id
             assert strategy.category == _PLUGIN_AUTO_UPGRADE_SERVICE_PLUGIN_CATEGORY
-            assert strategy.strategy_setting == TenantPluginAutoUpgradeStrategySetting.FIX_ONLY
             assert strategy.upgrade_mode == TenantPluginAutoUpgradeMode.EXCLUDE
             assert strategy.exclude_plugins == [plugin_id]
             assert strategy.include_plugins == []
@@ -235,9 +254,10 @@ class TestPluginAutoUpgradeServiceCases:
             expected_include: list[str],
         ) -> None:
             tenant_id = str(uuid4())
-            sqlite_session.add(
-                _strategy(tenant_id, setting=setting, mode=mode, exclude=exclude, include=include, upgrade_time=2700)
+            existing = _strategy(
+                tenant_id, setting=setting, mode=mode, exclude=list(exclude), include=list(include), upgrade_time=2700
             )
+            sqlite_session.add(existing)
             sqlite_session.commit()
 
             result = PluginAutoUpgradeService.exclude_plugin(
@@ -245,7 +265,7 @@ class TestPluginAutoUpgradeServiceCases:
             )
 
             assert result is True
-            _assert_only_committed_strategy(
+            stored = _assert_only_committed_strategy(
                 sqlite_session,
                 _strategy(
                     tenant_id,
@@ -256,6 +276,43 @@ class TestPluginAutoUpgradeServiceCases:
                     upgrade_time=2700,
                 ),
             )
+            assert stored is existing
+
+        def test_follows_changes_made_through_the_service(self, sqlite_session: Session) -> None:
+            tenant_id = str(uuid4())
+            category = _PLUGIN_AUTO_UPGRADE_SERVICE_PLUGIN_CATEGORY
+            latest = TenantPluginAutoUpgradeStrategySetting.LATEST
+
+            PluginAutoUpgradeService.change_strategy(
+                tenant_id,
+                TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
+                0,
+                _Mode.PARTIAL,
+                [],
+                ["p1", "p2"],
+                category=category,
+                session=sqlite_session,
+            )
+            PluginAutoUpgradeService.exclude_plugin(tenant_id, "p1", category, session=sqlite_session)
+            stored = _assert_only_committed_strategy(
+                sqlite_session, _strategy(tenant_id, mode=_Mode.PARTIAL, include=["p2"])
+            )
+            assert PluginAutoUpgradeService.get_strategy(tenant_id, category, session=sqlite_session) is stored
+
+            PluginAutoUpgradeService.change_strategy(
+                tenant_id, latest, 12, _Mode.ALL, [], [], category=category, session=sqlite_session
+            )
+            _assert_only_committed_strategy(
+                sqlite_session, _strategy(tenant_id, setting=latest, mode=_Mode.ALL, upgrade_time=12)
+            )
+            assert PluginAutoUpgradeService.get_strategy(tenant_id, category, session=sqlite_session) is stored
+
+            for plugin_id in ("p3", "p3", "p4"):
+                PluginAutoUpgradeService.exclude_plugin(tenant_id, plugin_id, category, session=sqlite_session)
+            _assert_only_committed_strategy(
+                sqlite_session, _strategy(tenant_id, setting=latest, exclude=["p3", "p4"], upgrade_time=12)
+            )
+            assert PluginAutoUpgradeService.get_strategy(tenant_id, category, session=sqlite_session) is stored
 
     class TestBackfillStrategyCategories:
         def test_creates_default_missing_categories_without_fetching_daemon(self, sqlite_session: Session) -> None:
