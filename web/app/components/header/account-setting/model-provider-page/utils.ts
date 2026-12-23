@@ -12,6 +12,8 @@ import type {
   CredentialFormSchema,
   CredentialFormSchemaSelect,
   CredentialFormSchemaTextInput,
+  CustomConfigurationModelFixedFields,
+  CustomModel,
   ModelItem,
   ModelParameterRule,
   ModelProvider,
@@ -88,6 +90,21 @@ export const modelTypeFormat = (modelType: string) => {
 
   return modelType.toLocaleUpperCase()
 }
+
+/** The model a credential belongs to: the given one, or the one its surface is fixed to. */
+export const resolveCredentialModel = (
+  model?: CustomModel,
+  fixedFields?: CustomConfigurationModelFixedFields,
+): CustomModel | undefined => {
+  if (model) return { model: model.model, model_type: model.model_type }
+  if (fixedFields) return { model: fixedFields.__model_name, model_type: fixedFields.__model_type }
+}
+
+/** Whether a saved credential holds anything besides the model it belongs to. */
+export const hasCredentialValues = (credentials?: Record<string, unknown> | null) =>
+  Object.entries(credentials ?? {}).some(
+    ([name, value]) => name !== '__model_name' && name !== '__model_type' && !!value,
+  )
 
 export const genModelTypeFormSchema = (
   modelTypes: ModelTypeEnum[],

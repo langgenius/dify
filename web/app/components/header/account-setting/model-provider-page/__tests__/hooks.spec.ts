@@ -739,7 +739,7 @@ describe('hooks', () => {
   describe('model credential dialog', () => {
     beforeAll(async () => {
       // Load the real lazy dialog before measuring its user interactions.
-      await import('../model-modal')
+      await import('../model-modal/credential-form')
     })
 
     function ModalLauncher({
@@ -816,7 +816,7 @@ describe('hooks', () => {
       })
     })
 
-    it('preserves the model credential identity and delivers actual saved form values to its caller', async () => {
+    it('preserves the model credential identity and delivers the saved credential to its caller', async () => {
       const user = userEvent.setup()
       const provider = createCredentialProvider()
       const credential = { credential_id: 'cred-1', credential_name: 'Existing key' }
@@ -851,7 +851,10 @@ describe('hooks', () => {
       })
       expect(onUpdate).toHaveBeenCalledExactlyOnceWith(
         credential,
-        expect.objectContaining({ api_key: 'new-key', __authorization_name__: 'My key' }),
+        expect.objectContaining({
+          name: 'My key',
+          credentials: expect.objectContaining({ api_key: 'new-key' }),
+        }),
       )
       expect(saveProvider).not.toHaveBeenCalled()
       expect(saveModel).not.toHaveBeenCalled()

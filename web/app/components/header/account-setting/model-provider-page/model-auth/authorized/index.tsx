@@ -17,18 +17,19 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { noop, useMutation } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Fragment, memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRefreshModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
 import { modelCredentialDialog, preloadModelCredentialDialog } from '../../model-modal/handle'
+import { resolveCredentialModel } from '../../utils'
 import AuthorizedItem from './authorized-item'
 
 type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> &
@@ -63,6 +64,8 @@ type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> &
     disableDeleteButShowAction?: boolean
     disableDeleteTip?: string
   }
+type DeleteTarget = { credential: Credential; model?: CustomModel }
+
 const Authorized = ({
   provider,
   configurationMethod,
@@ -91,37 +94,25 @@ const Authorized = ({
   const popoverActionsRef = useRef<PopoverActions>(null)
   const { isModelCredential, onUpdate, onRemove, mode } = authParams || {}
   const { handleRefreshModel } = useRefreshModel()
-  const [deleteTarget, setDeleteTarget] = useState<{
-    credential: Credential
-    model?: CustomModel
-  } | null>(null)
+  const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteTarget>())
+  const handleDeleted = (credentialId: string) => {
+    handleRefreshModel(provider, undefined, true)
+    onRemove?.(credentialId)
+  }
   const modelProvider = consoleQuery.workspaces.current.modelProviders.byProvider
-  const { mutateAsync: deleteProviderCredential, isPending: isDeletingProviderCredential } =
-    useMutation(modelProvider.credentials.delete.mutationOptions({ networkMode: 'always' }))
-  const { mutateAsync: deleteModelCredential, isPending: isDeletingModelCredential } = useMutation(
-    modelProvider.models.credentials.delete.mutationOptions({ networkMode: 'always' }),
+  const providerCredentialDeletion = useMutation(
+    modelProvider.credentials.delete.mutationOptions({
+      networkMode: 'always',
+      onSuccess: (_data, { body }) => handleDeleted(body.credential_id),
+    }),
   )
-  const { mutateAsync: activeProviderCredential, isPending: isActivatingProviderCredential } =
-    useMutation(modelProvider.credentials.switch.post.mutationOptions({ networkMode: 'always' }))
-  const { mutateAsync: activeModelCredential, isPending: isActivatingModelCredential } =
-    useMutation(
-      modelProvider.models.credentials.switch.post.mutationOptions({ networkMode: 'always' }),
-    )
-  const isDeleting = isDeletingProviderCredential || isDeletingModelCredential
-  const isActivating = isActivatingProviderCredential || isActivatingModelCredential
-  const doingAction = isDeleting || isActivating
-
-  const resolveModelContext = useCallback(
-    (model?: CustomModel): CustomModel | undefined =>
-      model ??
-      (currentCustomConfigurationModelFixedFields
-        ? {
-            model: currentCustomConfigurationModelFixedFields.__model_name,
-            model_type: currentCustomConfigurationModelFixedFields.__model_type,
-          }
-        : undefined),
-    [currentCustomConfigurationModelFixedFields],
+  const modelCredentialDeletion = useMutation(
+    modelProvider.models.credentials.delete.mutationOptions({
+      networkMode: 'always',
+      onSuccess: (_data, { query }) => handleDeleted(query.credential_id),
+    }),
   )
+  const isDeleting = providerCredentialDeletion.isPending || modelCredentialDeletion.isPending
 
   const handleOpenModal = useCallback(
     (credential?: Credential, model?: CustomModel) => {
@@ -146,76 +137,26 @@ const Authorized = ({
     ],
   )
 
-  const handleActiveCredential = useCallback(
-    async (credential: Credential, model?: CustomModel) => {
-      if (doingAction) return
+  const handleConfirmDelete = ({ credential, model }: DeleteTarget) => {
+    if (isDeleting) return
+    const params = { provider: provider.provider }
+    const options = { onSuccess: () => deleteDialog.close() }
 
-      const modelContext = model ?? (isModelCredential ? resolveModelContext() : undefined)
-      if (modelContext) {
-        await activeModelCredential({
-          params: { provider: provider.provider },
-          body: {
-            credential_id: credential.credential_id,
-            model: modelContext.model,
-            model_type: modelContext.model_type,
-          },
-        })
-      } else {
-        await activeProviderCredential({
-          params: { provider: provider.provider },
-          body: { credential_id: credential.credential_id },
-        })
-      }
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      handleRefreshModel(provider, undefined, true)
-    },
-    [
-      activeModelCredential,
-      activeProviderCredential,
-      doingAction,
-      handleRefreshModel,
-      isModelCredential,
-      provider,
-      resolveModelContext,
-      t,
-    ],
-  )
-
-  const handleConfirmDelete = useCallback(async () => {
-    if (doingAction || !deleteTarget) return
-
-    if (isModelCredential) {
-      const modelContext = resolveModelContext(deleteTarget.model)
-      if (!modelContext) return
-
-      await deleteModelCredential({
-        params: { provider: provider.provider },
-        query: {
-          credential_id: deleteTarget.credential.credential_id,
-          model: modelContext.model,
-          model_type: modelContext.model_type,
-        },
-      })
-    } else {
-      await deleteProviderCredential({
-        params: { provider: provider.provider },
-        body: { credential_id: deleteTarget.credential.credential_id },
-      })
+    if (!isModelCredential) {
+      providerCredentialDeletion.mutate(
+        { params, body: { credential_id: credential.credential_id } },
+        options,
+      )
+      return
     }
-    handleRefreshModel(provider, undefined, true)
-    onRemove?.(deleteTarget.credential.credential_id)
-    setDeleteTarget(null)
-  }, [
-    deleteModelCredential,
-    deleteProviderCredential,
-    deleteTarget,
-    doingAction,
-    handleRefreshModel,
-    isModelCredential,
-    onRemove,
-    provider,
-    resolveModelContext,
-  ])
+
+    const target = resolveCredentialModel(model, currentCustomConfigurationModelFixedFields)
+    if (!target) return
+    modelCredentialDeletion.mutate(
+      { params, query: { ...target, credential_id: credential.credential_id } },
+      options,
+    )
+  }
 
   const handleEdit = useCallback(
     (credential?: Credential, model?: CustomModel) => {
@@ -231,26 +172,21 @@ const Authorized = ({
       if (!canManageCredential || !credential) return
 
       popoverActionsRef.current?.close()
-      setDeleteTarget({ credential, model })
+      deleteDialog.openWithPayload({ credential, model })
     },
-    [canManageCredential],
+    [canManageCredential, deleteDialog],
   )
 
   const handleItemClick = useCallback(
     (credential: Credential, model?: CustomModel) => {
-      if (!canUseCredential) return
+      if (!canUseCredential || disableItemClick) return
 
-      if (disableItemClick) return
-
-      if (onItemClick) onItemClick(credential, model)
-      else void handleActiveCredential(credential, model).catch(noop)
-
+      onItemClick?.(credential, model)
       popoverActionsRef.current?.close()
     },
-    [canUseCredential, handleActiveCredential, onItemClick, disableItemClick],
+    [canUseCredential, onItemClick, disableItemClick],
   )
   const notAllowCustomCredential = provider.allow_custom_token === false
-  const canPreload = !disabled && (canCreateCredential || canManageCredential)
   const handleTriggerClick = useCallback(
     (event: MouseEvent<HTMLElement>) => {
       if (!triggerOnlyOpenModal) return
@@ -271,20 +207,13 @@ const Authorized = ({
 
   return (
     <>
-      <Popover
-        open={isOpen}
-        onOpenChange={(open, eventDetails) => {
-          if (open && canPreload) preloadModelCredentialDialog()
-          onOpenChange?.(open, eventDetails)
-        }}
-        actionsRef={popoverActionsRef}
-      >
+      <Popover open={isOpen} onOpenChange={onOpenChange} actionsRef={popoverActionsRef}>
         <PopoverTrigger
           render={(props, state) => renderTrigger(state.open, props)}
           disabled={disabled}
           onClick={handleTriggerClick}
-          onPointerEnter={canPreload ? preloadModelCredentialDialog : undefined}
-          onFocus={canPreload ? preloadModelCredentialDialog : undefined}
+          onPointerEnter={preloadModelCredentialDialog}
+          onFocus={preloadModelCredentialDialog}
         />
         <PopoverContent
           side={side}
@@ -373,37 +302,31 @@ const Authorized = ({
         </PopoverContent>
       </Popover>
       <AlertDialog
-        open={!!deleteTarget}
-        onOpenChange={(open, eventDetails) => {
-          if (open) return
-          if (isDeleting) {
-            eventDetails.cancel()
-            return
-          }
-          setDeleteTarget(null)
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && isDeleting && details.reason !== 'imperative-action') details.cancel()
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}
-            </AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={isDeleting}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              loading={isDeleting}
-              disabled={doingAction && !isDeleting}
-              onClick={() => {
-                void handleConfirmDelete().catch(noop)
-              }}
-            >
-              {t(($) => $['operation.confirm'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        {({ payload }) => (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}
+              </AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton disabled={isDeleting}>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                loading={isDeleting}
+                onClick={() => payload && handleConfirmDelete(payload)}
+              >
+                {t(($) => $['operation.confirm'], { ns: 'common' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
       </AlertDialog>
     </>
   )

@@ -1,7 +1,7 @@
+import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type {
   Credential,
   CustomConfigurationModelFixedFields,
-  CustomModel,
   ModelCredential,
   ModelItem,
   ModelLoadBalancingConfig,
@@ -16,6 +16,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -28,7 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { noop, useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -64,13 +65,15 @@ const ModelLoadBalancingModal = ({
 }: ModelLoadBalancingModalProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const modelCredentialLabelId = useId()
-  const [deleteModel, setDeleteModel] = useState<CustomModel | null>(null)
-  const deleteModelMutation = useMutation(
+  const { handleRefreshModel } = useRefreshModel()
+  const deleteActionsRef = useRef<AlertDialogActions>(null)
+  const modelDeletion = useMutation(
     consoleQuery.workspaces.current.modelProviders.byProvider.models.delete.mutationOptions({
       networkMode: 'always',
+      onSuccess: () => handleRefreshModel(provider, undefined, true),
     }),
   )
-  const isDeletingModel = deleteModelMutation.isPending
+  const isDeletingModel = modelDeletion.isPending
   const [loading, setLoading] = useState(false)
   const [pendingDraftSyncs, setPendingDraftSyncs] = useState(0)
   const [removedCredentialIds, setRemovedCredentialIds] = useState<string[]>([])
@@ -205,7 +208,6 @@ const ModelLoadBalancingModal = ({
     pendingDraftSyncs > 0 ||
     (!providerFormSchemaPredefined && !credentialIdToSave) ||
     Boolean(credentialIdToSave && removedCredentialIds.includes(credentialIdToSave))
-  const { handleRefreshModel } = useRefreshModel()
   const handleSave = async () => {
     if (saveBlockedByCredentialChange || loading || !draftConfig) return
     try {
@@ -248,19 +250,6 @@ const ModelLoadBalancingModal = ({
       setLoading(false)
     }
   }
-  const handleDeleteModel = async () => {
-    if (!deleteModel || isDeletingModel) return
-    await deleteModelMutation.mutateAsync({
-      params: { provider: provider.provider },
-      query: {
-        model: deleteModel.model,
-        model_type: deleteModel.model_type,
-      },
-    })
-    handleRefreshModel(provider, undefined, true)
-    setDeleteModel(null)
-    onClose?.()
-  }
   const syncCredentialDraft = useCallback(async (sync: () => Promise<void>) => {
     setPendingDraftSyncs((count) => count + 1)
     try {
@@ -270,11 +259,11 @@ const ModelLoadBalancingModal = ({
     }
   }, [])
   const handleUpdate = useCallback(
-    (modelCredential?: Credential, formValues?: Record<string, unknown>) =>
+    (modelCredential?: Credential, saved?: { name?: string | null }) =>
       syncCredentialDraft(async () => {
         const result = await refetch()
         const available_credentials = result.data?.available_credentials || []
-        const credentialName = formValues?.__authorization_name__
+        const credentialName = saved?.name
         if (!available_credentials.length) {
           onClose?.()
           return
@@ -479,18 +468,55 @@ const ModelLoadBalancingModal = ({
 
               <DialogFooter>
                 {!providerFormSchemaPredefined && (
-                  <Button
-                    disabled={loading}
-                    onClick={() =>
-                      setDeleteModel({
-                        model: model.model,
-                        model_type: model.model_type,
-                      })
-                    }
-                    className="me-auto text-components-button-destructive-secondary-text"
+                  <AlertDialog
+                    actionsRef={deleteActionsRef}
+                    onOpenChange={(open, details) => {
+                      if (!open && isDeletingModel && details.reason !== 'imperative-action')
+                        details.cancel()
+                    }}
                   >
-                    {t(($) => $['modelProvider.auth.removeModel'], { ns: 'modelProvider' })}
-                  </Button>
+                    <AlertDialogTrigger
+                      render={
+                        <Button
+                          disabled={loading}
+                          className="me-auto text-components-button-destructive-secondary-text"
+                        />
+                      }
+                    >
+                      {t(($) => $['modelProvider.auth.removeModel'], { ns: 'modelProvider' })}
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>
+                          {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}
+                        </AlertDialogTitle>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancelButton disabled={isDeletingModel}>
+                          {t(($) => $['operation.cancel'], { ns: 'common' })}
+                        </AlertDialogCancelButton>
+                        <AlertDialogConfirmButton
+                          loading={isDeletingModel}
+                          onClick={() =>
+                            modelDeletion.mutate(
+                              {
+                                params: { provider: provider.provider },
+                                query: { model: model.model, model_type: model.model_type },
+                              },
+                              {
+                                onSuccess: () => {
+                                  deleteActionsRef.current?.close()
+                                  onClose?.()
+                                },
+                              },
+                            )
+                          }
+                        >
+                          {t(($) => $['operation.confirm'], { ns: 'common' })}
+                        </AlertDialogConfirmButton>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 )}
                 <DialogClose render={<Button />} disabled={loading}>
                   {t(($) => $['operation.cancel'], { ns: 'common' })}
@@ -510,38 +536,6 @@ const ModelLoadBalancingModal = ({
               </DialogFooter>
             </>
           )}
-          <AlertDialog
-            open={!!deleteModel}
-            onOpenChange={(open, details) => {
-              if (open) return
-              if (isDeletingModel) {
-                details.cancel()
-                return
-              }
-              setDeleteModel(null)
-            }}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}
-                </AlertDialogTitle>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancelButton disabled={isDeletingModel}>
-                  {t(($) => $['operation.cancel'], { ns: 'common' })}
-                </AlertDialogCancelButton>
-                <AlertDialogConfirmButton
-                  disabled={isDeletingModel}
-                  onClick={() => {
-                    void handleDeleteModel().catch(noop)
-                  }}
-                >
-                  {t(($) => $['operation.confirm'], { ns: 'common' })}
-                </AlertDialogConfirmButton>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
         </DialogContent>
       </Dialog>
     </>

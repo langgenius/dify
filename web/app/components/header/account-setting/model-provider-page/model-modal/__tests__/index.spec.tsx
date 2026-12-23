@@ -29,6 +29,10 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
+beforeAll(async () => {
+  // Load the real lazy form before measuring its user interactions.
+  await import('../credential-form')
+})
 beforeEach(() => {
   requests.provider.mockResolvedValue({ result: 'success' })
   requests.providerGet.mockResolvedValue({ credentials: {} })
@@ -71,8 +75,8 @@ it('blocks invalid credentials then saves the entered values through the real au
     }),
   )
   expect(onSave).toHaveBeenCalledWith(undefined, {
-    __authorization_name__: 'My credential',
-    api_key: 'secret',
+    name: 'My credential',
+    credentials: { api_key: 'secret' },
   })
 })
 it.each(['model', 'fixed'] as const)(

@@ -11,15 +11,13 @@ import {
 import { ConfigurationMethodEnum, ModelModalModeEnum } from '../../../declarations'
 import Authorized from '../index'
 
-const requests = vi.hoisted(() => ({ activate: vi.fn(), remove: vi.fn() }))
+const requests = vi.hoisted(() => ({ remove: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
-        requests.activate,
       'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: { api_key: 'saved-secret' },
@@ -32,7 +30,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 beforeEach(() => {
-  requests.activate.mockResolvedValue({ result: 'success' })
   requests.remove.mockResolvedValue({ result: 'success' })
 })
 const items = [{ model: customModel, credentials: [credential] }]
@@ -58,46 +55,13 @@ function renderMenu(
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: 'Open credentials' }))
 
-it('opens the credential list and activates the chosen model credential', async () => {
-  const user = userEvent.setup()
-  renderMenu()
-  expect(screen.queryByRole('button', { name: 'Key 1' })).not.toBeInTheDocument()
-  await openMenu(user)
-  await user.click(screen.getByRole('button', { name: 'Key 1' }))
-  await waitFor(() =>
-    expect(requests.activate).toHaveBeenCalledExactlyOnceWith({
-      params: { provider: 'openai' },
-      body: { credential_id: 'cred-1', ...customModel },
-    }),
-  )
-})
-it('uses the caller selection contract instead of activating a credential', async () => {
+it('hands the chosen credential and its model to the caller', async () => {
   const user = userEvent.setup()
   const onItemClick = vi.fn()
   renderMenu({ onItemClick })
   await openMenu(user)
   await user.click(screen.getByRole('button', { name: 'Key 1' }))
   expect(onItemClick).toHaveBeenCalledExactlyOnceWith(credential, customModel)
-  expect(requests.activate).not.toHaveBeenCalled()
-})
-it('allows dismissing the delete confirmation while credential activation is pending', async () => {
-  const pending = createDeferred<{ result: string }>()
-  requests.activate.mockReturnValueOnce(pending.promise)
-  const user = userEvent.setup()
-  renderMenu()
-  await openMenu(user)
-  await user.click(screen.getByRole('button', { name: 'Key 1' }))
-  expect(requests.activate).toHaveBeenCalledTimes(1)
-  await openMenu(user)
-  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
-  const dialog = within(screen.getByRole('alertdialog'))
-  const confirm = dialog.getByRole('button', { name: 'common.operation.confirm' })
-  expect(confirm).toBeDisabled()
-  expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
-  await user.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  expect(requests.remove).not.toHaveBeenCalled()
-  await act(async () => pending.resolve({ result: 'success' }))
 })
 it('opens an empty API-key form directly from the trigger', async () => {
   const user = userEvent.setup()
@@ -132,26 +96,25 @@ async function openMenuWithoutCreation(
   return user
 }
 
-async function activateFirstKey(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Key 1' }))
-  await waitFor(() => expect(requests.activate).toHaveBeenCalledOnce())
-}
-
 it('keeps selection and management available when creation is explicitly hidden', async () => {
-  const user = await openMenuWithoutCreation({ hideAddAction: true }, [
+  const onItemClick = vi.fn()
+  const user = await openMenuWithoutCreation({ hideAddAction: true, onItemClick }, [
     'credential.use',
     'credential.manage',
   ])
   expect(screen.getByRole('button', { name: 'common.operation.edit' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'common.operation.delete' })).toBeInTheDocument()
-  await activateFirstKey(user)
+  await user.click(screen.getByRole('button', { name: 'Key 1' }))
+  expect(onItemClick).toHaveBeenCalledOnce()
 })
 
 it('keeps selection available while hiding creation and management for use-only users', async () => {
-  const user = await openMenuWithoutCreation({}, ['credential.use'])
+  const onItemClick = vi.fn()
+  const user = await openMenuWithoutCreation({ onItemClick }, ['credential.use'])
   expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.delete' })).not.toBeInTheDocument()
-  await activateFirstKey(user)
+  await user.click(screen.getByRole('button', { name: 'Key 1' }))
+  expect(onItemClick).toHaveBeenCalledOnce()
 })
 it('allows create-only users to open creation without using or managing existing keys', async () => {
   const user = userEvent.setup()

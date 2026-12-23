@@ -173,8 +173,7 @@ describe('Saving credentials from load balancing', () => {
           params: { provider: provider.provider },
           body: expect.objectContaining({
             credentials: expect.objectContaining({ api_key: 'test-api-key' }),
-            model: model.model,
-            model_type: model.model_type,
+            ...(configurationMethod === ConfigurationMethodEnum.customizableModel ? model : {}),
           }),
         }),
       )

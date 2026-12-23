@@ -5,6 +5,4 @@ import { SystemModelSession } from './lazy-session'
 
 export const systemModelDialog = createDialogHandle()
 
-export const preloadSystemModelDialog = () => {
-  SystemModelSession.preload()
-}
+export const preloadSystemModelDialog = () => SystemModelSession.preload()

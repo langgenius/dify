@@ -1,8 +1,5 @@
 import type { SlashCommand } from './types'
-import {
-  preloadSystemModelDialog,
-  systemModelDialog,
-} from '@/app/components/header/account-setting/model-provider-page/system-model-selector/handle'
+import { systemModelDialog } from '@/app/components/header/account-setting/model-provider-page/system-model-selector/handle'
 
 export const modelsCommand: SlashCommand = {
   name: 'models',
@@ -11,10 +8,7 @@ export const modelsCommand: SlashCommand = {
 
   isAvailable: (context) => context.canConfigureModels,
 
-  execute: () => {
-    preloadSystemModelDialog()
-    systemModelDialog.open(null)
-  },
+  execute: () => systemModelDialog.open(null),
 
   search(args: string, context) {
     return [

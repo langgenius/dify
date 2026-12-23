@@ -1,3 +1,3 @@
 import { preloadable } from '../preloadable'
 
-export const CredentialForm = preloadable(() => import('./index'))
+export const CredentialForm = preloadable(() => import('./credential-form'))

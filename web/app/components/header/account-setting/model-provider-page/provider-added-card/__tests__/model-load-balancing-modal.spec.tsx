@@ -418,11 +418,7 @@ describe('ModelLoadBalancingModal', () => {
     expect(screen.getByRole('switch', { name: 'Backup' })).not.toBeChecked()
     expect(mutation).toHaveBeenCalledExactlyOnceWith({
       params: { provider: mockProvider.provider },
-      body: expect.objectContaining({
-        name: newName,
-        model: mockModel.model,
-        model_type: mockModel.model_type,
-      }),
+      body: expect.objectContaining({ name: newName }),
     })
     // Provider-managed mode permits saving even with fewer than two enabled keys.
     await user.click(
@@ -609,7 +605,7 @@ describe('ModelLoadBalancingModal', () => {
     ).toBeDisabled()
     expect(
       within(alertDialog).getByRole('button', { name: 'common.operation.confirm' }),
-    ).toBeDisabled()
+    ).toHaveAttribute('aria-disabled', 'true')
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'common.operation.save' })).not.toBeInTheDocument()

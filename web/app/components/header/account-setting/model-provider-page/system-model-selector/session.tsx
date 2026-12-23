@@ -53,9 +53,7 @@ type ClearConfirmation = {
 }
 
 export default function SystemModelSession() {
-  // ModelSelector and ModelSelectorTrigger mount after data loads and suspend on 'plugin';
-  // load it up front so mounting them does not re-trigger the dialog Suspense boundary.
-  const { t } = useTranslation(['common', 'modelProvider', 'plugin'])
+  const { t } = useTranslation(['common', 'modelProvider'])
   const [defaultModels, setDefaultModels] = useState<DefaultModelDraft>()
   const saveMutation = useMutation(
     consoleQuery.workspaces.current.defaultModel.post.mutationOptions({

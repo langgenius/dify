@@ -1,22 +1,34 @@
 'use client'
 
-import type { ComponentProps } from 'react'
-import type { Credential } from '../declarations'
-import type ModelModal from './index'
+import type { ParserCredentialCreate } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  ConfigurationMethodEnum,
+  Credential,
+  CustomConfigurationModelFixedFields,
+  CustomModel,
+  ModelModalModeEnum,
+  ModelProvider,
+} from '../declarations'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { CredentialForm } from './lazy-form'
 
+/** Runs after a save. `credential` is the edited one, or undefined for a new one. */
 export type CredentialSaved = (
   credential: Credential | undefined,
-  values: Record<string, unknown>,
+  saved: ParserCredentialCreate,
 ) => void
 
-export const modelCredentialDialog = createDialogHandle<
-  Omit<ComponentProps<typeof ModelModal>, 'onSuccess' | 'isPending' | 'onRunAction'> & {
-    onSave?: CredentialSaved
-  }
->()
-
-export const preloadModelCredentialDialog = () => {
-  CredentialForm.preload()
+export type CredentialDialogPayload = {
+  provider: ModelProvider
+  configurateMethod: ConfigurationMethodEnum
+  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
+  isModelCredential?: boolean
+  mode?: ModelModalModeEnum
+  model?: CustomModel
+  credential?: Credential
+  onSave?: CredentialSaved
 }
+
+export const modelCredentialDialog = createDialogHandle<CredentialDialogPayload>()
+
+export const preloadModelCredentialDialog = () => CredentialForm.preload()

@@ -310,26 +310,12 @@ export type ModelLoadBalancingConfig = {
   configs: ModelLoadBalancingConfigEntry[]
 }
 
-export type ProviderCredential = {
-  credentials: Record<string, any>
-  name: string
-  credential_id: string
-}
-
 export type ModelCredential = {
   credentials: Record<string, any>
   load_balancing: ModelLoadBalancingConfig
   available_credentials: Credential[]
   current_credential_id?: string
   current_credential_name?: string
-}
-
-export type ModelCredentialPayload = {
-  credentials: Record<string, unknown>
-  model: string
-  model_type: ModelTypeEnum
-  name?: string
-  credential_id?: string
 }
 
 export const ModelModalModeEnum = {

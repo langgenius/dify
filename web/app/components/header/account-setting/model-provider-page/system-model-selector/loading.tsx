@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 
 export function SystemModelFieldsSkeleton() {
-  const { t } = useTranslation(['common'], { useSuspense: false })
+  const { t } = useTranslation(['common'])
   return (
     <div
       role="status"
@@ -24,7 +24,7 @@ export function SystemModelFieldsSkeleton() {
 }
 
 export function SystemModelLoading() {
-  const { t, ready } = useTranslation(['common'], { useSuspense: false })
+  const { t } = useTranslation(['common'])
 
   return (
     <>
@@ -32,21 +32,12 @@ export function SystemModelLoading() {
         <SystemModelFieldsSkeleton />
       </DialogBody>
       <DialogFooter>
-        {ready ? (
-          <>
-            <DialogClose render={<Button className="min-w-18" />}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </DialogClose>
-            <Button className="min-w-18" variant="primary" disabled>
-              {t(($) => $['operation.save'], { ns: 'common' })}
-            </Button>
-          </>
-        ) : (
-          <>
-            <SkeletonRectangle className="my-0 h-8 w-18 rounded-lg" />
-            <SkeletonRectangle className="my-0 h-8 w-18 rounded-lg" />
-          </>
-        )}
+        <DialogClose render={<Button className="min-w-18" />}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </DialogClose>
+        <Button className="min-w-18" variant="primary" disabled>
+          {t(($) => $['operation.save'], { ns: 'common' })}
+        </Button>
       </DialogFooter>
     </>
   )
