@@ -131,9 +131,9 @@ const Moderation = ({ disabled, onChange }: Props) => {
         </>
       </FeatureCard>
       <Dialog handle={dialog} disablePointerDismissal>
-        {({ payload }) =>
-          payload && (
-            <DialogContent className="w-150">
+        {({ payload }) => (
+          <DialogContent className="w-150">
+            {payload && (
               <ModerationSettingModal
                 data={payload}
                 onSave={(value) => {
@@ -141,9 +141,9 @@ const Moderation = ({ disabled, onChange }: Props) => {
                   dialog.close()
                 }}
               />
-            </DialogContent>
-          )
-        }
+            )}
+          </DialogContent>
+        )}
       </Dialog>
     </>
   )

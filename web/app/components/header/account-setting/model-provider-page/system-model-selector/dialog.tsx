@@ -11,6 +11,7 @@ import {
 import { useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { consoleQuery } from '@/service/console'
 import { systemModelDialog } from './handle'
 import { SystemModelSession } from './lazy-session'
@@ -22,20 +23,29 @@ const saveFilter = {
 }
 
 function SystemModelHeader() {
-  const { t } = useTranslation(['common', 'modelProvider'])
+  const { t: tCommon } = useTranslation(['common'], { useSuspense: false })
+  const { t, ready } = useTranslation(['modelProvider'], { useSuspense: false })
   const isSaving = useIsMutating(saveFilter) > 0
 
   return (
     <DialogHeader>
       <DialogTitle>
-        {t(($) => $['modelProvider.systemModelSettingsTitle'], { ns: 'modelProvider' })}
+        {ready ? (
+          t(($) => $['modelProvider.systemModelSettingsTitle'], { ns: 'modelProvider' })
+        ) : (
+          <SkeletonRectangle className="my-0 h-5 w-44" />
+        )}
       </DialogTitle>
-      <DialogDescription>
-        {t(($) => $['modelProvider.systemModelSettingsDesc'], { ns: 'modelProvider' })}
-      </DialogDescription>
+      {ready ? (
+        <DialogDescription>
+          {t(($) => $['modelProvider.systemModelSettingsDesc'], { ns: 'modelProvider' })}
+        </DialogDescription>
+      ) : (
+        <SkeletonRectangle className="my-0 h-4 w-72" />
+      )}
       <DialogHeaderCloseButton
         disabled={isSaving}
-        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+        aria-label={tCommon(($) => $['operation.close'], { ns: 'common' })}
       />
     </DialogHeader>
   )

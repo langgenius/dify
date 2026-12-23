@@ -1,32 +1,39 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createDeferred } from '@/test/deferred'
 import {
   createCredentialProvider,
+  credential,
   customModel,
   renderCredentialComponent,
 } from '../../__tests__/credential-test-env'
 import { ConfigurationMethodEnum, FormTypeEnum, ModelModalModeEnum } from '../../declarations'
 import { modelCredentialDialog } from '../handle'
 
-const requests = vi.hoisted(() => ({ provider: vi.fn(), model: vi.fn() }))
+const requests = vi.hoisted(() => ({
+  provider: vi.fn(),
+  providerGet: vi.fn(),
+  model: vi.fn(),
+  modelGet: vi.fn(),
+}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.byProvider.credentials.get': requests.providerGet,
       'workspaces.current.modelProviders.byProvider.credentials.post': requests.provider,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': requests.model,
-      'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
-        credentials: {},
-        available_credentials: [],
-      }),
+      'workspaces.current.modelProviders.byProvider.models.credentials.get': requests.modelGet,
     }),
   }
 })
 beforeEach(() => {
   requests.provider.mockResolvedValue({ result: 'success' })
+  requests.providerGet.mockResolvedValue({ credentials: {} })
   requests.model.mockResolvedValue({ result: 'success' })
+  requests.modelGet.mockResolvedValue({ credentials: {}, available_credentials: [] })
 })
 function renderModal(
   overrides: Partial<Parameters<typeof modelCredentialDialog.openWithPayload>[0]> = {},
@@ -174,4 +181,92 @@ it('hides Responses API guidance for Azure OpenAI providers', async () => {
   expect(
     screen.queryByText('modelProvider.modelProvider.auth.openAIResponsesAPITip'),
   ).not.toBeInTheDocument()
+})
+
+it('shows visible field labels as a skeleton without mounting form inputs while saved credentials load', async () => {
+  const pending = createDeferred<{ credentials: Record<string, string> }>()
+  requests.providerGet.mockReturnValueOnce(pending.promise)
+
+  renderModal({
+    credential,
+    provider: createCredentialProvider({
+      provider_credential_schema: {
+        credential_form_schemas: [
+          {
+            name: 'mode',
+            variable: 'mode',
+            label: { en_US: 'Mode', zh_Hans: 'Mode' },
+            type: FormTypeEnum.select,
+            required: true,
+            default: 'cloud',
+            show_on: [],
+            options: [
+              { label: { en_US: 'Cloud', zh_Hans: 'Cloud' }, value: 'cloud', show_on: [] },
+              {
+                label: { en_US: 'Self-hosted', zh_Hans: 'Self-hosted' },
+                value: 'local',
+                show_on: [],
+              },
+            ],
+          },
+          {
+            name: 'api_key',
+            variable: 'api_key',
+            label: { en_US: 'Cloud API key', zh_Hans: 'Cloud API key' },
+            type: FormTypeEnum.secretInput,
+            required: true,
+            show_on: [{ variable: 'mode', value: 'cloud' }],
+          },
+          {
+            name: 'local_endpoint',
+            variable: 'local_endpoint',
+            label: { en_US: 'Local endpoint', zh_Hans: 'Local endpoint' },
+            type: FormTypeEnum.textInput,
+            required: false,
+            show_on: [{ variable: 'mode', value: 'local' }],
+          },
+        ],
+      },
+    }),
+  })
+
+  const status = await screen.findByRole('status', { name: 'common.loading' })
+  expect(within(status).getByText('plugin.auth.authorizationName')).toBeInTheDocument()
+  expect(within(status).getByText('Mode')).toBeInTheDocument()
+  expect(within(status).getByText('Cloud API key')).toBeInTheDocument()
+  expect(within(status).queryByText('Local endpoint')).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeDisabled()
+
+  await act(async () => {
+    pending.resolve({ credentials: { mode: 'cloud', api_key: 'masked' } })
+  })
+
+  expect(await screen.findByRole('textbox', { name: /authorizationName/ })).toHaveValue('Key 1')
+  expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+})
+
+it('shows a skeleton without a spinner while loading existing credentials for adding a custom model', async () => {
+  const pending = createDeferred<{
+    credentials: Record<string, string>
+    available_credentials: Array<typeof credential>
+  }>()
+  requests.modelGet.mockReturnValueOnce(pending.promise)
+
+  renderModal({
+    isModelCredential: true,
+    model: customModel,
+    mode: ModelModalModeEnum.addCustomModelToModelList,
+  })
+
+  expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /selectModelCredential/ })).not.toBeInTheDocument()
+
+  await act(async () => {
+    pending.resolve({ credentials: {}, available_credentials: [credential] })
+  })
+
+  expect(await screen.findByRole('button', { name: /selectModelCredential/ })).toBeEnabled()
+  expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
 })

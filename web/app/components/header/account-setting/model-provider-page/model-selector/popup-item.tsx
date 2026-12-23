@@ -16,8 +16,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { modelCredentialDialog } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
-import { CredentialForm } from '@/app/components/header/account-setting/model-provider-page/model-modal/lazy-form'
+import {
+  modelCredentialDialog,
+  preloadModelCredentialDialog,
+} from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
@@ -86,7 +88,7 @@ function PopupItem({
   const handleOpenModelModal = async () => {
     if (!canCreateCredential || !currentProvider) return
 
-    CredentialForm.preload()
+    preloadModelCredentialDialog()
     const detail = await loadProviderDetail()
     if (!detail) return
     modelCredentialDialog.openWithPayload({

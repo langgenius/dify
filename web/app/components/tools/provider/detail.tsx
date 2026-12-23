@@ -19,8 +19,10 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ConfigurationMethodEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { modelCredentialDialog } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
-import { CredentialForm } from '@/app/components/header/account-setting/model-provider-page/model-modal/lazy-form'
+import {
+  modelCredentialDialog,
+  preloadModelCredentialDialog,
+} from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
 import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/utils'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
@@ -60,7 +62,7 @@ type ContentProps = {
 }
 
 const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
-  const { t } = useTranslation(['common', 'modelProvider', 'plugin', 'tools'])
+  const { t } = useTranslation(['common', 'plugin', 'tools'])
   const locale = useLocale()
   const language = getPluginLanguage(locale)
 
@@ -88,7 +90,7 @@ const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
   const showSettingAuthModal = async () => {
     if (!canOpenCredentialSettings || !isModel || !modelProvider) return
 
-    CredentialForm.preload()
+    preloadModelCredentialDialog()
     try {
       const response = await queryClient.query({
         ...modelProviderDetailsQueryOptions(),

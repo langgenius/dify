@@ -111,6 +111,9 @@ it.each([
     await userEvent.keyboard('{Enter}')
     await expect.element(save).toBeDisabled()
     await expect
+      .element(screen.getByRole('button', { name: 'common.operation.close' }))
+      .toBeDisabled()
+    await expect
       .element(screen.getByRole('button', { name: 'common.operation.cancel' }))
       .toBeDisabled()
     await userEvent.keyboard('{Escape}')
@@ -125,6 +128,9 @@ it.each([
       expectedFallbackToasts,
     )
     await expect.element(key).toBeEnabled()
+    await expect
+      .element(screen.getByRole('button', { name: 'common.operation.close' }))
+      .toBeEnabled()
     await expect.element(key).toHaveValue('draft-key')
     expect(onSave).not.toHaveBeenCalled()
     onlineManager.setOnline(true)
@@ -188,6 +194,7 @@ it('keeps the replacement credential draft when an earlier request succeeds', as
     .element(screen.getByRole('dialog', { name: /modelProvider/ }))
     .not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'Open credentials' }).click()
+  await expect.element(screen.getByRole('button', { name: 'common.operation.close' })).toBeEnabled()
   await key.fill('second-key')
   pending.resolve({ result: 'success' })
   await expect
@@ -195,6 +202,10 @@ it('keeps the replacement credential draft when an earlier request succeeds', as
     .toEqual([[undefined, expect.objectContaining({ api_key: 'first-key' })]])
   await expect.element(key).toHaveValue('second-key')
   await expect.element(screen.getByRole('dialog', { name: /modelProvider/ })).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect
+    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
+    .not.toBeInTheDocument()
 })
 
 it('leaves the new dialog host open when a save from the previous host completes', async () => {

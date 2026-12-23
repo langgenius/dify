@@ -9,11 +9,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { memo, useCallback } from 'react'
+import { memo, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { ConfigurationMethodEnum } from '../../declarations'
 import { useAuth } from '../../model-auth/hooks/use-auth'
+import { preloadModelCredentialDialog } from '../../model-modal/handle'
 import ApiKeySection from './api-key-section'
 import CreditsExhaustedAlert from './credits-exhausted-alert'
 import CreditsFallbackAlert from './credits-fallback-alert'
@@ -40,6 +41,10 @@ function DropdownContent({
   const { t } = useTranslation(['common', 'modelProvider'])
   const { available_credentials } = provider.custom_configuration
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
+
+  useEffect(() => {
+    if (canCreateCredential || canManageCredential) preloadModelCredentialDialog()
+  }, [canCreateCredential, canManageCredential])
 
   const {
     openConfirmDelete,

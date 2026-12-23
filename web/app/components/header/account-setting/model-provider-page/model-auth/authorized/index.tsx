@@ -25,6 +25,7 @@ import { noop } from '@tanstack/react-query'
 import { Fragment, memo, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
+import { preloadModelCredentialDialog } from '../../model-modal/handle'
 import { useAuth } from '../hooks/use-auth'
 import AuthorizedItem from './authorized-item'
 
@@ -136,6 +137,7 @@ const Authorized = ({
     [canUseCredential, handleActiveCredential, onItemClick, disableItemClick],
   )
   const notAllowCustomCredential = provider.allow_custom_token === false
+  const canPreload = !disabled && (canCreateCredential || canManageCredential)
   const handleTriggerClick = useCallback(
     (event: MouseEvent<HTMLElement>) => {
       if (!triggerOnlyOpenModal) return
@@ -156,11 +158,20 @@ const Authorized = ({
 
   return (
     <>
-      <Popover open={isOpen} onOpenChange={onOpenChange} actionsRef={popoverActionsRef}>
+      <Popover
+        open={isOpen}
+        onOpenChange={(open, eventDetails) => {
+          if (open && canPreload) preloadModelCredentialDialog()
+          onOpenChange?.(open, eventDetails)
+        }}
+        actionsRef={popoverActionsRef}
+      >
         <PopoverTrigger
           render={(props, state) => renderTrigger(state.open, props)}
           disabled={disabled}
           onClick={handleTriggerClick}
+          onPointerEnter={canPreload ? preloadModelCredentialDialog : undefined}
+          onFocus={canPreload ? preloadModelCredentialDialog : undefined}
         />
         <PopoverContent
           side={side}

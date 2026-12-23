@@ -1,9 +1,10 @@
-import { DialogBody, DialogFooter } from '@langgenius/dify-ui/dialog'
+import { Button } from '@langgenius/dify-ui/button'
+import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 
 export function SystemModelFieldsSkeleton() {
-  const { t } = useTranslation(['common'])
+  const { t } = useTranslation(['common'], { useSuspense: false })
   return (
     <div
       role="status"
@@ -23,14 +24,29 @@ export function SystemModelFieldsSkeleton() {
 }
 
 export function SystemModelLoading() {
+  const { t, ready } = useTranslation(['common'], { useSuspense: false })
+
   return (
     <>
       <DialogBody>
         <SystemModelFieldsSkeleton />
       </DialogBody>
       <DialogFooter>
-        <SkeletonRectangle className="my-0 h-8 w-18 rounded-lg" />
-        <SkeletonRectangle className="my-0 h-8 w-18 rounded-lg" />
+        {ready ? (
+          <>
+            <DialogClose render={<Button className="min-w-18" />}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </DialogClose>
+            <Button className="min-w-18" variant="primary" disabled>
+              {t(($) => $['operation.save'], { ns: 'common' })}
+            </Button>
+          </>
+        ) : (
+          <>
+            <SkeletonRectangle className="my-0 h-8 w-18 rounded-lg" />
+            <SkeletonRectangle className="my-0 h-8 w-18 rounded-lg" />
+          </>
+        )}
       </DialogFooter>
     </>
   )

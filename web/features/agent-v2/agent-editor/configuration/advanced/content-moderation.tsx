@@ -179,9 +179,9 @@ function AgentContentModerationSettingsContent() {
         )}
       </ConfigureSection>
       <Dialog handle={dialog} disablePointerDismissal>
-        {({ payload }) =>
-          payload && (
-            <DialogContent className="w-150">
+        {({ payload }) => (
+          <DialogContent className="w-150">
+            {payload && (
               <ModerationSettingModal
                 data={payload}
                 onSave={(value) => {
@@ -189,9 +189,9 @@ function AgentContentModerationSettingsContent() {
                   dialog.close()
                 }}
               />
-            </DialogContent>
-          )
-        }
+            )}
+          </DialogContent>
+        )}
       </Dialog>
     </>
   )

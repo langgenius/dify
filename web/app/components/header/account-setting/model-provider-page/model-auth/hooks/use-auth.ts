@@ -8,13 +8,12 @@ import type {
 } from '../../declarations'
 import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRefreshModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { modelCredentialDialog } from '../../model-modal/handle'
-import { CredentialForm } from '../../model-modal/lazy-form'
 import { useAuthService } from './use-auth-service'
 
 type ProviderCredentialOperationPayload = {
@@ -39,7 +38,6 @@ export const useAuth = (
   } = {},
 ) => {
   const { isModelCredential, onUpdate, onRemove, mode } = extra
-  useEffect(() => CredentialForm.preload(), [])
   const { t } = useTranslation(['common'])
   const {
     getDeleteCredentialService,

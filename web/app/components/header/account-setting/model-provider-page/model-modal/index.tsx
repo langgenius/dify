@@ -1,4 +1,3 @@
-import type { Ref } from 'react'
 import type {
   Credential,
   CustomConfigurationModelFixedFields,
@@ -15,43 +14,40 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import {
-  DialogBody,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogHeaderCloseButton,
-} from '@langgenius/dify-ui/dialog'
+import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { ORPCError } from '@orpc/client'
-import { memo, useCallback, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  use,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
-import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { useAuth } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth'
 import { useCredentialData } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-credential-data'
-import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { isAbortError } from '@/utils/is-abort-error'
 import { ConfigurationMethodEnum, FormTypeEnum, ModelModalModeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
 import CredentialSelector from '../model-auth/credential-selector'
 import { useModelFormSchemas } from '../model-auth/hooks/use-model-form-schemas'
-import { modelTypeFormat } from '../utils'
-import { CredentialDialogTitle } from './loading'
+import { CredentialFieldsSkeleton, CredentialFormSkeleton } from './loading'
+import { CredentialSessionPendingContext } from './session-context'
 
 type ModelModalProps = {
   provider: ModelProvider
   configurateMethod: ConfigurationMethodEnum
   currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  ref?: Ref<{ isPending: () => boolean }>
   onSuccess: (savedValues?: Record<string, unknown>) => void
   model?: CustomModel
   credential?: Credential
@@ -63,14 +59,12 @@ const ModelModal = ({
   provider,
   configurateMethod,
   currentCustomConfigurationModelFixedFields,
-  ref,
   onSuccess,
   model,
   credential,
   isModelCredential,
   mode = ModelModalModeEnum.configProviderCredential,
 }: ModelModalProps) => {
-  const renderI18nObject = useRenderI18nObject()
   const providerFormSchemaPredefined = configurateMethod === ConfigurationMethodEnum.predefinedModel
   const { isLoading, credentialData } = useCredentialData(
     provider,
@@ -116,7 +110,17 @@ const ModelModal = ({
     canManageCredential
 
   const formId = useId()
-  useImperativeHandle(ref, () => ({ isPending: () => doingActionRef.current }), [doingActionRef])
+  const setSessionPending = use(CredentialSessionPendingContext)
+
+  useLayoutEffect(() => {
+    setSessionPending?.(doingAction)
+  }, [doingAction, setSessionPending])
+
+  useEffect(() => {
+    return () => {
+      setSessionPending?.(false)
+    }
+  }, [setSessionPending])
 
   const finish = useCallback(
     async (request: Promise<void>, values?: Record<string, unknown>) => {
@@ -210,46 +214,6 @@ const ModelModal = ({
     credential,
   ])
 
-  const modalDesc = useMemo(() => {
-    if (providerFormSchemaPredefined) {
-      return (
-        <DialogDescription>
-          {t(($) => $['modelProvider.auth.apiKeyModal.desc'], { ns: 'modelProvider' })}
-        </DialogDescription>
-      )
-    }
-
-    return null
-  }, [providerFormSchemaPredefined, t])
-
-  const modalModel = useMemo(() => {
-    if (mode === ModelModalModeEnum.configCustomModel) {
-      return (
-        <div className="mt-2 flex items-center">
-          <ModelIcon size={16} className="me-2" provider={provider} />
-          <div className="me-1 system-md-regular text-text-secondary">
-            {renderI18nObject(provider.label)}
-          </div>
-        </div>
-      )
-    }
-    if (
-      model &&
-      (mode === ModelModalModeEnum.configModelCredential ||
-        mode === ModelModalModeEnum.addCustomModelToModelList)
-    ) {
-      return (
-        <div className="mt-2 flex items-center">
-          <ModelIcon size={16} className="me-2" provider={provider} modelName={model.model} />
-          <div className="me-1 system-md-regular text-text-secondary">{model.model}</div>
-          <Badge>{modelTypeFormat(model.model_type)}</Badge>
-        </div>
-      )
-    }
-
-    return null
-  }, [model, provider, mode, renderI18nObject])
-
   const showCredentialForm = useMemo(() => {
     if (mode !== ModelModalModeEnum.addCustomModelToModelList) return true
     return selectedCredential?.addNewCredential
@@ -293,48 +257,27 @@ const ModelModal = ({
 
   return (
     <>
-      <DialogHeader>
-        <CredentialDialogTitle mode={mode} credential={credential} />
-        {modalDesc}
-        {modalModel}
-        <DialogHeaderCloseButton
-          disabled={doingAction}
-          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        />
-      </DialogHeader>
       <DialogBody>
-        {mode === ModelModalModeEnum.addCustomModelToModelList && (
-          <CredentialSelector
-            credentials={available_credentials || []}
-            onSelect={setSelectedCredential}
-            selectedCredential={selectedCredential}
-            disabled={isLoading || doingAction}
-            notAllowAddNewCredential={notAllowCustomCredential || !canCreateCredential}
-          />
-        )}
+        {mode === ModelModalModeEnum.addCustomModelToModelList &&
+          (isLoading && !showCredentialForm ? (
+            <CredentialFieldsSkeleton count={1} showLabels={false} />
+          ) : (
+            <CredentialSelector
+              credentials={available_credentials || []}
+              onSelect={setSelectedCredential}
+              selectedCredential={selectedCredential}
+              disabled={isLoading || doingAction}
+              notAllowAddNewCredential={notAllowCustomCredential || !canCreateCredential}
+            />
+          ))}
         {mode === ModelModalModeEnum.addCustomModelToModelList && showCredentialForm && (
           <div className="mt-6 mb-3 flex items-center system-xs-medium-uppercase text-text-tertiary">
             {t(($) => $['modelProvider.auth.modelCredential'], { ns: 'modelProvider' })}
             <div className="ms-2 h-px grow bg-linear-to-r from-divider-regular to-background-gradient-mask-transparent rtl:bg-linear-to-l" />
           </div>
         )}
-        {isLoading && !showCredentialForm && (
-          <div className="mt-3 flex items-center justify-center">
-            <LoadingPlaceholder />
-          </div>
-        )}
         {isLoading && showCredentialForm && (
-          <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-            {/* Schema defaults decide which fields show, so their controls stay hidden until the saved
-                values load. */}
-            <div
-              aria-hidden
-              inert
-              className="**:data-form-field:rounded-lg **:data-form-field:bg-text-quaternary/20 **:data-form-field:*:invisible"
-            >
-              <AuthForm formSchemas={authFormSchemas} defaultValues={formValues} />
-            </div>
-          </div>
+          <CredentialFormSkeleton formSchemas={authFormSchemas} defaultValues={formValues} />
         )}
         {!isLoading && showCredentialForm && (
           <AuthForm
@@ -386,13 +329,6 @@ const ModelModal = ({
           {saveButtonText}
         </Button>
       </DialogFooter>
-      {(mode === ModelModalModeEnum.configCustomModel ||
-        mode === ModelModalModeEnum.configProviderCredential) && (
-        <EncryptedBottom
-          front={t(($) => $['modelProvider.encrypted.front'], { ns: 'modelProvider' })}
-          back={t(($) => $['modelProvider.encrypted.back'], { ns: 'modelProvider' })}
-        />
-      )}
 
       <AlertDialog
         open={!!deleteCredentialId}

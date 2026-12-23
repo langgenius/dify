@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { ModelModalModeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import ModelIcon from '../model-icon'
+import { preloadModelCredentialDialog } from '../model-modal/handle'
 import { getCanAddedModels } from './hooks/get-custom-models'
 import { useAuth } from './hooks/use-auth'
 
@@ -52,6 +53,9 @@ const AddCustomModel = ({
     },
   )
   const notAllowCustomCredential = provider.allow_custom_token === false
+  const canPreload = noModels
+    ? !notAllowCustomCredential && canCreateCredential
+    : canUseCredential || (!notAllowCustomCredential && canCreateCredential)
   const renderTrigger = useCallback(
     (open?: boolean, onClick?: () => void) => {
       const disabled = noModels ? !canCreateCredential : !canUseCredential && !canCreateCredential
@@ -60,6 +64,8 @@ const AddCustomModel = ({
           variant="ghost"
           size="sm"
           onClick={onClick}
+          onPointerEnter={canPreload ? preloadModelCredentialDialog : undefined}
+          onFocus={canPreload ? preloadModelCredentialDialog : undefined}
           className={cn(
             'text-text-tertiary',
             open && 'bg-components-button-ghost-bg-hover',
@@ -83,7 +89,7 @@ const AddCustomModel = ({
       }
       return item
     },
-    [canCreateCredential, canUseCredential, t, notAllowCustomCredential, noModels],
+    [canCreateCredential, canPreload, canUseCredential, t, notAllowCustomCredential, noModels],
   )
 
   if (noModels) {
@@ -96,7 +102,14 @@ const AddCustomModel = ({
   }
 
   return (
-    <Popover open={controlledOpen} onOpenChange={onOpenChange} actionsRef={actionsRef}>
+    <Popover
+      open={controlledOpen}
+      onOpenChange={(open, eventDetails) => {
+        if (open && canPreload) preloadModelCredentialDialog()
+        onOpenChange?.(open, eventDetails)
+      }}
+      actionsRef={actionsRef}
+    >
       <PopoverTrigger
         nativeButton={false}
         render={(props, state) => (
