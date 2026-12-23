@@ -781,6 +781,36 @@ class TestMemberServiceCases:
         account_domain.delivery.send.assert_not_called()
 
     @staticmethod
+    def test_rbac_invite_activates_uninitialized_account_without_a_link(
+        account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        account = Account(
+            name="Uninitialized",
+            email="uninitialized@example.com",
+            status=AccountStatus.UNINITIALIZED,
+        )
+        sqlite_session.add(account)
+        sqlite_session.commit()
+        account_domain.access.rbac_enabled = True
+        account_domain.access.permission_keys.return_value = {"workspace.member.manage"}
+        account_domain.access.builtin_role_id.return_value = "editor-role-id"
+
+        invitation = account_domain.invitations.invite(
+            RequestContext("request", None, owner_id, workspace_id), account.email, None, "editor"
+        )
+
+        assert (invitation.account_id, invitation.role, invitation.token) == (account.id, "editor", None)
+        assert account_domain.members.get_role(workspace_id, account.id) is not None
+        account_domain.delivery.create.assert_not_called()
+        account_domain.delivery.send.assert_not_called()
+        sqlite_session.expire_all()
+        persisted = sqlite_session.get(Account, account.id)
+        assert persisted is not None
+        assert persisted.status == AccountStatus.ACTIVE
+        assert persisted.initialized_at is not None
+
+    @staticmethod
     def test_active_member_is_reported_without_sending_invitation(
         account_domain: AccountDomain, members: tuple[str, str, str]
     ) -> None:
@@ -1295,8 +1325,16 @@ class TestMemberServiceCases:
             (AccountStatus.PENDING, True),
             (AccountStatus.ACTIVE, False),
             (AccountStatus.ACTIVE, True),
+            (AccountStatus.UNINITIALIZED, False),
         ],
-        ids=["new-account", "pending-account", "pending-member", "active-account", "active-member"],
+        ids=[
+            "new-account",
+            "pending-account",
+            "pending-member",
+            "active-account",
+            "active-member",
+            "uninitialized-account",
+        ],
     )
     def test_rbac_invitation_assigns_requested_role(
         account_domain: AccountDomain,
@@ -1363,10 +1401,16 @@ class TestMemberServiceCases:
             assert assignments[0].member_account_id == invited.id
             assert assignments[0].role_ids == ["custom-role-id"]
             assert len(replace.calls) == 1
-        if status == AccountStatus.ACTIVE:
+        if status in {AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED}:
             assert results[0].status == "already_member"
+            assert invited.status == AccountStatus.ACTIVE.value
             account_domain.delivery.create.assert_not_called()
             account_domain.delivery.send.assert_not_called()
+            if status == AccountStatus.UNINITIALIZED:
+                sqlite_session.expire_all()
+                persisted = sqlite_session.get(Account, invited.id)
+                assert persisted is not None
+                assert persisted.initialized_at is not None
         else:
             assert results[0].status == "success"
             assert invited.status == "pending"
@@ -1382,7 +1426,9 @@ class TestMemberServiceCases:
                 workspace_name="Workspace",
             )
         assert synced_members == (
-            [(workspace_id, invited.id, owner_id)] if status == AccountStatus.ACTIVE and not already_joined else []
+            [(workspace_id, invited.id, owner_id)]
+            if status in {AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED} and not already_joined
+            else []
         )
 
     @staticmethod
