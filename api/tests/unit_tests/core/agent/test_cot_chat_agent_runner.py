@@ -196,9 +196,12 @@ class TestOrganizeUserQuery:
         file_upload_config: FileUploadConfig | None,
         expected_detail: ImagePromptMessageContent.DETAIL,
     ) -> None:
+        image = _file(FileType.IMAGE)
+
         def to_prompt_message_content(
             file: File, *, image_detail_config: ImagePromptMessageContent.DETAIL
         ) -> ImagePromptMessageContent:
+            assert file == image
             return ImagePromptMessageContent(
                 url=f"http://test/{file.reference}", format="png", mime_type="image/png", detail=image_detail_config
             )
@@ -206,7 +209,7 @@ class TestOrganizeUserQuery:
         monkeypatch.setattr(
             "core.agent.cot_chat_agent_runner.file_manager.to_prompt_message_content", to_prompt_message_content
         )
-        runner.files = [_file(FileType.IMAGE)]
+        runner.files = [image]
         runner.application_generate_entity = _generate_entity(file_upload_config=file_upload_config)
 
         assert runner._organize_user_query("query", []) == [
@@ -223,15 +226,18 @@ class TestOrganizeUserQuery:
     def test_organize_user_query_with_text_file_no_config(
         self, runner: CotChatAgentRunner, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        document = _file(FileType.DOCUMENT)
+
         def to_prompt_message_content(
             file: File, *, image_detail_config: ImagePromptMessageContent.DETAIL
         ) -> TextPromptMessageContent:
+            assert file == document
             return TextPromptMessageContent(data=f"{file.type} {file.reference} {image_detail_config}")
 
         monkeypatch.setattr(
             "core.agent.cot_chat_agent_runner.file_manager.to_prompt_message_content", to_prompt_message_content
         )
-        runner.files = [_file(FileType.DOCUMENT)]
+        runner.files = [document]
         runner.application_generate_entity = _generate_entity(file_upload_config=None)
 
         assert runner._organize_user_query("query", []) == [

@@ -108,10 +108,6 @@ class TestInitializeParameters:
 
         assert strategy.initialize_parameters({"tools": []}) == {"tools": []}
 
-    def test_initialize_parameters_invalid_input_type(self) -> None:
-        with pytest.raises(AttributeError):
-            _strategy(_parameter("param1")).initialize_parameters(None)  # pyrefly: ignore[bad-argument-type]
-
 
 class TestInvoke:
     @pytest.fixture

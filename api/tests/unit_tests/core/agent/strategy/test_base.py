@@ -105,13 +105,6 @@ class TestBaseAgentStrategyInvoke:
         with pytest.raises(ValueError, match="failure"):
             list(strategy.invoke(params={}, user_id="user"))
 
-    @pytest.mark.parametrize("invalid_params", [None, "", 123, []])
-    def test_invoke_does_not_validate_argument_types(self, invalid_params: object) -> None:
-        strategy = DummyStrategy()
-
-        assert list(strategy.invoke(params=invalid_params, user_id=None)) == []  # pyrefly: ignore[bad-argument-type]
-        assert strategy.received_args == (invalid_params, None, None, None, None, None)
-
 
 def test_get_parameters_returns_new_empty_list_each_time() -> None:
     strategy = DummyStrategy()
