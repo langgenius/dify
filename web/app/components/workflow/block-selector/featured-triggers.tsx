@@ -1,5 +1,3 @@
-'use client'
-
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { TFunction } from 'i18next'
 import type { TriggerPluginActionPreviewPayload } from './trigger-plugin/action-item'
@@ -190,7 +188,7 @@ const FeaturedTriggers = ({
         {!isLoading && totalVisible > 0 && canToggleVisibility && (
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:-outline-offset-2"
             onClick={() => {
               setVisibleCount((count) => {
@@ -330,7 +328,7 @@ function FeaturedTriggerUninstalledItem({
           {canInstallPlugin && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="text-components-button-secondary-accent-text"
               onClick={() => {
                 setActionOpen(false)

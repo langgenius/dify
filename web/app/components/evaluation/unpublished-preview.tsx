@@ -1,5 +1,3 @@
-'use client'
-
 import type { NonDatasetEvaluationResourceType } from './types'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { buttonVariants } from '@langgenius/dify-ui/button'
@@ -55,7 +53,7 @@ const EvaluationUnpublishedPreview = ({
               href={targetConfig.href}
               className={buttonVariants({
                 variant: 'primary',
-                size: 'small',
+                size: 'sm',
                 className: 'gap-1',
               })}
             >

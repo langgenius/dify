@@ -1,5 +1,3 @@
-'use client'
-
 import { atom, useAtomValue, useSetAtom } from 'jotai'
 import { useEffect } from 'react'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'

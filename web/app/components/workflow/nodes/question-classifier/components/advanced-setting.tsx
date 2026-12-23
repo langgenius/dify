@@ -1,4 +1,3 @@
-'use client'
 import type { Memory, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { memo, useId } from 'react'

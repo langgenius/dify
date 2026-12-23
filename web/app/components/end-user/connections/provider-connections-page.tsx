@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
@@ -9,6 +7,7 @@ import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
+import { getErrorMessage } from '@/utils/error-message'
 import ProviderConnections from './provider-connections'
 import ProviderHeader from './provider-header'
 import { useConnectionProvider } from './use-connection-provider'
@@ -82,7 +81,7 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
         {(list.isError || metadata.isError) && (
           <div className="space-y-2">
             <p role="alert" className="system-sm-regular text-text-destructive">
-              {error?.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+              {getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
             </p>
             <Button
               onClick={() => {

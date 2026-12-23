@@ -1,7 +1,8 @@
 import Configuration from '@/app/components/app/configuration'
+import { useParams } from '@/next/navigation'
 
-const IConfiguration = async ({ params }: { params: Promise<{ appId: string }> }) => {
-  const { appId } = await params
+const IConfiguration = () => {
+  const { appId = '' } = useParams<{ appId: string }>()
   return <Configuration key={appId} />
 }
 

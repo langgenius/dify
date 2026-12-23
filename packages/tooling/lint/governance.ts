@@ -7,13 +7,14 @@ export const allowedInlineDisableRules = [
   'better-tailwindcss/enforce-logical-properties',
   'dify/no-always-open-overlay',
   'dify/no-focus-ring',
+  // An illustration of a page draws the same bars without anything loading.
+  'dify/no-handwritten-skeleton',
   // Multi-step orchestrations (several writes behind one mutation) have no single generated procedure.
   'dify/no-mutation-policy-bypass',
   'dify/no-overlay-delay-override',
   'dify/no-query-data-type-parameters',
   'dify/no-raw-reactflow-graph-write',
   'dify/require-i18n-namespace',
-  'dify/require-title-for-truncated-text',
   'eslint/no-alert',
   'jsx-a11y/click-events-have-key-events',
   'jsx-a11y/no-autofocus',

@@ -1,6 +1,6 @@
 import CreateFromPipeline from '@/app/components/datasets/documents/create-from-pipeline'
 
-const CreateFromPipelinePage = async () => {
+const CreateFromPipelinePage = () => {
   return <CreateFromPipeline />
 }
 

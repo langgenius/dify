@@ -1,5 +1,3 @@
-'use client'
-
 import type { FileEntity, FilePreviewKind } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -10,11 +8,11 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import dynamic from 'next/dynamic'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useObjectUrl } from '@/hooks/use-object-url'
+import dynamic from '@/next/dynamic'
 
 const PdfPreview = dynamic(() => import('./pdf-preview').then((module) => module.PdfPreview), {
   ssr: false,
@@ -40,12 +38,12 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
 
   return (
     <>
-      <DialogBackdrop className="bg-transparent" />
+      <DialogBackdrop forceRender className="bg-black/80" />
       <DialogPopup
         ref={popupRef}
         initialFocus={closeRef}
         className={cn(
-          'fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black/80 p-8',
+          'fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden p-8',
           kind === 'pdf' && 'max-sm:p-0',
         )}
       >

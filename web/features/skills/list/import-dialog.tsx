@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
@@ -85,7 +83,7 @@ export function ImportSkillDialogForm({
                   browse: (
                     <FileDropTrigger
                       aria-describedby={invalidFile ? `${descriptionId} ${errorId}` : descriptionId}
-                      className="rounded-sm text-text-accent"
+                      className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
                     />
                   ),
                 }}

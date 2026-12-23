@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResourceAccessTokenRowResponse } from '@dify/contracts/api/console/resource-access-tokens/types.gen'
 import type { TFunction } from 'i18next'
 import type { TokenTableRow } from './types'

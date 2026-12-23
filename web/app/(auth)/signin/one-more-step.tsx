@@ -1,5 +1,3 @@
-'use client'
-
 import type { Reducer } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
@@ -180,7 +178,7 @@ const OneMoreStep = () => {
           <Field name="interface_language" className="mb-5">
             <Select value={selectedLanguage?.value ?? null} onValueChange={handleLanguageChange}>
               <SelectLabel>{t(($) => $.interfaceLanguage, { ns: 'login' })}</SelectLabel>
-              <SelectTrigger size="large">
+              <SelectTrigger size="lg">
                 <SelectValue>
                   {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
                 </SelectValue>
@@ -199,7 +197,7 @@ const OneMoreStep = () => {
           <Field name="timezone" className="mb-4">
             <Select value={selectedTimezone?.value ?? null} onValueChange={handleTimezoneChange}>
               <SelectLabel>{t(($) => $.timezone, { ns: 'login' })}</SelectLabel>
-              <SelectTrigger size="large">
+              <SelectTrigger size="lg">
                 <SelectValue>
                   {selectedTimezone?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
                 </SelectValue>

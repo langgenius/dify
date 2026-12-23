@@ -1,5 +1,3 @@
-'use client'
-
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { CloudSandboxPlanState } from './log-time-range'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'

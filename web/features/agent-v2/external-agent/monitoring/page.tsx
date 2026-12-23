@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentMonitoringPeriod } from '../../agent-detail/monitoring/time-range-picker'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -32,7 +30,7 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
   const canManageTracing = useAtomValue(isCurrentWorkspaceManagerAtom)
   const router = useRouter()
   const locale = useLocale()
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const [period, setPeriod] = useState<AgentMonitoringPeriod>(() => getDefaultMonitoringPeriod())
   const [appId, setAppId] = useState('all')
   const monitoring = useQuery(

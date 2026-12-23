@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResourceUserAccessPolicies } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -124,7 +122,7 @@ function UserAccessPolicyRow({
               ns: 'permission',
               name: accountName,
             })}
-            size="small"
+            size="sm"
             disabled={isPolicySelectDisabled}
             className="max-w-50"
           >

@@ -336,6 +336,7 @@ def test_customized_workflow_uses_pinned_version_and_keeps_row_errors(
     assert generated[0]["workflow"] is workflow
     assert generated[0]["args"] == {"inputs": {"prompt": "first"}}
     assert generated[1]["args"] == {"inputs": {"prompt": "second"}}
+    assert all(call["allow_human_input"] is False for call in generated)
     assert results[0].metrics[0].name == "score"
     assert results[0].metrics[0].value == 0.8
     _assert_public_error(results[1].error, EvaluationErrorCode.CUSTOM_EVALUATOR_FAILED)
@@ -3081,10 +3082,14 @@ def test_metric_headers_remain_unique_when_titles_contain_disambiguation_suffixe
     workbook = load_workbook(io.BytesIO(_generate_result_xlsx([EvaluationDatasetInput(index=1, inputs={})], results)))
     worksheet = workbook.active
     assert worksheet is not None
-    exported_metrics = {
-        header.value: score.value for header, score in zip(worksheet[1][2:-1], worksheet[2][2:-1], strict=True)
+    exported_metrics = [
+        EvaluationMetric.model_validate({"name": header.value, "value": score.value})
+        for header, score in zip(worksheet[1][2:-1], worksheet[2][2:-1], strict=True)
+    ]
+    assert len(exported_metrics) == len(summary)
+    assert {metric.name: metric.value for metric in exported_metrics} == {
+        name: metric["average"] for name, metric in summary.items()
     }
-    assert exported_metrics == {name: metric["average"] for name, metric in summary.items()}
 
 
 def test_result_xlsx_preserves_formula_like_text_as_literal_cells() -> None:

@@ -1,9 +1,6 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { MouseEvent, ReactElement } from 'react'
 import type { AppListDialogHandles } from '../app-list-dialogs'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -27,6 +24,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
+import { ResourceCardActions } from '@/app/components/base/resource-card'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import {
   getStepByStepTourMenuContentProps,
@@ -43,12 +41,13 @@ import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppStarSequenceKey, getOptimisticAppStarred } from '@/service/console/policies/apps'
 import {
   getLatestOptimisticSequence,
-  getOptimisticSequenceVersion,
   isLatestOptimisticSequence,
   subscribeOptimisticSequence,
 } from '@/service/optimistic-sequence'
+import { getErrorMessage } from '@/utils/error-message'
 import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
+import { AppPublishStatus } from '../app-publish-status'
 
 const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-[216px]'
 const APP_MODES_REQUIRING_PUBLISHED_WORKFLOW_IN_EXPLORE = new Set<AppPartial['mode']>([
@@ -143,12 +142,12 @@ function AppCardOperationsMenuItems({
         },
         {
           onError: (error) => {
-            toast.error(`${error.message || error}`)
+            toast.error(getErrorMessage(error) ?? String(error))
           },
         },
       )
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error) ?? String(error)
       toast.error(message)
     }
   }
@@ -257,21 +256,28 @@ export function AppCardInteractions({
   const { push } = useRouter()
   const handleStarError = useCallback(
     (error: unknown) => {
-      toast.error(
-        error instanceof Error ? error.message : t(($) => $['studio.starFailed'], { ns: 'app' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
     },
     [t],
   )
   const queryClient = useQueryClient()
   const starSequenceKey = getAppStarSequenceKey(app.id)
-  useSyncExternalStore(
-    useCallback(
-      (onStoreChange) => subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
-      [queryClient, starSequenceKey],
-    ),
-    () => getOptimisticSequenceVersion(queryClient, starSequenceKey),
-    () => getOptimisticSequenceVersion(queryClient, starSequenceKey),
+  const subscribeToStarSequence = useCallback(
+    (onStoreChange: () => void) =>
+      subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
+    [queryClient, starSequenceKey],
+  )
+  const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
+  const latestStarSequence = useSyncExternalStore(
+    subscribeToStarSequence,
+    readLatestStarSequence,
+    readLatestStarSequence,
+  )
+  const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
+  const optimisticStarred = useSyncExternalStore(
+    subscribeToStarSequence,
+    readOptimisticStarred,
+    readOptimisticStarred,
   )
   const [localStarMutation, setLocalStarMutation] = useState<{
     token: symbol
@@ -313,11 +319,11 @@ export function AppCardInteractions({
   const hasLatestLocalStarMutation =
     (isStarring || isUnstarring) &&
     localStarMutation?.appId === app.id &&
-    isLatestLocalSequence(localStarMutation.sequence)
+    (localStarMutation.sequence === undefined || localStarMutation.sequence === latestStarSequence)
   const isTogglingStar = hasLatestLocalStarMutation
   const isStarred = hasLatestLocalStarMutation
     ? localStarMutation.starred
-    : (getOptimisticAppStarred(queryClient, app.id) ?? Boolean(app.is_starred))
+    : (optimisticStarred ?? Boolean(app.is_starred))
   const resourceMaintainer = app.maintainer ?? undefined
   const maintainerPermissionOptions = useMemo(
     () => ({
@@ -410,79 +416,67 @@ export function AppCardInteractions({
       ) : (
         children
       )}
-      <div
-        className={cn(
-          'pointer-events-none absolute inset-e-[-0.5px] top-[-0.5px] flex h-16 w-30 items-start justify-end bg-[linear-gradient(67deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] p-2 opacity-0 rtl:bg-[linear-gradient(293deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)]',
-          isOperationsMenuOpen || isExporting
-            ? 'opacity-100'
-            : 'group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100',
-        )}
+      <AppPublishStatus app={app} />
+      <ResourceCardActions
+        data-testid="app-card-actions"
+        open={isOperationsMenuOpen || isExporting}
       >
-        <div
-          className={cn(
-            'flex items-center overflow-hidden rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg backdrop-blur-xs',
-            isOperationsMenuOpen || isExporting
-              ? 'pointer-events-auto'
-              : 'pointer-events-none group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-data-popup-open:pointer-events-auto [@media(hover:none)]:pointer-events-auto',
-          )}
-        >
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Toggle
-                  pressed={isStarred}
-                  disabled={isTogglingStar}
-                  onPressedChange={handleToggleStar}
-                  render={
-                    <IconButton
-                      size="lg"
-                      aria-label={starToggleAccessibleLabel}
-                      className="group disabled:opacity-70"
-                    >
-                      <span
-                        aria-hidden
-                        className="i-custom-vender-solid-general-star size-4.5 text-text-tertiary group-data-pressed:text-text-warning-secondary"
-                      />
-                    </IconButton>
-                  }
-                />
-              }
-            />
-            <TooltipContent>{starToggleLabel}</TooltipContent>
-          </Tooltip>
-          {shouldShowOperationsMenu && (
-            <Menu
-              modal={false}
-              open={isOperationsMenuOpen}
-              onOpenChange={operationsMenu.onOpenChange}
-            >
-              <MenuTrigger
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Toggle
+                pressed={isStarred}
+                disabled={isTogglingStar}
+                onPressedChange={handleToggleStar}
                 render={
                   <IconButton
                     size="lg"
-                    aria-label={t(($) => $['operation.moreActionsFor'], {
-                      ns: 'common',
-                      name: app.name,
-                    })}
-                    className="data-popup-open:bg-state-base-hover"
+                    aria-label={starToggleAccessibleLabel}
+                    className="group disabled:opacity-70"
                   >
-                    <span aria-hidden className="i-ri-more-fill size-4.5 text-text-tertiary" />
+                    <span
+                      aria-hidden
+                      className="i-custom-vender-solid-general-star size-4.5 text-text-tertiary group-data-pressed:text-text-warning-secondary"
+                    />
                   </IconButton>
                 }
               />
-              <MenuContent
-                align="end"
-                {...getStepByStepTourMenuContentProps({
-                  highlightPart: stepByStepTourActionMenuHighlightPart,
-                })}
-                className={OPERATIONS_MENU_POPUP_CLASS_NAME}
-              >
-                <AppCardOperationsMenuItems kind="menu" {...operationsMenuItemsProps} />
-              </MenuContent>
-            </Menu>
-          )}
-        </div>
-      </div>
+            }
+          />
+          <TooltipContent>{starToggleLabel}</TooltipContent>
+        </Tooltip>
+        {shouldShowOperationsMenu && (
+          <Menu
+            modal={false}
+            open={isOperationsMenuOpen}
+            onOpenChange={operationsMenu.onOpenChange}
+          >
+            <MenuTrigger
+              render={
+                <IconButton
+                  size="lg"
+                  aria-label={t(($) => $['operation.moreActionsFor'], {
+                    ns: 'common',
+                    name: app.name,
+                  })}
+                  className="data-popup-open:bg-state-base-hover"
+                >
+                  <span aria-hidden className="i-ri-more-fill size-4.5 text-text-tertiary" />
+                </IconButton>
+              }
+            />
+            <MenuContent
+              align="end"
+              {...getStepByStepTourMenuContentProps({
+                highlightPart: stepByStepTourActionMenuHighlightPart,
+              })}
+              className={OPERATIONS_MENU_POPUP_CLASS_NAME}
+            >
+              <AppCardOperationsMenuItems kind="menu" {...operationsMenuItemsProps} />
+            </MenuContent>
+          </Menu>
+        )}
+      </ResourceCardActions>
     </>
   )
 }

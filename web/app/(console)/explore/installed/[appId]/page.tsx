@@ -1,16 +1,10 @@
+import { Navigate } from 'react-router'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
-import { redirect } from '@/next/navigation'
+import { useParams } from '@/next/navigation'
 
-export type IInstalledAppProps = {
-  params?: Promise<{
-    appId: string
-  }>
-}
-
-// Using Next.js page convention for async server components
-async function InstalledApp({ params }: IInstalledAppProps) {
-  const { appId } = await (params ?? Promise.reject(new Error('Missing params')))
-  redirect(buildInstalledAppPath(appId))
+function InstalledApp() {
+  const { appId = '' } = useParams<{ appId: string }>()
+  return <Navigate to={buildInstalledAppPath(appId)} replace />
 }
 
 export default InstalledApp

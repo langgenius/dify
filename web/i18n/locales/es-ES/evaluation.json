@@ -170,6 +170,8 @@
   "results.status.failed": "No aprobado",
   "results.status.passed": "Aprobado",
   "results.title": "Detalles de la prueba",
+  "testRunGuidance.action": "Ir a Evaluación",
+  "testRunGuidance.description": "Prueba varios casos a la vez y descubre qué salidas cumplen tus criterios.",
   "title": "Evaluación",
   "unpublishedPreview.agents.description": "La evaluación solo se ejecuta en agentes publicados.",
   "unpublishedPreview.agents.title": "Publica tu agente antes de configurar la evaluación.",

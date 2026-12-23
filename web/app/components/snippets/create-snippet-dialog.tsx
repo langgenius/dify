@@ -1,4 +1,3 @@
-'use client'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { InputVar } from '@/models/pipeline'
 import type { SnippetCanvasData } from '@/models/snippet'

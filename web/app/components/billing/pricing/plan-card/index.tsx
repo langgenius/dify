@@ -1,4 +1,3 @@
-'use client'
 import type { GetBillingSubscriptionData } from '@dify/contracts/api/console/billing/types.gen'
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
@@ -212,7 +211,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         </div>
         <CloudPlanFeatures plan={plan} />
 
-        <DialogContent backdropProps={{ forceRender: true }} className="w-130">
+        <DialogContent className="w-130">
           <DialogHeader>
             <DialogTitle>
               {needsCycleNotice
@@ -242,11 +241,11 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
           <DialogFooter className="max-sm:flex-col max-sm:items-stretch">
             {needsCycleNotice ? (
               <>
-                <DialogClose render={<Button size="large" />}>
+                <DialogClose render={<Button size="lg" />}>
                   {t(($) => $['pricing.cycleNotice.back'], { ns: 'billing' })}
                 </DialogClose>
                 <Button
-                  size="large"
+                  size="lg"
                   variant="primary"
                   loading={pendingAction === 'plan'}
                   onClick={() => runPlanAction('plan')}
@@ -257,7 +256,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
             ) : (
               <>
                 <Button
-                  size="large"
+                  size="lg"
                   onClick={() => runPlanAction('plan')}
                   disabled={pendingAction === 'education'}
                   loading={pendingAction === 'plan'}
@@ -267,7 +266,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                 </Button>
                 <Button
                   variant="primary"
-                  size="large"
+                  size="lg"
                   onClick={() => runPlanAction('education')}
                   disabled={pendingAction === 'plan'}
                   loading={pendingAction === 'education'}

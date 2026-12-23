@@ -396,7 +396,7 @@ def test_integration_management_enforces_workspace_credential_permission(
         calls.append({"tenant_id": tenant_id, "account_id": account_id, **requirement})
         return True
 
-    monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", record_access)
+    monkeypatch.setattr("services.rbac.resource_access.RBACService.CheckAccess.check", record_access)
 
     list_response = collaborators.client.get("/console/api/data-source/integrates")
     mutation_response = collaborators.client.patch(f"/console/api/data-source/integrates/{BINDING_ID}/enable")

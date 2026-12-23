@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsTaskFailureMessageKey } from '../../../knowledge-fs-task-error'
 import type { BackgroundTask } from '../../models'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
@@ -241,7 +239,7 @@ export function DocumentTaskRow({
               ? `${t(($) => $.interruptTask, { ns: 'knowledgeTasks' })} · ${actionTarget}`
               : undefined
           }
-          size="small"
+          size="sm"
           loading={pending}
           onClick={() => void performAction('cancel')}
         >
@@ -251,7 +249,7 @@ export function DocumentTaskRow({
         <Button
           ref={actionButtonRef}
           aria-label={retryActionCount > 1 ? `${retryLabel} · ${actionTarget}` : undefined}
-          size="small"
+          size="sm"
           loading={pending}
           onClick={() => void performAction('retry')}
         >
@@ -260,7 +258,7 @@ export function DocumentTaskRow({
       ) : canEdit && recoveryPath && recoveryLabel ? (
         <Link
           aria-label={`${recoveryLabel} · ${actionTarget}`}
-          className={buttonVariants({ size: 'small' })}
+          className={buttonVariants({ size: 'sm' })}
           href={recoveryPath}
         >
           {recoveryLabel}

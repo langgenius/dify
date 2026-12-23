@@ -1,4 +1,3 @@
-'use client'
 import type { Plugin } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button } from '@langgenius/dify-ui/button'
@@ -64,7 +63,7 @@ function Item({ marketplace, payload }: Props) {
           {canInstallPlugin && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:-outline-offset-2"
               onClick={() => setIsShowInstallModal(true)}
             >

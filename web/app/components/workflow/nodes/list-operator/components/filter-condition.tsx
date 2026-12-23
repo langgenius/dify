@@ -1,4 +1,3 @@
-'use client'
 import type { ComponentProps } from 'react'
 import type { Condition } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'

@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   EnvironmentVariableSlot,
   EnvVarValueSource,
@@ -23,11 +21,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import dynamic from 'next/dynamic'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { isLLMEnvironmentVariableValue } from '@/app/components/workflow/llm-environment-variable'
+import dynamic from '@/next/dynamic'
 import { environmentVariableFieldId } from './utils/field-id'
 import { resolveEnvironmentVariableSelection } from './utils/workflow-deployment-input'
 
@@ -37,12 +36,7 @@ const LLMEnvironmentVariableValueField = dynamic(
       (module) => module.LLMEnvironmentVariableValueField,
     ),
   {
-    loading: () => (
-      <div
-        aria-hidden
-        className="h-8 w-full animate-pulse rounded-lg bg-components-input-bg-normal"
-      />
-    ),
+    loading: () => <Skeleton className="h-8 w-full rounded-lg" />,
   },
 )
 
@@ -194,7 +188,7 @@ export const EnvironmentVariableField = memo(
               aria-label={t(($) => $['deployDrawer.envVarSource.ariaLabel'], {
                 key: slot.key,
               })}
-              size="small"
+              size="sm"
               className="h-7 w-auto max-w-48 shrink-0 border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 shadow-xs backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:bg-components-button-secondary-bg"
             >
               <SelectValue>{sourceLabel}</SelectValue>

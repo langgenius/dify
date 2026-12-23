@@ -1,5 +1,3 @@
-'use client'
-
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { DismissedEducationExpireNotice, EducationExpireNoticePhase } from './storage'
 import { useQuery } from '@tanstack/react-query'

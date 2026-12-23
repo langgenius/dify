@@ -1,5 +1,3 @@
-'use client'
-
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -171,7 +169,7 @@ function AddAccessSubjectMenu({
           render={
             <Button
               variant="primary"
-              size="medium"
+              size="md"
               disabled={disabled}
               loading={!disabled && isLoadingExisting}
             />

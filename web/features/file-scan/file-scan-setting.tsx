@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type {
   FallbackAction,
@@ -164,7 +162,7 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
             <p className="system-xs-regular text-text-destructive">
               {t(($) => $['policy.loadFailed'])}
             </p>
-            <Button size="small" type="button" onClick={refetch}>
+            <Button size="sm" type="button" onClick={refetch}>
               {tCommon(($) => $['operation.retry'])}
             </Button>
           </div>,
@@ -183,7 +181,7 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
                 </p>
                 {canManageScanners && (
                   <Link
-                    className={buttonVariants({ size: 'small' })}
+                    className={buttonVariants({ size: 'sm' })}
                     href={buildIntegrationPath('file-scan')}
                   >
                     {t(($) => $['policy.openSettings'])}

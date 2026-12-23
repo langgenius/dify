@@ -447,6 +447,10 @@ export type ListLatestImSyncRunResultsResponse = {
   total: number
 }
 
+export type WorkspaceMemberContactCountResponse = {
+  total: number
+}
+
 export type NodeDataMigrationPayload = {
   nodes: Array<NodeDataMigrationInput>
 }
@@ -2568,6 +2572,7 @@ export type LatestPluginCache = {
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
 }
 
@@ -3544,6 +3549,11 @@ export type PluginDeclarationResponse = {
   version: string
 }
 
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
+}
+
 export type PluginBundleDependencyType = 'github' | 'marketplace' | 'package'
 
 export type PluginBundleDependencyGithub = {
@@ -3636,6 +3646,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -3749,6 +3760,7 @@ export type AgentStrategyParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: AgentStrategyParameterType
 }
@@ -6042,6 +6054,27 @@ export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses = {
 export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses[keyof GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses]
 
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/workspaces/current/human-input/v2/member-contacts/count'
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountError =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors]
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses = {
+  200: WorkspaceMemberContactCountResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses]
+
 export type PostWorkspacesCurrentHumanInputV2NodeDataMigrationData = {
   body: NodeDataMigrationPayload
   path?: never
@@ -6301,7 +6334,9 @@ export type DeleteWorkspacesCurrentMembersByMemberIdData = {
   path: {
     member_id: string
   }
-  query?: never
+  query?: {
+    keep_as_platform_contact?: boolean
+  }
   url: '/workspaces/current/members/{member_id}'
 }
 
@@ -7328,6 +7363,7 @@ export type GetWorkspacesCurrentPluginDebuggingKeyData = {
 
 export type GetWorkspacesCurrentPluginDebuggingKeyErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7399,6 +7435,7 @@ export type PostWorkspacesCurrentPluginInstallGithubData = {
 
 export type PostWorkspacesCurrentPluginInstallGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7443,6 +7480,7 @@ export type PostWorkspacesCurrentPluginInstallPkgData = {
 
 export type PostWorkspacesCurrentPluginInstallPkgErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7841,6 +7879,7 @@ export type PostWorkspacesCurrentPluginUpgradeGithubData = {
 
 export type PostWorkspacesCurrentPluginUpgradeGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7886,6 +7925,7 @@ export type PostWorkspacesCurrentPluginUploadBundleData = {
 }
 
 export type PostWorkspacesCurrentPluginUploadBundleErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7908,6 +7948,7 @@ export type PostWorkspacesCurrentPluginUploadGithubData = {
 
 export type PostWorkspacesCurrentPluginUploadGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7932,6 +7973,7 @@ export type PostWorkspacesCurrentPluginUploadPkgData = {
 
 export type PostWorkspacesCurrentPluginUploadPkgErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8091,7 +8133,9 @@ export type PostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyData = {
   path: {
     policy_id: string
   }
-  query?: never
+  query?: {
+    language?: 'en' | 'ja' | 'zh'
+  }
   url: '/workspaces/current/rbac/access-policies/{policy_id}/copy'
 }
 

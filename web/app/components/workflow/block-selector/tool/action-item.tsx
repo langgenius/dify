@@ -1,4 +1,3 @@
-'use client'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { ToolWithProvider } from '../../types'
 import type { ToolDefaultValue } from '../types'
@@ -63,7 +62,7 @@ const ToolItem = ({ provider, payload, previewCardHandle, onSelect, disabled, is
   const row = (
     <Button
       variant="ghost"
-      size="medium"
+      size="md"
       aria-describedby={previewDescription ? previewDescriptionId : undefined}
       disabled={disabled}
       className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:-outline-offset-2 disabled:cursor-default"

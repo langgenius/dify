@@ -1,10 +1,20 @@
 import type { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
+import type { StreamRequest } from '@/service/event-stream'
 import { act } from '@testing-library/react'
 import { renderWorkflowFlowHook as renderHook } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
+import { toast } from '@/app/notifications'
+import { createDeferred } from '@/test/deferred'
+import { createHumanInputFormFixture } from '@/test/fixtures/workflow-process'
 import { useChat } from '../../hooks'
 
 type Callbacks = NonNullable<Parameters<ReturnType<typeof useWorkflowRun>['handleRun']>[1]>
-const mocks = vi.hoisted(() => ({ run: vi.fn(), inspect: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  run: vi.fn(),
+  inspect: vi.fn(),
+  events: vi.fn<StreamRequest>(),
+}))
+vi.mock('@/service/workflow-events', () => ({ workflowRunEventsRequest: () => mocks.events }))
 beforeEach(() => vi.resetAllMocks())
 
 const hooksStoreProps = {
@@ -12,13 +22,49 @@ const hooksStoreProps = {
   fetchInspectVars: mocks.inspect,
 }
 
+it.each(['preview', 'editor'])(
+  'detaches a pending sibling stream when the %s closes',
+  async (target) => {
+    const pending = createDeferred<{ event: string }>()
+    mocks.events.mockReturnValueOnce(pending.promise)
+    using toastError = vi.spyOn(toast, 'error')
+    const sibling = {
+      id: 'answer-1',
+      isAnswer: true,
+      content: '',
+      workflow_run_id: 'paused-run',
+      humanInputFormDataList: [createHumanInputFormFixture()],
+    }
+    const { result, unmount } = renderHook(
+      () => ({ ...useChat({}, undefined, [sibling]), ...useWorkflowInteractions() }),
+      {
+        resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+        initialStoreState: { showDebugAndPreviewPanel: true },
+        hooksStoreProps,
+      },
+    )
+    act(() => result.current.handleSwitchSibling(sibling.id, {}))
+    expect(mocks.events).toHaveBeenCalledOnce()
+    if (target === 'preview') act(() => result.current.handleCancelDebugAndPreviewPanel())
+    else unmount()
+
+    await act(async () => {
+      if (target === 'preview') pending.resolve({ event: 'ping' })
+      else pending.reject(new Error('Late resume error'))
+    })
+    expect(mocks.events.mock.lastCall?.[0].signal.aborted).toBe(true)
+    expect(mocks.inspect).not.toHaveBeenCalled()
+    expect(toastError).not.toHaveBeenCalled()
+  },
+)
+
 it.each(['handleStop', 'handleRestart'] as const)(
   '%s aborts an active run, stops its server task and resets iteration counters',
   (operation) => {
-    const controller = new AbortController()
+    let signal: AbortSignal | undefined
     const stopChat = vi.fn()
     mocks.run.mockImplementation((_params: unknown, callbacks: Callbacks) => {
-      callbacks.getAbortController!(controller)
+      signal = callbacks.ownerSignal
       callbacks.onData!('answer', true, {
         conversationId: 'conversation',
         messageId: 'message',
@@ -36,7 +82,7 @@ it.each(['handleStop', 'handleRestart'] as const)(
     act(() => {
       result.current[operation]()
     })
-    expect(controller.signal.aborted).toBe(true)
+    expect(signal?.aborted).toBe(true)
     expect(stopChat).toHaveBeenCalledExactlyOnceWith('task-active')
     expect(result.current.isResponding).toBe(false)
     expect(store.getState()).toMatchObject({ iterTimes: 1, loopTimes: 1 })

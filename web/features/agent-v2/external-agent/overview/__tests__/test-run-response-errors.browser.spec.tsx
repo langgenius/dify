@@ -395,3 +395,23 @@ it.each([
   await expect.element(localizedResult).not.toMatchTextContent(legacyMessage)
   expect(fake.console.externalAgents.byAgentId.tests.post).toHaveBeenCalledTimes(1)
 })
+
+it('opens the failure details and dismisses the error toast when a closed test fails', async () => {
+  fake.console.externalAgents.byAgentId.tests.byInvocationId.get.mockResolvedValueOnce(
+    testResult('failed', { error_message: 'The agent rejected this task.' }),
+  )
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+    toast.dismiss()
+  })
+  await openAndRun()
+  await panel().getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(panel()).not.toBeInTheDocument()
+  await vi.advanceTimersByTimeAsync(1_500)
+  const notification = page.getByRole('dialog', { name: 'Agent test failed.', exact: true })
+  await expect.element(notification).toBeVisible()
+  await notification.getByRole('button', { name: 'View result', exact: true }).click()
+  await expect.element(notification).not.toBeInTheDocument()
+  await expect.element(resultPanel()).toMatchTextContent('The agent rejected this task.')
+})

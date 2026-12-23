@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -47,7 +46,7 @@ const RenameModal = ({ isShow, saveLoading, name, onClose, onSave }: IRenameModa
                 {t(($) => $['chat.conversationName'], { ns: 'common' })}
               </FieldLabel>
               <Input
-                className="h-10"
+                size="lg"
                 value={tempName}
                 onValueChange={setTempName}
                 placeholder={conversationNamePlaceholder}

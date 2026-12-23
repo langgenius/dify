@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -177,7 +175,7 @@ export function CreateAppTypeMenu({
           <Button
             data-step-by-step-tour-target={stepByStepTourTarget}
             variant="primary"
-            size="medium"
+            size="md"
             loading={loading}
             className="px-2 whitespace-nowrap shadow-xs shadow-shadow-shadow-3"
           >

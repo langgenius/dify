@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupCurrentIpCheckResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccessControlPolicy } from './draft'
 import { Button } from '@langgenius/dify-ui/button'
@@ -250,7 +248,7 @@ export function AccessControlPolicyField({
             : (ipCheckErrorMessage ??
               t(($) => $['settings.ipPolicyCurrentIpError'], { ns: 'common' }))}
           {ipCheckStatus === 'error' && onRetryIpCheck && (
-            <Button type="button" variant="ghost" size="small" onClick={onRetryIpCheck}>
+            <Button type="button" variant="ghost" size="sm" onClick={onRetryIpCheck}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           )}

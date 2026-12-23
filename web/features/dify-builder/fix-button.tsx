@@ -8,7 +8,7 @@ type BuilderFixButtonProps = {
 
 const BuilderFixButton = ({ disabled = false, onClick }: BuilderFixButtonProps) => {
   return (
-    <Button type="button" variant="secondary" size="medium" disabled={disabled} onClick={onClick}>
+    <Button type="button" variant="secondary" size="md" disabled={disabled} onClick={onClick}>
       <span className="inline-flex items-center gap-1">
         <Trans
           i18nKey={($) => $.fixRun}

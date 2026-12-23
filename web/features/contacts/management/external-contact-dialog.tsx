@@ -1,10 +1,8 @@
-'use client'
-
 import type { ExternalContactCreateRequest } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ContactView } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -24,10 +22,9 @@ import AvatarInnerRing from './assets/avatar-inner-ring.svg'
 import AvatarOuterRing from './assets/avatar-outer-ring.svg'
 import { ContactAvatar } from './contact-avatar'
 
-type ExternalContactDialogProps = {
+type ExternalContactDialogContentProps = {
   onCreated: (contactId: string) => void
-  onOpenChange: (open: boolean) => void
-  open: boolean
+  onClose: () => void
   contact?: Pick<ContactView, 'avatar_url' | 'email' | 'id' | 'name'>
 }
 
@@ -54,12 +51,7 @@ function isValidEmail(value: string) {
   )
 }
 
-function ExternalContactForm({
-  contact,
-  onCreated,
-  onOpenChange,
-  onBusyChange,
-}: Omit<ExternalContactDialogProps, 'open'> & { onBusyChange: (busy: boolean) => void }) {
+function ExternalContactForm({ contact, onCreated, onClose }: ExternalContactDialogContentProps) {
   const { t } = useTranslation(['contacts', 'common'])
   const { t: tCommon } = useTranslation(['common'])
   const describeRequestError = useRequestErrorDescriber()
@@ -101,9 +93,6 @@ function ExternalContactForm({
   const error = create.error ?? update.error
   const avatarUrl = uploadedAvatar?.url ?? contact?.avatar_url
 
-  useEffect(() => {
-    onBusyChange(busy)
-  }, [busy, onBusyChange])
   useEffect(
     () => () => {
       if (uploadedAvatar) URL.revokeObjectURL(uploadedAvatar.url)
@@ -141,7 +130,7 @@ function ExternalContactForm({
     }
     const callbacks = {
       onSuccess: ({ contact }: { contact: ContactView }) => {
-        onOpenChange(false)
+        onClose()
         onCreated(contact.id)
       },
       onError: (error: Error) => {
@@ -229,7 +218,7 @@ function ExternalContactForm({
           )}
           {(uploadedAvatar || avatarError) && (
             <Button
-              size="small"
+              size="sm"
               disabled={busy}
               onClick={() => {
                 setUploadedAvatar(undefined)
@@ -304,9 +293,9 @@ function ExternalContactForm({
           </p>
         )}
         <div className="flex justify-end gap-2 px-6 pt-5 pb-6">
-          <Button className="min-w-18" disabled={busy} onClick={() => onOpenChange(false)}>
+          <DialogClose render={<Button className="min-w-18" disabled={busy} />}>
             {t(($) => $['action.cancel'])}
-          </Button>
+          </DialogClose>
           <Button
             type="submit"
             className="min-w-18"
@@ -322,28 +311,10 @@ function ExternalContactForm({
   )
 }
 
-export function ExternalContactDialog({
-  open,
-  onOpenChange,
-  ...props
-}: ExternalContactDialogProps) {
-  const [busy, setBusy] = useState(false)
+export function ExternalContactDialogContent(props: ExternalContactDialogContentProps) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!busy) onOpenChange(nextOpen)
-      }}
-      disablePointerDismissal={busy}
-    >
-      <DialogContent className="w-104">
-        <ExternalContactForm
-          key={props.contact?.id ?? 'create'}
-          {...props}
-          onOpenChange={onOpenChange}
-          onBusyChange={setBusy}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="w-104">
+      <ExternalContactForm {...props} />
+    </DialogContent>
   )
 }

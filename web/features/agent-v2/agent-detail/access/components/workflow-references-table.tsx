@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentReferencingWorkflowResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -76,7 +74,7 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
                 <span>{t(($) => $['agentDetail.access.workflow.loadFailed'])}</span>
                 <Button
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   onClick={() => {
                     void workflowReferencesQuery.refetch()
                   }}

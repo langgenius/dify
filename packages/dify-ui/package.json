@@ -1,6 +1,6 @@
 {
   "name": "@langgenius/dify-ui",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "description": "Dify design system primitives, design tokens and Tailwind CSS v4 styles, built on Base UI.",
   "keywords": [
     "base-ui",
@@ -73,6 +73,8 @@
     "./segmented-control": "./src/segmented-control/index.tsx",
     "./select": "./src/select/index.tsx",
     "./separator": "./src/separator/index.tsx",
+    "./sheet": "./src/sheet/index.tsx",
+    "./skeleton": "./src/skeleton/index.tsx",
     "./slider": "./src/slider/index.tsx",
     "./spinner": "./src/spinner/index.tsx",
     "./status-dot": "./src/status-dot/index.tsx",
@@ -136,6 +138,8 @@
       "./segmented-control": "./dist/segmented-control/index.js",
       "./select": "./dist/select/index.js",
       "./separator": "./dist/separator/index.js",
+      "./sheet": "./dist/sheet/index.js",
+      "./skeleton": "./dist/skeleton/index.js",
       "./slider": "./dist/slider/index.js",
       "./spinner": "./dist/spinner/index.js",
       "./status-dot": "./dist/status-dot/index.js",
@@ -168,15 +172,14 @@
   },
   "dependencies": {
     "@base-ui/utils": "catalog:public-dify-ui",
-    "@date-fns/tz": "catalog:public-dify-ui",
-    "@daypicker/react": "catalog:public-dify-ui",
     "class-variance-authority": "catalog:public-dify-ui",
-    "cn": "catalog:public-dify-ui",
-    "date-fns": "catalog:public-dify-ui"
+    "cn": "catalog:public-dify-ui"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
     "@base-ui/react": "catalog:",
+    "@date-fns/tz": "catalog:",
+    "@daypicker/react": "catalog:",
     "@dify/tsconfig": "workspace:*",
     "@egoist/tailwindcss-icons": "catalog:",
     "@fontsource-variable/inter": "catalog:",
@@ -194,7 +197,6 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "tailwindcss": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
@@ -203,12 +205,20 @@
   },
   "peerDependencies": {
     "@base-ui/react": "catalog:public-dify-ui",
+    "@date-fns/tz": "catalog:public-dify-ui",
+    "@daypicker/react": "catalog:public-dify-ui",
     "@types/react": "catalog:public-dify-ui",
     "react": "catalog:public-dify-ui",
     "react-dom": "catalog:public-dify-ui",
     "tailwindcss": "catalog:public-dify-ui"
   },
   "peerDependenciesMeta": {
+    "@date-fns/tz": {
+      "optional": true
+    },
+    "@daypicker/react": {
+      "optional": true
+    },
     "@types/react": {
       "optional": true
     }

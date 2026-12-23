@@ -7,7 +7,7 @@ These helpers keep that translation centralized so models registered through
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, override
 from weakref import WeakKeyDictionary
@@ -17,7 +17,11 @@ from flask_restx import Namespace
 from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import CoreModeRef, DefsRef, GenerateJsonSchema
 
-from libs.flask_restx_compat import TYPED_EVENT_STREAM_RESPONSE_VENDOR_KEY
+from libs.flask_restx_compat import (
+    BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY,
+    JSON_NULL_RESPONSE_VENDOR_KEY,
+    TYPED_EVENT_STREAM_RESPONSE_VENDOR_KEY,
+)
 
 DEFAULT_REF_TEMPLATE_OPENAPI_3_0 = "#/components/schemas/{model}"
 
@@ -111,11 +115,6 @@ _MODULE_PREFIX = re.compile(r"(?:[^.[\],]+\.)+([^.[\],]+)")
 # Normalized component name -> (component name, fully qualified source type, schema), per namespace.
 _registered_schemas: WeakKeyDictionary[Namespace, dict[str, tuple[str, str, dict]]] = WeakKeyDictionary()
 _NON_ALPHANUMERIC = re.compile(r"[^a-z0-9]")
-
-
-def registered_schema_sources(namespace: Namespace) -> dict[str, str]:
-    """Return component identities for editor tooling without exposing mutable schemas."""
-    return {name: source for name, source, _ in _registered_schemas.get(namespace, {}).values()}
 
 
 def _normalized_schema_name(name: str) -> str:
@@ -485,10 +484,19 @@ def _nullable_property_schema(property_schema: Mapping[str, Any]) -> Mapping[str
     return property_schema
 
 
+def binary_response(namespace: Namespace, media_type: str | Sequence[str], *, json_null: bool = False):
+    media_types = [media_type] if isinstance(media_type, str) else list(media_type)
+    vendor: dict[str, object] = {BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: media_types}
+    if json_null:
+        vendor[JSON_NULL_RESPONSE_VENDOR_KEY] = True
+    return namespace.doc(produces=[*media_types, "application/json"] if json_null else media_types, vendor=vendor)
+
+
 __all__ = [
     "DEFAULT_REF_TEMPLATE_OPENAPI_3_0",
     "SCHEMA_NAME_OVERRIDES",
     "SchemaNameCollisionError",
+    "binary_response",
     "get_or_create_model",
     "query_params_from_model",
     "query_params_from_request",

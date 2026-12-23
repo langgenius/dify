@@ -119,3 +119,22 @@ it('prefetches immediately on primary pointerDown and ignores modified clicks', 
   fireEvent.pointerDown(link, { button: 0 })
   expect(fetchSkills).toHaveBeenCalledTimes(1)
 })
+
+it('requests nothing for the open page, whatever its filters', () => {
+  renderWithConsoleQuery(
+    <MainNavLink
+      item={{
+        href: '/skills?keyword=sales',
+        label: 'Skills',
+        icon: 'i-ri-apps-line',
+        activeIcon: 'i-ri-apps-fill',
+        active: (pathname) => pathname === '/skills',
+      }}
+      pathname="/skills"
+    />,
+  )
+
+  fireEvent.pointerDown(screen.getByRole('link', { name: 'Skills' }), { button: 0 })
+
+  expect(fetchSkills).not.toHaveBeenCalled()
+})

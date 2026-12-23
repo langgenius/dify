@@ -4,14 +4,14 @@ import { useTranslation } from 'react-i18next'
 import { useNodes, useReactFlow, useStoreApi } from 'reactflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { getNodeInfoById } from './variable/utils'
 import {
-  getNodeInfoById,
   isConversationVar,
   isENV,
   isGlobalVar,
   isRagVariableVar,
   isSystemVar,
-} from './variable/utils'
+} from './variable/var-prefix'
 import VariableLabelInSelect from './variable/variable-label/variable-label-in-select'
 
 type VariableTagProps = {
@@ -52,9 +52,9 @@ const VariableTag = ({ valueSelector, varType, isShort, availableNodes }: Variab
     const { clientWidth, clientHeight } = workflowContainer!
 
     const { setViewport } = reactflow
-    const { transform } = store.getState()
+    const { transform, nodeInternals } = store.getState()
     const zoom = transform[2]
-    const position = node.position
+    const { position } = nodeInternals.get(node.id) ?? node
     setViewport({
       x: (clientWidth - 400 - node.width! * zoom) / 2 - position!.x * zoom,
       y: (clientHeight - node.height! * zoom) / 2 - position!.y * zoom,

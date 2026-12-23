@@ -1,5 +1,3 @@
-'use client'
-
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { TFunction } from 'i18next'
 import type { ToolWithProvider } from '../types'
@@ -17,7 +15,6 @@ import {
 } from '@langgenius/dify-ui/preview-card'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
@@ -29,6 +26,7 @@ import Link from '@/next/link'
 import { formatNumber } from '@/utils/format'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
+import { BlockListSkeleton } from './block-list-skeleton'
 import Action from './marketplace-plugin/action'
 import { BlockSelectorPreviewCardContent } from './preview-card'
 import { useFeaturedToolsCollapsed } from './storage'
@@ -141,9 +139,10 @@ const FeaturedTools = ({
 
       <CollapsiblePanel>
         {isLoading && (
-          <div className="py-3">
-            <LoadingPlaceholder className="h-full" />
-          </div>
+          <BlockListSkeleton
+            rows={INITIAL_VISIBLE_COUNT + 1}
+            className="mt-1 flex flex-col gap-1 p-0"
+          />
         )}
 
         {showEmptyState && (
@@ -192,7 +191,7 @@ const FeaturedTools = ({
         {!isLoading && totalVisible > 0 && canToggleVisibility && (
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:-outline-offset-2"
             onClick={() => {
               setVisibleCount((count) => {
@@ -328,7 +327,7 @@ function FeaturedToolUninstalledItem({
           {canInstallPlugin && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="text-components-button-secondary-accent-text"
               onClick={() => {
                 setActionOpen(false)

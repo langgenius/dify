@@ -6,11 +6,6 @@ vi.mock('@/app/components/integrations', () => ({
   default: () => null,
 }))
 
-vi.mock('@/i18n/server', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/i18n/server')>()),
-  getLocaleOnServer: async () => 'en-US',
-}))
-
 describe('integrations route metadata', () => {
   it.each([
     [['model-provider'], 'Model Provider · Integrations'],
