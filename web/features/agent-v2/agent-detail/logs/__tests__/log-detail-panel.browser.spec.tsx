@@ -616,14 +616,11 @@ it('opens a bookmarked conversation outside the list and scrolls to its delegate
   )
   const screen = await render(bookmark(1))
   const answer = screen.getByText('Exact delegated answer')
-  await expect.element(answer).toBeVisible()
-  await expect
-    .poll(() => answer.element().getBoundingClientRect().bottom)
-    .toBeLessThan(window.innerHeight)
+  await expect.element(answer).toBeInViewport({ ratio: 1 })
   await screen.getByRole('button', { name: /Thinking/ }).click()
   await expect.element(screen.getByRole('button', { name: /Delivery analyst/ })).toBeVisible()
   await screen.rerender(bookmark(2))
-  await expect.element(answer).toBeVisible()
+  await expect.element(answer).toBeInViewport({ ratio: 1 })
   await expect
     .element(screen.getByRole('button', { name: /Thinking/ }))
     .toHaveAttribute('aria-expanded', 'false')
