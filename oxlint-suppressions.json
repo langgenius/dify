@@ -2427,7 +2427,7 @@
   },
   "web/app/components/header/account-setting/model-provider-page/declarations.ts": {
     "typescript/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "web/app/components/header/account-setting/model-provider-page/index.tsx": {
@@ -2435,34 +2435,9 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/authorized/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth.ts": {
-    "typescript/no-explicit-any": {
-      "count": 3
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-model-form-schemas.ts": {
-    "typescript/no-explicit-any": {
-      "count": 2
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/Form.spec.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/index.spec.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-modal/index.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-parameter-modal/parameter-item.tsx": {
@@ -2509,20 +2484,10 @@
       "count": 10
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/lazy-custom-model-actions.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/credits-exhausted-alert.tsx": {
     "eslint-react/use-state": {
       "count": 1
     },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/dropdown-content.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -2548,7 +2513,7 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 6
+      "count": 5
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/provider-card-actions.tsx": {

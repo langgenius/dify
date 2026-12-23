@@ -18,8 +18,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { ConfigurationMethodEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { modelCredentialDialog } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
+import {
+  modelCredentialDialog,
+  preloadModelCredentialDialog,
+} from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
 import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/utils'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
@@ -87,6 +89,7 @@ const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
   const showSettingAuthModal = async () => {
     if (!canOpenCredentialSettings || !isModel || !modelProvider) return
 
+    preloadModelCredentialDialog()
     try {
       const response = await queryClient.query({
         ...modelProviderDetailsQueryOptions(),
@@ -95,8 +98,8 @@ const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
       const provider = response.data.find((item) => item.provider === modelProvider.provider)
       if (!provider) return
       modelCredentialDialog.openWithPayload({
+        type: 'provider-credential',
         provider,
-        configurateMethod: ConfigurationMethodEnum.predefinedModel,
         onSave: () => {
           onRefreshData()
         },
