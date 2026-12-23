@@ -251,9 +251,13 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       activeRunRef.current?.abort()
       const run = new AbortController()
       activeRunRef.current = run
+      const runSignal = AbortSignal.any([
+        run.signal,
+        workflowStore.getState().debugPreviewController.signal,
+      ])
       const ownerSignal = callback?.ownerSignal
-        ? AbortSignal.any([run.signal, callback.ownerSignal])
-        : run.signal
+        ? AbortSignal.any([runSignal, callback.ownerSignal])
+        : runSignal
 
       discardExternalWaitRun()
       externalCallbacksRef.current = callback ?? {}
@@ -328,7 +332,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
           if (status === WorkflowRunningStatus.Running || status === WorkflowRunningStatus.Paused)
             applyStoppedState(state)
         },
-        { once: true, signal: run.signal },
+        { once: true, signal: runSignal },
       )
 
       const { ttsUrl, ttsIsPublic } = buildTTSConfig(resolvedParams, pathname)

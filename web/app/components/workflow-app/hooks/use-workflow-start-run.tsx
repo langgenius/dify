@@ -133,6 +133,7 @@ export const useWorkflowStartRun = (
       if (!nodeId) return
 
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -170,6 +171,7 @@ export const useWorkflowStartRun = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_id: nodeId }, undefined, {
         mode: TriggerType.Webhook,
         webhookNodeId: nodeId,
@@ -182,6 +184,7 @@ export const useWorkflowStartRun = (
     async (nodeId?: string) => {
       if (!nodeId) return
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -219,6 +222,7 @@ export const useWorkflowStartRun = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_id: nodeId }, undefined, {
         mode: TriggerType.Plugin,
         pluginNodeId: nodeId,
@@ -231,6 +235,7 @@ export const useWorkflowStartRun = (
     async (nodeIds: string[]) => {
       if (!nodeIds.length) return
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -254,6 +259,7 @@ export const useWorkflowStartRun = (
       if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ node_ids: nodeIds }, undefined, {
         mode: TriggerType.All,
         allNodeIds: nodeIds,

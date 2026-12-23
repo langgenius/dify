@@ -3,11 +3,13 @@ import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type {
   NodeFinishedResponse,
+  NodeStartedResponse,
   WorkflowFinishedResponse,
   WorkflowPausedResponse,
   WorkflowStartedResponse,
 } from '@/types/workflow'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import ReactFlow, { ReactFlowProvider, useReactFlow } from 'reactflow'
 import { assert } from 'vite-plus/test'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
@@ -18,7 +20,8 @@ import { EditorResourceScope } from '@/app/components/workflow/editor-resource/p
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import CustomNode from '@/app/components/workflow/nodes'
-import { WorkflowContext } from '@/app/components/workflow/store/workflow'
+import WorkflowPreview from '@/app/components/workflow/panel/workflow-preview'
+import { useStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import {
   BlockEnum,
   NodeRunningStatus,
@@ -129,6 +132,16 @@ const started: WorkflowStartedResponse = {
   event: 'workflow_started',
   data: { id: 'run-1', workflow_id: 'workflow-1', created_at: 1700000000 },
 }
+const nodeStarted: NodeStartedResponse = {
+  ...started,
+  event: 'node_started',
+  data: createNodeTracing({ node_id: 'node-1', node_type: BlockEnum.Start }),
+}
+const nodeFinished: NodeFinishedResponse = {
+  ...started,
+  event: 'node_finished',
+  data: { ...nodeStarted.data, status: NodeRunningStatus.Succeeded },
+}
 const finished: WorkflowFinishedResponse = {
   ...started,
   event: 'workflow_finished',
@@ -162,7 +175,15 @@ const paused: WorkflowPausedResponse = {
 
 const nodeTypes = { [CUSTOM_NODE]: CustomNode }
 
-async function setup() {
+function Preview() {
+  const open = useStore((s) => s.showDebugAndPreviewPanel)
+  return open ? <WorkflowPreview /> : null
+}
+
+async function setup({ preview = false } = {}) {
+  const user = userEvent.setup()
+  const closePreview = () =>
+    user.click(screen.getByRole('button', { name: 'common.operation.close' }))
   const node = createNode({
     id: 'node-1',
     width: 240,
@@ -193,6 +214,7 @@ async function setup() {
     })
   const store = createTestWorkflowStore({
     isWorkflowDataLoaded: true,
+    showDebugAndPreviewPanel: preview,
     environmentVariables: [environment],
   })
   const features = createFeaturesStore()
@@ -211,6 +233,7 @@ async function setup() {
                     <div id="workflow-container" style={{ width: 960, height: 540 }}>
                       <ReactFlow defaultNodes={[node]} defaultEdges={[]} nodeTypes={nodeTypes} />
                       {children}
+                      {preview && <Preview />}
                     </div>
                   </HooksStoreContextProvider>
                 </ReactFlowProvider>
@@ -233,7 +256,7 @@ async function setup() {
     ),
   )
   await waitFor(() => expect(view.result.current.flow.getNodes()).toHaveLength(1))
-  return { ...view, store, features, canvasUpdate, node }
+  return { ...view, store, features, canvasUpdate, node, closePreview }
 }
 
 beforeEach(() => {
@@ -312,15 +335,8 @@ it('saves the graph before running and applies streamed results to the real work
 })
 
 it('ignores a late node result after leaving the editor without stopping the task', async () => {
-  const nodeFinished = createDeferred<NodeFinishedResponse>()
-  const trace = createNodeTracing({ node_id: 'node-1', node_type: BlockEnum.Start })
-  api.run.mockResolvedValueOnce(
-    eventStream([
-      started,
-      { ...started, event: 'node_started', data: trace },
-      nodeFinished.promise,
-    ]),
-  )
+  const pending = createDeferred<NodeFinishedResponse>()
+  api.run.mockResolvedValueOnce(eventStream([started, nodeStarted, pending.promise]))
   using toastError = vi.spyOn(toast, 'error')
   const onCompleted = vi.fn()
   const { result, store, unmount } = await setup()
@@ -330,13 +346,7 @@ it('ignores a late node result after leaving the editor without stopping the tas
   )
   const running = store.getState().workflowRunningData
   unmount()
-  await act(async () => {
-    nodeFinished.resolve({
-      ...started,
-      event: 'node_finished',
-      data: { ...trace, status: NodeRunningStatus.Succeeded },
-    })
-  })
+  await act(async () => pending.resolve(nodeFinished))
 
   expect(toastError).not.toHaveBeenCalled()
   expect(store.getState().workflowRunningData).toBe(running)
@@ -345,22 +355,72 @@ it('ignores a late node result after leaving the editor without stopping the tas
   expect(api.stop).not.toHaveBeenCalled()
 })
 
-it('does not start a run if the editor unmounts while saving the draft', async () => {
-  const pending = createDeferred<Awaited<ReturnType<typeof api.sync>>>()
-  api.sync.mockReturnValueOnce(pending.promise)
-  const { result, unmount } = await setup()
-  let run: Promise<void>
-  act(() => {
-    run = result.current.run.handleRun({ inputs: {} })
-  })
-  await waitFor(() => expect(api.sync).toHaveBeenCalledOnce())
-  unmount()
+it.each([
+  { before: [], late: started },
+  { before: [started, nodeStarted], late: nodeFinished },
+  { before: [started, nodeStarted, nodeFinished], late: finished },
+])(
+  'discards a late $late.event after closing Test Run without leaving the editor',
+  async ({ before, late }) => {
+    const pending = createDeferred<typeof late>()
+    // A frame already buffered by the client can still arrive after abort.
+    api.run.mockResolvedValueOnce(eventStream([...before, pending.promise]))
+    using toastError = vi.spyOn(toast, 'error')
+    const onCompleted = vi.fn()
+    const { result, store, closePreview } = await setup({ preview: true })
+    await act(async () => result.current.run.handleRun({ inputs: {} }, { onCompleted }))
+    expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Running)
+    await closePreview()
+    await act(async () => pending.resolve(late))
+
+    expect(toastError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+    expect(store.getState().workflowRunningData).toBeUndefined()
+    expect(result.current.flow.getNode('node-1')).toBeDefined()
+    expect(api.stop).not.toHaveBeenCalled()
+  },
+)
+
+it('keeps the new result when a previous run reports its task ID after reopening Test Run', async () => {
+  const previous = createDeferred<WorkflowStartedResponse>()
+  api.run
+    .mockResolvedValueOnce(eventStream([previous.promise]))
+    .mockResolvedValueOnce(eventStream([started, finished]))
+  const { result, store, closePreview } = await setup({ preview: true })
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  await closePreview()
   await act(async () => {
-    pending.resolve({ result: 'success', hash: 'saved', updated_at: 1700000000 })
-    await run
+    store.getState().setShowDebugAndPreviewPanel(true)
+    await result.current.run.handleRun({ inputs: {} })
   })
-  expect(api.run).not.toHaveBeenCalled()
+  await act(async () => previous.resolve({ ...started, task_id: 'previous-task' }))
+  expect(store.getState().workflowRunningData).toMatchObject({
+    task_id: started.task_id,
+    result: { status: WorkflowRunningStatus.Succeeded, outputs: finished.data.outputs },
+  })
 })
+
+it.each(['editor', 'preview'])(
+  'skips the run when the %s closes while saving the draft',
+  async (target) => {
+    const pending = createDeferred<Awaited<ReturnType<typeof api.sync>>>()
+    api.sync.mockReturnValueOnce(pending.promise)
+    const { result, unmount, closePreview } = await setup({ preview: target === 'preview' })
+    let run: Promise<void>
+    act(() => {
+      run = result.current.run.handleRun({ inputs: {} })
+    })
+    await waitFor(() => expect(api.sync).toHaveBeenCalledOnce())
+    if (target === 'editor') unmount()
+    else await closePreview()
+    await act(async () => {
+      pending.resolve({ result: 'success', hash: 'saved', updated_at: 1700000000 })
+      await run
+    })
+    expect(api.run).not.toHaveBeenCalled()
+  },
+)
 
 it('leaves the active run alone when a new caller has already been cancelled', async () => {
   const { result } = await setup()
@@ -371,13 +431,17 @@ it('leaves the active run alone when a new caller has already been cancelled', a
   expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(false)
 })
 
-it.each(['editor', 'caller'])('stops waiting for a webhook when the %s leaves', async (owner) => {
+it.each([
+  { owner: 'editor', status: WorkflowRunningStatus.Running },
+  { owner: 'caller', status: WorkflowRunningStatus.Stopped },
+  { owner: 'preview', status: undefined },
+])('stops waiting for a webhook when the $owner leaves', async ({ owner, status }) => {
   const caller = new AbortController()
   const pending = createDeferred<TriggerResponse>()
   const response = eventStream([started])
   const close = vi.spyOn(response, 'return')
   api.triggerRun.mockReturnValueOnce(pending.promise)
-  const { result, store, unmount } = await setup()
+  const { result, store, unmount, closePreview } = await setup({ preview: owner === 'preview' })
   let run: Promise<void>
   act(() => {
     run = result.current.run.handleRun(
@@ -388,6 +452,7 @@ it.each(['editor', 'caller'])('stops waiting for a webhook when the %s leaves', 
   })
   await waitFor(() => expect(api.triggerRun).toHaveBeenCalledOnce())
   if (owner === 'editor') unmount()
+  else if (owner === 'preview') await closePreview()
   else act(() => caller.abort())
   await act(async () => {
     pending.resolve(response)
@@ -398,9 +463,7 @@ it.each(['editor', 'caller'])('stops waiting for a webhook when the %s leaves', 
   expect(api.streamEvents).not.toHaveBeenCalled()
   expect(api.stop).not.toHaveBeenCalled()
   expect(store.getState().isListening).toBe(owner === 'editor')
-  expect(store.getState().workflowRunningData?.result.status).toBe(
-    owner === 'editor' ? WorkflowRunningStatus.Running : WorkflowRunningStatus.Stopped,
-  )
+  expect(store.getState().workflowRunningData?.result.status).toBe(status)
 })
 
 it('keeps a new webhook listener independent of a paused run and cancels retries on exit', async () => {
