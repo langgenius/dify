@@ -7,12 +7,13 @@ import type { AgentSelectorSource } from '@/app/components/workflow/block-select
 import { Button } from '@langgenius/dify-ui/button'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useState } from 'react'
+import { startTransition, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { AgentSelectorContent } from '@/app/components/workflow/block-selector/agent-selector-content'
 import { WorkflowAgentSelectorSkeleton } from '@/app/components/workflow/block-selector/workflow-agent-selector-skeleton'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { useWorkflowConfig } from '../config-context'
 import { CallAgentAvatar, ExternalCallAgentBadge } from './agent-presentation'
 import { useCallAgentPresentation } from './use-agent-presentation'
@@ -103,6 +104,9 @@ export function CallAgentPicker({
   const keyword = useDebouncedValue(search.trim(), 300)
   const isSearching = search.trim() !== keyword
   const workflow = useWorkflowConfig()
+  const workflowTargets =
+    consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.callAgents.get
+  const agentTargets = consoleQuery.agent.byAgentId.composer.callAgents.get
   const getQuery = (page: number) => ({
     page,
     limit: PAGE_SIZE,
@@ -111,6 +115,18 @@ export function CallAgentPicker({
   })
   const pagination = {
     initialPageParam: 1,
+    // Only the connection permission carries across filters. Show a skeleton instead of old rows.
+    placeholderData:
+      variant === 'configure'
+        ? keepPreviousDataForKey(
+            workflow
+              ? workflowTargets.key({
+                  type: 'infinite',
+                  input: { params: { app_id: workflow.appId, node_id: workflow.nodeId } },
+                })
+              : agentTargets.key({ type: 'infinite', input: { params: { agent_id: agentId } } }),
+          )
+        : undefined,
     getNextPageParam: (
       page: CallTargetListResponse,
       _pages: CallTargetListResponse[],
@@ -120,28 +136,31 @@ export function CallAgentPicker({
   }
   const available = useInfiniteQuery(
     workflow
-      ? consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.callAgents.get.infiniteOptions(
-          {
-            ...pagination,
-            input: (page: number) => ({
-              params: { app_id: workflow.appId, node_id: workflow.nodeId },
-              query: getQuery(page),
-            }),
-          },
-        )
-      : consoleQuery.agent.byAgentId.composer.callAgents.get.infiniteOptions({
+      ? workflowTargets.infiniteOptions({
+          ...pagination,
+          input: (page: number) => ({
+            params: { app_id: workflow.appId, node_id: workflow.nodeId },
+            query: getQuery(page),
+          }),
+        })
+      : agentTargets.infiniteOptions({
           ...pagination,
           input: (page: number) => ({ params: { agent_id: agentId }, query: getQuery(page) }),
         }),
   )
   const items = available.data?.pages.flatMap((page) => page.items) ?? []
   const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
-  const showConnect = capabilities.data?.enabled && available.data?.pages[0]?.can_connect_external
+  const showConnect =
+    (variant === 'mention' || source !== 'dify') &&
+    capabilities.data?.enabled &&
+    available.data?.pages[0]?.can_connect_external
 
   return (
     <AgentSelectorContent
       source={source}
-      onSourceChange={setSource}
+      onSourceChange={
+        variant === 'configure' ? (next) => startTransition(() => setSource(next)) : setSource
+      }
       showSourceTabs
       listClassName="max-h-62 min-h-0"
       search={
@@ -167,7 +186,7 @@ export function CallAgentPicker({
             <Button
               variant="ghost"
               size="sm"
-              disabled={pending}
+              disabled={pending || available.isPlaceholderData}
               className="h-8 w-full justify-start gap-2 rounded-lg ps-3 pe-2 system-xs-medium text-text-secondary"
               onClick={onConnectExternal}
             >
@@ -178,7 +197,7 @@ export function CallAgentPicker({
         )
       }
     >
-      {available.isPending ? (
+      {available.isPending || available.isPlaceholderData ? (
         <WorkflowAgentSelectorSkeleton />
       ) : !available.data ? (
         <div className="flex items-center justify-between gap-2 px-3 py-2">
