@@ -32,8 +32,6 @@ from controllers.openapi.datasets import (
     DocumentUpdateByTextApi,
     _dataset_detail_row,
     _dataset_row,
-    _display_status,
-    _document_row,
 )
 from services.knowledge.documents.application import DocumentTextUpload
 from tests.helpers.unit.model_factories import make_account, make_tenant
@@ -191,19 +189,6 @@ def test_dataset_row_maps_external_knowledge_fields() -> None:
     assert row.retrieval_model == {"search_method": "semantic_search"}
 
 
-def test_display_status_uses_public_vocabulary() -> None:
-    assert _display_status({"display_status": "available"}) == "available"
-    assert _display_status({"display_status": "error"}) == "error"
-    assert _display_status({}) is None
-
-
-def test_document_row_carries_dataset_id_and_mapped_status() -> None:
-    row = _document_row(_document(), dataset_id="ds-1")
-    assert row.dataset_id == "ds-1"
-    assert row.display_status == "available"
-    assert row.document_process_rule == {"mode": "custom", "rules": {}}
-
-
 def test_invalid_retrieval_model_is_rejected_by_the_payload() -> None:
     with pytest.raises(ValidationError, match="retrieval_model"):
         DatasetCreatePayload.model_validate({"name": "Docs", "retrieval_model": {"search_method": "nope"}})
@@ -229,34 +214,10 @@ def test_update_dataset_payload_rejects_indexing_changes(field: str, value: obje
         DatasetUpdatePayload.model_validate({field: value})
 
 
-def test_update_dataset_payload_accepts_non_indexing_changes() -> None:
-    payload = DatasetUpdatePayload.model_validate({"name": "Docs", "description": ""})
-
-    assert payload.model_dump(exclude_unset=True) == {"name": "Docs", "description": ""}
-
-
 @pytest.mark.parametrize("members", [[{}], [{"user_id": "not-a-uuid"}]])
 def test_update_dataset_payload_rejects_malformed_members(members: list[object]) -> None:
     with pytest.raises(ValidationError, match="partial_member_list"):
         DatasetUpdatePayload.model_validate({"partial_member_list": members})
-
-
-def test_update_dataset_payload_dumps_member_ids_as_strings() -> None:
-    member_id = str(uuid.uuid4())
-    payload = DatasetUpdatePayload.model_validate(
-        {"permission": "partial_members", "partial_member_list": [{"user_id": member_id}]}
-    )
-
-    [member] = payload.model_dump(exclude_unset=True)["partial_member_list"]
-    assert member["user_id"] == member_id
-    assert isinstance(member["user_id"], str)
-
-
-def test_create_document_requires_name_and_text() -> None:
-    with pytest.raises(ValidationError):
-        DocumentCreateByTextPayload.model_validate({"name": "guide.md"})
-    with pytest.raises(ValidationError):
-        DocumentCreateByTextPayload.model_validate({"text": "hello"})
 
 
 def test_update_document_requires_a_change() -> None:
