@@ -211,13 +211,14 @@ class TestDeserializeResponse:
         ]
         assert response.get_data() == body
 
+    @pytest.mark.parametrize("body", [b"", b"OK"])
     @pytest.mark.parametrize("status_line", [b"HTTP/1.1 202 Accepted", b"HTTP/1.1 202"])
-    def test_status_line_only_does_not_gain_default_headers(self, status_line: bytes) -> None:
-        response = deserialize_response(status_line + b"\r\n\r\n")
+    def test_without_headers_does_not_gain_default_headers(self, status_line: bytes, body: bytes) -> None:
+        response = deserialize_response(status_line + b"\r\n\r\n" + body)
 
         assert response.status_code == 202
         assert list(response.headers) == []
-        assert response.get_data() == b""
+        assert response.get_data() == body
 
     def test_missing_header_separator_and_malformed_header(self) -> None:
         response = deserialize_response(b"HTTP/1.1 204 No Content\nInvalidHeader\nX-Test: yes\n")

@@ -47,6 +47,7 @@ def test_merge_blob_chunks_reassembles_interleaved_files_and_passes_other_messag
 ) -> None:
     meta_a: dict[str, object] = {"file": "a"}
     meta_b: dict[str, object] = {"file": "b"}
+    meta_c: dict[str, object] = {"file": "c"}
 
     result = list(
         merge_blob_chunks(
@@ -56,6 +57,7 @@ def test_merge_blob_chunks_reassembles_interleaved_files_and_passes_other_messag
                 _chunk(b"12", file_id="b", sequence=0, total_length=4, meta=meta_b),
                 _chunk(b"", file_id="a", sequence=1, total_length=10, meta=meta_a),
                 _text("between"),
+                _chunk(b"single", file_id="c", total_length=6, end=True, meta=meta_c),
                 _chunk(b"34", file_id="b", sequence=1, total_length=4, end=True, meta=meta_b),
                 _chunk(b"World", file_id="a", sequence=2, total_length=10, end=True, meta=meta_a),
                 _text("after"),
@@ -67,6 +69,7 @@ def test_merge_blob_chunks_reassembles_interleaved_files_and_passes_other_messag
     assert result == [
         _text("before"),
         _text("between"),
+        _blob(b"single", meta_c),
         _blob(b"1234", meta_b),
         _blob(b"HelloWorld", meta_a),
         _text("after"),
