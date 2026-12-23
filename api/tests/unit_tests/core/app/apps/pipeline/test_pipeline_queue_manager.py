@@ -1,11 +1,13 @@
 import pytest
-from pytest_mock import MockerFixture
 
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
+from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import (
+    AppQueueEvent,
+    MessageQueueMessage,
     QueueErrorEvent,
     QueueMessageEndEvent,
     QueuePingEvent,
@@ -13,36 +15,38 @@ from core.app.entities.queue_entities import (
     QueueWorkflowFailedEvent,
     QueueWorkflowPartialSuccessEvent,
     QueueWorkflowSucceededEvent,
+    WorkflowQueueMessage,
 )
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 
 
-def test_publish_sets_stop_listen_and_raises_on_stopped(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = PipelineQueueManager(task_id="t", user_id="u", invoke_from=InvokeFrom.WEB_APP, app_mode="rag")
-    manager._q = mocker.MagicMock()
-    stop_listen = mocker.MagicMock()
-    monkeypatch.setattr(manager, "stop_listen", stop_listen)
-    manager._is_stopped = mocker.MagicMock(return_value=True)
+@pytest.fixture
+def manager() -> PipelineQueueManager:
+    return PipelineQueueManager(task_id="t", user_id="u", invoke_from=InvokeFrom.WEB_APP, app_mode="rag")
+
+
+def _queued(manager: PipelineQueueManager) -> list[WorkflowQueueMessage | MessageQueueMessage | None]:
+    """Drain the queue; ``None`` is the marker that ends the listener."""
+    return [manager._q.get_nowait() for _ in range(manager._q.qsize())]
+
+
+def test_publish_sets_stop_listen_and_raises_on_stopped(
+    manager: PipelineQueueManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(manager, "_is_stopped", lambda: True)
+    event = QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL)
 
     with pytest.raises(GenerateTaskStoppedError):
-        manager._publish(
-            QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL),
-            PublishFrom.APPLICATION_MANAGER,
-        )
+        manager._publish(event, PublishFrom.APPLICATION_MANAGER)
 
-    stop_listen.assert_called_once()
+    assert _queued(manager) == [WorkflowQueueMessage(task_id="t", app_mode="rag", event=event), None]
+    assert manager.execution_state is AppExecutionState.TERMINAL
 
 
-def test_publish_stop_events_trigger_stop_listen(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given each terminal queue event with a complete payload, stop the listener."""
-    manager = PipelineQueueManager(task_id="t", user_id="u", invoke_from=InvokeFrom.WEB_APP, app_mode="rag")
-    manager._q = mocker.MagicMock()
-    stop_listen = mocker.MagicMock()
-    monkeypatch.setattr(manager, "stop_listen", stop_listen)
-    manager._is_stopped = mocker.MagicMock(return_value=False)
-
-    for event in [
+@pytest.mark.parametrize(
+    "event",
+    [
         QueueErrorEvent(error=ValueError("bad")),
         QueueMessageEndEvent(
             llm_result=LLMResult(
@@ -52,19 +56,21 @@ def test_publish_stop_events_trigger_stop_listen(mocker: MockerFixture, monkeypa
         QueueWorkflowSucceededEvent(),
         QueueWorkflowFailedEvent(error="failed", exceptions_count=1),
         QueueWorkflowPartialSuccessEvent(exceptions_count=1),
-    ]:
-        stop_listen.reset_mock()
-        manager._publish(event, PublishFrom.TASK_PIPELINE)
-        stop_listen.assert_called_once()
+    ],
+    ids=lambda event: event.event.value,
+)
+def test_publish_stop_events_trigger_stop_listen(manager: PipelineQueueManager, event: AppQueueEvent) -> None:
+    """Given each terminal queue event with a complete payload, stop the listener."""
+    manager._publish(event, PublishFrom.TASK_PIPELINE)
+
+    assert _queued(manager) == [WorkflowQueueMessage(task_id="t", app_mode="rag", event=event), None]
+    assert manager.execution_state is AppExecutionState.TERMINAL
 
 
-def test_publish_non_stop_event_no_stop_listen(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = PipelineQueueManager(task_id="t", user_id="u", invoke_from=InvokeFrom.WEB_APP, app_mode="rag")
-    manager._q = mocker.MagicMock()
-    stop_listen = mocker.MagicMock()
-    monkeypatch.setattr(manager, "stop_listen", stop_listen)
-    manager._is_stopped = mocker.MagicMock(return_value=False)
+def test_publish_non_stop_event_no_stop_listen(manager: PipelineQueueManager) -> None:
+    event = QueuePingEvent()
 
-    non_stop_event = QueuePingEvent()
-    manager._publish(non_stop_event, PublishFrom.TASK_PIPELINE)
-    stop_listen.assert_not_called()
+    manager._publish(event, PublishFrom.TASK_PIPELINE)
+
+    assert _queued(manager) == [WorkflowQueueMessage(task_id="t", app_mode="rag", event=event)]
+    assert manager.execution_state is AppExecutionState.RUNNING
