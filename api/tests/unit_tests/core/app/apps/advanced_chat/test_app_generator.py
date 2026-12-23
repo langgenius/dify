@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -546,16 +546,34 @@ class TestAdvancedChatAppGeneratorInternals:
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
     ) -> None:
         conversation = _make_conversation()
-        build_files_calls: list[dict[str, object]] = []
-        get_conversation = MagicMock(return_value=conversation)
+        uploaded_file = File(
+            file_type=FileType.DOCUMENT,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference=build_file_reference(record_id="f"),
+        )
+        # Each upload can be built only once.
+        uploads = {"f": uploaded_file}
         generator = _make_generator()
         captured = _stub_generate_dependencies(
             monkeypatch, _build_app_config(), engine=sqlite_engine, session=unbound_session
         )
 
-        def build_from_mappings(**kwargs: object) -> list[object]:
-            build_files_calls.append(kwargs)
-            return []
+        def get_conversation(
+            *, app_model: App, conversation_id: str, user: _app_generator_Account, session: Session
+        ) -> Conversation:
+            assert conversation_id == "conversation-id"
+            assert session is unbound_session
+            return conversation
+
+        def build_from_mappings(
+            *,
+            mappings: list[dict[str, str]],
+            tenant_id: str,
+            config: dict[str, bool],
+            access_controller: DatabaseFileAccessController,
+        ) -> list[File]:
+            assert tenant_id == "tenant"
+            return [uploads.pop(mapping["id"]) for mapping in mappings]
 
         monkeypatch.setattr(app_generator_module.ConversationService, "get_conversation", get_conversation)
         monkeypatch.setattr(
@@ -588,11 +606,9 @@ class TestAdvancedChatAppGeneratorInternals:
         assert result == {"ok": True}
         assert captured["conversation"] is conversation
         assert captured["session"] is unbound_session
-        assert [(call["mappings"], call["tenant_id"]) for call in build_files_calls] == [([{"id": "f"}], "tenant")]
-        assert get_conversation.call_args.kwargs["session"] is unbound_session
         application_generate_entity = captured["application_generate_entity"]
         assert isinstance(application_generate_entity, AdvancedChatAppGenerateEntity)
-        assert application_generate_entity.files == []
+        assert application_generate_entity.files == [uploaded_file]
         assert application_generate_entity.inputs == {"k": "v"}
         assert application_generate_entity.trace_scope is trace_scope
         assert scope_requests == [
@@ -1138,11 +1154,11 @@ class TestAdvancedChatAppGeneratorInternals:
         assert restore_workflow_run_graph.call_args.kwargs["workflow_run_id"] == "run-id"
 
     @pytest.mark.parametrize(
-        ("error", "log_message"),
+        ("make_error", "log_message"),
         [
-            pytest.param(_validation_error(), "Validation Error when generating", id="validation"),
-            pytest.param(ValueError("bad input"), "Error when generating", id="value"),
-            pytest.param(RuntimeError("unexpected"), "Unknown Error when generating", id="unknown"),
+            pytest.param(_validation_error, "Validation Error when generating", id="validation"),
+            pytest.param(lambda: ValueError("bad input"), "Error when generating", id="value"),
+            pytest.param(lambda: RuntimeError("unexpected"), "Unknown Error when generating", id="unknown"),
         ],
     )
     def test_generate_worker_publishes_run_error_once(
@@ -1151,9 +1167,10 @@ class TestAdvancedChatAppGeneratorInternals:
         sqlite_session: Session,
         sqlite_engine: _app_generator_Engine,
         caplog: pytest.LogCaptureFixture,
-        error: Exception,
+        make_error: Callable[[], Exception],
         log_message: str,
     ) -> None:
+        error = make_error()
         sqlite_session.add_all([_app_generator_make_app(), _app_generator_make_workflow()])
         sqlite_session.commit()
         apply_config_overrides(monkeypatch, DEBUG=True)
