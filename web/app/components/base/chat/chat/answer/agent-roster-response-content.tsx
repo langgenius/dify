@@ -12,6 +12,7 @@ import { useLocale } from '#i18n'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import { getPluginLanguage, renderI18nObject } from '@/i18n/metadata'
+import styles from './agent-activity.module.css'
 import { AgentCallActivity } from './agent-call-activity'
 import { resolveKnowledgeCitationLinks } from './knowledge-citation-links'
 import { SHELL_TOOL_NAMES, ToolActivityItem } from './tool-activity-item'
@@ -346,7 +347,12 @@ function AgentActivityDisclosure({
         />
       </CollapsibleTrigger>
       <CollapsiblePanel className="w-full max-w-full">
-        <div className="flex w-full max-w-full min-w-0 flex-col gap-1 overflow-hidden">
+        <div
+          className={cn(
+            styles.activityList,
+            'flex w-full max-w-full min-w-0 flex-col overflow-hidden',
+          )}
+        >
           {entries.map((entry) => {
             if (entry.type === 'agent_call') {
               return (
