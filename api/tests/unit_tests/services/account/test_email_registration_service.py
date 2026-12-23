@@ -94,7 +94,7 @@ def boundaries(service: AccountEmailRegistrationService, mocker: MockerFixture) 
     }
 
 
-def _verified_token(email: str = "new@example.com") -> dict[str, object]:
+def _verified_token(email: str = "new@example.com") -> dict[str, AccountEmailRegistrationPhase | str | None]:
     return asdict(
         AccountEmailRegistrationToken(email=email, code="123456", phase=AccountEmailRegistrationPhase.REGISTER)
     )
