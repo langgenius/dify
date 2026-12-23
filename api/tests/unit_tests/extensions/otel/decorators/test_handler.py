@@ -27,15 +27,18 @@ class TestSpanHandlerExtractArguments:
     """Test SpanHandler._extract_arguments method."""
 
     def test_extract_positional_and_keyword_arguments(self) -> None:
-        """Test that every call of one function binds its own values, however they are passed."""
-        handler = SpanHandler()
+        """Test each way to pass arguments, both as the first call of a handler and after other calls."""
 
         def func(a: int, b: int, c: int) -> None:
             pass
 
+        assert SpanHandler()._extract_arguments(func, 1, 2, 3) == {"a": 1, "b": 2, "c": 3}
+        assert SpanHandler()._extract_arguments(func, a=1, b=2, c=3) == {"a": 1, "b": 2, "c": 3}
+
+        handler = SpanHandler()
+        assert handler._extract_arguments(func, 7, b=8, c=9) == {"a": 7, "b": 8, "c": 9}
         assert handler._extract_arguments(func, 1, 2, 3) == {"a": 1, "b": 2, "c": 3}
         assert handler._extract_arguments(func, a=4, b=5, c=6) == {"a": 4, "b": 5, "c": 6}
-        assert handler._extract_arguments(func, 7, b=8, c=9) == {"a": 7, "b": 8, "c": 9}
 
     def test_extract_arguments_with_defaults(self) -> None:
         """Test extracting arguments with default values."""
