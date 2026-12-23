@@ -247,7 +247,8 @@ class TestDelivery:
                 connection.publish(payload)
 
             assert [subscription.receive(timeout=GUARD_SECONDS) for _ in payloads[:3]] == payloads[:3]
-            assert list(itertools.islice(subscription, 2)) == payloads[3:]
+            received = run_in_thread(lambda: list(itertools.islice(subscription, 2)))
+            assert received.result(GUARD_SECONDS) == payloads[3:]
             assert subscription.receive(timeout=0.01) is None
 
     def test_receive_without_timeout_waits_for_message(
@@ -276,7 +277,7 @@ class TestDelivery:
         monkeypatch.setattr(connection.subscription, "_queue", messages)
         with connection.subscription as subscription:
             connection.publish(b"event")
-            assert next(iter(subscription)) == b"event"
+            assert run_in_thread(lambda: next(iter(subscription))).result(GUARD_SECONDS) == b"event"
             assert messages.timed_out
 
     def test_unusable_messages_are_skipped(
@@ -330,7 +331,8 @@ class TestDelivery:
 
             assert server.published[-1] == (variant.publish, TOPIC, SIG_CLOSE)
             staying.publish(b"after the other closed")
-            assert list(itertools.islice(subscription, 2)) == [b"for both", b"after the other closed"]
+            received = run_in_thread(lambda: list(itertools.islice(subscription, 2)))
+            assert received.result(GUARD_SECONDS) == [b"for both", b"after the other closed"]
 
 
 class TestClose:

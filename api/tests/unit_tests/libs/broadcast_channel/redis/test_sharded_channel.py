@@ -3,6 +3,7 @@ from collections.abc import Callable
 import pytest
 from redis.cluster import ClusterNode
 
+from libs.broadcast_channel.redis import _subscription
 from libs.broadcast_channel.redis.sharded_channel import ShardedRedisBroadcastChannel
 from libs.broadcast_channel.signals import SIG_CLOSE
 from tests.helpers.unit.libs.broadcast_channel_redis_fakes import (
@@ -43,3 +44,19 @@ def test_topic_uses_sharded_pubsub_commands(
     assert set(pubsub.reads[1:]) == {
         PubSubRead("get_sharded_message", False, timeout=1, target_node=OWNING_NODE if cluster else None)
     }
+
+
+def test_cluster_acknowledgement_reads_never_outlast_the_activation_timeout(
+    config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_overrides(REDIS_KEY_PREFIX="")
+    monkeypatch.setattr(_subscription, "_SUBSCRIPTION_ACK_TIMEOUT_SECONDS", 0.05)
+    server = PubSubServer(auto_acknowledge=False)
+    client = FakePubSubRedisCluster(server, {"orders": OWNING_NODE})
+
+    with pytest.raises(TimeoutError), ShardedRedisBroadcastChannel(client).topic("orders").subscribe():
+        pass
+
+    (pubsub,) = server.connections
+    assert pubsub.reads != []
+    assert all(0 < read.timeout <= 0.05 for read in pubsub.reads)

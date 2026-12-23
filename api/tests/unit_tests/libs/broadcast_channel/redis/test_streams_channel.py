@@ -154,7 +154,8 @@ class TestDeliveryBoundary:
         topic.publish(b"before entering")
         with subscription:
             topic.publish(b"after entering")
-            assert list(itertools.islice(subscription, 2)) == [b"before entering", b"after entering"]
+            received = run_in_thread(lambda: list(itertools.islice(subscription, 2)))
+            assert received.result(GUARD_SECONDS) == [b"before entering", b"after entering"]
             assert subscription.receive(timeout=0.01) is None
         assert redis.boundary_reads == [(KEY, 1)]
 
@@ -230,7 +231,7 @@ class TestDelivery:
         monkeypatch.setattr(subscription, "_queue", messages)
         with subscription:
             topic.publish(b"event")
-            assert next(iter(subscription)) == b"event"
+            assert run_in_thread(lambda: next(iter(subscription))).result(GUARD_SECONDS) == b"event"
             assert messages.timed_out
 
     def test_receive_without_timeout_waits_for_message(
@@ -257,7 +258,8 @@ class TestDelivery:
 
             assert redis.entries[KEY][-1][1] == {b"data": SIG_CLOSE}
             topic.publish(b"after the other closed")
-            assert list(itertools.islice(staying, 2)) == [b"for both", b"after the other closed"]
+            received = run_in_thread(lambda: list(itertools.islice(staying, 2)))
+            assert received.result(GUARD_SECONDS) == [b"for both", b"after the other closed"]
 
 
 class TestClose:
