@@ -386,6 +386,15 @@ class TestOrganizeUserQuery:
 
 
 class TestClearUserPromptImageMessages:
+    def test_replaces_an_image_without_a_file(self, real_runner: FunctionCallAgentRunner) -> None:
+        text = TextPromptMessageContent(data="hello")
+        image = ImagePromptMessageContent(format="url", mime_type="image/png", url="https://example.test/image.png")
+        user_msg = UserPromptMessage(content=[text, image])
+
+        result = real_runner._clear_user_prompt_image_messages([user_msg])
+        assert result == [UserPromptMessage(content="hello\n[image]")]
+        assert user_msg.content == [text, image]
+
     def test_replaces_images_and_files_with_placeholders(self, real_runner: FunctionCallAgentRunner) -> None:
         text = TextPromptMessageContent(data="hello")
         image = ImagePromptMessageContent(format="url", mime_type="image/png", url="https://example.test/image.png")
@@ -897,6 +906,27 @@ class TestRunMethod:
 
         queue_calls = runner.queue_manager.publish.call_args_list
         assert any(call.args and call.args[0].__class__.__name__ == "QueueMessageEndEvent" for call in queue_calls)
+
+    @pytest.mark.parametrize("stream_first", [True, False], ids=["stream-then-result", "result-then-stream"])
+    def test_run_accepts_another_response_kind_in_the_next_round(
+        self, runner: _RunnerUnderTest, stream_first: bool
+    ) -> None:
+        runner.stream_tool_call = True
+        tool_round = AssistantPromptMessage(content="hi", tool_calls=[_tool_call("1", "missing", "{}")])
+        last_round = AssistantPromptMessage(content="done")
+
+        def stream(message: AssistantPromptMessage) -> Generator[LLMResultChunk]:
+            yield _chunk(message, build_usage())
+
+        runner.model_instance.invoke_llm.side_effect = (
+            [stream(tool_round), _result(last_round, build_usage())]
+            if stream_first
+            else [_result(tool_round, build_usage()), stream(last_round)]
+        )
+
+        outputs = list(runner.run(runner.session, _make_message(), "query"))
+
+        assert [output.delta.message.content for output in outputs] == ["hi", "done"]
 
     def test_run_streaming_branch(self, runner: _RunnerUnderTest) -> None:
         runner.stream_tool_call = True

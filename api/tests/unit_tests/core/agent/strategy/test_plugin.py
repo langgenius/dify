@@ -195,6 +195,12 @@ class TestInvoke:
             DONE,
         ]
 
+    def test_invoke_returns_nothing_when_the_daemon_sends_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(PluginAgentClient, "invoke", lambda *_args, **_kwargs: iter(()))
+        strategy = _strategy(_parameter("param1"))
+
+        assert list(strategy.invoke(params={"param1": "value"}, user_id="user_1")) == []
+
     @pytest.mark.usefixtures("echo_daemon")
     def test_invoke_converts_parameters_to_plugin_format(self) -> None:
         strategy = _strategy(_parameter("tools", type_=ParameterType.TOOLS_SELECTOR))
