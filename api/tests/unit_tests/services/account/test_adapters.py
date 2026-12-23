@@ -2,6 +2,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from hashlib import sha1, sha256
 from unittest.mock import MagicMock, call, create_autospec, patch
+from uuid import UUID
 
 import httpx
 import pytest
@@ -353,6 +354,9 @@ def test_activation_completion_succeeds_when_cleanup_after_revocation_fails(
     lookup = _issued_invitation(store)
     claim_id = _claimed(store, lookup, membership=False)
     claim_key = f"member_invite:token:{lookup.token}:acceptance_claim"
+    assert fake.values[claim_key] == claim_id
+    assert UUID(claim_id.removeprefix("claim:")).version == 4
+    assert UUID(lookup.token).version == 4
     fake.failing = {("DEL", f"member_invite:token:{lookup.token}"), ("EVALSHA", claim_key)}
 
     store.complete_activation(lookup, claim_id)
