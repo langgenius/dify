@@ -182,14 +182,34 @@ def test_keyword_matching(keywords: str, text: str, flagged: bool) -> None:
         pytest.param("bad?word", "a bad?word here", "a badXword here", id="question-mark"),
         pytest.param("bad word", "a bad word here", "a bad and a word", id="inner-space"),
         pytest.param("bad\rword", "a bad\rword here", "a bad and a word", id="inner-carriage-return"),
-        # Regression: blank rows match nothing, and the rows after them still count.
-        pytest.param("badword\n\n   \n\t\r\nworse", "even worse", "some   clean\t\r\ntext", id="blank-rows"),
     ],
 )
 def test_one_instance_checks_each_text_anew(keywords: str, matching: str, clean: str) -> None:
     moderation = _moderation(_config(keywords))
 
     for text, flagged in ((matching, True), (clean, False), (matching, True)):
+        assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
+        assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
+        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+
+
+@pytest.mark.parametrize(
+    ("keywords", "matching", "clean"),
+    [
+        # Regression: a blank row drops neither the rows before it nor the rows after it.
+        pytest.param(
+            "badword\n\n   \n\t\r\nworse", ("a badword here", "even worse"), "some   clean\t\r\ntext", id="blank-rows"
+        ),
+        pytest.param("bad\n坏\nплохо\nmal", ("a bad day", "这很坏", "это плохо", "muy mal"), "clean", id="mixed-languages"),
+    ],
+)
+def test_one_instance_matches_every_keyword(keywords: str, matching: tuple[str, ...], clean: str) -> None:
+    moderation = _moderation(_config(keywords))
+
+    # The first output call sees another keyword than the input call before it.
+    assert moderation.moderation_for_inputs({"text": matching[0]}) == _inputs_result(True)
+    assert moderation.moderation_for_outputs(matching[1]) == _outputs_result(True)
+    for text, flagged in (*((text, True) for text in matching), (clean, False)):
         assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
         assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
         assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
