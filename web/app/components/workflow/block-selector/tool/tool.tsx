@@ -1,4 +1,5 @@
 'use client'
+import type { ReactNode } from 'react'
 import type { ToolWithProvider } from '../../types'
 import type { ToolDefaultValue, ToolValue } from '../types'
 import type { ToolActionPreviewCardHandle } from './action-item'
@@ -6,8 +7,10 @@ import type { Tool as ToolType } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNodePlanLimitMessage } from '@/app/components/billing/plan-limit/use-node-plan-limit-message'
 import { CollectionType } from '@/app/components/tools/types'
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
 import { useGetLanguage } from '@/context/i18n'
@@ -16,6 +19,7 @@ import { basePath } from '@/utils/var'
 import BlockIcon from '../../block-icon'
 import McpToolNotSupportTooltip from '../../nodes/_base/components/mcp-tool-not-support-tooltip'
 import { BlockEnum } from '../../types'
+import { BlockSelectorRow } from '../block-selector-row'
 import { ViewType } from '../types'
 import ActionItem from './action-item'
 
@@ -29,6 +33,22 @@ const normalizeProviderIcon = (icon?: ToolWithProvider['icon']) => {
   )
     return `${basePath}${icon}`
   return icon
+}
+
+function LockedWorkflowToolOption({ children }: { children: ReactNode }) {
+  const message = useNodePlanLimitMessage()
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <BlockSelectorRow disabled aria-disabled aria-description={message}>
+            {children}
+          </BlockSelectorRow>
+        }
+      />
+      <TooltipContent role="tooltip">{message}</TooltipContent>
+    </Tooltip>
+  )
 }
 
 type Props = {
@@ -60,6 +80,7 @@ function Tool({
   const language = useGetLanguage()
   const isFlatView = viewType === ViewType.flat
   const notShowProvider = payload.type === CollectionType.workflow
+  const isPlanDisabled = notShowProvider && payload.workflow_app_status === 'disabled'
   const actions = payload.tools
   const panelId = useId()
   const [open, setOpen] = useState(hasSearchText)
@@ -109,7 +130,10 @@ function Tool({
 
   const providerDetails = (
     <div
-      className={cn('flex h-8 min-w-0 grow items-center', isShowCanNotChooseMCPTip && 'opacity-30')}
+      className={cn(
+        'flex h-8 min-w-0 grow items-center',
+        (isShowCanNotChooseMCPTip || isPlanDisabled) && 'opacity-30',
+      )}
     >
       <BlockIcon
         className="shrink-0"
@@ -198,20 +222,23 @@ function Tool({
   }
 
   if (notShowProvider) {
+    const rowContent = (
+      <>
+        {providerDetails}
+        {!canNotSelectMultiple && selectedStatus && (
+          <span className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
+            {t(($) => $['addToolModal.added'], { ns: 'tools' })}
+          </span>
+        )}
+      </>
+    )
     return (
       <div className={cn('mb-1 last-of-type:mb-0', className)}>
-        <button
-          type="button"
-          className="flex h-8 w-full items-center rounded-lg border-0 bg-transparent ps-3 pe-2 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          onClick={handleWorkflowToolSelect}
-        >
-          {providerDetails}
-          {!canNotSelectMultiple && selectedStatus && (
-            <span className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
-              {t(($) => $['addToolModal.added'], { ns: 'tools' })}
-            </span>
-          )}
-        </button>
+        {isPlanDisabled ? (
+          <LockedWorkflowToolOption>{rowContent}</LockedWorkflowToolOption>
+        ) : (
+          <BlockSelectorRow onClick={handleWorkflowToolSelect}>{rowContent}</BlockSelectorRow>
+        )}
       </div>
     )
   }

@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "S-a atins limita de adnotări",
   "planLimit.annotationUpgradeDescription": "Acest spațiu de lucru a atins limita de adnotări a planului actual. Treci la un plan superior pentru a adăuga mai multe adnotări.",
   "planLimit.contactWorkspaceAdmin": "Contactează proprietarul sau un administrator al spațiului de lucru pentru a actualiza planul.",
+  "planLimit.nodeContactAdminDescription": "Acest nod nu este disponibil din cauza limitelor planului. Contactați proprietarul spațiului de lucru sau un administrator pentru a trece la un plan superior.",
+  "planLimit.nodeUpgradeDescription": "Acest nod nu este disponibil din cauza limitelor planului. Treceți la un plan superior pentru a restabili accesul.",
   "plans.professional.description": "Pentru dezvoltatori independenți și echipe mici pregătite să construiască aplicații AI de producție.",
   "plans.professional.for": "Pentru dezvoltatori independenți/echipe mici",
   "plans.professional.name": "Professional",

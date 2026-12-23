@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Osiągnięto limit adnotacji",
   "planLimit.annotationUpgradeDescription": "Ten obszar roboczy osiągnął limit adnotacji w obecnym planie. Przejdź na wyższy plan, aby dodać więcej adnotacji.",
   "planLimit.contactWorkspaceAdmin": "Skontaktuj się z właścicielem lub administratorem obszaru roboczego, aby zmienić plan.",
+  "planLimit.nodeContactAdminDescription": "Ten węzeł jest niedostępny z powodu limitów planu. Skontaktuj się z właścicielem obszaru roboczego lub administratorem, aby zmienić plan na wyższy.",
+  "planLimit.nodeUpgradeDescription": "Ten węzeł jest niedostępny z powodu limitów planu. Zmień plan na wyższy, aby odzyskać dostęp.",
   "plans.professional.description": "Dla niezależnych deweloperów i małych zespołów gotowych tworzyć produkcyjne aplikacje AI.",
   "plans.professional.for": "Dla niezależnych deweloperów/małych zespołów",
   "plans.professional.name": "Professional",

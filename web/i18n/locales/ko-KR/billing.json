@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "어노테이션 한도에 도달했습니다",
   "planLimit.annotationUpgradeDescription": "이 워크스페이스는 현재 요금제의 어노테이션 한도에 도달했습니다. 어노테이션을 더 추가하려면 요금제를 업그레이드하세요.",
   "planLimit.contactWorkspaceAdmin": "요금제를 업그레이드하려면 워크스페이스 소유자 또는 관리자에게 문의하세요.",
+  "planLimit.nodeContactAdminDescription": "플랜 한도로 인해 이 노드를 사용할 수 없습니다. 플랜을 업그레이드하려면 워크스페이스 소유자 또는 관리자에게 문의하세요.",
+  "planLimit.nodeUpgradeDescription": "플랜 한도로 인해 이 노드를 사용할 수 없습니다. 액세스를 복구하려면 플랜을 업그레이드하세요.",
   "plans.professional.description": "프로덕션 AI 애플리케이션을 구축하려는 독립 개발자와 소규모 팀을 위한 플랜입니다.",
   "plans.professional.for": "1인 개발자/소규모 팀을 위한",
   "plans.professional.name": "Professional",

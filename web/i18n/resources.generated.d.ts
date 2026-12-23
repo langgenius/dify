@@ -2167,6 +2167,8 @@ export default interface Resources {
     'planLimit.annotationTitle': 'Annotation limit reached'
     'planLimit.annotationUpgradeDescription': 'This workspace has reached the annotation limit for its current plan. Upgrade to add more annotations.'
     'planLimit.contactWorkspaceAdmin': 'Contact workspace owner or an admin to upgrade plan'
+    'planLimit.nodeContactAdminDescription': 'This node is unavailable due to plan limits. Contact workspace owner or an admin to upgrade plan'
+    'planLimit.nodeUpgradeDescription': 'This node is unavailable due to plan limits. Upgrade your plan to restore access.'
     'plans.professional.description': 'For independent developers & small teams ready to build production AI applications.'
     'plans.professional.for': 'For Independent Developers/Small Teams'
     'plans.professional.name': 'Professional'

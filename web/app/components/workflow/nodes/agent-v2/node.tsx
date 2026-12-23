@@ -1,5 +1,6 @@
 import type { NodeProps } from '../../types'
 import type { AgentDetailError, AgentV2NodeType } from './types'
+import type { AppIconProps } from '@/app/components/base/app-icon'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
@@ -7,16 +8,22 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUpdateNodeInternals } from 'reactflow'
 import AppIcon from '@/app/components/base/app-icon'
+import {
+  getQuotaLockedConsoleResourceDetails,
+  isQuotaLockedConsoleResource,
+} from '@/features/subscription-downgrade/locked-resource-error'
 import { NodeBranches } from '../_base/components/branch-list/node-branches'
 import { SettingItem } from '../_base/components/setting-item'
 import { useAgentRosterDetail, useRosterAgentError } from './hooks'
 import { hasInlineAgentBinding, hasValidRosterAgentBinding } from './types'
 
+type AgentNodeIdentity = NonNullable<AppIconProps['icon']> & { name: string }
+
 function AgentNodeAvatar({
   agent,
   isInlineAgent,
 }: {
-  agent?: ReturnType<typeof useAgentRosterDetail>['data']
+  agent?: AgentNodeIdentity
   isInlineAgent: boolean
 }) {
   if (isInlineAgent) {
@@ -29,7 +36,7 @@ function AgentNodeAvatar({
 
   if (!agent) return null
 
-  return <AppIcon size="small" icon={{ ...agent, icon_url: agent.icon }} />
+  return <AppIcon size="small" icon={agent} />
 }
 
 function UnavailableAgentBar({ className }: { className: string }) {
@@ -49,7 +56,7 @@ function AgentNodeModel({
   error,
 }: {
   data: AgentV2NodeType
-  agent?: ReturnType<typeof useAgentRosterDetail>['data']
+  agent?: AgentNodeIdentity
   isLoading: boolean
   error?: AgentDetailError
 }) {
@@ -130,14 +137,24 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
     data.agent_binding?.binding_type === 'roster_agent' ? data.agent_binding.agent_id : undefined
   const rosterAgentQuery = useAgentRosterDetail(rosterAgentId)
   const rosterError = useRosterAgentError(rosterAgentQuery.error)
+  const lockedAgent = rosterAgentId
+    ? getQuotaLockedConsoleResourceDetails(rosterAgentQuery.error, 'agent_disabled', rosterAgentId)
+    : undefined
+  const isPlanDisabled =
+    isQuotaLockedConsoleResource(rosterAgentQuery.error) &&
+    rosterAgentQuery.error.code === 'agent_disabled'
+  const agent =
+    lockedAgent ??
+    (rosterAgentQuery.data && { ...rosterAgentQuery.data, icon_url: rosterAgentQuery.data.icon }) ??
+    (isPlanDisabled ? { name: data.title } : undefined)
 
   if (isInlineAgent || hasValidAgent)
     return (
       <>
         <AgentNodeModel
           data={data}
-          agent={rosterAgentQuery.data}
-          error={hasValidAgent ? rosterError : undefined}
+          agent={agent}
+          error={hasValidAgent && !isPlanDisabled ? rosterError : undefined}
           isLoading={hasValidAgent && rosterAgentQuery.isPending}
         />
         {data.agent_output_routes?.enabled && (

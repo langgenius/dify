@@ -89,7 +89,7 @@ export const NodeTargetHandle = memo(
           type="target"
           position={Position.Left}
           className={cn(
-            'z-1 size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
+            'z-[var(--workflow-node-handle-z,1)] size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
             'before:absolute before:-inset-1 before:scale-[var(--workflow-control-scale,1)]',
             'after:absolute after:inset-s-1.5 after:top-1 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
             data._runningStatus === NodeRunningStatus.Succeeded &&
@@ -237,7 +237,7 @@ export const NodeSourceHandle = memo(
         type="source"
         position={Position.Right}
         className={cn(
-          'group/handle z-1 size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
+          'group/handle z-[var(--workflow-node-handle-z,1)] size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
           'before:absolute before:-inset-1',
           !hasMultipleSourceHandles && 'before:scale-[var(--workflow-control-scale,1)]',
           'after:absolute after:inset-e-1.5 after:top-1 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',

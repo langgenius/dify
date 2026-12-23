@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Limite d’annotations atteinte",
   "planLimit.annotationUpgradeDescription": "Cet espace de travail a atteint la limite d’annotations de son forfait actuel. Passez à un forfait supérieur pour ajouter d’autres annotations.",
   "planLimit.contactWorkspaceAdmin": "Contactez le propriétaire ou un administrateur de l’espace de travail pour changer de forfait.",
+  "planLimit.nodeContactAdminDescription": "Ce nœud est indisponible en raison des limites du forfait. Contactez le propriétaire de l’espace de travail ou un administrateur pour passer à un forfait supérieur.",
+  "planLimit.nodeUpgradeDescription": "Ce nœud est indisponible en raison des limites du forfait. Passez à un forfait supérieur pour rétablir l’accès.",
   "plans.professional.description": "Pour les développeurs indépendants et les petites équipes prêts à créer des applications d'IA en production.",
   "plans.professional.for": "Pour les développeurs indépendants/petites équipes",
   "plans.professional.name": "Professional",

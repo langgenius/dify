@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Annotatielimiet bereikt",
   "planLimit.annotationUpgradeDescription": "Deze werkruimte heeft de annotatielimiet van het huidige abonnement bereikt. Upgrade het abonnement om meer annotaties toe te voegen.",
   "planLimit.contactWorkspaceAdmin": "Neem contact op met de eigenaar of een beheerder van de werkruimte om te upgraden.",
+  "planLimit.nodeContactAdminDescription": "Dit knooppunt is niet beschikbaar vanwege de limieten van het abonnement. Neem contact op met de eigenaar van de werkruimte of een beheerder om het abonnement te upgraden.",
+  "planLimit.nodeUpgradeDescription": "Dit knooppunt is niet beschikbaar vanwege de limieten van het abonnement. Upgrade je abonnement om de toegang te herstellen.",
   "plans.professional.description": "Voor zelfstandige ontwikkelaars en kleine teams die AI-applicaties voor productie bouwen.",
   "plans.professional.for": "For Independent Developers/Small Teams",
   "plans.professional.name": "Professional",

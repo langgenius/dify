@@ -16,6 +16,8 @@ export function billingPolicies(query: ConsoleQuery): ConsolePolicies['billing']
                 'apps.byAppId.get',
                 'agent.get',
                 'agent.byAgentId.get',
+                'agent.inviteOptions.get',
+                'workspaces.current.tools.workflow.get',
                 'features',
               ],
             },

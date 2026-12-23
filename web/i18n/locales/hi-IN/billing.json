@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "एनोटेशन की सीमा पूरी हो गई है",
   "planLimit.annotationUpgradeDescription": "इस कार्यस्थान ने अपनी मौजूदा योजना की एनोटेशन सीमा पूरी कर ली है। और एनोटेशन जोड़ने के लिए योजना अपग्रेड करें।",
   "planLimit.contactWorkspaceAdmin": "योजना अपग्रेड करने के लिए कार्यस्थान के मालिक या किसी एडमिन से संपर्क करें।",
+  "planLimit.nodeContactAdminDescription": "प्लान की सीमाओं के कारण यह नोड उपलब्ध नहीं है। प्लान अपग्रेड करने के लिए वर्कस्पेस के मालिक या किसी एडमिन से संपर्क करें।",
+  "planLimit.nodeUpgradeDescription": "प्लान की सीमाओं के कारण यह नोड उपलब्ध नहीं है। ऐक्सेस फिर से पाने के लिए अपना प्लान अपग्रेड करें।",
   "plans.professional.description": "प्रोडक्शन AI एप्लिकेशन बनाने के लिए तैयार स्वतंत्र डेवलपर्स और छोटी टीमों के लिए।",
   "plans.professional.for": "स्वतंत्र डेवलपर्स/छोटे टीमों के लिए",
   "plans.professional.name": "Professional",

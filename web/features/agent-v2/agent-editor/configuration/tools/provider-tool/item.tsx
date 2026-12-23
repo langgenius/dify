@@ -18,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useQuery } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNodePlanLimitMessage } from '@/app/components/billing/plan-limit/use-node-plan-limit-message'
 import Authorized from '@/app/components/plugins/plugin-auth/authorized'
 import AuthorizedInNode from '@/app/components/plugins/plugin-auth/authorized-in-node'
 import { usePluginAuth } from '@/app/components/plugins/plugin-auth/hooks/use-plugin-auth'
@@ -294,10 +295,35 @@ export type RemoveProviderToolPayload = {
   displayName: string
 }
 
+function PlanLockedProviderTrigger({ children }: Pick<ComponentProps<'button'>, 'children'>) {
+  const message = useNodePlanLimitMessage()
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled
+            focusableWhenDisabled
+            aria-description={message}
+            className="w-full min-w-0 flex-1 justify-start gap-2 px-0 pe-1 text-start"
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72">{message}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 export const AgentProviderToolItem = memo(
   ({
     tool,
     isInstalled,
+    isPlanLocked = false,
     isExpanded,
     onOpenChange,
     onConfigureAction,
@@ -308,6 +334,7 @@ export const AgentProviderToolItem = memo(
   }: {
     tool: AgentProviderTool
     isInstalled?: boolean
+    isPlanLocked?: boolean
     isExpanded: boolean
     onOpenChange: NonNullable<CollapsibleProps['onOpenChange']>
     onConfigureAction: (target: ToolSettingTarget) => void
@@ -335,36 +362,46 @@ export const AgentProviderToolItem = memo(
       Boolean(identifier),
     )
     const displayName = tool.displayName ?? tool.name
+    const providerIcon = (
+      <ProviderIcon
+        providerType={tool.providerType}
+        icon={icon}
+        iconDark={tool.iconDark}
+        iconClassName={tool.iconClassName}
+      />
+    )
 
     return (
       <Collapsible
-        open={isExpanded}
+        open={isExpanded && !isPlanLocked}
         onOpenChange={onOpenChange}
         className="overflow-hidden rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1 shadow-xs shadow-shadow-shadow-3"
       >
         <div className="flex min-h-7 items-center gap-1 rounded-lg py-0.5 ps-1 pe-0.5">
-          <CollapsibleTrigger className="group/collapsible flex min-h-0 w-full min-w-0 flex-1 touch-manipulation items-center justify-start gap-2 rounded-md pe-1 text-start system-sm-medium text-text-secondary select-none">
-            <ProviderIcon
-              providerType={tool.providerType}
-              icon={icon}
-              iconDark={tool.iconDark}
-              iconClassName={tool.iconClassName}
-            />
-            <span className="flex min-w-0 items-center">
-              <span
-                title={displayName}
-                className="min-w-0 truncate system-sm-medium text-text-primary"
-              >
-                {displayName}
+          {isPlanLocked ? (
+            <PlanLockedProviderTrigger>
+              <span className="shrink-0 opacity-40 grayscale">{providerIcon}</span>
+              <span className="min-w-0 truncate system-sm-medium">{displayName}</span>
+            </PlanLockedProviderTrigger>
+          ) : (
+            <CollapsibleTrigger className="group/collapsible flex min-h-0 w-full min-w-0 flex-1 touch-manipulation items-center justify-start gap-2 rounded-md pe-1 text-start system-sm-medium text-text-secondary select-none">
+              {providerIcon}
+              <span className="flex min-w-0 items-center">
+                <span
+                  title={displayName}
+                  className="min-w-0 truncate system-sm-medium text-text-primary"
+                >
+                  {displayName}
+                </span>
+                <span
+                  aria-hidden
+                  className={cn(
+                    'i-custom-vender-solid-arrows-arrow-down-round-fill size-4 shrink-0 -rotate-90 text-text-quaternary transition-transform group-data-panel-open/collapsible:rotate-0 motion-reduce:transition-none',
+                  )}
+                />
               </span>
-              <span
-                aria-hidden
-                className={cn(
-                  'i-custom-vender-solid-arrows-arrow-down-round-fill size-4 shrink-0 -rotate-90 text-text-quaternary transition-transform group-data-panel-open/collapsible:rotate-0 motion-reduce:transition-none',
-                )}
-              />
-            </span>
-          </CollapsibleTrigger>
+            </CollapsibleTrigger>
+          )}
           {!readOnly && removeProviderDialog && (
             <AlertDialogTrigger
               handle={removeProviderDialog}
@@ -388,24 +425,26 @@ export const AgentProviderToolItem = memo(
               />
             </div>
           )}
-          {!readOnly && isInstalled === true && (
+          {!readOnly && isInstalled === true && !isPlanLocked && (
             <CredentialStatus tool={tool} onCredentialChange={onCredentialChange} />
           )}
         </div>
 
-        <CollapsiblePanel keepMounted>
-          <div className="flex flex-col">
-            {tool.actions.map((action) => (
-              <ProviderToolActionItem
-                key={action.id}
-                action={action}
-                tool={tool}
-                onConfigureAction={onConfigureAction}
-                onRemoveAction={onRemoveAction}
-              />
-            ))}
-          </div>
-        </CollapsiblePanel>
+        {!isPlanLocked && (
+          <CollapsiblePanel keepMounted>
+            <div className="flex flex-col">
+              {tool.actions.map((action) => (
+                <ProviderToolActionItem
+                  key={action.id}
+                  action={action}
+                  tool={tool}
+                  onConfigureAction={onConfigureAction}
+                  onRemoveAction={onRemoveAction}
+                />
+              ))}
+            </div>
+          </CollapsiblePanel>
+        )}
       </Collapsible>
     )
   },

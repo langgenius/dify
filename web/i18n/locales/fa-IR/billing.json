@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "سقف حاشیه‌نویسی پر شده است",
   "planLimit.annotationUpgradeDescription": "این فضای کاری به سقف حاشیه‌نویسی طرح فعلی خود رسیده است. برای افزودن حاشیه‌نویسی‌های بیشتر، طرح را ارتقا دهید.",
   "planLimit.contactWorkspaceAdmin": "برای ارتقای طرح با مالک یا یکی از مدیران فضای کاری تماس بگیرید.",
+  "planLimit.nodeContactAdminDescription": "این گره به‌دلیل محدودیت‌های طرح در دسترس نیست. برای ارتقای طرح با مالک فضای کاری یا یکی از مدیران تماس بگیرید.",
+  "planLimit.nodeUpgradeDescription": "این گره به‌دلیل محدودیت‌های طرح در دسترس نیست. برای بازیابی دسترسی، طرح خود را ارتقا دهید.",
   "plans.professional.description": "برای توسعه‌دهندگان مستقل و تیم‌های کوچکی که آماده ساخت برنامه‌های هوش مصنوعی در محیط تولید هستند.",
   "plans.professional.for": "برای توسعه‌دهندگان مستقل/تیم‌های کوچک",
   "plans.professional.name": "Professional",

@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "已達標註上限",
   "planLimit.annotationUpgradeDescription": "此工作區已達目前方案的標註上限。升級方案即可新增更多標註。",
   "planLimit.contactWorkspaceAdmin": "請聯絡工作區擁有者或管理員升級方案。",
+  "planLimit.nodeContactAdminDescription": "此節點因方案限制而無法使用。請聯絡工作區擁有者或管理員升級方案。",
+  "planLimit.nodeUpgradeDescription": "此節點因方案限制而無法使用。升級方案以恢復存取權限。",
   "plans.professional.description": "適合準備打造正式環境 AI 應用的獨立開發者和小型團隊。",
   "plans.professional.for": "適合獨立開發者/小型團隊",
   "plans.professional.name": "Professional",

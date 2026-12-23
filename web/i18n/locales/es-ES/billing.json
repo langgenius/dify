@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Límite de anotaciones alcanzado",
   "planLimit.annotationUpgradeDescription": "Este espacio de trabajo ha alcanzado el límite de anotaciones de su plan actual. Mejora el plan para añadir más anotaciones.",
   "planLimit.contactWorkspaceAdmin": "Contacta con el propietario o un administrador del espacio de trabajo para mejorar el plan.",
+  "planLimit.nodeContactAdminDescription": "Este nodo no está disponible debido a los límites del plan. Contacta con el propietario o un administrador del espacio de trabajo para cambiar a un plan superior.",
+  "planLimit.nodeUpgradeDescription": "Este nodo no está disponible debido a los límites del plan. Cambia a un plan superior para recuperar el acceso.",
   "plans.professional.description": "Para desarrolladores independientes y equipos pequeños listos para crear aplicaciones de IA en producción.",
   "plans.professional.for": "Para desarrolladores independientes/equipos pequeños",
   "plans.professional.name": "Professional",

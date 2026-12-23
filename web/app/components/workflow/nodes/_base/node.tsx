@@ -1,10 +1,12 @@
 import type { ReactElement } from 'react'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { cloneElement, memo, useMemo, useRef } from 'react'
+import { cloneElement, memo, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNodePlanLimitMessage } from '@/app/components/billing/plan-limit/use-node-plan-limit-message'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { NodeEditorAvatars } from '@/app/components/workflow/collaboration/components/node-editors'
@@ -22,6 +24,7 @@ import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { hasErrorHandleNode } from '@/app/components/workflow/utils/workflow'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
+import { useNodePlanDisabled } from '../../hooks/use-node-plan-disabled'
 import { useNodePluginInstallation } from '../../hooks/use-node-plugin-installation'
 import { useToolIconSources } from '../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
@@ -53,10 +56,42 @@ type BaseNodeProps = {
   data: NodeProps['data']
 }
 
+const unavailableOverlayClassName =
+  'pointer-events-auto absolute inset-0 z-30 rounded-2xl border-0 bg-workflow-block-parma-bg opacity-80 backdrop-blur-[2px]'
+
+function PlanDisabledOverlay({ title }: { title: string }) {
+  const message = useNodePlanLimitMessage()
+  const descriptionId = useId()
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={title}
+            aria-describedby={descriptionId}
+            aria-disabled
+            className={cn(
+              unavailableOverlayClassName,
+              'focus-visible:outline-2 focus-visible:outline-state-accent-solid',
+            )}
+          />
+        }
+      />
+      <span id={descriptionId} className="sr-only">
+        {message}
+      </span>
+      <TooltipContent role="tooltip">{message}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 const BaseNode = ({ id, data, children }: BaseNodeProps) => {
   const { t } = useTranslation(['workflow', 'plugin', 'workflowLogic'])
   const nodeRef = useRef<HTMLDivElement>(null)
   const { nodesReadOnly } = useNodesReadOnly()
+  const isPlanDisabled = useNodePlanDisabled(data)
 
   const { handleNodeIterationChildSizeChange } = useNodeIterationInteractions()
   const { handleNodeLoopChildSizeChange } = useNodeLoopInteractions()
@@ -144,7 +179,8 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
           ? 'border-components-option-card-option-selected-border'
           : 'border-transparent',
         data._waitingRun && 'opacity-70',
-        pluginInstallLocked && 'cursor-not-allowed',
+        (pluginInstallLocked || isPlanDisabled) &&
+          'cursor-not-allowed [--workflow-node-handle-z:40]',
       )}
       ref={nodeRef}
       style={{
@@ -153,15 +189,16 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
       }}
     >
       {renderNodeDecoration?.(id)}
+      {isPlanDisabled && <PlanDisabledOverlay title={data.title} />}
       {pluginInstallLocked && (
         <button
           type="button"
           disabled
           aria-label={t(($) => $.installPlugin, { ns: 'plugin' })}
-          className="pointer-events-auto absolute inset-0 z-30 rounded-2xl border-0 bg-workflow-block-parma-bg opacity-80 backdrop-blur-[2px]"
+          className={unavailableOverlayClassName}
         />
       )}
-      {!pluginInstallLocked && (data._dimmed || pluginDimmed) && (
+      {!isPlanDisabled && !pluginInstallLocked && (data._dimmed || pluginDimmed) && (
         <div
           className="pointer-events-none absolute inset-0 z-20 rounded-2xl bg-workflow-block-parma-bg opacity-50 transition-opacity"
           data-testid="workflow-node-install-overlay"

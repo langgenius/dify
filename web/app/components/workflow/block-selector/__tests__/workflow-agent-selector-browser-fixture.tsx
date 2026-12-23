@@ -8,6 +8,7 @@ import { render } from 'vitest-browser-react'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import { BlockEnum } from '@/app/components/workflow/types'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
+import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
@@ -99,7 +100,7 @@ export async function setup(
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { agentRoster, common, navigation, workflow } },
+    resources: { 'en-US': { agentRoster, billing, common, navigation, workflow } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
