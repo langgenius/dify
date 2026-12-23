@@ -1,3 +1,4 @@
+import json
 from collections.abc import Generator
 from decimal import Decimal
 from typing import override
@@ -8,18 +9,23 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
 from pydantic import BaseModel
-from sqlalchemy import event, select
+from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session
 
 import core.app.apps.chat.app_generator as generator_module
 from constants import UUID_NIL
-from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
+from core.app.app_config.entities import (
+    EasyUIBasedAppConfig,
+    EasyUIBasedAppModelConfigFrom,
+    ModelConfigEntity,
+    PromptTemplateEntity,
+)
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.chat.app_config_manager import ChatAppConfig
 from core.app.apps.chat.app_generator import ChatAppGenerator
 from core.app.apps.chat.app_runner import ChatAppRunner
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom, ModelConfigWithCredentialsEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     QueueAnnotationReplyEvent,
@@ -32,7 +38,7 @@ from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResul
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account
-from models.enums import ConversationFromSource, ConversationStatus
+from models.enums import ConversationFromSource, ConversationStatus, PromptType
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, IconType, Message, MessageAnnotation
 from tests.helpers.unit.core.model_fixtures import make_model_config
@@ -229,7 +235,50 @@ def _bind_db_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(generator_module.db, "session", sqlite_session)
 
 
+class _StopAfterModelResolutionError(Exception):
+    """Ends ``generate`` at model resolution, the step the connection-release tests observe."""
+
+
 class TestChatAppGenerator:
+    def test_generate_releases_the_callers_connection_before_resolving_the_model(
+        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Model resolution opens sessions of its own, so the handler session must be idle by then."""
+        app_model = _app()
+        app_model.app_model_config_id = "cfg-release"
+        app_model_config = AppModelConfig(
+            app_id=app_model.id,
+            provider="openai",
+            model_id="gpt-4",
+            model=json.dumps({"provider": "openai", "name": "gpt-4", "mode": "chat", "completion_params": {}}),
+            pre_prompt="Answer briefly.",
+            prompt_type=PromptType.SIMPLE,
+        )
+        app_model_config.id = "cfg-release"
+        sqlite_session.add_all([app_model, app_model_config])
+        sqlite_session.commit()
+        in_transaction_during_model_resolution: list[bool] = []
+
+        def resolve_model(_app_config: EasyUIBasedAppConfig) -> ModelConfigWithCredentialsEntity:
+            in_transaction_during_model_resolution.append(sqlite_session.in_transaction())
+            raise _StopAfterModelResolutionError
+
+        monkeypatch.setattr("core.app.apps.chat.app_generator.ModelConfigConverter.convert", resolve_model)
+
+        with pytest.raises(_StopAfterModelResolutionError):
+            ChatAppGenerator(knowledge_retrieval=make_knowledge_retriever()).generate(
+                app_model,
+                _account(),
+                {"query": "hi", "inputs": {}},
+                InvokeFrom.SERVICE_API,
+                streaming=True,
+                session=sqlite_session,
+            )
+
+        assert in_transaction_during_model_resolution == [False]
+        assert not inspect(app_model).expired_attributes
+        assert not inspect(app_model_config).expired_attributes
+
     def test_generate_requires_query(self, unbound_session: Session) -> None:
         generator = _generator()
         with pytest.raises(ValueError, match="query is required"):
