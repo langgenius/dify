@@ -12,8 +12,10 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import importlib.machinery
+import importlib.util
 import io
 import json
+import marshal
 import os
 import select
 import signal
@@ -52,18 +54,49 @@ def ignore_local_settings() -> None:
     os.chdir(tempfile.gettempdir())
 
 
-def source_imports() -> None:
-    """Read editable backend modules from source, preserving installed-library bytecode caches."""
+def cached_code(loader: importlib.machinery.SourceFileLoader, source: bytes) -> Any:
+    """Compile a module once per content, next to Python's own bytecode caches.
+
+    Python compares timestamps, which miss same-size edits within one second. The path belongs to
+    the identity because code objects keep it.
+    """
+    file = Path(importlib.util.cache_from_source(loader.path, optimization="openapi"))
+    identity = importlib.util.source_hash(os.fsencode(loader.path) + b"\0" + source)
+    with contextlib.suppress(OSError, EOFError, TypeError, ValueError):
+        cached = file.read_bytes()
+        if cached.startswith(identity):
+            return marshal.loads(cached[len(identity) :])  # noqa: S302 -- written below, inside this checkout
+    code = loader.source_to_code(source, loader.path)
+    # Exports still work in a read-only checkout. A rename never exposes a partial file.
+    with contextlib.suppress(OSError):
+        file.parent.mkdir(exist_ok=True)
+        temporary = file.with_name(f"{file.name}.{os.getpid()}")
+        temporary.write_bytes(identity + marshal.dumps(code))
+        temporary.replace(file)
+    return code
+
+
+def source_imports(*, cache_bytecode: bool = False) -> list[str]:
+    """Read editable backend modules from source, preserving installed-library bytecode caches.
+
+    Returns a list that receives the path of every module read from now on.
+    """
     original = importlib.machinery.SourceFileLoader.get_code
+    roots = tuple(f"{root}{os.sep}" for root in SOURCE_ROOTS)
+    environment = f"{os.sep}.venv{os.sep}"
+    paths: list[str] = []
 
     def get_code(self: importlib.machinery.SourceFileLoader, fullname: str):
-        path = Path(self.path)
-        if any(path.is_relative_to(root) for root in SOURCE_ROOTS) and ".venv" not in path.parts:
-            return self.source_to_code(self.get_data(self.path), self.path)
-        return original(self, fullname)
+        path = self.path
+        if not path.startswith(roots) or environment in path:
+            return original(self, fullname)
+        paths.append(path)
+        source = self.get_data(path)
+        return cached_code(self, source) if cache_bytecode else self.source_to_code(source, path)
 
     importlib.machinery.SourceFileLoader.get_code = get_code
     sys.dont_write_bytecode = True
+    return paths
 
 
 def source_state() -> dict[str, tuple[int, int, int]]:

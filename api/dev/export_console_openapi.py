@@ -1,30 +1,44 @@
 """Export community Console schemas to stdout for the OpenAPI content mapper."""
 
-import ast
 import contextlib
 import inspect
 import json
+import linecache
+import re
 import sys
-import textwrap
 from pathlib import Path
 from typing import Any
+
+# The line that starts a definition, after its decorators.
+DEFINITION = re.compile(r"(\s*)(?:async\s+def|def|class)\b")
 
 
 def source_location(target: Any) -> dict[str, Any] | None:
     """Locate the actual class or function definition, skipping decorators."""
-    try:
-        target = inspect.unwrap(target)
-        filename = inspect.getsourcefile(target)
-        lines, start = inspect.getsourcelines(target)
-        definition = ast.parse(textwrap.dedent("".join(lines))).body[0]
-    except (OSError, TypeError, ValueError, SyntaxError):
+    target = inspect.unwrap(target) if callable(target) else target
+    if inspect.isclass(target):
+        # Read the class itself: a dynamically created one would inherit the line of its base.
+        start = vars(target).get("__firstlineno__")
+        filename = vars(sys.modules.get(target.__module__, object)).get("__file__")
+    elif inspect.isfunction(target) or inspect.ismethod(target):
+        start = target.__code__.co_firstlineno
+        filename = target.__code__.co_filename
+    else:
+        return None
+    if not start or not filename:
         # Dynamically created or native handlers have no navigable Python source.
         return None
-    if filename and isinstance(definition, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-        return {
-            "file": str(Path(filename).resolve()),
-            "line": start + definition.lineno - 1,
-        }
+    lines = linecache.getlines(filename)[start - 1 :]
+    if not lines:
+        return None
+    indentation = len(lines[0]) - len(lines[0].lstrip())
+    for offset, line in enumerate(lines):
+        definition = DEFINITION.match(line)
+        if definition and len(definition[1]) == indentation:
+            return {"file": str(Path(filename).resolve()), "line": start + offset}
+        if offset == 0 and not line.lstrip().startswith("@"):
+            # Neither a decorator nor a definition, such as a lambda.
+            return None
     return None
 
 

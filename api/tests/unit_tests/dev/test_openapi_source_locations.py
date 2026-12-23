@@ -7,7 +7,7 @@ from functools import wraps
 from pathlib import Path
 
 from flask_restx import Api, Namespace, Resource
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
 from controllers.common.schema import register_schema_model, registered_schema_sources
 from dev.export_console_openapi import attach_api_sources, resolve_source_type, source_location
@@ -73,3 +73,6 @@ def test_exact_nested_and_generic_identities_resolve_without_name_guessing() -> 
     assert resolve_source_type(f"{__name__}.Missing.NavigationPayload") is None
     assert source_location(None) is None
     assert source_location(str) is None
+    # These have no definition of their own, so they must not borrow another one.
+    assert source_location(create_model("Dynamic", __base__=NavigationPayload)) is None
+    assert source_location(lambda: None) is None
