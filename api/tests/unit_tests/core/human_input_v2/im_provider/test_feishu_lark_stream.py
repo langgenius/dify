@@ -4,7 +4,6 @@ import asyncio
 import json
 import threading
 from collections.abc import Callable, Mapping
-from datetime import datetime
 from typing import override
 
 import pytest

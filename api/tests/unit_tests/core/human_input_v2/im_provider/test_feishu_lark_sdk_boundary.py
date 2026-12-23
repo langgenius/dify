@@ -44,7 +44,6 @@ from core.human_input_v2.im_integration.adapters.feishu_lark import (
     FeishuIMProviderAdapter,
     LarkIMProviderAdapter,
     _OfficialSDKGateway,
-    _SynchronousEventChannel,
 )
 from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, UserAction
 
