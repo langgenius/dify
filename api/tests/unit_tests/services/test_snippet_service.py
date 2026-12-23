@@ -820,8 +820,7 @@ def test_get_all_published_workflows_paginates(
 ) -> None:
     service = _snippet_service(sqlite_session_factory)
     workflows = [
-        _create_workflow(workflow_id=f"workflow-{index}", version=f"2026-01-0{index} 00:00:00")
-        for index in range(1, 4)
+        _create_workflow(workflow_id=f"workflow-{index}", version=f"2026-01-0{index} 00:00:00") for index in range(1, 4)
     ]
     sqlite_session.add_all(workflows)
     sqlite_session.flush()
