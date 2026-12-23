@@ -98,8 +98,11 @@ class TestDeserializeRequest:
         }
         assert request.get_data() == body
 
-    def test_body_without_content_length(self) -> None:
-        request = deserialize_request(b"PUT /api/text HTTP/1.1\r\nHost: localhost\r\n\r\nline1\r\nline2")
+    @pytest.mark.parametrize("newline", [b"\r\n", b"\n"])
+    def test_body_without_content_length(self, newline: bytes) -> None:
+        raw_data = newline.join([b"PUT /api/text HTTP/1.1", b"Host: localhost", b"", b"line1\r\nline2"])
+
+        request = deserialize_request(raw_data)
 
         assert request.method == "PUT"
         assert request.content_length == 12
