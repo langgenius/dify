@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "การตั้งค่าการโหลดสมดุล",
   "modelProvider.auth.configModel": "กำหนดโมเดล",
   "modelProvider.auth.credentialRemoved": "ข้อมูลรับรองถูกลบแล้ว",
+  "modelProvider.auth.credentialUpdated": "อัปเดตข้อมูลรับรองแล้ว",
   "modelProvider.auth.customModelCredentials": "ข้อมูลประจําตัวของโมเดลแบบกําหนดเอง",
   "modelProvider.auth.customModelCredentialsDeleteTip": "ข้อมูลรับรองกำลังถูกใช้งานและไม่สามารถลบได้",
   "modelProvider.auth.editModelCredential": "แก้ไขข้อมูลประจําตัวของโมเดล",

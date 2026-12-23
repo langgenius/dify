@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Konfiguration Lastenverteilung",
   "modelProvider.auth.configModel": "Konfigurationsmodell",
   "modelProvider.auth.credentialRemoved": "Anmeldeinformationen entfernt",
+  "modelProvider.auth.credentialUpdated": "Anmeldeinformationen aktualisiert",
   "modelProvider.auth.customModelCredentials": "Anmeldeinformationen für benutzerdefinierte Modelle",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Anmeldeinformationen werden verwendet und können nicht gelöscht werden",
   "modelProvider.auth.editModelCredential": "Bearbeiten von Modellanmeldeinformationen",

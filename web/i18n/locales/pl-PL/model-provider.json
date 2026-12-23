@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Konfiguracja równoważenia obciążenia",
   "modelProvider.auth.configModel": "Skonfiguruj model",
   "modelProvider.auth.credentialRemoved": "Poświadczenie usunięte",
+  "modelProvider.auth.credentialUpdated": "Poświadczenie zaktualizowane",
   "modelProvider.auth.customModelCredentials": "Poświadczenia modelu niestandardowego",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Poświadczenie jest w użyciu i nie można go usunąć",
   "modelProvider.auth.editModelCredential": "Edytowanie poświadczeń modelu",

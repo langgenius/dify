@@ -15,6 +15,8 @@ import { DeleteCredential } from './delete-credential'
 import { CredentialFooter } from './footer'
 import { modelCredentialDialog } from './handle'
 import { CredentialLoadError } from './load-error'
+import { credentialSubmission } from './submission'
+import { CredentialSubmitError } from './submit-error'
 import { useCredentialFields } from './use-credential-fields'
 
 const { credentials } = consoleQuery.workspaces.current.modelProviders.byProvider
@@ -23,7 +25,7 @@ export function ProviderCredentialForm({ payload }: { payload: ProviderCredentia
   const { provider, credential, onSave } = payload
   const params = { provider: provider.provider }
   const formId = useId()
-  const { t } = useTranslation(['common'])
+  const { t } = useTranslation(['modelProvider'])
   const { canCreateCredential, canManageCredential } = useCredentialPermissions()
   const revealProviderModels = useRevealProviderModels()
   const savedQuery = useQuery(
@@ -36,7 +38,7 @@ export function ProviderCredentialForm({ payload }: { payload: ProviderCredentia
   )
   const creation = useMutation(
     credentials.post.mutationOptions({
-      ...modelProviderWrite,
+      ...credentialSubmission,
       onSuccess: (_data, { body }) => {
         onSave?.(undefined, body)
       },
@@ -44,7 +46,7 @@ export function ProviderCredentialForm({ payload }: { payload: ProviderCredentia
   )
   const update = useMutation(
     credentials.put.mutationOptions({
-      ...modelProviderWrite,
+      ...credentialSubmission,
       onSuccess: (_data, { body }) => {
         onSave?.(credential, body)
       },
@@ -57,31 +59,44 @@ export function ProviderCredentialForm({ payload }: { payload: ProviderCredentia
   const isPending = creation.isPending || update.isPending || deletion.isPending
   const canSubmit = credential ? canManageCredential : canCreateCredential
 
-  const handleSaved = () => {
-    toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-    if (!credential) revealProviderModels(provider)
-    modelCredentialDialog.close()
-  }
   const handleSubmit = (body: ParserCredentialCreate) => {
     if (isPending || !canSubmit) return
     if (credential)
       update.mutate(
         { params, body: { ...body, credential_id: credential.credential_id } },
-        { onSuccess: handleSaved },
+        {
+          onSuccess: () => {
+            // The page can look the same after an edit, so say that it was saved.
+            toast.success(
+              t(($) => $['modelProvider.auth.credentialUpdated'], { ns: 'modelProvider' }),
+            )
+            modelCredentialDialog.close()
+          },
+        },
       )
-    else creation.mutate({ params, body }, { onSuccess: handleSaved })
+    else
+      creation.mutate(
+        { params, body },
+        {
+          onSuccess: () => {
+            revealProviderModels(provider)
+            modelCredentialDialog.close()
+          },
+        },
+      )
   }
 
   return (
     <>
       <DialogBody>
         {isReady ? (
-          <CredentialFields {...fields} id={formId} disabled={isPending} onSubmit={handleSubmit} />
+          <CredentialFields {...fields} id={formId} onSubmit={handleSubmit} />
         ) : savedQuery.isError ? (
           <CredentialLoadError error={savedQuery.error} onRetry={() => void savedQuery.refetch()} />
         ) : (
           <AuthFormSkeleton {...fields} />
         )}
+        <CredentialSubmitError error={credential ? update.error : creation.error} />
       </DialogBody>
       <CredentialFooter payload={payload} form={formId} disabled={!isReady || !canSubmit}>
         {credential && canManageCredential && Object.values(saved ?? {}).some(Boolean) && (

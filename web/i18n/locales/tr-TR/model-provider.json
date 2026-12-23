@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Yük Dengeleme Yapılandırması",
   "modelProvider.auth.configModel": "Modeli yapılandır",
   "modelProvider.auth.credentialRemoved": "Kimlik bilgisi kaldırıldı",
+  "modelProvider.auth.credentialUpdated": "Kimlik bilgisi güncellendi",
   "modelProvider.auth.customModelCredentials": "Özel Model Kimlik Bilgileri",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Kimlik bilgisi kullanımda ve silinemiyor",
   "modelProvider.auth.editModelCredential": "Model kimlik bilgilerini düzenleme",

@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "ຕັ້ງຄ່າການກະຈາຍພາລະ (Load Balancing)",
   "modelProvider.auth.configModel": "ຕັ້ງຄ່າໂມເດວ",
   "modelProvider.auth.credentialRemoved": "ລຶບຂໍ້ມູນການຢືນຢັນແລ້ວ",
+  "modelProvider.auth.credentialUpdated": "ອັບເດດຂໍ້ມູນການຢືນຢັນແລ້ວ",
   "modelProvider.auth.customModelCredentials": "ຂໍ້ມູນການຢືນຢັນໂມເດວແບບກຳນົດເອງ",
   "modelProvider.auth.customModelCredentialsDeleteTip": "ຂໍ້ມູນການຢືນຢັນກຳລັງຖືກໃຊ້ງານຢູ່ ແລະ ບໍ່ສາມາດລຶບໄດ້",
   "modelProvider.auth.editModelCredential": "ແກ້ໄຂຂໍ້ມູນການຢືນຢັນໂມເດວ",

@@ -46,12 +46,7 @@ function renderAdd({
   )
 }
 const open = async (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(
-    screen
-      .getAllByRole('button', { name: /modelProvider.addModel/ })
-      .find((button) => button.getAttribute('aria-haspopup') === 'dialog') ??
-      screen.getByRole('button', { name: /modelProvider.addModel/ }),
-  )
+  user.click(screen.getByRole('button', { name: /modelProvider.addModel/ }))
 it('opens the custom-model form directly when no existing models are available', async () => {
   const user = userEvent.setup()
   renderAdd()

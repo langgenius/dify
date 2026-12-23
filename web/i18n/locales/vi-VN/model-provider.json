@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Cấu hình cân bằng tải",
   "modelProvider.auth.configModel": "Cấu hình mô hình",
   "modelProvider.auth.credentialRemoved": "Thông tin xác thực đã bị xóa",
+  "modelProvider.auth.credentialUpdated": "Thông tin xác thực đã được cập nhật",
   "modelProvider.auth.customModelCredentials": "Thông tin đăng nhập mô hình tùy chỉnh",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Thông tin đăng nhập đang được sử dụng và không thể xóa",
   "modelProvider.auth.editModelCredential": "Chỉnh sửa thông tin xác thực mô hình",

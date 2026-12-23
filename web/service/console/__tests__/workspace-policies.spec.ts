@@ -143,24 +143,36 @@ describe('workspace mutation cache policies', () => {
     ).toEqual(['workspaces.current.models.modelTypes'])
   })
 
-  it('waits for the provider list after switching the active credential', async () => {
+  it.each([
+    ['credentials.post', () => workspace.modelProviders.byProvider.credentials.post],
+    ['credentials.put', () => workspace.modelProviders.byProvider.credentials.put],
+    ['credentials.delete', () => workspace.modelProviders.byProvider.credentials.delete],
+    ['credentials.switch.post', () => workspace.modelProviders.byProvider.credentials.switch.post],
+    ['models.credentials.post', () => workspace.modelProviders.byProvider.models.credentials.post],
+    ['models.credentials.put', () => workspace.modelProviders.byProvider.models.credentials.put],
+    [
+      'models.credentials.delete',
+      () => workspace.modelProviders.byProvider.models.credentials.delete,
+    ],
+    [
+      'models.credentials.switch.post',
+      () => workspace.modelProviders.byProvider.models.credentials.switch.post,
+    ],
+  ])('waits for the provider list, which holds the credentials, after %s', async (_name, write) => {
     const summaryKey = workspace.modelProviders.summary.get.queryKey()
     const providersKey = workspace.modelProviders.get.queryKey()
     seed(queryClient, [summaryKey, providersKey])
 
-    await workspace.modelProviders.byProvider.credentials.switch.post.mutationOptions().onSuccess!(
+    await write().mutationOptions().onSuccess!(
       {} as never,
-      { params: { provider: 'openai' }, body: { credential_id: 'c-1' } },
+      { params: { provider: 'openai' } } as never,
       undefined,
       context(),
     )
 
+    // Summaries refresh through the invalidation fallback.
     expect(isInvalidated(queryClient, summaryKey)).toBe(false)
     expect(isInvalidated(queryClient, providersKey)).toBe(true)
-    expect(
-      workspace.modelProviders.byProvider.credentials.switch.post.mutationOptions().meta
-        ?.alsoInvalidate,
-    ).toEqual(['workspaces.current.models.modelTypes'])
   })
 
   it('refreshes the saved default model types only when the save succeeds', async () => {

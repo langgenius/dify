@@ -1,72 +1,68 @@
 import type { PopoverProps } from '@langgenius/dify-ui/popover'
-import type { ComponentProps } from 'react'
 import type { ModelProvider } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback } from 'react'
+import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
-import Authorized from './authorized'
+import { preloadModelCredentialDialog } from '../model-modal/handle'
+import {
+  CredentialMenu,
+  CredentialMenuContent,
+  CredentialMenuList,
+  CredentialMenuTitle,
+} from './credential-menu'
+import { CredentialGroup } from './credential-menu/credential-group'
 import { getCustomModels } from './hooks/get-custom-models'
 
-type ManageCustomModelCredentialsProps = Pick<PopoverProps, 'onOpenChange'> & {
+type ManageCustomModelCredentialsProps = Pick<PopoverProps, 'open' | 'onOpenChange'> & {
   provider: ModelProvider
-  isOpen?: PopoverProps['open']
 }
-const ManageCustomModelCredentials = ({
+
+export default function ManageCustomModelCredentials({
   provider,
-  isOpen,
+  open,
   onOpenChange,
-}: ManageCustomModelCredentialsProps) => {
-  const { t } = useTranslation(['common', 'modelProvider'])
+}: ManageCustomModelCredentialsProps) {
+  const { t } = useTranslation(['modelProvider'])
   const customModels = getCustomModels(provider)
-  const noModels = !customModels.length
 
-  const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentProps<'button'>) => {
-      const Item = (
-        <Button
-          {...triggerProps}
-          variant="ghost"
-          size="sm"
-          className={cn('me-0.5 text-text-tertiary', open && 'bg-components-button-ghost-bg-hover')}
-        >
-          {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}
-        </Button>
-      )
-      return Item
-    },
-    [t],
-  )
-
-  if (noModels) return null
+  if (!customModels.length) return null
 
   return (
-    <Authorized
-      provider={provider}
-      isModelCredential
-      items={customModels.map((model) => ({
-        model,
-        credentials: model.available_model_credentials ?? [],
-        selectedCredential: model.current_credential_id
-          ? {
-              credential_id: model.current_credential_id,
-              credential_name: model.current_credential_name,
-            }
-          : undefined,
-      }))}
-      renderTrigger={renderTrigger}
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      hideAddAction
-      disableItemClick
-      popupTitle={t(($) => $['modelProvider.auth.customModelCredentials'], { ns: 'modelProvider' })}
-      showModelTitle
-      disableDeleteButShowAction
-      disableDeleteTip={t(($) => $['modelProvider.auth.customModelCredentialsDeleteTip'], {
-        ns: 'modelProvider',
-      })}
-    />
+    <CredentialMenu provider={provider} open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger
+        onPointerEnter={preloadModelCredentialDialog}
+        onFocus={preloadModelCredentialDialog}
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="me-0.5 text-text-tertiary data-popup-open:bg-components-button-ghost-bg-hover"
+          />
+        }
+      >
+        {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}
+      </PopoverTrigger>
+      <CredentialMenuContent>
+        <CredentialMenuTitle>
+          {t(($) => $['modelProvider.auth.customModelCredentials'], { ns: 'modelProvider' })}
+        </CredentialMenuTitle>
+        <CredentialMenuList>
+          {customModels.map((model) => (
+            <CredentialGroup
+              key={`${model.model_type}/${model.model}`}
+              model={model}
+              title={model.model}
+              credentials={model.available_model_credentials ?? []}
+              inUse={{
+                credentialId: model.current_credential_id,
+                reason: t(($) => $['modelProvider.auth.customModelCredentialsDeleteTip'], {
+                  ns: 'modelProvider',
+                }),
+              }}
+            />
+          ))}
+        </CredentialMenuList>
+      </CredentialMenuContent>
+    </CredentialMenu>
   )
 }
-
-export default memo(ManageCustomModelCredentials)

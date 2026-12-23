@@ -10,20 +10,14 @@ import { TextLink } from '@/app/components/base/text-link'
 import { getModelLanguage } from '@/i18n/metadata'
 import { credentialSubmissionFilter } from './submission'
 
-type CredentialFooterProps = Pick<ButtonProps, 'form' | 'onClick' | 'disabled'> & {
+type CredentialFooterProps = Pick<ButtonProps, 'form' | 'disabled'> & {
   payload: CredentialDialogPayload
   /** Actions placed before Cancel. */
   children?: ReactNode
 }
 
-/** Help link, Cancel and the submit button. The button submits `form`, or runs `onClick`. */
-export function CredentialFooter({
-  payload,
-  form,
-  onClick,
-  disabled,
-  children,
-}: CredentialFooterProps) {
+/** Help link, Cancel and the button that submits `form`. */
+export function CredentialFooter({ payload, form, disabled, children }: CredentialFooterProps) {
   const { t } = useTranslation(['common'])
   const isSubmitting = useIsMutating(credentialSubmissionFilter) > 0
   const language = getModelLanguage(useLocale())
@@ -47,10 +41,10 @@ export function CredentialFooter({
       </DialogClose>
       <Button
         variant="primary"
-        type={form ? 'submit' : 'button'}
+        type="submit"
         form={form}
-        disabled={isSubmitting || disabled}
-        onClick={onClick}
+        loading={isSubmitting}
+        disabled={disabled}
       >
         {payload.type === 'new-model' || payload.type === 'known-model'
           ? t(($) => $['operation.add'], { ns: 'common' })

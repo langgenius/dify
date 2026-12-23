@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "कॉन्फ़िग लोड बैलेंसिंग",
   "modelProvider.auth.configModel": "कॉन्फ़िग मॉडल",
   "modelProvider.auth.credentialRemoved": "क्रेडेंशियल हटा दिया गया",
+  "modelProvider.auth.credentialUpdated": "क्रेडेंशियल अपडेट किया गया",
   "modelProvider.auth.customModelCredentials": "कस्टम मॉडल क्रेडेंशियल्स",
   "modelProvider.auth.customModelCredentialsDeleteTip": "क्रेडेंशियल उपयोग में है और इसे हटाया नहीं जा सकता",
   "modelProvider.auth.editModelCredential": "मॉडल की क्रेडेंशियल संपादित करें",

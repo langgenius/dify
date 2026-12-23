@@ -48,7 +48,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
         {hasCustomModels && (
           <ManageCustomModelCredentials
             provider={providerDetail}
-            isOpen={isManageOpen}
+            open={isManageOpen}
             onOpenChange={setIsManageOpen}
           />
         )}

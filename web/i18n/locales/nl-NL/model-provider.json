@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Config Load Balancing",
   "modelProvider.auth.configModel": "Config model",
   "modelProvider.auth.credentialRemoved": "Credential removed",
+  "modelProvider.auth.credentialUpdated": "Inloggegevens bijgewerkt",
   "modelProvider.auth.customModelCredentials": "Custom Model Credentials",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Credential is in use and cannot be deleted",
   "modelProvider.auth.editModelCredential": "Edit model credential",

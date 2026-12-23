@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Penyeimbangan Beban Konfigurasi",
   "modelProvider.auth.configModel": "Model konfigurasi",
   "modelProvider.auth.credentialRemoved": "Kredensial dihapus",
+  "modelProvider.auth.credentialUpdated": "Kredensial diperbarui",
   "modelProvider.auth.customModelCredentials": "Kredensial Model Kustom",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Kredensial sedang digunakan dan tidak dapat dihapus",
   "modelProvider.auth.editModelCredential": "Mengedit kredensial model",

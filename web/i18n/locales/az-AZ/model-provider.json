@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Yük balanslaşdırmasını konfiqurasiya et",
   "modelProvider.auth.configModel": "Modeli konfiqurasiya et",
   "modelProvider.auth.credentialRemoved": "Giriş məlumatı çıxarıldı",
+  "modelProvider.auth.credentialUpdated": "Giriş məlumatı yeniləndi",
   "modelProvider.auth.customModelCredentials": "Fərdi modellərin giriş məlumatları",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Giriş məlumatı istifadə olunur və silinə bilməz",
   "modelProvider.auth.editModelCredential": "Modelin giriş məlumatını redaktə et",

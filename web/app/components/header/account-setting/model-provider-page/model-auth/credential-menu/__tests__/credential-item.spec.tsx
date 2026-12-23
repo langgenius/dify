@@ -15,35 +15,28 @@ describe('CredentialItem', () => {
 
   it('selects an enterprise credential when its badge is clicked', async () => {
     const user = userEvent.setup()
-    const onItemClick = vi.fn()
+    const onSelect = vi.fn()
     const enterpriseCredential = { ...credential, from_enterprise: true }
 
-    render(<CredentialItem credential={enterpriseCredential} onItemClick={onItemClick} />)
+    render(<CredentialItem credential={enterpriseCredential} onSelect={onSelect} />)
 
     await user.click(screen.getByText('Enterprise'))
 
-    expect(onItemClick).toHaveBeenCalledWith(enterpriseCredential)
+    expect(onSelect).toHaveBeenCalledOnce()
   })
 
   it('selects a credential with the keyboard and exposes its selected state', async () => {
     const user = userEvent.setup()
-    const onItemClick = vi.fn()
+    const onSelect = vi.fn()
 
-    render(
-      <CredentialItem
-        credential={credential}
-        onItemClick={onItemClick}
-        showSelectedIcon
-        selectedCredentialId="cred-1"
-      />,
-    )
+    render(<CredentialItem credential={credential} onSelect={onSelect} isSelected />)
 
     const option = screen.getByRole('button', { name: 'Test API Key' })
     expect(option).toHaveAttribute('aria-pressed', 'true')
     await user.tab()
     expect(option).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(onItemClick).toHaveBeenCalledWith(credential)
+    expect(onSelect).toHaveBeenCalledOnce()
   })
 
   it('keeps edit and delete reachable by keyboard without hovering', async () => {
@@ -57,31 +50,31 @@ describe('CredentialItem', () => {
     const editButton = screen.getByRole('button', { name: 'common.operation.edit' })
     expect(editButton).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(onEdit).toHaveBeenCalledWith(credential)
+    expect(onEdit).toHaveBeenCalledOnce()
 
     await user.tab()
     const deleteButton = screen.getByRole('button', { name: 'common.operation.delete' })
     expect(deleteButton).toHaveFocus()
     await user.keyboard(' ')
-    expect(onDelete).toHaveBeenCalledWith(credential)
+    expect(onDelete).toHaveBeenCalledOnce()
   })
 
-  it('should not call onItemClick when credential is unavailable', () => {
-    const onItemClick = vi.fn()
+  it('should not call onSelect when credential is unavailable', () => {
+    const onSelect = vi.fn()
 
     render(
       <CredentialItem
         credential={{ ...credential, not_allowed_to_use: true }}
-        onItemClick={onItemClick}
+        onSelect={onSelect}
       />,
     )
 
     fireEvent.click(screen.getByText('Test API Key'))
 
-    expect(onItemClick).not.toHaveBeenCalled()
+    expect(onSelect).not.toHaveBeenCalled()
   })
 
-  it('keeps the selected credential delete action focusable but disabled', async () => {
+  it('keeps a delete action that is not allowed focusable and explains why', async () => {
     const user = userEvent.setup()
     const onDelete = vi.fn()
 
@@ -89,9 +82,7 @@ describe('CredentialItem', () => {
       <CredentialItem
         credential={credential}
         onDelete={onDelete}
-        disableDeleteButShowAction
-        selectedCredentialId="cred-1"
-        disableDeleteTip="Cannot remove selected"
+        deleteDisabledReason="Cannot remove selected"
       />,
     )
 
@@ -99,43 +90,29 @@ describe('CredentialItem', () => {
 
     expect(deleteButton).toHaveAttribute('aria-disabled', 'true')
     await user.tab()
-    await user.tab()
     expect(deleteButton).toHaveFocus()
+    expect(await screen.findByText('Cannot remove selected')).toBeInTheDocument()
     await user.click(deleteButton)
 
     expect(onDelete).not.toHaveBeenCalled()
   })
 
-  // All disable flags true → no action buttons rendered
-  it('should hide all action buttons when disableRename, disableEdit, and disableDelete are all true', () => {
-    // Act
-    render(
-      <CredentialItem
-        credential={credential}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-        disableRename
-        disableEdit
-        disableDelete
-      />,
-    )
+  it('shows no actions the caller did not provide', () => {
+    render(<CredentialItem credential={credential} />)
 
-    // Assert
-    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'common.operation.delete' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByText('Test API Key')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   // disabled=true guards: clicks on the item row and on delete should both be no-ops
-  it('should not call onItemClick when disabled=true and item is clicked', () => {
-    const onItemClick = vi.fn()
+  it('should not call onSelect when disabled=true and item is clicked', () => {
+    const onSelect = vi.fn()
 
-    render(<CredentialItem credential={credential} disabled onItemClick={onItemClick} />)
+    render(<CredentialItem credential={credential} disabled onSelect={onSelect} />)
 
     fireEvent.click(screen.getByText('Test API Key'))
 
-    expect(onItemClick).not.toHaveBeenCalled()
+    expect(onSelect).not.toHaveBeenCalled()
   })
 
   it('should not call onDelete when disabled=true and delete button is clicked', () => {

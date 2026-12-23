@@ -1,4 +1,3 @@
-import type { ComponentProps } from 'react'
 import type {
   Credential,
   CustomModelCredential,
@@ -6,12 +5,19 @@ import type {
   ModelProvider,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
-import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback } from 'react'
+import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
 import { ConfigurationMethodEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import Authorized from './authorized'
+import { openModelSettingsCredential, preloadModelCredentialDialog } from '../model-modal/handle'
+import {
+  CredentialMenu,
+  CredentialMenuAddButton,
+  CredentialMenuContent,
+  CredentialMenuList,
+  CredentialMenuTitle,
+} from './credential-menu'
+import { CredentialGroup } from './credential-menu/credential-group'
 
 type AddCredentialInLoadBalancingProps = {
   provider: ModelProvider
@@ -22,7 +28,8 @@ type AddCredentialInLoadBalancingProps = {
   onUpdate?: CredentialSaved
   onRemove?: (credentialId: string) => void
 }
-const AddCredentialInLoadBalancing = ({
+
+export default function AddCredentialInLoadBalancing({
   provider,
   model,
   configurationMethod,
@@ -30,71 +37,60 @@ const AddCredentialInLoadBalancing = ({
   onSelectCredential,
   onUpdate,
   onRemove,
-}: AddCredentialInLoadBalancingProps) => {
-  const { t } = useTranslation(['common', 'modelProvider'])
+}: AddCredentialInLoadBalancingProps) {
+  const { t } = useTranslation(['modelProvider'])
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
-  const { available_credentials } = modelCredential
-  const canOpenCredentialMenu =
-    canUseCredential ||
-    canCreateCredential ||
-    (canManageCredential && !!available_credentials?.length)
-  const isCustomModel = configurationMethod === ConfigurationMethodEnum.customizableModel
-  const notAllowCustomCredential = provider.allow_custom_token === false
+  const credentials = modelCredential.available_credentials ?? []
+  const customModel =
+    configurationMethod === ConfigurationMethodEnum.customizableModel ? model : undefined
+  const createsDirectly =
+    !credentials.length && canCreateCredential && provider.allow_custom_token !== false
 
-  const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentProps<'button'>) => {
-      const Item = (
-        <button
-          {...triggerProps}
-          type="button"
-          className={cn(
-            'flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-accent hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-            open && 'bg-state-base-hover',
-          )}
-        >
-          <span className="me-2 i-ri-add-line size-4" />
-          {t(($) => $['modelProvider.auth.addCredential'], { ns: 'modelProvider' })}
-        </button>
-      )
-
-      return Item
-    },
-    [t],
-  )
-
-  if (!canOpenCredentialMenu) return null
+  if (!canUseCredential && !canCreateCredential && !(canManageCredential && credentials.length))
+    return null
 
   return (
-    <Authorized
-      provider={provider}
-      renderTrigger={renderTrigger}
-      isModelCredential={isCustomModel}
-      model={isCustomModel ? model : undefined}
-      onUpdate={onUpdate}
-      onRemove={onRemove}
-      triggerOnlyOpenModal={
-        !available_credentials?.length && !notAllowCustomCredential && canCreateCredential
-      }
-      items={[
-        {
-          title: isCustomModel
-            ? ''
-            : t(($) => $['modelProvider.auth.apiKeys'], { ns: 'modelProvider' }),
-          model: isCustomModel ? model : undefined,
-          credentials: available_credentials ?? [],
-        },
-      ]}
-      showModelTitle={!isCustomModel}
-      onItemClick={onSelectCredential}
-      hideAddAction={!canCreateCredential}
-      align="start"
-      popupTitle={
-        isCustomModel
-          ? t(($) => $['modelProvider.auth.modelCredentials'], { ns: 'modelProvider' })
-          : ''
-      }
-    />
+    <CredentialMenu provider={provider} onSave={onUpdate} onRemove={onRemove}>
+      <PopoverTrigger
+        className="flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-accent hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
+        onClick={(event) => {
+          if (!createsDirectly) return
+          event.preventBaseUIHandler()
+          openModelSettingsCredential({ provider, model: customModel, onSave: onUpdate })
+        }}
+        onPointerEnter={preloadModelCredentialDialog}
+        onFocus={preloadModelCredentialDialog}
+      >
+        <span aria-hidden="true" className="me-2 i-ri-add-line size-4" />
+        {t(($) => $['modelProvider.auth.addCredential'], { ns: 'modelProvider' })}
+      </PopoverTrigger>
+      <CredentialMenuContent
+        align="start"
+        aria-label={
+          customModel
+            ? undefined
+            : t(($) => $['modelProvider.auth.apiKeys'], { ns: 'modelProvider' })
+        }
+      >
+        {customModel && (
+          <CredentialMenuTitle>
+            {t(($) => $['modelProvider.auth.modelCredentials'], { ns: 'modelProvider' })}
+          </CredentialMenuTitle>
+        )}
+        <CredentialMenuList>
+          <CredentialGroup
+            model={customModel}
+            title={
+              customModel
+                ? undefined
+                : t(($) => $['modelProvider.auth.apiKeys'], { ns: 'modelProvider' })
+            }
+            credentials={credentials}
+            onSelect={onSelectCredential}
+          />
+        </CredentialMenuList>
+        <CredentialMenuAddButton model={customModel} />
+      </CredentialMenuContent>
+    </CredentialMenu>
   )
 }
-
-export default memo(AddCredentialInLoadBalancing)

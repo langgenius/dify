@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Конфігурація балансування навантаження",
   "modelProvider.auth.configModel": "Конфігураційна модель",
   "modelProvider.auth.credentialRemoved": "Облікові дані видалено",
+  "modelProvider.auth.credentialUpdated": "Облікові дані оновлено",
   "modelProvider.auth.customModelCredentials": "Облікові дані користувацької моделі",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Облікові дані використовуються і не можуть бути видалені",
   "modelProvider.auth.editModelCredential": "Редагувати облікові дані моделі",

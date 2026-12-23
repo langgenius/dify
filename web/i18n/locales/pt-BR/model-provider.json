@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Configuração de Balanceamento de Carga",
   "modelProvider.auth.configModel": "Configurar modelo",
   "modelProvider.auth.credentialRemoved": "Credencial removida",
+  "modelProvider.auth.credentialUpdated": "Credencial atualizada",
   "modelProvider.auth.customModelCredentials": "Credenciais de modelo personalizado",
   "modelProvider.auth.customModelCredentialsDeleteTip": "A credencial está em uso e não pode ser excluída",
   "modelProvider.auth.editModelCredential": "Editar credencial do modelo",

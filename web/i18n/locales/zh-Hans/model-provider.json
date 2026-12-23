@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "配置负载均衡",
   "modelProvider.auth.configModel": "配置模型",
   "modelProvider.auth.credentialRemoved": "凭据已移除",
+  "modelProvider.auth.credentialUpdated": "凭据已更新",
   "modelProvider.auth.customModelCredentials": "自定义模型凭据",
   "modelProvider.auth.customModelCredentialsDeleteTip": "模型凭据正在使用中，无法删除",
   "modelProvider.auth.editModelCredential": "编辑模型凭据",

@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "تكوين موازنة التحميل",
   "modelProvider.auth.configModel": "تكوين النموذج",
   "modelProvider.auth.credentialRemoved": "تمت إزالة بيانات الاعتماد",
+  "modelProvider.auth.credentialUpdated": "تم تحديث بيانات الاعتماد",
   "modelProvider.auth.customModelCredentials": "بيانات اعتماد النموذج المخصصة",
   "modelProvider.auth.customModelCredentialsDeleteTip": "بيانات الاعتماد قيد الاستخدام ولا يمكن حذفها",
   "modelProvider.auth.editModelCredential": "تعديل بيانات اعتماد النموذج",

@@ -25,6 +25,7 @@ const fake = setupFakeApi(() => ({
             credentials: {
               get: () => ({ credentials: { api_key: 'masked' } }),
               post: () => ({ result: 'success' }),
+              put: () => ({ result: 'success' }),
               delete: async () => {},
             },
             models: {
@@ -36,6 +37,7 @@ const fake = setupFakeApi(() => ({
                   load_balancing: { enabled: false, configs: [] },
                 }),
                 post: () => ({ result: 'success' }),
+                put: () => ({ result: 'success' }),
                 switch: { post: () => ({ result: 'success' }) },
               },
             },
@@ -70,61 +72,70 @@ async function setup(payload: CredentialDialogPayload = providerCredential()) {
 }
 
 it.each([
-  // An offline request has no response, so the mutation cache leaves it to the dialog.
-  { failure: 'a network failure', error: networkError, toast: /^requestErrors\.generic\./ },
-  // An HTTP error with a backend message is reported by the mutation cache's toast instead.
+  { failure: 'a network failure', error: networkError, message: /^requestErrors\.generic\./ },
   {
     failure: 'a 502 response',
     error: () => apiError({ status: 502, code: 'BAD_GATEWAY', message: 'Bad gateway' }),
-    toast: 'Bad gateway',
+    message: /^Bad gateway$/,
   },
-  // Without a backend message the mutation cache shows its generic server text.
   {
     failure: 'a 502 response without a message',
     error: () => apiError({ status: 502, code: 'BAD_GATEWAY', message: ' ' }),
-    toast: 'requestErrors.generic.server',
+    message: /^requestErrors\.generic\.server$/,
   },
-])('retains the draft and allows retry after $failure', async ({ error, toast }) => {
-  const failed = createDeferred<{ result: string }>()
-  fake.console.workspaces.current.modelProviders.byProvider.credentials.post
-    .mockReturnValueOnce(failed.promise)
-    .mockResolvedValueOnce({ result: 'success' })
-  const onSave = vi.fn()
-  const screen = await setup({ ...providerCredential(), onSave })
-  const key = screen.getByLabelText(/API key/)
-  const save = screen.getByRole('button', { name: 'common.operation.save' })
-  onlineManager.setOnline(false)
-  onTestFinished(() => onlineManager.setOnline(true))
-  await key.fill('draft-key')
-  await userEvent.keyboard('{Enter}')
-  await expect.element(save).toBeDisabled()
-  await expect
-    .element(screen.getByRole('button', { name: 'common.operation.close' }))
-    .toBeDisabled()
-  await expect
-    .element(screen.getByRole('button', { name: 'common.operation.cancel' }))
-    .toBeDisabled()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(screen.getByRole('dialog', { name: /modelProvider/ })).toBeVisible()
-  await expect
-    .poll(() => fake.console.workspaces.current.modelProviders.byProvider.credentials.post)
-    .toHaveBeenCalledOnce()
-  failed.reject(error())
-  await expect.element(screen.getByText(toast)).toBeVisible()
-  expect(screen.getByText(/^(Bad gateway|requestErrors\.|common\.api\.)/).elements()).toHaveLength(
-    1,
-  )
-  await expect.element(key).toBeEnabled()
-  await expect.element(screen.getByRole('button', { name: 'common.operation.close' })).toBeEnabled()
-  await expect.element(key).toHaveValue('draft-key')
-  expect(onSave).not.toHaveBeenCalled()
-  onlineManager.setOnline(true)
-  await save.click()
-  await expect
-    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-    .not.toBeInTheDocument()
-  expect(onSave).toHaveBeenCalledTimes(1)
-})
+])(
+  'explains $failure inside the form, which keeps the draft for a retry',
+  async ({ error, message }) => {
+    const failed = createDeferred<{ result: string }>()
+    fake.console.workspaces.current.modelProviders.byProvider.credentials.post
+      .mockReturnValueOnce(failed.promise)
+      .mockResolvedValueOnce({ result: 'success' })
+    const onSave = vi.fn()
+    const screen = await setup({ ...providerCredential(), onSave })
+    const key = screen.getByLabelText(/API key/)
+    const save = screen.getByRole('button', { name: 'common.operation.save' })
+    onlineManager.setOnline(false)
+    onTestFinished(() => onlineManager.setOnline(true))
+    await key.fill('draft-key')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(save).toBeDisabled()
+    await expect
+      .element(screen.getByRole('button', { name: 'common.operation.close' }))
+      .toBeDisabled()
+    await expect
+      .element(screen.getByRole('button', { name: 'common.operation.cancel' }))
+      .toBeDisabled()
+    await expect
+      .poll(() => fake.console.workspaces.current.modelProviders.byProvider.credentials.post)
+      .toHaveBeenCalledOnce()
+    // Another Enter must not submit twice.
+    await userEvent.keyboard('{Enter}')
+    failed.reject(error())
+    const dialog = screen.getByRole('dialog', { name: /modelProvider/ })
+    const alert = dialog.getByRole('alert')
+    await expect.element(alert).toBeVisible()
+    expect(alert.element().textContent).toMatch(message)
+    // The form is the only place that reports it.
+    expect(
+      screen.getByText(/^(Bad gateway|requestErrors\.|common\.api\.)/).elements(),
+    ).toHaveLength(1)
+    expect(
+      fake.console.workspaces.current.modelProviders.byProvider.credentials.post,
+    ).toHaveBeenCalledOnce()
+    await expect
+      .element(screen.getByRole('button', { name: 'common.operation.close' }))
+      .toBeEnabled()
+    await expect.element(key).toHaveFocus()
+    await expect.element(key).toHaveValue('draft-key')
+    expect(onSave).not.toHaveBeenCalled()
+    onlineManager.setOnline(true)
+    await save.click()
+    await expect
+      .element(screen.getByRole('dialog', { name: /modelProvider/ }))
+      .not.toBeInTheDocument()
+    expect(onSave).toHaveBeenCalledTimes(1)
+  },
+)
 
 it('submits the custom model and key together with Enter and focuses the first missing field', async () => {
   const screen = await setup({
@@ -170,8 +181,9 @@ it('keeps the replacement credential draft when an earlier request succeeds', as
   const screen = await setup({ ...providerCredential(), onSave })
   const key = screen.getByLabelText(/API key/)
   await key.fill('first-key')
-  await screen.getByRole('button', { name: 'common.operation.save' }).click()
-  await expect.element(key).toBeDisabled()
+  const save = screen.getByRole('button', { name: 'common.operation.save' })
+  await save.click()
+  await expect.element(save).toBeDisabled()
   modelCredentialDialog.close()
   await expect
     .element(screen.getByRole('dialog', { name: /modelProvider/ }))
@@ -198,8 +210,9 @@ it('leaves the new dialog host open when a save from the previous host completes
   const onSave = vi.fn()
   const previous = await setup({ ...providerCredential(), onSave })
   await previous.getByLabelText(/API key/).fill('first-key')
-  await previous.getByRole('button', { name: 'common.operation.save' }).click()
-  await expect.element(previous.getByLabelText(/API key/)).toBeDisabled()
+  const save = previous.getByRole('button', { name: 'common.operation.save' })
+  await save.click()
+  await expect.element(save).toBeDisabled()
   await previous.unmount()
 
   const current = await setup()
@@ -298,4 +311,102 @@ it('keeps deletion confirmation pending, then allows retry after a failure', asy
   expect(
     fake.console.workspaces.current.modelProviders.byProvider.credentials.delete,
   ).toHaveBeenCalledTimes(2)
+})
+
+const providers = () => fake.console.workspaces.current.modelProviders.byProvider
+type Screen = Awaited<ReturnType<typeof setup>>
+const saveKey = async (screen: Screen) => {
+  await screen.getByLabelText(/API key/).fill('secret')
+  await screen.getByRole('button', { name: 'common.operation.save' }).click()
+}
+
+it.each<{
+  submission: string
+  hold: (response: Promise<{ result: string }>) => void
+  payload: CredentialDialogPayload
+  submit: (screen: Screen) => Promise<void>
+  button: string
+}>([
+  {
+    submission: 'a new provider credential',
+    hold: (response) => providers().credentials.post.mockReturnValueOnce(response),
+    payload: providerCredential(),
+    submit: saveKey,
+    button: 'common.operation.save',
+  },
+  {
+    submission: 'an edited provider credential',
+    hold: (response) => providers().credentials.put.mockReturnValueOnce(response),
+    payload: { ...providerCredential(), credential },
+    submit: saveKey,
+    button: 'common.operation.save',
+  },
+  {
+    submission: 'a new model credential',
+    hold: (response) => providers().models.credentials.post.mockReturnValueOnce(response),
+    payload: { type: 'model-credential', provider: createCredentialProvider(), model: customModel },
+    submit: saveKey,
+    button: 'common.operation.save',
+  },
+  {
+    submission: 'an edited model credential',
+    hold: (response) => providers().models.credentials.put.mockReturnValueOnce(response),
+    payload: {
+      type: 'model-credential',
+      provider: createCredentialProvider(),
+      model: customModel,
+      credential,
+    },
+    submit: saveKey,
+    button: 'common.operation.save',
+  },
+  {
+    submission: 'an activated credential',
+    hold: (response) => providers().models.credentials.switch.post.mockReturnValueOnce(response),
+    payload: { type: 'known-model', provider: createCredentialProvider(), model: customModel },
+    submit: async (screen) => {
+      await screen.getByRole('button', { name: /selectModelCredential/ }).click()
+      await screen.getByRole('button', { name: 'Key 1' }).click()
+      await screen.getByRole('button', { name: 'common.operation.add' }).click()
+    },
+    button: 'common.operation.add',
+  },
+])(
+  'stays open and keeps focus while $submission is pending, then closes',
+  async ({ hold, payload, submit, button }) => {
+    const pending = createDeferred<{ result: string }>()
+    hold(pending.promise)
+    const screen = await setup(payload)
+    await submit(screen)
+    await expect
+      .element(screen.getByRole('button', { name: 'common.operation.cancel' }))
+      .toBeDisabled()
+    await expect.element(screen.getByRole('button', { name: button })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(screen.getByRole('button', { name: button })).toHaveFocus()
+    await expect.element(screen.getByRole('dialog', { name: /modelProvider/ })).toBeVisible()
+    pending.resolve({ result: 'success' })
+    await expect
+      .element(screen.getByRole('dialog', { name: /modelProvider/ }))
+      .not.toBeInTheDocument()
+    await expect.element(screen.getByRole('button', { name: 'Open credentials' })).toHaveFocus()
+  },
+)
+
+it('asks for a credential when a known model is submitted without one', async () => {
+  const screen = await setup({
+    type: 'known-model',
+    provider: createCredentialProvider(),
+    model: customModel,
+  })
+  const selector = screen.getByRole('button', { name: /selectModelCredential/ })
+  await expect.element(selector).not.toHaveAccessibleDescription()
+  await screen.getByRole('button', { name: 'common.operation.add' }).click()
+  await expect.element(selector).toHaveFocus()
+  await expect.element(selector).toBeInvalid()
+  await expect.element(selector).toHaveAccessibleDescription(/selectModelCredential/)
+  expect(providers().models.credentials.switch.post).not.toHaveBeenCalled()
+  await selector.click()
+  await screen.getByRole('button', { name: 'Key 1' }).click()
+  await expect.element(screen.getByRole('button', { name: 'Key 1' })).toBeValid()
 })

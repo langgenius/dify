@@ -1,5 +1,5 @@
 import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { QueryClient } from '@tanstack/react-query'
+import type { MutationFunctionContext, QueryClient } from '@tanstack/react-query'
 import type { ConsoleQuery, WorkspaceCurrentPolicies } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { pluginTaskListInput, upsertStartedPluginTask } from '../plugin-task-cache'
@@ -35,37 +35,30 @@ export function workspacePluginPolicies(
       consoleQuery.workspaces.current.tools.mcp.get.key(),
     ])
 
+  // The provider list also holds the credentials, and a reopened form starts from it.
+  const waitsForProviders = {
+    mutationOptions: {
+      meta: { alsoInvalidate: [modelTypeLists] },
+      onSuccess: (
+        _data: unknown,
+        _variables: unknown,
+        _result: unknown,
+        { client }: MutationFunctionContext,
+      ) => invalidateQueryKeys(client, [consoleQuery.workspaces.current.modelProviders.get.key()]),
+    },
+  }
+
   return {
     // Credentials decide which models are available, so every write to them changes the
-    // per-model-type lists. Switching or re-prioritizing also waits for the provider list.
+    // per-model-type lists.
     modelProviders: {
       byProvider: {
-        preferredProviderType: {
-          post: {
-            mutationOptions: {
-              meta: { alsoInvalidate: [modelTypeLists] },
-              onSuccess: (_data, _variables, _result, { client }) =>
-                invalidateQueryKeys(client, [
-                  consoleQuery.workspaces.current.modelProviders.get.key(),
-                ]),
-            },
-          },
-        },
+        preferredProviderType: { post: waitsForProviders },
         credentials: {
-          post: refreshesModelTypeLists,
-          put: refreshesModelTypeLists,
-          delete: refreshesModelTypeLists,
-          switch: {
-            post: {
-              mutationOptions: {
-                meta: { alsoInvalidate: [modelTypeLists] },
-                onSuccess: (_data, _variables, _result, { client }) =>
-                  invalidateQueryKeys(client, [
-                    consoleQuery.workspaces.current.modelProviders.get.key(),
-                  ]),
-              },
-            },
-          },
+          post: waitsForProviders,
+          put: waitsForProviders,
+          delete: waitsForProviders,
+          switch: { post: waitsForProviders },
         },
         models: {
           post: refreshesModelTypeLists,
@@ -73,10 +66,10 @@ export function workspacePluginPolicies(
           enable: { patch: refreshesModelTypeLists },
           disable: { patch: refreshesModelTypeLists },
           credentials: {
-            post: refreshesModelTypeLists,
-            put: refreshesModelTypeLists,
-            delete: refreshesModelTypeLists,
-            switch: { post: refreshesModelTypeLists },
+            post: waitsForProviders,
+            put: waitsForProviders,
+            delete: waitsForProviders,
+            switch: { post: waitsForProviders },
           },
         },
       },

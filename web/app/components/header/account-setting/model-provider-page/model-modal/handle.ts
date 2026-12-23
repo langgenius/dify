@@ -52,3 +52,19 @@ export type CredentialDialogPayload =
 export const modelCredentialDialog = createDialogHandle<CredentialDialogPayload>()
 
 export const preloadModelCredentialDialog = () => CredentialForm.preload()
+
+type ModelSettingsCredential = {
+  provider: ModelProvider
+  /** The custom model the credential belongs to. Without one it is the provider's own. */
+  model?: CustomModel
+  credential?: Credential
+  onSave?: CredentialSaved
+}
+
+/** Opens the form for a credential listed in a model's settings. */
+export const openModelSettingsCredential = ({ model, ...target }: ModelSettingsCredential) =>
+  modelCredentialDialog.openWithPayload(
+    model
+      ? { type: 'model-credential', model, ...target }
+      : { type: 'provider-credential', inModelSettings: true, ...target },
+  )

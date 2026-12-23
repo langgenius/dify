@@ -6,7 +6,6 @@ import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 
 type CredentialFieldsProps = ReturnType<typeof useCredentialFields> & {
   id: string
-  disabled: boolean
   onSubmit: (credential: ParserCredentialCreate) => void
 }
 

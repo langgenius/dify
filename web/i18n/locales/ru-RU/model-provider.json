@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Конфигурация балансировки нагрузки",
   "modelProvider.auth.configModel": "Настройка модели",
   "modelProvider.auth.credentialRemoved": "Учётные данные удалены",
+  "modelProvider.auth.credentialUpdated": "Учётные данные обновлены",
   "modelProvider.auth.customModelCredentials": "Учетные данные пользовательской модели",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Учетные данные используются и не могут быть удалены",
   "modelProvider.auth.editModelCredential": "Редактирование учетных данных модели",

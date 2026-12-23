@@ -1,6 +1,7 @@
 import type { CredentialDialogPayload } from '../handle'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createConsoleQueryClient } from '@/test/console/query-data'
@@ -11,11 +12,13 @@ import {
   customModel,
   renderCredentialComponent,
 } from '../../__tests__/credential-test-env'
+import { useModelProviderListExpanded } from '../../atoms'
 import { FormTypeEnum, ModelTypeEnum } from '../../declarations'
 import { modelCredentialDialog } from '../handle'
 
 const requests = vi.hoisted(() => ({
   provider: vi.fn(),
+  providerPut: vi.fn(),
   providerGet: vi.fn(),
   model: vi.fn(),
   remove: vi.fn(),
@@ -30,6 +33,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.credentials.get': requests.providerGet,
       'workspaces.current.modelProviders.byProvider.credentials.post': requests.provider,
+      'workspaces.current.modelProviders.byProvider.credentials.put': requests.providerPut,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': requests.model,
       'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
       'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
@@ -44,12 +48,16 @@ beforeAll(async () => {
 })
 beforeEach(() => {
   requests.provider.mockResolvedValue({ result: 'success' })
+  requests.providerPut.mockResolvedValue({ result: 'success' })
   requests.providerGet.mockResolvedValue({ credentials: {} })
   requests.model.mockResolvedValue({ result: 'success' })
   requests.remove.mockResolvedValue(undefined)
   requests.activate.mockResolvedValue({ result: 'success' })
   requests.modelGet.mockResolvedValue({ credentials: {}, available_credentials: [] })
 })
+function ProviderModels() {
+  return useModelProviderListExpanded('openai') ? <p>Models of OpenAI</p> : null
+}
 function renderModal(
   payload: CredentialDialogPayload = {
     type: 'provider-credential',
@@ -58,7 +66,7 @@ function renderModal(
 ) {
   // Like the app's client: a successful write refreshes the domains its policy names.
   const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
-  renderCredentialComponent(<></>, { queryClient })
+  renderCredentialComponent(<ProviderModels />, { queryClient })
   act(() => modelCredentialDialog.openWithPayload(payload))
   return { queryClient }
 }
@@ -276,6 +284,32 @@ it('adds a model with a new credential for that model', async () => {
       },
     }),
   )
+})
+
+it('shows the provider’s models after adding a credential, without a toast', async () => {
+  const success = vi.spyOn(toast, 'success').mockReturnValue('')
+  const user = userEvent.setup()
+  renderModal()
+  await fill(user)
+  expect(screen.queryByText('Models of OpenAI')).not.toBeInTheDocument()
+  await press(user, 'common.operation.save')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByText('Models of OpenAI')).toBeInTheDocument()
+  expect(success).not.toHaveBeenCalled()
+})
+
+it('names what was saved after an edit, which can leave the page looking the same', async () => {
+  const success = vi.spyOn(toast, 'success').mockReturnValue('')
+  requests.providerGet.mockResolvedValue({ credentials: { api_key: 'masked' } })
+  const user = userEvent.setup()
+  renderModal({ type: 'provider-credential', provider: createCredentialProvider(), credential })
+  await screen.findByLabelText(/API key/)
+  await press(user, 'common.operation.save')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(success).toHaveBeenCalledExactlyOnceWith(
+    'modelProvider.modelProvider.auth.credentialUpdated',
+  )
+  expect(screen.queryByText('Models of OpenAI')).not.toBeInTheDocument()
 })
 
 it('offers a retry instead of an editable form when the saved credential fails to load', async () => {

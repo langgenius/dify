@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Configurare echilibrare a încărcării",
   "modelProvider.auth.configModel": "Configurați modelul",
   "modelProvider.auth.credentialRemoved": "Acreditiv eliminat",
+  "modelProvider.auth.credentialUpdated": "Acreditiv actualizat",
   "modelProvider.auth.customModelCredentials": "Acreditări model personalizate",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Acreditarea este în uz și nu poate fi ștearsă",
   "modelProvider.auth.editModelCredential": "Editarea acreditării modelului",

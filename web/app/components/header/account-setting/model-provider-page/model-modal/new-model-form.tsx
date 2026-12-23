@@ -3,15 +3,14 @@ import { zModelType } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { DialogBody } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
 import { useId } from 'react'
-import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
 import { useRevealProviderModels } from '../atoms'
-import { modelProviderWrite } from '../write-options'
 import { CredentialFields } from './credential-fields'
 import { CredentialFooter } from './footer'
 import { modelCredentialDialog } from './handle'
+import { credentialSubmission } from './submission'
+import { CredentialSubmitError } from './submit-error'
 import { useCredentialFields } from './use-credential-fields'
 
 const { credentials } = consoleQuery.workspaces.current.modelProviders.byProvider.models
@@ -26,9 +25,8 @@ export function NewModelForm({ payload }: { payload: NewModelPayload }) {
   const { provider } = payload
   const formId = useId()
   const { canCreateCredential } = useCredentialPermissions()
-  const { t } = useTranslation(['common'])
   const revealProviderModels = useRevealProviderModels()
-  const creation = useMutation(credentials.post.mutationOptions(modelProviderWrite))
+  const creation = useMutation(credentials.post.mutationOptions(credentialSubmission))
   const fields = useCredentialFields(payload)
 
   return (
@@ -37,7 +35,6 @@ export function NewModelForm({ payload }: { payload: NewModelPayload }) {
         <CredentialFields
           {...fields}
           id={formId}
-          disabled={creation.isPending}
           onSubmit={(submitted) => {
             const model = readModel(submitted.credentials)
             if (creation.isPending || !canCreateCredential || !model) return
@@ -45,7 +42,6 @@ export function NewModelForm({ payload }: { payload: NewModelPayload }) {
               { params: { provider: provider.provider }, body: { ...submitted, ...model } },
               {
                 onSuccess: () => {
-                  toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
                   revealProviderModels(provider)
                   modelCredentialDialog.close()
                 },
@@ -53,6 +49,7 @@ export function NewModelForm({ payload }: { payload: NewModelPayload }) {
             )
           }}
         />
+        <CredentialSubmitError error={creation.error} />
       </DialogBody>
       <CredentialFooter payload={payload} form={formId} disabled={!canCreateCredential} />
     </>

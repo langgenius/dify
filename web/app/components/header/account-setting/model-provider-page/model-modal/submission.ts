@@ -4,6 +4,12 @@ import { consoleQuery } from '@/service/console'
 
 const { credentials, models } = consoleQuery.workspaces.current.modelProviders.byProvider
 
+/** Options for the dialog's submissions: an offline one fails at once, and the form shows why. */
+export const credentialSubmission = {
+  networkMode: 'always',
+  meta: { errorToast: false },
+} as const
+
 // Only the credential dialog makes these writes, so a pending one is always its own.
 const submissionKeys = [
   credentials.post.mutationKey(),

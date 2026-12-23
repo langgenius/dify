@@ -11,7 +11,7 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
@@ -43,7 +43,7 @@ function DropdownContent({
 }: DropdownContentProps) {
   const { t } = useTranslation(['common', 'modelProvider'])
   const { available_credentials } = provider.custom_configuration
-  const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
+  const { canUseCredential } = useCredentialPermissions()
 
   const revealProviderModels = useRevealProviderModels()
   const [deleteDialog] = useState(() => createAlertDialogHandle<Credential>())
@@ -55,33 +55,10 @@ function DropdownContent({
 
   const { selectedCredentialId, isActivating, activate } = useActivateCredential(provider)
 
-  const handleEdit = useCallback(
-    (credential?: Credential) => {
-      if (credential ? !canManageCredential : !canCreateCredential) return
-
-      modelCredentialDialog.openWithPayload({
-        type: 'provider-credential',
-        provider,
-        credential,
-      })
-      onClose()
-    },
-    [canCreateCredential, canManageCredential, onClose, provider],
-  )
-
-  const handleDelete = useCallback(
-    (credential?: Credential) => {
-      if (canManageCredential && credential) deleteDialog.openWithPayload(credential)
-    },
-    [canManageCredential, deleteDialog],
-  )
-
-  const handleAdd = useCallback(() => {
-    if (!canCreateCredential) return
-
-    modelCredentialDialog.openWithPayload({ type: 'provider-credential', provider })
+  const openForm = (credential?: Credential) => {
+    modelCredentialDialog.openWithPayload({ type: 'provider-credential', provider, credential })
     onClose()
-  }, [canCreateCredential, onClose, provider])
+  }
 
   const showCreditsExhaustedAlert = state.isCreditsExhausted && state.supportsCredits
   const hasApiKeyFallback =
@@ -113,9 +90,9 @@ function DropdownContent({
           selectedCredentialId={selectedCredentialId}
           isActivating={isActivating}
           onItemClick={activate}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onAdd={handleAdd}
+          onEdit={openForm}
+          onDelete={(credential) => deleteDialog.openWithPayload(credential)}
+          onAdd={() => openForm()}
         />
       </div>
       <AlertDialog

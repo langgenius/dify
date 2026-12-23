@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "負荷分散を設定",
   "modelProvider.auth.configModel": "モデルを設定",
   "modelProvider.auth.credentialRemoved": "認証情報が削除されました",
+  "modelProvider.auth.credentialUpdated": "認証情報が更新されました",
   "modelProvider.auth.customModelCredentials": "カスタムモデルの認証情報",
   "modelProvider.auth.customModelCredentialsDeleteTip": "認証情報は使用中で、削除できません。",
   "modelProvider.auth.editModelCredential": "モデル認証情報を編集",

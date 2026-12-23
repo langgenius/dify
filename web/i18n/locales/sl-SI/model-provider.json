@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "Nastavitve uravnoteženja obremenitve",
   "modelProvider.auth.configModel": "Konfiguriraj model",
   "modelProvider.auth.credentialRemoved": "Poverilnica odstranjena",
+  "modelProvider.auth.credentialUpdated": "Poverilnica posodobljena",
   "modelProvider.auth.customModelCredentials": "Poverilnice modela po meri",
   "modelProvider.auth.customModelCredentialsDeleteTip": "Poverilnice so v uporabi in jih ni mogoče izbrisati",
   "modelProvider.auth.editModelCredential": "Urejanje poverilnic modela",

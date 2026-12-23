@@ -17,6 +17,7 @@
   "modelProvider.auth.configLoadBalancing": "پیکربندی بارگذاری متوازن",
   "modelProvider.auth.configModel": "مدل پیکربندی",
   "modelProvider.auth.credentialRemoved": "مدرک حذف شد",
+  "modelProvider.auth.credentialUpdated": "مدرک به‌روزرسانی شد",
   "modelProvider.auth.customModelCredentials": "اعتبار مدل سفارشی",
   "modelProvider.auth.customModelCredentialsDeleteTip": "اعتبار در حال استفاده است و قابل حذف نیست",
   "modelProvider.auth.editModelCredential": "اعتبار مدل را ویرایش کنید",
