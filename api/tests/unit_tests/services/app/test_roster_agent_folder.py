@@ -454,34 +454,17 @@ def test_a_private_value_is_never_exported_and_survives_the_save(desk: _Desk) ->
     assert _TOKEN in desk.soul(app_id).model_dump_json()
 
 
-def test_a_save_that_lands_in_between_is_checked_again_and_its_hidden_value_kept(desk: _Desk) -> None:
+def test_a_save_another_save_overtook_is_refused_and_keeps_the_other_one(desk: _Desk) -> None:
     app_id = desk.add_agent()
-    desk.change_soul(app_id, lambda soul: _set_token(soul, "old-value"))
     folder = _with_soul(desk.export(app_id), prompt={"system_prompt": "Watch closely."})
-    others = [lambda: desk.change_soul(app_id, lambda soul: _set_token(soul, _TOKEN))]
-    desk.facts.before_save = lambda: others.pop()() if others else None
-
-    assert desk.save(app_id, folder).saved
-
-    saved = desk.soul(app_id)
-    assert saved.prompt.system_prompt == "Watch closely."
-    assert _TOKEN in saved.model_dump_json()
-
-
-def test_saves_that_never_stop_landing_end_in_an_error(desk: _Desk) -> None:
-    app_id = desk.add_agent()
-    folder = {**desk.export(app_id), "files/guide.txt": b"New.\n"}
-    tries: list[int] = []
-
-    def another_save() -> None:
-        tries.append(len(tries))
-        desk.change_soul(app_id, lambda soul: _set_token(soul, f"value-{len(tries)}"))
-
-    desk.facts.before_save = another_save
+    desk.facts.before_save = lambda: desk.change_soul(app_id, lambda soul: _set_token(soul, _TOKEN))
 
     with pytest.raises(DraftChangedError):
         desk.save(app_id, folder)
-    assert len(tries) > 1
+
+    saved = desk.soul(app_id)
+    assert saved.prompt.system_prompt != "Watch closely."
+    assert _TOKEN in saved.model_dump_json()
 
 
 def test_an_unfinished_agent_is_reported_and_still_saved(desk: _Desk) -> None:

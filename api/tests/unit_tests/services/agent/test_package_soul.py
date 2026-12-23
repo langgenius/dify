@@ -48,15 +48,14 @@ def test_an_updated_agent_left_as_exported_keeps_its_connections_and_needs_nothi
     assert warnings == []
 
 
-def test_an_updated_agent_is_warned_only_about_what_it_lost() -> None:
+def test_an_updated_agent_is_warned_about_a_grant_it_did_not_have() -> None:
     saved = _connected()
     sent = make_portable_agent_soul(saved).model_copy(deep=True)
-    sent.tools.dify_tools[0].tool_name = "list_channels"
     sent.knowledge.spaces[0].control_space_id = "33333333-3333-4333-8333-333333333333"
 
     resolved, warnings = _resolve(keep_hidden_soul_values(saved, sent), previous=saved)
 
-    assert warnings == ["agent_tool_authorization_required", "agent_knowledge_fs_rebind_required"]
+    assert warnings == ["agent_knowledge_fs_rebind_required"]
     assert resolved.env.secret_refs[0].id == "sec-1"
 
 

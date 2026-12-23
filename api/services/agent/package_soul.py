@@ -3,10 +3,8 @@
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
-from pydantic import BaseModel
-
 from models.agent_config_entities import AgentSoulConfig
-from services.agent.dsl_entities import AgentPackage, make_portable_agent_soul, portable_ref
+from services.agent.dsl_entities import AgentPackage, portable_ref
 from services.agent.editing_view import with_hidden_settings
 from services.agent.package_store import PackageSoulFacts
 from services.entities.dsl_entities import DslImportWarning
@@ -30,11 +28,6 @@ class SavedAgent:
         return agent.model_copy(update={"soul": keep_hidden_soul_values(self.soul, agent.soul)})
 
 
-def _needs_reconnecting(item: BaseModel, shown: BaseModel, *, in_place: bool) -> bool:
-    """A new Agent's references always need reconnecting; an updated Agent's only where nothing private remains."""
-    return not in_place or item == shown
-
-
 def resolve_package_soul(
     *,
     package: AgentPackage,
@@ -51,15 +44,15 @@ def resolve_package_soul(
 
     ``previous`` is the Agent's saved Soul when an import updates the Agent in place, and None for a new Agent.
     A new Agent's tools, secrets and contacts always need reconnecting, and its KnowledgeFS grants always need
-    reselecting. An updated Agent keeps the grants it already had, and is warned only about references the
-    package left without their private parts. It also keeps the id of an unavailable dataset, so saving the same
-    package again changes nothing. ``authorized_spaces`` are the control spaces the caller was just allowed to use,
-    which need no reselecting.
+    reselecting. An updated Agent keeps the grants it already had. It also keeps the id of an unavailable
+    dataset, so saving the same package again changes nothing. ``authorized_spaces`` are the control spaces the
+    caller was just allowed to use, which need no reselecting.
     """
     soul = package.soul.model_copy(deep=True)
     in_place = previous is not None
     previous_spaces = previous.knowledge.spaces if previous is not None else []
-    shown = make_portable_agent_soul(soul)
+    # The check of an edited folder names what an updated Agent has to connect.
+    to_connect = AgentSoulConfig() if in_place else soul
     warnings = [
         DslImportWarning(
             code=f"agent_{asset.kind}_omitted",
@@ -70,48 +63,41 @@ def resolve_package_soul(
         for asset in package.omitted_assets
     ]
     warnings.extend(_mark_missing_package_assets(soul=soul, facts=facts, package_path=package_path))
-    for tool_index, (tool, shown_tool) in enumerate(zip(soul.tools.dify_tools, shown.tools.dify_tools, strict=True)):
+    for tool_index, tool in enumerate(to_connect.tools.dify_tools):
         tool_label = tool.tool_name or tool.provider or tool.provider_id
-        if _needs_reconnecting(tool, shown_tool, in_place=in_place):
-            warnings.append(
-                DslImportWarning(
-                    code="agent_tool_authorization_required",
-                    path=f"{package_path}.soul.tools.dify_tools.{tool_index}",
-                    message=(
-                        f"Agent tool {tool_label!r} has no account of its own. It uses the workspace's default "
-                        "account, if there is one."
-                    ),
-                    details={
-                        "provider": tool.provider or tool.provider_id,
-                        "tool_name": tool.tool_name,
-                    },
-                )
+        warnings.append(
+            DslImportWarning(
+                code="agent_tool_authorization_required",
+                path=f"{package_path}.soul.tools.dify_tools.{tool_index}",
+                message=f"Agent tool {tool_label!r} requires authorization.",
+                details={
+                    "provider": tool.provider or tool.provider_id,
+                    "tool_name": tool.tool_name,
+                },
             )
-    secret_refs = list(zip(soul.env.secret_refs, shown.env.secret_refs, strict=True))
-    for cli_tool, shown_cli_tool in zip(soul.tools.cli_tools, shown.tools.cli_tools, strict=True):
-        secret_refs.extend(zip(cli_tool.env.secret_refs, shown_cli_tool.env.secret_refs, strict=True))
-    for secret_ref, shown_secret_ref in secret_refs:
+        )
+    secret_refs = list(to_connect.env.secret_refs)
+    for cli_tool in to_connect.tools.cli_tools:
+        secret_refs.extend(cli_tool.env.secret_refs)
+    for secret_ref in secret_refs:
         secret_name = secret_ref.name or secret_ref.env_name or secret_ref.key
-        if _needs_reconnecting(secret_ref, shown_secret_ref, in_place=in_place):
-            warnings.append(
-                DslImportWarning(
-                    code="agent_secret_required",
-                    path=f"{package_path}.soul.env.secret_refs",
-                    message=f"Agent secret {secret_name!r} must be configured.",
-                    details={"name": secret_name},
-                )
+        warnings.append(
+            DslImportWarning(
+                code="agent_secret_required",
+                path=f"{package_path}.soul.env.secret_refs",
+                message=f"Agent secret {secret_name!r} must be configured.",
+                details={"name": secret_name},
             )
-    contacts = zip(soul.human.contacts, shown.human.contacts, strict=True)
-    for contact_index, (contact, shown_contact) in enumerate(contacts):
-        if _needs_reconnecting(contact, shown_contact, in_place=in_place):
-            warnings.append(
-                DslImportWarning(
-                    code="agent_human_contact_unresolved",
-                    path=f"{package_path}.soul.human.contacts.{contact_index}",
-                    message=f"Human contact {contact.name or contact.email or 'contact'!r} must be reselected.",
-                    details={"name": contact.name, "email": contact.email},
-                )
+        )
+    for contact_index, contact in enumerate(to_connect.human.contacts):
+        warnings.append(
+            DslImportWarning(
+                code="agent_human_contact_unresolved",
+                path=f"{package_path}.soul.human.contacts.{contact_index}",
+                message=f"Human contact {contact.name or contact.email or 'contact'!r} must be reselected.",
+                details={"name": contact.name, "email": contact.email},
             )
+        )
     for set_index, knowledge_set in enumerate(soul.knowledge.sets):
         for dataset_index, dataset in enumerate(knowledge_set.datasets):
             if dataset.id not in facts.dataset_ids:

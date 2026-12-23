@@ -201,19 +201,6 @@ def _unreadable_part(graph: Mapping[str, Any], loc: tuple[str | int, ...], messa
     )
 
 
-def kept_setting_issues(kept: Mapping[str, Sequence[str]]) -> list[FolderIssue]:
-    """One warning for each changed step that left saved settings out; the reader knows whether they still fit."""
-    return [
-        _issue(
-            FolderIssueCode.SETTINGS_KEPT,
-            f"Step {node_id!r} was changed and leaves out {', '.join(names)}; the saved values were kept. "
-            "Check that they still fit, or write them",
-            node_id,
-        )
-        for node_id, names in kept.items()
-    ]
-
-
 def unconnected_issues(unconnected: Mapping[str, Sequence[str]]) -> list[FolderIssue]:
     """One warning for each Agent with tools, secrets or contacts the saved Agent does not have."""
     return [

@@ -43,7 +43,6 @@ from services.app.package_folder_references import FolderReferences
 from services.app.package_folder_rules import (
     SavedSignIns,
     StepSignIns,
-    kept_setting_issues,
     rule_issues,
     unconnected_issues,
     unreadable_parts,
@@ -226,7 +225,6 @@ class WorkflowFolder(FolderKind):
             stored,
             [
                 *map(_tool_defaults_unknown, sorted(tools.unavailable)),
-                *kept_setting_issues(edit.kept_settings(completed, self._schema)),
                 *reference_issues,
             ],
         )

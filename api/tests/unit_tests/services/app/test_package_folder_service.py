@@ -93,14 +93,10 @@ def _folder(*, title: str = "Helper", soul: dict[str, object] | None = None) -> 
 
 @dataclass
 class _Exports:
-    """The app's package, built from ``folder``; ``missing`` answers as an app outside the workspace does.
-
-    ``later`` holds what other people save while a save runs, one draft per ``land_another_save``.
-    """
+    """The app's package, built from ``folder``; ``missing`` answers as an app outside the workspace does."""
 
     folder: dict[str, bytes]
     missing: bool = False
-    later: list[dict[str, bytes]] = field(default_factory=list)
     saves_seen: int = 0
     options: list[AppExportOptions] = field(default_factory=list)
 
@@ -122,8 +118,6 @@ class _Exports:
 
     def land_another_save(self) -> None:
         self.saves_seen += 1
-        if self.later:
-            self.folder = self.later.pop(0)
 
 
 @dataclass
@@ -629,19 +623,9 @@ def test_a_failed_save_is_an_error_and_what_the_save_left_to_do_is_a_warning() -
     assert saved.check.valid is True
 
 
-def test_a_save_another_save_overtook_keeps_what_the_other_one_changed() -> None:
-    theirs = _linked_app(filled=True)
-    moved = yaml.safe_load(theirs[APP_FILE])
-    moved["workflow"]["graph"]["nodes"][0]["position"] = {"x": 5.0, "y": 6.0}
-    exports = _Exports(folder=theirs, later=[{**theirs, APP_FILE: dump_yaml(moved)}])
-    saves = _Saves(conflicts=1)
-
-    result = _service(exports, saves=saves).import_folder(_CONTEXT, _APP_ID, _linked_app(filled=False, title="New"))
-
-    assert result.saved is True
-    first, second = (yaml.safe_load(folder_of_package(package)[APP_FILE]) for package in saves.saved)
-    places = [app["workflow"]["graph"]["nodes"][0]["position"] for app in (first, second)]
-    assert places == [{"x": 700.0, "y": 90.0}, {"x": 5.0, "y": 6.0}]
+def test_a_save_another_save_overtook_is_refused() -> None:
+    with pytest.raises(DraftChangedError):
+        _import(_folder(title="Refund helper"), _Saves(conflicts=1))
 
 
 def test_a_saved_folder_tells_the_open_pages_and_an_unchanged_one_does_not() -> None:
@@ -654,14 +638,6 @@ def test_a_saved_folder_tells_the_open_pages_and_an_unchanged_one_does_not() -> 
 
     service.import_folder(_CONTEXT, _APP_ID, _folder(title="Refund helper"))
     assert editors.told == [_APP_ID]
-
-
-def test_a_save_overtaken_every_time_gives_up() -> None:
-    saves = _Saves(conflicts=3)
-
-    with pytest.raises(DraftChangedError):
-        _import(_folder(title="Refund helper"), saves)
-    assert len(saves.saved) == 3
 
 
 def test_a_problem_in_the_steps_is_reported_and_saved_like_an_unfinished_draft() -> None:
@@ -744,26 +720,6 @@ def test_only_the_provider_of_a_changed_tool_step_is_asked(edit: dict[str, objec
     warned = FolderIssueCode.TOOL_DEFAULTS_UNKNOWN in {issue.code for issue in check.issues}
     assert warned is bool(asked)
     assert [change.subject for change in check.changes] == (["step Find"] if edit else [])
-
-
-def test_a_changed_step_names_the_settings_it_left_out_and_kept() -> None:
-    saved = yaml.safe_load(_app_yaml())
-    llm: dict[str, object] = {
-        "type": "llm",
-        "title": "Ask",
-        "model": {"provider": "p", "name": "m", "mode": "chat"},
-        "prompt_template": [],
-    }
-    saved["workflow"]["graph"]["nodes"].append({"id": "ask", "data": {**llm, "model_selector": ["env", "MODEL"]}})
-    sent = yaml.safe_load(_app_yaml())
-    sent["workflow"]["graph"]["nodes"].append({"id": "ask", "data": {**llm, "title": "Answer"}})
-    service = _service(_Exports(folder={**_folder(), APP_FILE: dump_yaml(saved)}))
-
-    check = service.check_folder(_CONTEXT, _APP_ID, {**_folder(), APP_FILE: dump_yaml(sent)})
-
-    [kept] = [issue for issue in check.issues if issue.code == FolderIssueCode.SETTINGS_KEPT]
-    assert (kept.node_id, kept.severity, kept.stops_save) == ("ask", IssueSeverity.WARNING, False)
-    assert "leaves out model_selector;" in kept.message
 
 
 @pytest.mark.parametrize("key", ["nodes", "edges"])

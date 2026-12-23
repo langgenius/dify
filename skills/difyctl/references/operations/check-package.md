@@ -21,5 +21,4 @@ Check and import answer the same way; import adds `saved`, and may say again wha
 - `account_lost`: a step no longer has its account. [Choose a saved one](../build-workflow/steps/tool.md#choose-the-account-of-a-step), or ask a person to connect one in Dify.
 - `resource_unavailable`: a model or tool this workspace lacks or has no key for. A missing plugin is an error, `plugin_missing`.
 - `branch_unconnected`: a branch has no edge yet. That is expected only while a later slice adds it.
-- `settings_kept`: you changed a step and left settings out, so the saved ones stay. Check that they still fit.
 - `changes_at_once`: the Agent's name, icon or description goes live with the import, before publishing.

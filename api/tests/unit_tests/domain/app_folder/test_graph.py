@@ -25,10 +25,6 @@ def complete_graph(
     return prepared.completed({step_id: tool_defaults(data) for step_id, data in prepared.tool_steps.items()})
 
 
-def kept_settings(sent: JsonMapping, *, completed: JsonMapping, shown: JsonMapping) -> dict[str, list[str]]:
-    return graph.kept_settings(sent, completed=completed, shown=shown, schema=_SCHEMA)
-
-
 def _step(step_id: str, step_type: str = "template-transform", **wrapper: object) -> dict[str, object]:
     data: dict[str, object] = {"type": step_type, "title": step_id}
     extra = wrapper.pop("data", {})
@@ -478,26 +474,6 @@ def test_a_value_of_another_type_is_an_edit() -> None:
 
     assert _data(complete_graph(_graph([_step("a", data={"limit": 0})]), shown=shown), "a")["limit"] == 0
     assert complete_graph(_graph([_step("a", data={"limit": 0})]), shown=shown) != shown
-
-
-def test_only_the_chosen_settings_a_changed_step_left_out_are_named() -> None:
-    saved: dict[str, object] = {
-        "model": _MODEL,
-        "prompt_template": [],
-        "context": {"enabled": False, "variable_selector": []},
-        "memory": {},
-    }
-    shown = _graph(
-        [
-            _saved("ask", 80.0, "llm", data={**saved, "model_selector": ["env", "M"], "selected": True}),
-            _saved("same", 380.0, "llm", data={**saved, "model_selector": ["env", "M"]}),
-        ]
-    )
-    sent = _graph([_step("ask", "llm", data={"model": {**_MODEL, "name": "n"}}), _step("same", "llm"), _step("new")])
-
-    kept = kept_settings(sent, completed=complete_graph(sent, shown=shown), shown=shown)
-
-    assert kept == {"ask": ["model_selector"]}
 
 
 def test_going_back_to_the_old_condition_list_is_an_edit() -> None:

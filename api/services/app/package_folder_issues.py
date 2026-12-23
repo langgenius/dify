@@ -56,7 +56,6 @@ class FolderIssueCode(StrEnum):
     CHANGES_AT_ONCE = ("changes_at_once", IssueSeverity.WARNING, False)
     BUILD_COPY = ("build_copy", IssueSeverity.WARNING, False)
     NEEDS_CONNECTING = ("needs_connecting", IssueSeverity.WARNING, False)
-    SETTINGS_KEPT = ("settings_kept", IssueSeverity.WARNING, False)
     TOOL_DEFAULTS_UNKNOWN = ("tool_defaults_unknown", IssueSeverity.WARNING, False)
     OLDER_VERSION = ("older_version", IssueSeverity.WARNING, False)
     SAVE_UNFINISHED = ("save_unfinished", IssueSeverity.WARNING, False)

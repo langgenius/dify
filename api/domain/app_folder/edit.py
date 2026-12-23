@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from domain.app_folder.document import AppFolder
-from domain.app_folder.graph import PreparedGraph, kept_settings, prepare_graph
+from domain.app_folder.graph import PreparedGraph, prepare_graph
 from domain.app_folder.steps import StepSchema
 from domain.workflow.http_keys import TypedKey, keys_after
 
@@ -30,10 +30,6 @@ class AppEdit:
         """
         keys = keys_after(self.typed_keys, shown=self.shown.app, sent=self.sent.app)
         return prepare_graph(self.sent.graph, shown=self.shown.graph, schema=schema, saved_keys=keys)
-
-    def kept_settings(self, completed: AppFolder, schema: StepSchema) -> dict[str, list[str]]:
-        """By step, the settings a changed step left out and kept."""
-        return kept_settings(self.sent.graph, completed=completed.graph, shown=self.shown.graph, schema=schema)
 
     def keys_after(self, stored: AppFolder) -> dict[str, TypedKey]:
         """The saved API keys, where each one that would go somewhere else now fits no step.

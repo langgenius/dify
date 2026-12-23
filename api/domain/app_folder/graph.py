@@ -18,15 +18,13 @@ from domain.app_folder.document import JsonMapping, readable_connections, readab
 from domain.app_folder.layout import START_POSITION, has_position, place_steps
 from domain.app_folder.steps import (
     CANVAS_TYPE,
-    CONFIGURATION,
-    WHERE_IT_RUNS,
     Node,
     PreparedStep,
     StepEdit,
     StepSchema,
     ToolDefaults,
 )
-from domain.workflow.canvas import CANVAS_STATE_KEYS, CANVAS_VIEW_KEY, SOURCE_HANDLE, is_canvas_note
+from domain.workflow.canvas import CANVAS_VIEW_KEY, SOURCE_HANDLE, is_canvas_note
 from domain.workflow.containers import CONTAINERS, START_CANVAS_TYPES, Container, read_scopes
 from domain.workflow.http_keys import TypedKey
 from libs.canonical_json import same_value
@@ -35,10 +33,6 @@ _TARGET_HANDLE: Final = "target"
 _HANDLE_KEYS: Final = frozenset({"sourceHandle", "targetHandle"})
 _EDGE_ID_PARTS: Final = ("source", "sourceHandle", "target", "targetHandle")
 _AUTHORED_GRAPH_KEYS: Final = frozenset({"nodes", "edges"})
-# Kept settings nobody has to look at again: the canvas's own, and what every step says about itself.
-_NOT_WORTH_NAMING: Final = frozenset(
-    {*CANVAS_STATE_KEYS, *CONFIGURATION, *WHERE_IT_RUNS, "start_node_id", "width", "height"}
-)
 
 
 @dataclass(frozen=True)
@@ -101,38 +95,6 @@ def prepare_graph(
         for node in sent["nodes"]
     )
     return PreparedGraph(sent, shown, saved, owners, [edit.prepare(schema) for edit in edits], schema)
-
-
-def kept_settings(
-    sent: JsonMapping, *, completed: JsonMapping, shown: JsonMapping, schema: StepSchema
-) -> dict[str, list[str]]:
-    """The settings each changed step left out and kept from its saved version, by step id.
-
-    Leaves out empty settings and those a new step gets as well, since nobody chose them. Preconditions:
-    ``completed`` is what ``PreparedGraph`` made of ``sent`` and ``shown``, and ``sent`` is well formed.
-    """
-    written = {node["id"]: node["data"] for node in sent["nodes"]}
-    saved = {node["id"]: node["data"] for node in readable_steps(shown)}
-    named = {
-        node["id"]: _chosen_before(node["data"], written[node["id"]], saved[node["id"]], schema)
-        for node in completed["nodes"]
-        if node["id"] in written and node["id"] in saved and not same_value(node["data"], saved[node["id"]])
-    }
-    return {node_id: names for node_id, names in named.items() if names}
-
-
-def _chosen_before(data: JsonMapping, written: JsonMapping, saved: JsonMapping, schema: StepSchema) -> list[str]:
-    new = schema.filled_as_new({"type": data.get("type"), **written})
-    return [
-        key
-        for key, value in data.items()
-        if key not in written
-        and key not in _NOT_WORTH_NAMING
-        and key in saved
-        and same_value(value, saved[key])
-        and value not in (None, "", [], {})
-        and not (key in new and same_value(value, new[key]))
-    ]
 
 
 @dataclass(frozen=True)
