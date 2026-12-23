@@ -1,13 +1,14 @@
 import json
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
@@ -574,9 +575,10 @@ class TestWorkflowResponseConverterResumptionCases:
         ]
         if next_node_already_persisted:
             snapshots.append(NodeExecutionSnapshot(execution_id="end", title="Result", index=3, start_at=started_at))
-        # Resume history survives the actual queued event's serialization boundary.
-        queued = QueueWorkflowStartedEvent.model_validate_json(
-            QueueWorkflowStartedEvent(node_execution_snapshots=tuple(snapshots)).model_dump_json()
+        # Resume history survives a JSON serialization boundary.
+        adapter = TypeAdapter(QueueWorkflowStartedEvent)
+        queued = adapter.validate_json(
+            adapter.dump_json(QueueWorkflowStartedEvent(node_execution_snapshots=tuple(snapshots)))
         )
 
         converter = _workflow_response_converter_resumption_build_converter()
@@ -982,7 +984,7 @@ class TestConverterTruncationCases:
             )
             assert response is None
 
-            loop_event = iteration_event.model_copy(update={"node_type": BuiltinNodeTypes.LOOP})
+            loop_event = replace(iteration_event, node_type=BuiltinNodeTypes.LOOP)
             response = converter.workflow_node_finish_to_stream_response(
                 event=loop_event,
                 task_id="test-task-id",
