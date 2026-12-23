@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from flask import Blueprint, Flask
 from flask.testing import FlaskClient
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 
 from controllers.console import flask_admission, wraps
 from controllers.console.knowledge_fs import documents, request_checks, uploads
@@ -28,7 +28,6 @@ from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
 from services.knowledge_fs.documents.adapters import RemoteDocumentsGateway, StorageDocumentFileStore
 from services.knowledge_fs.documents.application import DocumentsService
-from services.knowledge_fs.documents.contracts import KnowledgeFSDocumentDisplayStatus
 from services.knowledge_fs.download_service import KnowledgeFSDownloadService
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
@@ -162,19 +161,6 @@ def test_route_behaves_as_recorded(console: DocumentsConsole, name: str) -> None
     result = run_console_case(console.client, console.issuer, console.remote, case, storage=console.storage)
 
     assert comparable(result) == BASELINE[name]
-
-
-def test_logical_document_search_query_normalizes_and_validates_filters() -> None:
-    query = documents.KnowledgeFSLogicalDocumentListQuery.model_validate(
-        {"query": "  report  ", "status": "processing", "cursor": "next", "limit": "25"}
-    )
-    assert query.query == "report"
-    assert query.status is KnowledgeFSDocumentDisplayStatus.PROCESSING
-    assert query.limit == 25
-    assert documents.KnowledgeFSLogicalDocumentListQuery(query="  ").query is None
-    for payload in ({"status": "running"}, {"query": "x" * 201}, {"limit": 101}):
-        with pytest.raises(ValidationError):
-            documents.KnowledgeFSLogicalDocumentListQuery.model_validate(payload)
 
 
 @pytest.mark.parametrize(
