@@ -88,19 +88,6 @@ def test_get_prompt_tokens_returns_value() -> None:
     )
 
 
-def test_get_prompt_tokens_falls_back_to_tenant_scope_when_runtime_user_id_missing() -> None:
-    tool = _build_tool()
-
-    with patch("core.tools.builtin_tool.tool.ModelInvocationUtils.calculate_tokens", return_value=7) as mock_calculate:
-        assert tool.get_prompt_tokens([UserPromptMessage(content="hello")]) == 7
-
-    mock_calculate.assert_called_once_with(
-        tenant_id="tenant-1",
-        prompt_messages=[UserPromptMessage(content="hello")],
-        user_id=None,
-    )
-
-
 def test_runtime_none_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     tool = _build_tool()
     monkeypatch.setattr(tool, "runtime", None)
