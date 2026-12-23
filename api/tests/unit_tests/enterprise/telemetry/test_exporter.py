@@ -112,6 +112,9 @@ def test_grpc_headers_combine_custom_headers_and_api_key(
 
     assert span_calls[0]["headers"] == expected
     assert metric_calls[0]["headers"] == expected
+    # An https:// endpoint keeps TLS, also when credentials are sent.
+    assert span_calls[0]["insecure"] is False
+    assert metric_calls[0]["insecure"] is False
 
 
 def test_api_key_overrides_conflicting_header(
