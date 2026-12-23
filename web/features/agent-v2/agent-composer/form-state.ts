@@ -1,4 +1,5 @@
 import type {
+  AgentHarnessProfile,
   AgentKnowledgeDatasetConfig,
   AgentSoulAppFeaturesConfig,
   AgentSoulModelConfig,
@@ -126,6 +127,7 @@ export type AgentSoulConfigFormState = {
   prompt: string
   model?: AgentComposerModel
   appFeatures?: AgentSoulAppFeaturesConfig
+  harnessProfile: AgentHarnessProfile
   skills: AgentSkill[]
   files: AgentFileNode[]
   tools: AgentTool[]
@@ -137,6 +139,7 @@ export type AgentSoulConfigFormState = {
 export const defaultAgentSoulConfigFormState: AgentSoulConfigFormState = {
   configNote: '',
   prompt: '',
+  harnessProfile: 'standard',
   skills: [],
   files: [],
   tools: [],

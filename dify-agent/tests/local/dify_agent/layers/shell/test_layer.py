@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from typing import cast
 
 import pytest
+from pydantic_ai import RunContext
+from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 
 import dify_agent.layers.shell.layer as shell_layer_module
 import dify_agent.runtime.command_runner as command_runner_module
@@ -188,6 +191,114 @@ def test_shell_prefix_prompt_describes_workspace_as_temp_space() -> None:
     assert "`TMPDIR`, `TMP`, and `TEMP`) resolve directly to `cwd`" in prompt
     assert "`$HOME` is the system space for reusable tools and state" in prompt
     assert "<cwd>/.tmp" not in prompt
+
+
+def test_shell_run_only_mode_exposes_only_shell_run_in_toolset() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(expose_shell_run_only=True))
+    ctx = RunContext(deps=layer.deps, model=TestModel(), usage=RunUsage())
+
+    async def scenario() -> set[str]:
+        toolset = shell_layer_module.Capability("shell").get_toolset()
+        return set(await toolset.get_tools(ctx))
+
+    assert asyncio.run(scenario()) == {"shell_run"}
+
+
+def test_standard_shell_toolset_keeps_all_job_tools() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands)
+    ctx = RunContext(deps=layer.deps, model=TestModel(), usage=RunUsage())
+
+    async def scenario() -> set[str]:
+        toolset = shell_layer_module.Capability("shell").get_toolset()
+        return set(await toolset.get_tools(ctx))
+
+    assert asyncio.run(scenario()) == {"shell_run", "shell_wait", "shell_input", "shell_interrupt"}
+
+
+def test_shell_run_only_instructions_skip_tool_guide_and_keep_workspace_facts() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(expose_shell_run_only=True))
+    layer.deps.resources.shells["shell"] = layer
+    ctx = RunContext(deps=layer.deps, model=TestModel(), usage=RunUsage())
+
+    instructions = shell_layer_module.Capability("shell")._instructions(ctx)
+
+    assert "Available shell tools:" not in instructions
+    assert "shell_wait" not in instructions
+    assert "Working location:" in instructions
+    assert shell_layer_module._SHELL_LAYER_SUFFIX_PROMPT in instructions
+
+
+def test_standard_instructions_include_shell_tool_guide() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands)
+    layer.deps.resources.shells["shell"] = layer
+    ctx = RunContext(deps=layer.deps, model=TestModel(), usage=RunUsage())
+
+    instructions = shell_layer_module.Capability("shell")._instructions(ctx)
+
+    assert "Available shell tools:" in instructions
+    assert shell_layer_module._SHELL_LAYER_SUFFIX_PROMPT in instructions
+
+
+def test_shell_run_rejects_timeout_above_configured_ceiling() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(timeout_ceiling_seconds=60.0))
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    async def scenario() -> None:
+        result = await layer._tool_run(**{"script": "sleep 120", "timeout": 120.0})  # pyright: ignore[reportArgumentType]
+        _assert_error_observation(result, includes="ceiling")
+
+    asyncio.run(scenario())
+    assert commands.run_calls == []
+
+
+def test_shell_run_allows_timeout_within_configured_ceiling() -> None:
+    def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
+        assert timeout == 45.0
+        return _command_result("user-job", status="exited", done=True, exit_code=0, output="ok", offset=2)
+
+    commands = FakeCommands(run_handler=run_handler)
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(timeout_ceiling_seconds=60.0))
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    async def scenario() -> None:
+        result = await layer._tool_run(**{"script": "sleep 45", "timeout": 45.0})  # pyright: ignore[reportArgumentType]
+        metadata, _output = _parse_tagged_observation(result)
+        assert metadata["job_id"] == "user-job"
+
+    asyncio.run(scenario())
+    assert len(commands.run_calls) == 1
+
+
+def test_shell_wait_rejects_timeout_above_configured_ceiling() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(timeout_ceiling_seconds=60.0))
+    layer.save_state(_runtime_state(job_ids=["user-job"], job_offsets={"user-job": 3}))
+
+    async def scenario() -> None:
+        result = await layer._tool_wait(**{"job_id": "user-job", "timeout": 120.0})  # pyright: ignore[reportArgumentType]
+        _assert_error_observation(result, job_id="user-job", includes="ceiling")
+
+    asyncio.run(scenario())
+    assert commands.wait_calls == []
+
+
+def test_shell_input_rejects_timeout_above_configured_ceiling() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(timeout_ceiling_seconds=60.0))
+    layer.save_state(_runtime_state(job_ids=["user-job"], job_offsets={"user-job": 3}))
+
+    async def scenario() -> None:
+        result = await layer._tool_input(**{"job_id": "user-job", "text": "ls\n", "timeout": 120.0})  # pyright: ignore[reportArgumentType]
+        _assert_error_observation(result, job_id="user-job", includes="ceiling")
+
+    asyncio.run(scenario())
 
 
 def test_shell_layer_uses_sandbox_layout_for_home_and_workspace_cwd() -> None:

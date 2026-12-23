@@ -65,9 +65,11 @@ from graphon.model_runtime.entities.message_entities import ImagePromptMessageCo
 from graphon.model_runtime.entities.model_entities import ModelFeature
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import (
+    AgentHarnessProfile,
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
     AgentSoulDifyToolConfig,
+    AgentSoulHarnessConfig,
     AppVariableConfig,
 )
 from services.agent.knowledge_runtime_config import KnowledgeModelFactoryProvider
@@ -489,6 +491,28 @@ class TestAgentAppRuntimeRequestBuilder:
         )
         assert "credentials" not in redacted_llm["config"]
         assert result.metadata["conversation_id"] == "conv-1"
+
+    def test_build_minimal_harness_trims_optional_layers(self):
+        builder = _builder(dify_tools_builder=_PluginLayerBuilder())  # type: ignore[arg-type]
+        soul = _soul_with_model().model_copy(
+            update={"harness": AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL)}
+        )
+
+        result = builder.build(_ctx(soul))
+
+        names = [layer.name for layer in result.request.composition.layers]
+        assert names[:9] == [
+            "agent_soul_prompt",
+            "agent_app_user_prompt",
+            "execution_context",
+            "runtime",
+            DIFY_SHELL_LAYER_ID,
+            DIFY_CONFIG_LAYER_ID,
+            "history",
+            "transcript",
+            "llm",
+        ]
+        assert names[9] == "read_media"
 
     def test_build_sends_images_directly_to_vision_model(self) -> None:
         model_context_window_calls: list[tuple[DifyRunContext, str, str]] = []
@@ -1008,6 +1032,28 @@ class TestAgentAppConfigLayer:
         assert names.index(DIFY_SHELL_LAYER_ID) == names.index("execution_context") + 2
         assert names.index(DIFY_CONFIG_LAYER_ID) == names.index(DIFY_SHELL_LAYER_ID) + 1
 
+    def test_config_layer_includes_note_as_read_only_data_for_every_agent_app_run(self):
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())  # type: ignore[arg-type]
+        minimal_soul = _soul_with_model_and_skill().model_copy(
+            update={"harness": AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL)}
+        )
+
+        minimal = builder.build(_ctx(minimal_soul))
+        minimal_config = next(
+            layer for layer in minimal.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID
+        )
+        minimal_note = DifyConfigLayerConfig.model_validate(minimal_config.config)
+        assert minimal_note.note == "Read the proposal first."
+        assert "note_writable" not in minimal_note.model_dump()
+
+        standard = builder.build(_ctx(_soul_with_model_and_skill()))
+        standard_config = next(
+            layer for layer in standard.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID
+        )
+        standard_note = DifyConfigLayerConfig.model_validate(standard_config.config)
+        assert standard_note.note == "Read the proposal first."
+        assert "note_writable" not in standard_note.model_dump()
+
     def test_config_layer_present_when_agent_soul_has_no_config_assets(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
         result = _builder().build(_ctx(_soul_with_model()))
@@ -1022,6 +1068,7 @@ class TestAgentAppConfigLayer:
             "note": "",
             "mentioned_skill_names": [],
             "mentioned_file_names": [],
+            "expose_cli_help": True,
         }
         shell_config = _layer_config(result.request, DIFY_SHELL_LAYER_ID)
         assert shell_config["execution_context"] == "execution_context"
@@ -1049,6 +1096,7 @@ class TestAgentAppConfigLayer:
             "note": "Read the proposal first.",
             "mentioned_skill_names": ["tender-analyzer"],
             "mentioned_file_names": [],
+            "expose_cli_help": True,
         }
 
     # spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
