@@ -24,6 +24,7 @@ from controllers.console.app.workflow import EvaluationPublishedWorkflowApi, Wor
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from extensions.ext_application_services import ApplicationServices
+from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables import SecretVariable, StringVariable
 from graphon.variables.variables import RAGPipelineVariable
 from models.account import Account
@@ -334,6 +335,27 @@ def test_parse_file_no_config(monkeypatch: pytest.MonkeyPatch) -> None:
     workflow = _make_workflow(features_dict={})
 
     assert workflow_module._parse_file(workflow, files=[{"id": "f"}]) == []
+
+
+def test_parse_file_with_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = object()
+    file_list = [
+        File(
+            tenant_id="t1",
+            file_type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.REMOTE_URL,
+            remote_url="http://u",
+        )
+    ]
+    build_mock = Mock(return_value=file_list)
+    monkeypatch.setattr(workflow_module.FileUploadConfigManager, "convert", lambda *_args, **_kwargs: config)
+    monkeypatch.setattr(workflow_module.file_factory, "build_from_mappings", build_mock)
+
+    workflow = _make_workflow(features_dict={})
+    result = workflow_module._parse_file(workflow, files=[{"id": "f"}])
+
+    assert result == file_list
+    build_mock.assert_called_once()
 
 
 def test_sync_draft_workflow_invalid_content_type(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

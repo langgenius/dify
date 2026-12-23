@@ -282,6 +282,10 @@ class TestAppApisCases:
                 use_icon_as_answer_icon=False,
             )
 
+        def test_site_default_language_validation(self):
+            payload = AppSiteUpdatePayload(default_language="en-US")
+            assert payload.default_language == "en-US"
+
         def test_app_site_update_post(
             self,
         ) -> None:
