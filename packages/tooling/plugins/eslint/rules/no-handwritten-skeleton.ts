@@ -25,7 +25,7 @@ function toClassTokens({ branches, node, value }: CollectedClassString): ClassTo
 }
 
 /** The text color is a placeholder fill only once it is faded; solid, it also draws dots and icons. */
-function findPlaceholderToken(tokens: ClassToken[]) {
+function findPlaceholderToken(tokens: ClassToken[], reported: ReadonlySet<TSESTree.Node>) {
   const isFaded = (color: ClassToken) =>
     tokens.some(
       ({ base, branches, variants }) =>
@@ -35,10 +35,12 @@ function findPlaceholderToken(tokens: ClassToken[]) {
     )
   return tokens.find(
     (token) =>
-      token.base === 'animate-pulse' ||
-      (token.variants.length === 0 &&
-        (token.base.startsWith('bg-text-quaternary/') ||
-          (token.base === 'bg-text-quaternary' && isFaded(token)))),
+      // A constant used by several elements is one place to fix.
+      !reported.has(token.node) &&
+      (token.base === 'animate-pulse' ||
+        (token.variants.length === 0 &&
+          (token.base.startsWith('bg-text-quaternary/') ||
+            (token.base === 'bg-text-quaternary' && isFaded(token))))),
   )
 }
 
@@ -100,9 +102,8 @@ const rule: TSESLint.RuleModule<'handwrittenSkeleton', []> = {
 
         const strings: CollectedClassString[] = []
         collectClassStrings(className.value, new Set(), [], strings, resolveClassValue)
-        const placeholder = findPlaceholderToken(strings.flatMap(toClassTokens))
-        // A constant used by several elements is one place to fix.
-        if (!placeholder || reported.has(placeholder.node)) return
+        const placeholder = findPlaceholderToken(strings.flatMap(toClassTokens), reported)
+        if (!placeholder) return
         reported.add(placeholder.node)
         context.report({
           node: placeholder.node,

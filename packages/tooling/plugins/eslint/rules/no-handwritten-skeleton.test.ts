@@ -28,8 +28,9 @@ it('reports a constant of the file once, however many elements draw with it', ()
       'const a = <span className={placeholder} />',
       "const b = <span className={cn(color, 'opacity-20')} />",
       "const c = <span className={'h-2 ' + pulse} />",
+      "const d = <span className={cn(placeholder, 'animate-pulse')} />",
     ]),
-  ).toEqual([1, 2, 3])
+  ).toEqual([1, 2, 3, 10])
 })
 
 it('follows a constant through another one, an object and a callback', () => {
