@@ -1626,7 +1626,7 @@ class EvaluationService:
         query = (
             session.query(EvaluationRun)
             .filter_by(tenant_id=tenant_id, target_type=target_type, target_id=target_id)
-            .order_by(EvaluationRun.created_at.desc())
+            .order_by(EvaluationRun.created_at.desc(), EvaluationRun.id.desc())
         )
         total = query.count()
         runs = query.offset((page - 1) * page_size).limit(page_size).all()

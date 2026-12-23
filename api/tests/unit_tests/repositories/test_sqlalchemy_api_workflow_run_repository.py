@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 from uuid import uuid4
@@ -324,6 +324,37 @@ def _workflow_run(*, run_id: str, tenant_id: str, status: WorkflowExecutionStatu
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
     )
+
+
+def test_paginated_runs_include_every_run_that_shares_a_timestamp(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    created_at = datetime(2026, 1, 1)
+    # The older run has the largest ID, so ordering by ID alone would misplace it.
+    offsets = {"run-1": 0, "run-2": 0, "run-3": 0, "run-4": 1, "run-9": -1}
+    for run_id, seconds in offsets.items():
+        run = _workflow_run(run_id=run_id, tenant_id="tenant-1", status=WorkflowExecutionStatus.SUCCEEDED)
+        run.created_at = created_at + timedelta(seconds=seconds)
+        sqlite_session.add(run)
+    sqlite_session.commit()
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(session_maker=sqlite_session_factory)
+
+    pages: list[list[str]] = []
+    last_id: str | None = None
+    has_more = True
+    while has_more:
+        page = repository.get_paginated_workflow_runs(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
+            limit=2,
+            last_id=last_id,
+        )
+        pages.append([run.id for run in page.data])
+        last_id = pages[-1][-1]
+        has_more = page.has_more
+
+    assert pages == [["run-4", "run-3"], ["run-2", "run-1"], ["run-9"]]
 
 
 @pytest.mark.parametrize(

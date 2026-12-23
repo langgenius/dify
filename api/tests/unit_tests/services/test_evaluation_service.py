@@ -2735,3 +2735,33 @@ def test_execute_retrieval_targets_preserves_worker_account_and_tenant_scope(
     assert kwargs["dataset_id"] == dataset.id
     assert kwargs["request"].query == "hello"
     assert rate_limit_checks == [tenant.id]
+
+
+def test_get_evaluation_runs_orders_runs_that_share_a_timestamp_by_id(sqlite_session: Session) -> None:
+    created_at = naive_utc_now()
+    sqlite_session.add_all(
+        EvaluationRun(
+            id=run_id,
+            tenant_id="tenant-1",
+            target_type=EvaluationTargetType.APPS,
+            target_id="app-1",
+            evaluation_config_id="config-1",
+            config_snapshot="{}",
+            created_by="account-1",
+            created_at=created_at,
+        )
+        for run_id in ("run-1", "run-3", "run-2")
+    )
+    sqlite_session.commit()
+
+    pages = [
+        [
+            run.id
+            for run in EvaluationService.get_evaluation_runs(
+                sqlite_session, "tenant-1", EvaluationTargetType.APPS, "app-1", page=page, page_size=2
+            )[0]
+        ]
+        for page in (1, 2)
+    ]
+
+    assert pages == [["run-3", "run-2"], ["run-1"]]
