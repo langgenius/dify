@@ -573,25 +573,27 @@ def test_llm_quota_requires_an_enabled_selected_bucket(
 
 
 @pytest.mark.parametrize(
-    ("quota_type", "quota_unit", "total_tokens", "expected_charge"),
+    ("quota_type", "quota_unit", "credit_config", "total_tokens", "expected_charge"),
     [
-        (ProviderQuotaType.TRIAL, QuotaUnit.TOKENS, 42, 42),
-        (ProviderQuotaType.TRIAL, QuotaUnit.TOKENS, 3, 3),
-        (ProviderQuotaType.TRIAL, QuotaUnit.CREDITS, 0, 9),
-        (ProviderQuotaType.TRIAL, QuotaUnit.TIMES, 0, 1),
-        (ProviderQuotaType.PAID, QuotaUnit.TOKENS, 5, 5),
-        (ProviderQuotaType.PAID, QuotaUnit.CREDITS, 5, 9),
+        (ProviderQuotaType.TRIAL, QuotaUnit.TOKENS, "", 42, 42),
+        (ProviderQuotaType.TRIAL, QuotaUnit.TOKENS, "gpt-4:5,gpt-4o:9", 3, 3),
+        (ProviderQuotaType.TRIAL, QuotaUnit.CREDITS, "gpt-4:5,gpt-4o:9", 0, 9),
+        (ProviderQuotaType.TRIAL, QuotaUnit.CREDITS, "", 42, 1),
+        (ProviderQuotaType.TRIAL, QuotaUnit.TIMES, "gpt-4:5,gpt-4o:9", 0, 1),
+        (ProviderQuotaType.PAID, QuotaUnit.TOKENS, "gpt-4:5,gpt-4o:9", 5, 5),
+        (ProviderQuotaType.PAID, QuotaUnit.CREDITS, "gpt-4:5,gpt-4o:4", 5, 4),
     ],
 )
 def test_deduct_llm_quota_for_model_charges_the_selected_credit_pool(
     config_overrides: Callable[..., None],
     quota_type: ProviderQuotaType,
     quota_unit: QuotaUnit,
+    credit_config: str,
     total_tokens: int,
     expected_charge: int,
 ) -> None:
     """Charge the full amount once; Billing may cap it at the remaining balance without an error here."""
-    config_overrides(HOSTED_MODEL_CREDIT_CONFIG="gpt-4:5,gpt-4o:9")
+    config_overrides(HOSTED_MODEL_CREDIT_CONFIG=credit_config)
     usage = LLMUsage.empty_usage()
     usage.total_tokens = total_tokens
     provider_configuration = _system_provider_configuration(quota_type, quota_unit)
