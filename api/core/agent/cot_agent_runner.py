@@ -180,19 +180,19 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                     QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
                 )
 
+            agent_response_parts: list[str] = []
+            thought_parts: list[str] = []
             for chunk in react_chunks:
                 if isinstance(chunk, AgentScratchpadUnit.Action):
                     action = chunk
                     # detect action
-                    assert scratchpad.agent_response is not None
-                    scratchpad.agent_response += json.dumps(chunk.model_dump())
-                    scratchpad.action_str = json.dumps(chunk.model_dump())
+                    serialized_action = chunk.model_dump_json()
+                    agent_response_parts.append(serialized_action)
+                    scratchpad.action_str = serialized_action
                     scratchpad.action = action
                 else:
-                    assert scratchpad.agent_response is not None
-                    scratchpad.agent_response += chunk
-                    assert scratchpad.thought is not None
-                    scratchpad.thought += chunk
+                    agent_response_parts.append(chunk)
+                    thought_parts.append(chunk)
                     yield LLMResultChunk(
                         model=self.model_config.model,
                         prompt_messages=prompt_messages,
@@ -200,8 +200,8 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                         delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=chunk), usage=None),
                     )
 
-            assert scratchpad.thought is not None
-            scratchpad.thought = scratchpad.thought.strip() or "I am thinking about how to help you"
+            scratchpad.agent_response = "".join(agent_response_parts)
+            scratchpad.thought = "".join(thought_parts).strip() or "I am thinking about how to help you"
             self._agent_scratchpad.append(scratchpad)
 
             # Check if max iteration is reached and model still wants to call tools
