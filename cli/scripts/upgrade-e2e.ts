@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import pkg from '../package.json'
 import { ENV } from '../src/plugins/env'
-import { NO_NOTICE_ENV, UPGRADE_STATE_FILE } from '../src/plugins/upgrade-notice'
+import { UPGRADE_STATE_FILE } from '../src/plugins/upgrade-notice'
 import { assetName, checksumsName, RELEASE_BASE_ENV, releaseTarget } from '../src/upgrade/github'
 import { redirect, startReleaseHost, text } from '../test/fixtures/release-host'
 
@@ -76,7 +76,7 @@ type Run = Readonly<{ code: number; out: string; err: string }>
 // Async, so this process's release host can answer while the binary runs.
 function difyctl(args: readonly string[], extra: NodeJS.ProcessEnv = {}): Promise<Run> {
   const env: NodeJS.ProcessEnv = { ...process.env, [ENV.ConfigDir]: configDir, ...extra }
-  for (const name of [ENV.Server, ENV.Token, ENV.WorkspaceId, ENV.Output, NO_NOTICE_ENV])
+  for (const name of [ENV.Server, ENV.Token, ENV.WorkspaceId, ENV.Output, ENV.NoUpdateNotifier])
     if (!(name in extra)) delete env[name]
   const child = spawn(installed, args, { env })
   let out = ''
@@ -142,7 +142,10 @@ const CHECKS: Check[] = [
       await waitForLatest()
       const shown = await difyctl(['version'], { [ENV.Output]: 'text' })
       if (!shown.err.includes(line)) throw new Error(`no notice on stderr: ${shown.err}`)
-      const silenced = await difyctl(['version'], { [ENV.Output]: 'text', [NO_NOTICE_ENV]: '1' })
+      const silenced = await difyctl(['version'], {
+        [ENV.Output]: 'text',
+        [ENV.NoUpdateNotifier]: '1',
+      })
       if (silenced.err.includes(line)) throw new Error('the opt-out did not silence the notice')
     },
   },

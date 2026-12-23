@@ -8,6 +8,7 @@ import { BaseError, isBaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { errorMessage } from '@/errors/message'
 import { isRunning, pid, platform } from '@/sys'
+import { probe } from './probe'
 
 const STAGE_PREFIX = '.difyctl.upgrade.'
 const OLD_PREFIX = '.difyctl.old.'
@@ -117,43 +118,58 @@ async function sweep(dir: string, leftover: RegExp): Promise<void> {
   )
 }
 
+async function write(
+  handle: FileHandle,
+  bytes: AsyncIterable<Uint8Array>,
+  mode: number,
+): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of bytes) {
+    hash.update(chunk)
+    await handle.writeFile(chunk)
+  }
+  // open() applies the umask; the swap must keep the installed binary's mode.
+  await handle.chmod(mode)
+  return hash.digest('hex')
+}
+
 export function installer(target: string): Installer {
   const { suffix, leftover, commit } = swap()
+
+  async function replace(file: string): Promise<void> {
+    try {
+      await commit(file, target)
+    } catch (cause) {
+      if (isBaseError(cause)) throw cause
+      throw new BaseError({
+        code: ErrorCode.UpgradeUnavailable,
+        message: `cannot replace ${target}: ${errorMessage(cause)}`,
+        hint: NOT_WRITABLE_HINT,
+        cause,
+      })
+    }
+  }
+
   return {
     stage: async (bytes) => {
       await sweep(dirname(target), leftover)
       const file = join(dirname(target), `${STAGE_PREFIX}${pid()}${suffix}`)
       const mode = (await stat(target)).mode & PERMISSION_BITS
       const handle = await openStaged(file, mode)
-      const hash = createHash('sha256')
       try {
-        for await (const chunk of bytes) {
-          hash.update(chunk)
-          await handle.writeFile(chunk)
-        }
-        // open() applies the umask; the swap must keep the installed binary's mode.
-        await handle.chmod(mode)
-      } catch (err) {
+        const sha256 = await write(handle, bytes, mode)
         await handle.close()
+        return {
+          sha256,
+          check: (signal) => probe(file, signal),
+          install: () => replace(file),
+          [Symbol.asyncDispose]: () => discard(file),
+        }
+      } catch (err) {
+        await handle.close().catch(() => {})
         await discard(file)
         throw err
       }
-      await handle.close()
-      return { file, sha256: hash.digest('hex') }
     },
-    commit: async (file) => {
-      try {
-        await commit(file, target)
-      } catch (cause) {
-        if (isBaseError(cause)) throw cause
-        throw new BaseError({
-          code: ErrorCode.UpgradeUnavailable,
-          message: `cannot replace ${target}: ${errorMessage(cause)}`,
-          hint: NOT_WRITABLE_HINT,
-          cause,
-        })
-      }
-    },
-    discard,
   }
 }

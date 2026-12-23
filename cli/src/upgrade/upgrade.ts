@@ -12,12 +12,19 @@ export type ReleaseSource = Readonly<{
   download: (release: Release, signal: AbortSignal) => AsyncIterable<Uint8Array>
 }>
 
-export type Staged = Readonly<{ file: string; sha256: string }>
+// A downloaded build beside the installed one; disposing removes it unless it was
+// installed, and never rejects.
+export type StagedBuild = AsyncDisposable &
+  Readonly<{
+    sha256: string
+    /** Starts the build once; rejects unless it runs. */
+    check: (signal: AbortSignal) => Promise<void>
+    /** Takes no signal: a swap that has begun always finishes. */
+    install: () => Promise<void>
+  }>
 
 export type Installer = Readonly<{
-  stage: (bytes: AsyncIterable<Uint8Array>) => Promise<Staged>
-  commit: (file: string) => Promise<void>
-  discard: (file: string) => Promise<void>
+  stage: (bytes: AsyncIterable<Uint8Array>) => Promise<StagedBuild>
 }>
 
 export type UpgradeRequest = Readonly<{ version?: string; dryRun: boolean }>
@@ -26,7 +33,6 @@ export type UpgradeDeps = Readonly<{
   current: string
   source: ReleaseSource
   installer: Installer
-  probe: (file: string, signal: AbortSignal) => Promise<void>
   notice: (text: string) => void
   signal: AbortSignal
 }>
@@ -92,26 +98,20 @@ export async function runUpgrade(
   if (request.dryRun || !install) return result
 
   deps.notice(`downloading difyctl ${release.version}`)
-  const staged = await deps.installer.stage(deps.source.download(release, deps.signal))
-  let committed = false
+  await using staged = await deps.installer.stage(deps.source.download(release, deps.signal))
+  if (staged.sha256 !== release.sha256)
+    throw integrity(`the downloaded difyctl ${release.version} does not match its sha256`)
   try {
-    if (staged.sha256 !== release.sha256)
-      throw integrity(`the downloaded difyctl ${release.version} does not match its sha256`)
-    try {
-      await deps.probe(staged.file, deps.signal)
-    } catch (cause) {
-      throw integrity(
-        `the downloaded difyctl ${release.version} did not start: ${errorMessage(cause)}`,
-        cause,
-      )
-    } finally {
-      // The last point Ctrl-C can stop at: a swap that has begun always finishes.
-      deps.signal.throwIfAborted()
-    }
-    await deps.installer.commit(staged.file)
-    committed = true
-  } finally {
-    if (!committed) await deps.installer.discard(staged.file)
+    await staged.check(deps.signal)
+  } catch (cause) {
+    deps.signal.throwIfAborted()
+    throw integrity(
+      `the downloaded difyctl ${release.version} did not start: ${errorMessage(cause)}`,
+      cause,
+    )
   }
+  // The last point Ctrl-C can stop at.
+  deps.signal.throwIfAborted()
+  await staged.install()
   return { ...result, updated: true }
 }

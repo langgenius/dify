@@ -1,22 +1,19 @@
 import { join } from 'node:path'
 import { z } from 'zod'
 import { definePlugin } from '@/kernel/plugin'
+import { binary } from '@/plugins/binary'
 import { config } from '@/plugins/config'
-import { env } from '@/plugins/env'
+import { ENV, env } from '@/plugins/env'
 import { globalFlags } from '@/plugins/global-flags'
 import { io } from '@/plugins/io'
 import { output, OutputMode } from '@/plugins/output'
 import { localFile } from '@/store/local-file'
-import { execPath, getEnv, isCompiledBinary, spawnDetached } from '@/sys'
+import { getEnv } from '@/sys'
 import { isNewer } from '@/upgrade/upgrade'
-import { versionInfo } from '@/version/info'
 
 export const UPGRADE_STATE_FILE = 'upgrade.yml'
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
-// Any non-empty value turns the notice off, like gh's GH_NO_UPDATE_NOTIFIER.
-export const NO_NOTICE_ENV = 'DIFYCTL_NO_UPDATE_NOTIFIER'
 
-const STABLE = 'stable'
 const UPGRADE_WORD = 'upgrade'
 const REFRESH_ARGS = ['refresh', 'release'] as const
 const FLAG_PREFIX = '-'
@@ -53,7 +50,7 @@ const ignore = () => {}
 
 export const upgradeNotice = definePlugin({
   name: 'upgrade-notice',
-  needs: [env, config, output, globalFlags, io],
+  needs: [binary, env, config, output, globalFlags, io],
   build: async (ctx): Promise<UpgradeNoticeService> => {
     const file = localFile(
       join((await ctx.get(env)).configDir, UPGRADE_STATE_FILE),
@@ -62,8 +59,8 @@ export const upgradeNotice = definePlugin({
     )
 
     async function wanted(): Promise<boolean> {
-      if (!isCompiledBinary() || versionInfo.channel !== STABLE) return false
-      if (getEnv(NO_NOTICE_ENV)) return false
+      if (!(await ctx.get(binary)).followsStable) return false
+      if (getEnv(ENV.NoUpdateNotifier)) return false
       const word = (await ctx.get(globalFlags)).rest.find((token) => !token.startsWith(FLAG_PREFIX))
       if (word === UPGRADE_WORD) return false
       return (await (await ctx.get(config)).doc()).upgrade.notice
@@ -73,13 +70,14 @@ export const upgradeNotice = definePlugin({
       announce: async () => {
         if ((await ctx.get(output)).err !== OutputMode.Text) return
         if (!(await wanted())) return
+        const self = await ctx.get(binary)
         const now = new Date()
-        const decision = decide(await file.read(), versionInfo.version, now)
+        const decision = decide(await file.read(), self.version, now)
         if (decision.line !== undefined) (await ctx.get(io)).notice(decision.line)
         if (!decision.refresh) return
         // Stamped first, so a check that keeps failing still runs only once a day.
         await file.update((doc) => ({ ...doc, checked_at: now }))
-        spawnDetached(execPath(), REFRESH_ARGS)
+        self.start(REFRESH_ARGS)
       },
       record: (latest) => file.update((doc) => ({ ...doc, latest })),
     }

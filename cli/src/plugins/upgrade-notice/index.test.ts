@@ -1,4 +1,5 @@
 import type { UpgradeState } from './index'
+import type { BinaryService } from '@/plugins/binary'
 import type { ConfigService } from '@/plugins/config'
 import type { BufferStreams } from '@/sys/io/streams'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -7,34 +8,13 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { Context } from '@/kernel/context'
 import { argv } from '@/plugins/argv'
+import { binary } from '@/plugins/binary'
 import { config } from '@/plugins/config'
-import { env } from '@/plugins/env'
+import { ENV, env } from '@/plugins/env'
 import { io, ioService } from '@/plugins/io'
 import { output, OutputMode } from '@/plugins/output'
 import { bufferStreams } from '@/sys/io/streams'
-import {
-  CHECK_INTERVAL_MS,
-  decide,
-  NO_NOTICE_ENV,
-  UPGRADE_STATE_FILE,
-  upgradeNotice,
-} from './index'
-
-const fake = vi.hoisted(() => ({ compiled: true, spawned: [] as (readonly string[])[] }))
-vi.mock('@/sys', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/sys')>()),
-  isCompiledBinary: () => fake.compiled,
-  execPath: () => '/bin/difyctl',
-  spawnDetached: (_path: string, args: readonly string[]) => {
-    fake.spawned.push(args)
-  },
-}))
-
-const info = vi.hoisted(() => ({ version: '1.20.0', channel: 'stable' }))
-vi.mock('@/version/info', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/version/info')>()),
-  versionInfo: info,
-}))
+import { CHECK_INTERVAL_MS, decide, UPGRADE_STATE_FILE, upgradeNotice } from './index'
 
 const NOW = new Date('2026-12-04T12:00:00.000Z')
 const HOUR = 60 * 60 * 1000
@@ -70,16 +50,18 @@ describe('announce', () => {
   let streams: BufferStreams
   let configReads: number
   let noticeOn: boolean
+  let followsStable: boolean
+  let started: (readonly string[])[]
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
-    Object.assign(fake, { compiled: true, spawned: [] })
-    info.channel = 'stable'
     dir = await mkdtemp(join(tmpdir(), 'difyctl-notice-'))
     streams = bufferStreams()
     configReads = 0
     noticeOn = true
+    followsStable = true
+    started = []
   })
 
   afterEach(async () => {
@@ -101,7 +83,16 @@ describe('announce', () => {
         return { http: { timeout: 30_000 }, upgrade: { notice: noticeOn } }
       },
     } as unknown as ConfigService
+    const self: BinaryService = {
+      version: '1.20.0',
+      channel: 'stable',
+      compiled: true,
+      path: '/bin/difyctl',
+      followsStable,
+      start: (args) => started.push(args),
+    }
     return new Context([
+      [binary, self],
       [argv, opts.words ?? ['version']],
       [env, { configDir: dir, cacheDirSet: false }],
       [config, configService],
@@ -118,7 +109,7 @@ describe('announce', () => {
     await seed(`latest: 1.21.0\nchecked_at: ${iso(HOUR)}\n`)
     await announce()
     expect(streams.errBuf()).toBe(`${NOTICE}\n`)
-    expect(fake.spawned).toEqual([])
+    expect(started).toEqual([])
   })
 
   it('is silent in JSON mode without reading any file', async () => {
@@ -126,44 +117,45 @@ describe('announce', () => {
     await announce(context({ mode: OutputMode.Json }))
     expect(streams.errBuf()).toBe('')
     expect(configReads).toBe(0)
-    expect(fake.spawned).toEqual([])
+    expect(started).toEqual([])
   })
 
   it.each<[string, () => void, boolean]>([
     ['upgrade.notice false turns it off', () => (noticeOn = false), false],
-    ['a non-empty opt-out variable turns it off', () => vi.stubEnv(NO_NOTICE_ENV, '1'), false],
-    ['an empty opt-out variable leaves it on', () => vi.stubEnv(NO_NOTICE_ENV, ''), true],
+    [
+      'a non-empty opt-out variable turns it off',
+      () => vi.stubEnv(ENV.NoUpdateNotifier, '1'),
+      false,
+    ],
+    ['an empty opt-out variable leaves it on', () => vi.stubEnv(ENV.NoUpdateNotifier, ''), true],
   ])('%s', async (_name, arrange, on) => {
     arrange()
     await seed(`latest: 1.21.0\n`)
     await announce()
     expect(streams.errBuf()).toBe(on ? `${NOTICE}\n` : '')
-    expect(fake.spawned.length > 0).toBe(on)
+    expect(started.length > 0).toBe(on)
   })
 
   it('is silent during upgrade itself', async () => {
     await seed(`latest: 1.21.0\n`)
     await announce(context({ words: ['--verbose', 'upgrade'] }))
     expect(streams.errBuf()).toBe('')
-    expect(fake.spawned).toEqual([])
+    expect(started).toEqual([])
   })
 
-  it.each([
-    ['a non-stable build', () => (info.channel = 'edge')],
-    ['a source run', () => (fake.compiled = false)],
-  ])('is silent on %s', async (_name, arrange) => {
-    arrange()
+  it('is silent on a build that does not follow stable', async () => {
+    followsStable = false
     await seed(`latest: 1.21.0\n`)
     await announce()
     expect(streams.errBuf()).toBe('')
-    expect(fake.spawned).toEqual([])
+    expect(started).toEqual([])
   })
 
   it('stamps the check time before starting a stale check', async () => {
     await seed(`latest: 1.21.0\nchecked_at: ${iso(2 * CHECK_INTERVAL_MS)}\n`)
     await announce()
     expect(streams.errBuf()).toBe(`${NOTICE}\n`)
-    expect(fake.spawned).toEqual([['refresh', 'release']])
+    expect(started).toEqual([['refresh', 'release']])
     expect(await readFile(statePath(), 'utf8')).toContain(NOW.toISOString())
   })
 
@@ -171,7 +163,7 @@ describe('announce', () => {
     await seed(': not yaml [')
     await announce()
     expect(streams.errBuf()).toBe('')
-    expect(fake.spawned).toEqual([['refresh', 'release']])
+    expect(started).toEqual([['refresh', 'release']])
   })
 
   it('record keeps the check time and sets the latest version', async () => {
@@ -179,6 +171,6 @@ describe('announce', () => {
     await (await context().get(upgradeNotice)).record('1.21.0')
     await announce()
     expect(streams.errBuf()).toBe(`${NOTICE}\n`)
-    expect(fake.spawned).toEqual([])
+    expect(started).toEqual([])
   })
 })

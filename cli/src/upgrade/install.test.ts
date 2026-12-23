@@ -14,7 +14,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { ErrorCode } from '@/errors/codes'
 import { installer } from './install'
@@ -27,6 +27,7 @@ vi.mock('@/sys', async (importOriginal) => ({
 
 const disk = vi.hoisted(() => ({
   rmFails: false,
+  closeFails: false,
   // How many times a rename of each file is refused.
   held: {} as Record<string, number>,
   renamed: [] as string[],
@@ -36,6 +37,17 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
   return {
     ...real,
+    open: async (...args: Parameters<typeof real.open>) => {
+      const handle = await real.open(...args)
+      if (!disk.closeFails) return handle
+      const close = handle.close.bind(handle)
+      return Object.assign(handle, {
+        close: async () => {
+          await close()
+          throw new Error('EIO: i/o error, close')
+        },
+      })
+    },
     rm: async (...args: Parameters<typeof real.rm>) => {
       if (disk.rmFails) throw busy()
       return real.rm(...args)
@@ -65,6 +77,11 @@ function streamOf(text: string): ReadableStream<Uint8Array> {
   })
 }
 
+// The staged file of this process, on the platform the test runs as.
+function stagedFile(): string {
+  return join(dir, `.difyctl.upgrade.${process.pid}${sys.platform === 'win32' ? '.exe' : ''}`)
+}
+
 beforeEach(async () => {
   sys.platform = process.platform
   dir = await mkdtemp(join(tmpdir(), 'difyctl-install-'))
@@ -74,7 +91,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  Object.assign(disk, { rmFails: false, held: {}, renamed: [] })
+  Object.assign(disk, { rmFails: false, closeFails: false, held: {}, renamed: [] })
   await chmod(dir, 0o755)
   await rm(dir, { recursive: true, force: true })
 })
@@ -82,8 +99,7 @@ afterEach(async () => {
 describe('stage', () => {
   it('writes the bytes beside the binary and reports their sha256', async () => {
     const staged = await installer(target).stage(streamOf(NEW_BYTES))
-    expect(staged.file.startsWith(join(dir, '.difyctl.upgrade.'))).toBe(true)
-    expect(await readFile(staged.file, 'utf8')).toBe(NEW_BYTES)
+    expect(await readFile(stagedFile(), 'utf8')).toBe(NEW_BYTES)
     expect(staged.sha256).toBe(createHash('sha256').update(NEW_BYTES).digest('hex'))
   })
 
@@ -100,8 +116,8 @@ describe('stage', () => {
       return write.call(this, bytes, offset, 1)
     } as never)
     try {
-      const staged = await installer(target).stage(streamOf(NEW_BYTES))
-      expect(await readFile(staged.file, 'utf8')).toBe(NEW_BYTES)
+      await installer(target).stage(streamOf(NEW_BYTES))
+      expect(await readFile(stagedFile(), 'utf8')).toBe(NEW_BYTES)
     } finally {
       spy.mockRestore()
     }
@@ -109,8 +125,8 @@ describe('stage', () => {
 
   it.skipIf(isWindows)('keeps the installed mode', async () => {
     await chmod(target, 0o750)
-    const staged = await installer(target).stage(streamOf(NEW_BYTES))
-    expect((await stat(staged.file)).mode & 0o777).toBe(0o750)
+    await installer(target).stage(streamOf(NEW_BYTES))
+    expect((await stat(stagedFile())).mode & 0o777).toBe(0o750)
   })
 
   it.skipIf(isWindows)('fails with upgrade_unavailable in a read-only folder', async () => {
@@ -128,7 +144,7 @@ describe('stage', () => {
       },
     })
     await expect(installer(target).stage(broken)).rejects.toThrow('connection reset')
-    expect(await readdir(dir)).toEqual([isWindows ? 'difyctl.exe' : 'difyctl'])
+    expect(await readdir(dir)).toEqual([basename(target)])
   })
 
   it('reports the broken download, not the partial file it cannot remove', async () => {
@@ -137,6 +153,42 @@ describe('stage', () => {
     })
     disk.rmFails = true
     await expect(installer(target).stage(broken)).rejects.toThrow('connection reset')
+  })
+
+  it('stages nothing when the file cannot be closed', async () => {
+    disk.closeFails = true
+    await expect(installer(target).stage(streamOf(NEW_BYTES))).rejects.toThrow('EIO')
+    expect(await readdir(dir)).toEqual([basename(target)])
+  })
+
+  it('reports the broken download, not the partial file it cannot close', async () => {
+    const broken = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.error(new Error('connection reset')),
+    })
+    disk.closeFails = true
+    await expect(installer(target).stage(broken)).rejects.toThrow('connection reset')
+    expect(await readdir(dir)).toEqual([basename(target)])
+  })
+})
+
+describe('disposing a staged build', () => {
+  it('removes it', async () => {
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    await staged[Symbol.asyncDispose]()
+    expect(await readdir(dir)).toEqual([basename(target)])
+  })
+
+  it('leaves an installed one alone', async () => {
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    await staged.install()
+    await staged[Symbol.asyncDispose]()
+    expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
+  })
+
+  it('does not fail when the file cannot be removed', async () => {
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    disk.rmFails = true
+    await expect(staged[Symbol.asyncDispose]()).resolves.toBeUndefined()
   })
 })
 
@@ -177,10 +229,8 @@ describe('the Windows swap', () => {
   })
 
   it('moves the old binary aside, then puts the new one in place', async () => {
-    const install = installer(target)
-    const staged = await install.stage(streamOf(NEW_BYTES))
-    expect(staged.file.endsWith('.exe')).toBe(true)
-    await install.commit(staged.file)
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    await staged.install()
     expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
     const old = (await readdir(dir)).filter((name) => name.startsWith('.difyctl.old.'))
     expect(old).toHaveLength(1)
@@ -188,31 +238,28 @@ describe('the Windows swap', () => {
   })
 
   it('waits for a new exe another program holds, with the old one in place', async () => {
-    const install = installer(target)
-    const staged = await install.stage(streamOf(NEW_BYTES))
-    disk.held = { [staged.file]: 2 }
-    await install.commit(staged.file)
-    const refused = [target, staged.file, aside()]
-    expect(disk.renamed).toEqual([...refused, ...refused, target, staged.file])
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    disk.held = { [stagedFile()]: 2 }
+    await staged.install()
+    const refused = [target, stagedFile(), aside()]
+    expect(disk.renamed).toEqual([...refused, ...refused, target, stagedFile()])
     expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
   })
 
   it('waits to put the old binary back when that is held too', async () => {
-    const install = installer(target)
-    const staged = await install.stage(streamOf(NEW_BYTES))
-    disk.held = { [staged.file]: 1, [aside()]: 2 }
-    await install.commit(staged.file)
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    disk.held = { [stagedFile()]: 1, [aside()]: 2 }
+    await staged.install()
     expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
   })
 
   it('says where the old binary is when it cannot be put back', async () => {
     let now = 0
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1_000))
-    const install = installer(target)
-    const staged = await install.stage(streamOf(NEW_BYTES))
-    disk.held = { [staged.file]: Infinity, [aside()]: Infinity }
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    disk.held = { [stagedFile()]: Infinity, [aside()]: Infinity }
     try {
-      await expect(install.commit(staged.file)).rejects.toMatchObject({
+      await expect(staged.install()).rejects.toMatchObject({
         code: ErrorCode.UpgradeUnavailable,
         hint: expect.stringContaining(aside()),
       })
@@ -223,7 +270,9 @@ describe('the Windows swap', () => {
   })
 
   it('names the cause and puts the old binary back when the second rename fails', async () => {
-    await expect(installer(target).commit(join(dir, 'missing.exe'))).rejects.toMatchObject({
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    await unlink(stagedFile())
+    await expect(staged.install()).rejects.toMatchObject({
       code: ErrorCode.UpgradeUnavailable,
       message: expect.stringContaining('ENOENT'),
     })
@@ -236,12 +285,11 @@ describe('the Windows swap', () => {
 const OPEN_UNSHARED = 0x10000000
 
 it.runIf(isWindows)('swaps once a real unshared handle on the new exe closes', async () => {
-  const install = installer(target)
-  const staged = await install.stage(streamOf(NEW_BYTES))
-  const holder = await open(staged.file, OPEN_UNSHARED)
+  const staged = await installer(target).stage(streamOf(NEW_BYTES))
+  const holder = await open(stagedFile(), OPEN_UNSHARED)
   const released = new Promise((resolve) => setTimeout(resolve, 500)).then(() => holder.close())
-  await expect(unlink(staged.file)).rejects.toMatchObject({ code: 'EBUSY' })
-  await install.commit(staged.file)
+  await expect(unlink(stagedFile())).rejects.toMatchObject({ code: 'EBUSY' })
+  await staged.install()
   await released
   expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
 })
@@ -251,9 +299,8 @@ it.runIf(isWindows)('swaps the exe while a copy of it is running', async () => {
   const child = spawn(target, ['-e', 'setTimeout(() => {}, 3000)'])
   const exited = new Promise((resolve) => child.once('exit', resolve))
   try {
-    const install = installer(target)
-    const staged = await install.stage(streamOf(NEW_BYTES))
-    await install.commit(staged.file)
+    const staged = await installer(target).stage(streamOf(NEW_BYTES))
+    await staged.install()
     expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
   } finally {
     child.kill()

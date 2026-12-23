@@ -1,4 +1,5 @@
 import type { BuildContext } from '@/kernel/plugin'
+import { binary } from './binary'
 import { catalog } from './catalog'
 import { config } from './config'
 import { env } from './env'
@@ -6,6 +7,7 @@ import { globalFlags } from './global-flags'
 import { http } from './http'
 import { io } from './io'
 import { ops } from './ops'
+import { releases } from './releases'
 import { session } from './session'
 import { token } from './token'
 import { upgradeNotice } from './upgrade-notice'
@@ -23,6 +25,8 @@ export const BASE_PLUGINS = [
   http,
   ops,
   io,
+  binary,
+  releases,
   upgradeNotice,
 ] as const
 
