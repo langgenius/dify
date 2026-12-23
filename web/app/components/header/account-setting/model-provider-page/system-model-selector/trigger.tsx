@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
-import { systemModelDialog } from './handle'
+import { preloadSystemModelDialog, systemModelDialog } from './handle'
 
 type SystemModelTriggerProps = {
   className?: string
@@ -25,6 +25,8 @@ export function SystemModelTrigger({
       render={<Button variant={notConfigured ? 'primary' : 'secondary'} size="sm" />}
       className={cn('relative', className)}
       disabled={isLoading}
+      onPointerEnter={preloadSystemModelDialog}
+      onFocus={preloadSystemModelDialog}
     >
       {isLoading ? (
         <span className="i-ri-loader-2-line size-3.5 animate-spin" />

@@ -22,6 +22,7 @@
     "lint:a11y": "node ../packages/tooling/scripts/lint-a11y.ts",
     "lint:browser-spec-policy": "node ./scripts/check-browser-spec-policy.ts",
     "lint:tss": "tsslint --project tsconfig.json",
+    "precompress": "node ./scripts/precompress.ts",
     "preinstall": "npx only-allow pnpm",
     "preview:cloudflare": "vp preview --config vite.cloudflare.config.ts",
     "start": "node ./dist/server/index.mjs",

@@ -1,4 +1,6 @@
 import type { ComponentProps } from 'react'
+import type { Credential, CustomModel, ModelProvider } from '../../../declarations'
+import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createDeferred } from '@/test/deferred'
@@ -8,18 +10,22 @@ import {
   customModel,
   renderCredentialComponent,
 } from '../../../__tests__/credential-test-env'
-import { ConfigurationMethodEnum, ModelModalModeEnum } from '../../../declarations'
-import Authorized from '../index'
+import { CredentialGroup } from '../credential-group'
+import {
+  CredentialMenu,
+  CredentialMenuAddButton,
+  CredentialMenuContent,
+  CredentialMenuList,
+  CredentialMenuTitle,
+} from '../index'
 
-const requests = vi.hoisted(() => ({ activate: vi.fn(), remove: vi.fn() }))
+const requests = vi.hoisted(() => ({ remove: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
-        requests.activate,
       'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: { api_key: 'saved-secret' },
@@ -32,99 +38,77 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 beforeEach(() => {
-  requests.activate.mockResolvedValue({ result: 'success' })
   requests.remove.mockResolvedValue({ result: 'success' })
 })
-const items = [{ model: customModel, credentials: [credential] }]
+type MenuProps = Pick<
+  ComponentProps<typeof CredentialGroup>,
+  'onSelect' | 'selectedCredentialId'
+> & {
+  provider?: ModelProvider
+  model?: CustomModel
+  credentials?: Credential[]
+  onRemove?: (credentialId: string) => void
+}
+
 function renderMenu(
-  props: Partial<ComponentProps<typeof Authorized>> = {},
+  {
+    provider = createCredentialProvider(),
+    model,
+    credentials = [credential],
+    onRemove,
+    ...group
+  }: MenuProps = {},
   permissions = ['credential.use', 'credential.create', 'credential.manage'],
 ) {
   return renderCredentialComponent(
-    <Authorized
-      provider={createCredentialProvider()}
-      configurationMethod={ConfigurationMethodEnum.predefinedModel}
-      items={items}
-      renderTrigger={(open, props) => (
-        <button {...props} type="button">
-          {open ? 'Close credentials' : 'Open credentials'}
-        </button>
-      )}
-      {...props}
-    />,
+    <CredentialMenu provider={provider} onRemove={onRemove}>
+      <PopoverTrigger>Open credentials</PopoverTrigger>
+      <CredentialMenuContent>
+        <CredentialMenuTitle>Saved credentials</CredentialMenuTitle>
+        <CredentialMenuList>
+          <CredentialGroup model={model} credentials={credentials} {...group} />
+        </CredentialMenuList>
+        <CredentialMenuAddButton model={model} />
+      </CredentialMenuContent>
+    </CredentialMenu>,
     { workspacePermissionKeys: permissions },
   )
 }
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: 'Open credentials' }))
 
-it('opens the credential list and activates the chosen model credential', async () => {
+it('hands the chosen credential to the caller, closes, and returns focus to the trigger', async () => {
   const user = userEvent.setup()
-  renderMenu()
-  expect(screen.queryByRole('button', { name: 'Key 1' })).not.toBeInTheDocument()
+  const onSelect = vi.fn()
+  renderMenu({ onSelect })
   await openMenu(user)
+  expect(screen.getByRole('dialog', { name: 'Saved credentials' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Key 1' }))
-  await waitFor(() =>
-    expect(requests.activate).toHaveBeenCalledExactlyOnceWith({
-      params: { provider: 'openai' },
-      body: { credential_id: 'cred-1', ...customModel },
-    }),
-  )
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(credential)
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('button', { name: 'Open credentials' })).toHaveFocus()
 })
-it('uses the caller selection contract instead of activating a credential', async () => {
+it('marks the current choice only when the caller names one', async () => {
   const user = userEvent.setup()
-  const onItemClick = vi.fn()
-  renderMenu({ onItemClick })
-  await openMenu(user)
-  await user.click(screen.getByRole('button', { name: 'Key 1' }))
-  expect(onItemClick).toHaveBeenCalledExactlyOnceWith(credential, customModel)
-  expect(requests.activate).not.toHaveBeenCalled()
-})
-it('allows dismissing the delete confirmation while credential activation is pending', async () => {
-  const pending = createDeferred<{ result: string }>()
-  requests.activate.mockReturnValueOnce(pending.promise)
-  const user = userEvent.setup()
-  renderMenu()
-  await openMenu(user)
-  await user.click(screen.getByRole('button', { name: 'Key 1' }))
-  expect(requests.activate).toHaveBeenCalledTimes(1)
-  await openMenu(user)
-  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
-  const dialog = within(screen.getByRole('alertdialog'))
-  const confirm = dialog.getByRole('button', { name: 'common.operation.confirm' })
-  expect(confirm).toBeDisabled()
-  expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
-  await user.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  expect(requests.remove).not.toHaveBeenCalled()
-  await act(async () => pending.resolve({ result: 'success' }))
-})
-it('opens an empty API-key form directly from the trigger', async () => {
-  const user = userEvent.setup()
-  renderMenu({ triggerOnlyOpenModal: true })
-  await openMenu(user)
-  expect(await screen.findByLabelText(/API key/)).toHaveValue('')
-  expect(screen.getByRole('textbox', { name: /authorizationName/ })).toHaveValue('')
-})
-it('opens model credential creation with the fixed model fields', async () => {
-  const user = userEvent.setup()
+  const other = { credential_id: 'cred-2', credential_name: 'Key 2' }
   renderMenu({
-    configurationMethod: ConfigurationMethodEnum.customizableModel,
-    authParams: { isModelCredential: true, mode: ModelModalModeEnum.configModelCredential },
-    currentCustomConfigurationModelFixedFields: {
-      __model_name: customModel.model,
-      __model_type: customModel.model_type,
-    },
+    credentials: [credential, other],
+    selectedCredentialId: 'cred-2',
+    onSelect: vi.fn(),
   })
+  await openMenu(user)
+  expect(screen.getByRole('button', { name: 'Key 1', pressed: false })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Key 2', pressed: true })).toBeInTheDocument()
+})
+it('opens an empty form for the menu’s model', async () => {
+  const user = userEvent.setup()
+  renderMenu({ model: customModel })
   await openMenu(user)
   await user.click(screen.getByRole('button', { name: /addModelCredential/ }))
   expect(await screen.findByLabelText(/API key/)).toHaveValue('')
   expect(screen.getByRole('dialog')).toHaveTextContent('gpt-4')
 })
-async function openMenuWithoutCreation(
-  props: Partial<ComponentProps<typeof Authorized>>,
-  permissions: string[],
-) {
+async function openMenuWithoutCreation(props: MenuProps, permissions: string[]) {
   const user = userEvent.setup()
   renderMenu(props, permissions)
   await openMenu(user)
@@ -132,30 +116,26 @@ async function openMenuWithoutCreation(
   return user
 }
 
-async function activateFirstKey(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Key 1' }))
-  await waitFor(() => expect(requests.activate).toHaveBeenCalledOnce())
-}
-
-it('keeps selection and management available when creation is explicitly hidden', async () => {
-  const user = await openMenuWithoutCreation({ hideAddAction: true }, [
-    'credential.use',
-    'credential.manage',
-  ])
+it('keeps selection and management available without creation', async () => {
+  const onSelect = vi.fn()
+  const user = await openMenuWithoutCreation({ onSelect }, ['credential.use', 'credential.manage'])
   expect(screen.getByRole('button', { name: 'common.operation.edit' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'common.operation.delete' })).toBeInTheDocument()
-  await activateFirstKey(user)
+  await user.click(screen.getByRole('button', { name: 'Key 1' }))
+  expect(onSelect).toHaveBeenCalledOnce()
 })
 
 it('keeps selection available while hiding creation and management for use-only users', async () => {
-  const user = await openMenuWithoutCreation({}, ['credential.use'])
+  const onSelect = vi.fn()
+  const user = await openMenuWithoutCreation({ onSelect }, ['credential.use'])
   expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.delete' })).not.toBeInTheDocument()
-  await activateFirstKey(user)
+  await user.click(screen.getByRole('button', { name: 'Key 1' }))
+  expect(onSelect).toHaveBeenCalledOnce()
 })
 it('allows create-only users to open creation without using or managing existing keys', async () => {
   const user = userEvent.setup()
-  renderMenu({}, ['credential.create'])
+  renderMenu({ onSelect: vi.fn() }, ['credential.create'])
   await openMenu(user)
   expect(screen.queryByRole('button', { name: 'Key 1' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
@@ -165,7 +145,7 @@ it('allows create-only users to open creation without using or managing existing
 })
 it('allows manage-only users to edit the chosen credential', async () => {
   const user = userEvent.setup()
-  renderMenu({}, ['credential.manage'])
+  renderMenu({ onSelect: vi.fn() }, ['credential.manage'])
   await openMenu(user)
   expect(screen.queryByRole('button', { name: 'Key 1' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /addApiKey/ })).not.toBeInTheDocument()
@@ -177,7 +157,8 @@ it('allows cancel before deleting, holds the confirmation during the request, an
   const user = userEvent.setup()
   const pending = createDeferred<{ result: string }>()
   requests.remove.mockReturnValueOnce(pending.promise)
-  renderMenu({}, ['credential.manage'])
+  const onRemove = vi.fn()
+  renderMenu({ onRemove }, ['credential.manage'])
   await openMenu(user)
   await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
   await user.click(
@@ -209,25 +190,19 @@ it('allows cancel before deleting, holds the confirmation during the request, an
     body: { credential_id: 'cred-1' },
   })
   await act(async () => pending.reject(new Error('Delete failed')))
+  await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'))
   expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-  expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
   expect(confirm).toHaveFocus()
   await user.keyboard('{Enter}')
   expect(requests.remove).toHaveBeenCalledTimes(2)
   expect(requests.remove.mock.calls[1]).toEqual(requests.remove.mock.calls[0])
+  await waitFor(() => expect(onRemove).toHaveBeenCalledExactlyOnceWith('cred-1'))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 })
-it.each([
-  { allow_custom_token: false, disabled: false },
-  { allow_custom_token: true, disabled: true },
-])('blocks direct creation for %j', async ({ allow_custom_token, disabled }) => {
+it('offers no new credential when the provider does not allow custom ones', async () => {
   const user = userEvent.setup()
-  renderMenu({
-    provider: createCredentialProvider({ allow_custom_token }),
-    disabled,
-    triggerOnlyOpenModal: true,
-    items: [],
-  })
+  renderMenu({ provider: createCredentialProvider({ allow_custom_token: false }) })
   await openMenu(user)
-  expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument()
+  expect(screen.getByText('Key 1')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /addApiKey/ })).not.toBeInTheDocument()
 })
