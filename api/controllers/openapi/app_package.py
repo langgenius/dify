@@ -70,7 +70,7 @@ class AppPackageCheckApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.READ,
-        summary="Check an edited app folder without saving: every problem, and what saving would change",
+        summary="Check an edited app folder without saving: problems, missing plugins, and what saving would change",
         examples=(Example(title="Check an edited folder", input={"app_id": "<app_id>", "files": "./app"}),),
         requirements=_READ_GUARDS,
         body=AppFolderPayload,

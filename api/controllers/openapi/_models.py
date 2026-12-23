@@ -633,8 +633,7 @@ class PluginInstallPayload(BaseModel):
     identifiers: list[str] = Field(
         min_length=1,
         description=(
-            "Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin "
-            "(identifier) or check.console_app.dependency"
+            "Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin (identifier)"
         ),
     )
 

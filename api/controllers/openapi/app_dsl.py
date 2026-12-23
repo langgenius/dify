@@ -295,9 +295,10 @@ class AppDslCheckDependenciesApi(Resource):
     @endpoint(
         context="workspace",
         op="check.console_app.dependency",
+        deprecated=True,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
-        summary="Check plugin dependencies of an app",
+        summary="Plugins the last DSL import lacked, for 10 minutes; use check.console_app.package instead",
         examples=(Example(title="Check which plugins an app needs", input={"app_id": "<app_id>"}),),
         requirements=_DSL_READ_GUARDS,
         returns=(HTTPStatus.OK, CheckDependenciesResponse, "Dependencies checked"),
