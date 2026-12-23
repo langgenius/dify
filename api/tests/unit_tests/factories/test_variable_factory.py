@@ -120,9 +120,13 @@ def _local_audio() -> File:
         ("number", 3.456, FloatVariable),
         ("secret", "secret_value", SecretVariable),
         ("object", {"key1": "text", "key2": 2}, ObjectVariable),
-        ("array[string]", ["text", "other"], ArrayStringVariable),
-        ("array[number]", [1, 2.0], ArrayNumberVariable),
-        ("array[object]", [{"key1": "text", "key2": 1}, {"key1": "other", "key2": 2}], ArrayObjectVariable),
+        ("array[string]", ["text", "other", "text"], ArrayStringVariable),
+        ("array[number]", [1, 2.0, 1], ArrayNumberVariable),
+        (
+            "array[object]",
+            [{"key1": "text", "key2": 1}, {"key1": "other", "key2": 2}, {"key1": "text", "key2": 1}],
+            ArrayObjectVariable,
+        ),
     ],
 )
 def test_build_conversation_variable(value_type: str, value: JsonValue, expected_class: type[Segment]) -> None:
@@ -432,9 +436,9 @@ def test_build_segment_and_extract_values_for_array_types(values: list[int | flo
         (SegmentType.ARRAY_OBJECT, [], ArrayObjectSegment, SegmentType.ARRAY_OBJECT),
         (SegmentType.ARRAY_FILE, [], ArrayFileSegment, SegmentType.ARRAY_FILE),
         (SegmentType.ARRAY_ANY, [], ArrayAnySegment, SegmentType.ARRAY_ANY),
-        (SegmentType.ARRAY_STRING, ["hello", "world"], ArrayStringSegment, SegmentType.ARRAY_STRING),
-        (SegmentType.ARRAY_NUMBER, [1, 2, 3.456], ArrayNumberSegment, SegmentType.ARRAY_NUMBER),
-        (SegmentType.ARRAY_OBJECT, [{"a": 1}, {"b": 2}], ArrayObjectSegment, SegmentType.ARRAY_OBJECT),
+        (SegmentType.ARRAY_STRING, ["hello", "world", "hello"], ArrayStringSegment, SegmentType.ARRAY_STRING),
+        (SegmentType.ARRAY_NUMBER, [1, 2, 3.456, 1], ArrayNumberSegment, SegmentType.ARRAY_NUMBER),
+        (SegmentType.ARRAY_OBJECT, [{"a": 1}, {"b": 2}, {"a": 1}], ArrayObjectSegment, SegmentType.ARRAY_OBJECT),
     ],
 )
 def test_build_segment_with_type(
