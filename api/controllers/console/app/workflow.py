@@ -1186,19 +1186,18 @@ class PublishedWorkflowApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     def get(self, app_model: App):
+        """Return the published workflow for the authorized app, or None if absent.
+
+        The app's identifiers are provided by get_app_model. Read the workflow and
+        serialize its session-backed response before the owned session closes.
         """
-        Get published workflow
-        """
-        # fetch published workflow by app_model
         workflow_service = WorkflowService()
-        session = db.session()
-        workflow = workflow_service.get_published_workflow(app_model=app_model, session=session)
+        with session_factory.get_session_maker().begin() as session:
+            workflow = workflow_service.get_published_workflow(app_model=app_model, session=session)
+            if workflow is None:
+                return None
 
-        # return workflow, if not found, return None
-        if workflow is None:
-            return None
-
-        return dump_response(WorkflowResponse, WorkflowResponseSource(workflow, session=session))
+            return dump_response(WorkflowResponse, WorkflowResponseSource(workflow, session=session))
 
     @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
