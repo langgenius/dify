@@ -106,7 +106,7 @@ const customVenderCollections = importSvgCollections({
   ignoreImportErrors: true,
   cleanupSVG: true,
   deOptimisePaths: true,
-  runSVGO: false,
+  runSVGO: true,
   parseColors: {
     callback: () => 'currentColor',
   },
