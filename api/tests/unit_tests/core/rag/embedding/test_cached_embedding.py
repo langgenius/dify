@@ -96,33 +96,50 @@ def _build_model_instance(provider: str = PROVIDER, model: str = MODEL) -> Mock:
     return instance
 
 
-def _serve_texts(
-    model_instance: Mock,
-    vectors: dict[str, list[float]],
-    expected_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT,
-) -> None:
-    """Return the vector of each text. Any other text or input type fails the provider call."""
+def _serve_texts(model_instance: Mock, vectors: dict[str, list[float]]) -> None:
+    """Return the vector of each document text. Any other text or input type fails the provider call."""
 
     def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
-        assert input_type == expected_type
+        assert input_type == EmbeddingInputType.DOCUMENT
         return _result(*(vectors[text] for text in texts))
 
     model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
 
 
-def _serve_files(
-    model_instance: Mock,
-    documents: list[dict[str, str]],
-    vectors: list[list[float]],
-    expected_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT,
-) -> None:
+def _serve_files(model_instance: Mock, documents: list[dict[str, str]], vectors: list[list[float]]) -> None:
     """Return the vector at the position of each document. Any other document or input type fails the provider call."""
 
     def invoke_multimodal_embedding(
         *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
     ) -> EmbeddingResult:
-        assert input_type == expected_type
+        assert input_type == EmbeddingInputType.DOCUMENT
         return _result(*(vectors[documents.index(document)] for document in multimodel_documents))
+
+    model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
+
+
+def _serve_query(model_instance: Mock, query: str, vector: list[float]) -> None:
+    """Answer one provider call for exactly this query. Any further call fails."""
+    results = [_result(vector)]
+
+    def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+        assert texts == [query]
+        assert input_type == EmbeddingInputType.QUERY
+        return results.pop()
+
+    model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
+
+
+def _serve_file_query(model_instance: Mock, document: dict[str, str], vector: list[float]) -> None:
+    """Answer one provider call for exactly this document. Any further call fails."""
+    results = [_result(vector)]
+
+    def invoke_multimodal_embedding(
+        *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
+    ) -> EmbeddingResult:
+        assert multimodel_documents == [document]
+        assert input_type == EmbeddingInputType.QUERY
+        return results.pop()
 
     model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
 
@@ -501,7 +518,7 @@ class TestEmbedQuery:
     @pytest.mark.parametrize(("provider", "model"), [(PROVIDER, MODEL), ("other-provider", "other-model")])
     def test_cache_miss_normalizes_and_stores(self, query_cache: _QueryCache, provider: str, model: str) -> None:
         model_instance = _build_model_instance(provider, model)
-        _serve_texts(model_instance, {self.QUERY: [3.0, 4.0]}, EmbeddingInputType.QUERY)
+        _serve_query(model_instance, self.QUERY, [3.0, 4.0])
 
         result = CacheEmbedding(model_instance).embed_query(self.QUERY)
 
@@ -518,7 +535,7 @@ class TestEmbedQuery:
         assert query_cache.entries == {self.CACHE_KEY: (_redis_value([0.25, 0.75]), 600)}
 
     def test_nan_is_rejected(self, query_cache: _QueryCache, model_instance: Mock) -> None:
-        _serve_texts(model_instance, {self.QUERY: [math.nan, 1.0]}, EmbeddingInputType.QUERY)
+        _serve_query(model_instance, self.QUERY, [math.nan, 1.0])
 
         with pytest.raises(ValueError, match="Normalized embedding is nan"):
             CacheEmbedding(model_instance).embed_query(self.QUERY)
@@ -573,7 +590,7 @@ class TestEmbedQuery:
     ) -> None:
         config_overrides(DEBUG=debug)
         query_cache.write_error = redis_error
-        _serve_texts(model_instance, {self.QUERY: [3.0, 4.0]}, EmbeddingInputType.QUERY)
+        _serve_query(model_instance, self.QUERY, [3.0, 4.0])
 
         with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(type(redis_error)) as exc_info:
             CacheEmbedding(model_instance).embed_query(self.QUERY)
@@ -594,7 +611,7 @@ class TestEmbedMultimodalQuery:
         self, query_cache: _QueryCache, provider: str, model: str, cache_key: str
     ) -> None:
         model_instance = _build_model_instance(provider, model)
-        _serve_files(model_instance, [self.DOCUMENT], [[3.0, 4.0]], EmbeddingInputType.QUERY)
+        _serve_file_query(model_instance, self.DOCUMENT, [3.0, 4.0])
 
         result = CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
@@ -610,7 +627,7 @@ class TestEmbedMultimodalQuery:
         assert query_cache.entries == {self.CACHE_KEY: (_redis_value([0.25, 0.75]), 600)}
 
     def test_nan_is_rejected(self, query_cache: _QueryCache, model_instance: Mock) -> None:
-        _serve_files(model_instance, [self.DOCUMENT], [[math.nan, math.nan]], EmbeddingInputType.QUERY)
+        _serve_file_query(model_instance, self.DOCUMENT, [math.nan, math.nan])
 
         with pytest.raises(ValueError, match="Normalized embedding is nan please try again"):
             CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
@@ -660,7 +677,7 @@ class TestEmbedMultimodalQuery:
     ) -> None:
         config_overrides(DEBUG=debug)
         query_cache.write_error = RuntimeError("Redis Error")
-        _serve_files(model_instance, [self.DOCUMENT], [[3.0, 4.0]], EmbeddingInputType.QUERY)
+        _serve_file_query(model_instance, self.DOCUMENT, [3.0, 4.0])
 
         with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(RuntimeError, match="Redis Error"):
             CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
