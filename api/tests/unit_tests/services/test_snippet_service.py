@@ -549,6 +549,17 @@ def test_get_default_block_config_returns_node_default(
     node_class.get_default_config.assert_called_once_with(filters={"k": "v"})
 
 
+def test_get_default_block_config_returns_none_for_empty_default(
+    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
+) -> None:
+    node_class = SimpleNamespace(get_default_config=Mock(return_value=None))
+    monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {"llm": {"1": node_class}})
+    monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
+    service = _snippet_service(unbound_session_factory)
+
+    assert service.get_default_block_config("llm") is None
+
+
 def test_restore_published_snippet_workflow_to_draft_copies_source_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],

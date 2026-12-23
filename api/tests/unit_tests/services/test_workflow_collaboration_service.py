@@ -92,7 +92,7 @@ def _app(*, app_id: str, tenant_id: str, maintainer: str | None = None) -> App:
     )
 
 
-def _editor(sid: str, *, graph_active: bool = True) -> WorkflowSessionInfo:
+def _editor(sid: str, *, graph_active: bool = True, connected_at: int = 1) -> WorkflowSessionInfo:
     """Build the stored session of account `u-N` for `sid-N`."""
     user_id = sid.replace("sid", "u", 1)
     return {
@@ -100,7 +100,7 @@ def _editor(sid: str, *, graph_active: bool = True) -> WorkflowSessionInfo:
         "username": user_id,
         "avatar": None,
         "sid": sid,
-        "connected_at": 1,
+        "connected_at": connected_at,
         "graph_active": graph_active,
     }
 
@@ -1415,7 +1415,10 @@ class TestWorkflowCollaborationService:
         collaboration_service, repository, _socketio = real_service
         seed_sessions(
             repository,
-            [_editor(f"sid-{index}", graph_active=active) for index, active in enumerate(visibility, start=1)],
+            [
+                _editor(f"sid-{index}", graph_active=active, connected_at=index)
+                for index, active in enumerate(visibility, start=1)
+            ],
         )
 
         with patch.object(collaboration_service, "is_session_active", return_value=True):
