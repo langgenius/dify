@@ -14,6 +14,7 @@ import libs.login as login_module
 from configs import dify_config
 from constants import DOCUMENT_EXTENSIONS
 from controllers.common.errors import (
+    BlockedFileExtensionError,
     FilenameNotExistsError,
     NoFileUploadedError,
     TooManyFilesError,
@@ -410,6 +411,28 @@ class TestFilesCases:
             call_kwargs = mock_file_service.upload_file.call_args[1]
             assert call_kwargs["allowed_extensions"] is None
             assert call_kwargs["default_file_size_limit"] is None
+
+        def test_blocked_extension(
+            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
+        ) -> None:
+            api = FileApi()
+            post_method = inspect.unwrap(api.post)
+
+            from services.errors.file import BlockedFileExtensionError as ServiceBlockedFileExtensionError
+
+            error = ServiceBlockedFileExtensionError("File extension is blocked")
+            mock_file_service.upload_file.side_effect = error
+
+            data = {
+                "file": (io.BytesIO(b"x"), "blocked.txt"),
+            }
+
+            with app.test_request_context(method="POST", data=data):
+                with pytest.raises(BlockedFileExtensionError) as error_info:
+                    post_method(api, mock_account_context)
+
+            assert error_info.value.description == error.description
+            assert error_info.value.__cause__ is error
 
     class TestFilePreviewApi:
         def test_get_preview(self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock) -> None:

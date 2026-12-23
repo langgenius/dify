@@ -604,6 +604,19 @@ def test_import_confirm_returns_200_for_completed_import(
     confirm_import.assert_called_once_with(import_id="import-1", account=user)
 
 
+def test_check_dependencies_raises_when_snippet_missing(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    monkeypatch.setattr(snippets_module.SnippetService, "get_snippet_by_id", Mock(return_value=None))
+
+    api = snippets_module.CustomizedSnippetCheckDependenciesApi()
+    handler = unwrap(api.get)
+
+    with app.test_request_context("/workspaces/current/customized-snippets/snippet-1/check-dependencies"):
+        with pytest.raises(NotFound, match="Snippet not found"):
+            handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
+
+
 @pytest.mark.usefixtures("app_query_services")
 def test_check_dependencies_returns_dependency_result(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
@@ -627,6 +640,22 @@ def test_check_dependencies_returns_dependency_result(
     assert status_code == 200
     assert response == {"leaked_dependencies": []}
     check_dependencies.assert_called_once_with(snippet=snippet)
+
+
+def test_increment_use_count_raises_when_snippet_missing(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    monkeypatch.setattr(snippets_module.SnippetService, "get_snippet_by_id", Mock(return_value=None))
+
+    api = snippets_module.CustomizedSnippetUseCountIncrementApi()
+    handler = unwrap(api.post)
+
+    with app.test_request_context(
+        "/workspaces/current/customized-snippets/snippet-1/use-count/increment",
+        method="POST",
+    ):
+        with pytest.raises(NotFound, match="Snippet not found"):
+            handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
 
 
 def test_increment_use_count_returns_refreshed_count(

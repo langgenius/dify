@@ -304,3 +304,13 @@ class TestAPIBasedExtensionDetailAPI:
         response, status = result
         assert status == 204
         assert response == ""
+
+    def test_delete_maps_missing_extension_to_legacy_value_error(
+        self, app: Flask, request_context: RequestContext, extensions_service: MagicMock
+    ) -> None:
+        extensions_service.delete_extension.side_effect = APIBasedExtensionNotFoundError()
+        extension_id = uuid.uuid4()
+
+        with app.test_request_context(f"/console/api/api-based-extension/{extension_id}", method="DELETE"):
+            with pytest.raises(ValueError, match="not found"):
+                unwrap(APIBasedExtensionDetailAPI().delete)(APIBasedExtensionDetailAPI(), request_context, extension_id)

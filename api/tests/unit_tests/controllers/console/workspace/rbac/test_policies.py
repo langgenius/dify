@@ -1,4 +1,4 @@
-"""Access-policy writes must expose typed bodies through the RBAC decorators."""
+"""Access-policy copy and RBAC delete responses must match the exported schema."""
 
 import json
 from collections.abc import Callable
