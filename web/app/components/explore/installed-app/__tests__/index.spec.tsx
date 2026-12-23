@@ -65,6 +65,7 @@ const createInstalledApp = (mode: AppMode = 'chat'): InstalledAppResponse => ({
     id: 'app-123',
     name: 'Test App',
     description: 'Test description',
+    status: 'normal',
     mode,
     icon_type: 'emoji',
     icon: '🚀',

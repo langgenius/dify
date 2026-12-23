@@ -446,7 +446,16 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
       },
       delete: {
         mutationOptions: {
-          meta: { alsoInvalidate: ['features', 'workspaces.current.logExports'] },
+          // An available App can hand its slot to a disabled native Agent.
+          meta: {
+            alsoInvalidate: [
+              'features',
+              'workspaces.current.logExports',
+              'billing.appRetentionAdjustment.get',
+              'agent.get',
+              'agent.byAgentId.get',
+            ],
+          },
           onMutate: ({ params }) => markAppDeletionStarted(params.app_id),
           onError: (_error, { params }) => markAppDeletionFailed(params.app_id),
           onSuccess: (_data, { params }, _onMutateResult, context) => {
@@ -612,6 +621,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
       convertToWorkflow: {
         post: {
           mutationOptions: {
+            meta: { alsoInvalidate: ['features'] },
             // Waits for the app list the converted app appears in.
             onSuccess: (_data, _variables, _onMutateResult, context) =>
               invalidateQueryKeys(context.client, [consoleQuery.apps.get.key()]),
@@ -803,7 +813,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                 saveToRoster: {
                   post: {
                     mutationOptions: {
-                      meta: { alsoInvalidate: ['agent'] },
+                      meta: { alsoInvalidate: ['agent', 'features'] },
                       // The composer is written from the response; waits for the roster agent
                       // list and the saved agent's detail.
                       onSuccess: async (composerState, variables, _onMutateResult, context) => {

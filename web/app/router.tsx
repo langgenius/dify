@@ -43,6 +43,11 @@ const rootChildren: RouteObject[] = [
     ...lazyPage(() => import('./webapp-unavailable/page')),
   },
   {
+    path: 'workspace-unavailable',
+    ...accountLoader,
+    ...lazyPage(() => import('./workspace-unavailable/page')),
+  },
+  {
     path: 'oauth-callback',
     ...lazyLayout(() => import('./oauth-callback/layout')),
     children: [

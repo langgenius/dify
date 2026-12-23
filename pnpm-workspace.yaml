@@ -50,7 +50,6 @@ catalog:
   '@orpc/openapi': 1.17.3
   '@orpc/openapi-client': 1.17.3
   '@orpc/server': 1.17.3
-  '@orpc/standard-server': 1.17.3
   '@orpc/tanstack-query': 1.17.3
   '@orpc/zod': 1.17.3
   '@pierre/highlights': 0.7.0
@@ -103,7 +102,6 @@ catalog:
   agentation: 3.1.2
   ajv: 8.20.0
   axe-core: 4.14.1
-  bowser: 2.15.1
   c12: 4.0.0-rc.4
   cf: 1.1.0
   chokidar: 6.0.1
@@ -122,7 +120,6 @@ catalog:
   embla-carousel-autoplay: 8.6.0
   embla-carousel-fade: 8.6.0
   embla-carousel-react: 8.6.0
-  es-module-lexer: 3.0.5
   es-toolkit: 1.54.0
   eslint: 10.17.0
   eslint-config-flat-gitignore: 2.4.0
@@ -153,7 +150,6 @@ catalog:
   i18next-resources-to-backend: 1.3.1
   iconify-import-svg: 0.2.0
   immer: 11.2.14
-  import-meta-resolve: 4.2.0
   jotai: 3.1.0
   jotai-scope: 0.12.3
   jotai-tanstack-query: 0.11.0
@@ -218,8 +214,6 @@ catalog:
   uuid: 14.0.3
   verkit: 0.5.0
   vfile: 6.0.3
-  # The workspace uses Vite Plus; the SDK's public peer targets official Vite.
-  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vite-plugin-inspect: 12.1.0
   vite-plus: 1.11.1
@@ -227,7 +221,6 @@ catalog:
   vitest-browser-react: 2.3.0
   vitest-canvas-mock: 1.2.0
   wrangler: 4.173.1
-  yaml: 2.9.1
   zod: 4.6.7
   zundo: 2.3.0
   zustand: 5.1.0
@@ -245,8 +238,6 @@ catalogs:
     react: ^19.3.0
     react-dom: ^19.3.0
     tailwindcss: ^4.3.4
-  public-vite:
-    vite: ^8.3.8
 dedupeDirectDeps: true
 engineStrict: true
 minimumReleaseAge: 0

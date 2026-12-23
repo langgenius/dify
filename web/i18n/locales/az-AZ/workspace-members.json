@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Üzvlərin girişini idarə edin və ya <upgrade>planınızı yüksəldin</upgrade>.",
+  "members.accessLimited": "Plan məhdudiyyətlərinə görə bəzi üzvlər bu iş sahəsinə daxil ola bilmir.",
   "members.adminTip": "Tətbiqlər yarada və komanda parametrlərini idarə edə bilər",
   "members.alreadyInTeam": "Artıq komandadadır",
   "members.alreadyInTeamTip": "Bu istifadəçilərin artıq bu iş sahəsinə girişi var.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Dəvətləri göndər",
   "members.sendInviteCount_one": "{{count}} dəvət göndər",
   "members.sendInviteCount_other": "{{count}} dəvət göndər",
+  "members.status": "Vəziyyət",
+  "members.statusActive": "Aktiv",
+  "members.statusDisabled": "Deaktiv",
   "members.transferModal.codeLabel": "Doğrulama kodu",
   "members.transferModal.codePlaceholder": "6 rəqəmli kodu yapışdır",
   "members.transferModal.continue": "Davam et",

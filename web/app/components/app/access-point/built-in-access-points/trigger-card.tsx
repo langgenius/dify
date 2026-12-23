@@ -5,8 +5,9 @@ import type {
   WorkflowTriggerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { Switch } from '@langgenius/dify-ui/switch'
+import { Switch, SwitchSkeleton } from '@langgenius/dify-ui/switch'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -195,10 +196,25 @@ export function TriggerAccessPointCard({
       showStatus={!active}
     >
       {loading && (
-        <div className="flex h-full min-h-40 flex-col gap-4 px-4 py-5">
-          <span className="h-2 w-24 animate-pulse rounded-full bg-text-quaternary opacity-20 motion-reduce:animate-none" />
-          <span className="h-10 w-full animate-pulse rounded-lg bg-text-quaternary opacity-10 motion-reduce:animate-none" />
-          <span className="h-10 w-full animate-pulse rounded-lg bg-text-quaternary opacity-10 motion-reduce:animate-none" />
+        <div className="flex flex-col px-4 py-3">
+          <div className="flex h-6 items-center">
+            <SkeletonText className="w-24 system-xs-medium-uppercase" />
+          </div>
+          <div className="mt-1 flex flex-col gap-1">
+            {Array.from({ length: 2 }, (_, index) => (
+              <div key={index} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5">
+                <Skeleton className="size-6 rounded-lg" />
+                <div className="w-28 shrink-0">
+                  <SkeletonText className="w-20 system-sm-medium" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <SkeletonText className="w-16 system-xs-regular" />
+                </div>
+                <SkeletonText className="w-16 shrink-0 system-xs-semibold-uppercase" />
+                <SwitchSkeleton />
+              </div>
+            ))}
+          </div>
         </div>
       )}
       {!loading && (!active || triggers.length === 0) && (

@@ -3,7 +3,6 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { MouseEvent, ReactElement } from 'react'
 import type { AppListDialogHandles } from '../app-list-dialogs'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -27,6 +26,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
+import { ResourceCardActions } from '@/app/components/base/resource-card'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import {
   getStepByStepTourMenuContentProps,
@@ -49,7 +49,7 @@ import {
 } from '@/service/optimistic-sequence'
 import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
-import { showsAppPublishStatus } from '../app-type'
+import { AppPublishStatus } from '../app-publish-status'
 
 const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-[216px]'
 const APP_MODES_REQUIRING_PUBLISHED_WORKFLOW_IN_EXPLORE = new Set<AppPartial['mode']>([
@@ -99,13 +99,16 @@ function AppCardOperationsMenuItems({
   const { t } = useTranslation(['app', 'common', 'navigation'])
   const openAsyncWindow = useAsyncWindowOpen()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const isLocked = app.status === 'disabled'
   const { data: userCanAccessApp, isLoading: isGettingUserCanAccessApp } = useQuery(
     consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
-      input: systemFeatures.webapp_auth.enabled ? { query: { appId: app.id } } : skipToken,
+      input:
+        systemFeatures.webapp_auth.enabled && !isLocked ? { query: { appId: app.id } } : skipToken,
     }),
   )
   const needsPublishBeforeExplore = requiresPublishedWorkflowInExplore(app) && !app.workflow?.id
   const shouldShowOpenInExploreOption =
+    !isLocked &&
     !app.has_draft_trigger &&
     app.access_mode !== AccessMode.EXTERNAL_MEMBERS &&
     (needsPublishBeforeExplore ||
@@ -366,12 +369,13 @@ export function AppCardInteractions({
     [app.id, isLatestLocalSequence, queryClient, starAppAsync, starSequenceKey, unstarAppAsync],
   )
 
-  const shouldShowEditOption = appACLCapabilities.canEdit
-  const shouldShowDuplicateOption = canCreateApp
+  const isLocked = app.status === 'disabled'
+  const shouldShowEditOption = !isLocked && appACLCapabilities.canEdit
+  const shouldShowDuplicateOption = !isLocked && canCreateApp
   const shouldShowExportOption = appACLCapabilities.canImportExportDSL
   const shouldShowSwitchOption =
-    appACLCapabilities.canEdit && (app.mode === 'completion' || app.mode === 'chat')
-  const shouldShowAccessConfigOption = appACLCapabilities.canAccessConfig
+    shouldShowEditOption && (app.mode === 'completion' || app.mode === 'chat')
+  const shouldShowAccessConfigOption = !isLocked && appACLCapabilities.canAccessConfig
   const shouldShowDeleteOption = appACLCapabilities.canDelete
   const shouldShowOperationsMenu =
     shouldShowEditOption ||
@@ -411,48 +415,38 @@ export function AppCardInteractions({
       ) : (
         children
       )}
-      <div
-        data-testid="app-card-actions"
-        className={cn(
-          'pointer-events-none absolute inset-e-[-0.5px] top-[-0.5px] flex h-16 w-30 items-start justify-end bg-[linear-gradient(67deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] p-2 opacity-0 rtl:bg-[linear-gradient(293deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)]',
-          isOperationsMenuOpen || isExporting
-            ? 'opacity-100'
-            : 'group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100',
-          showsAppPublishStatus(app) && '[@media(hover:none)]:top-5 [@media(hover:none)]:h-auto',
-        )}
-      >
-        <div
-          className={cn(
-            'flex items-center overflow-hidden rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg backdrop-blur-xs',
-            isOperationsMenuOpen || isExporting
-              ? 'pointer-events-auto'
-              : 'pointer-events-none group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-data-popup-open:pointer-events-auto [@media(hover:none)]:pointer-events-auto',
-          )}
+      <AppPublishStatus app={app} />
+      {(!isLocked || shouldShowOperationsMenu) && (
+        <ResourceCardActions
+          data-testid="app-card-actions"
+          open={isOperationsMenuOpen || isExporting}
         >
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Toggle
-                  pressed={isStarred}
-                  disabled={isTogglingStar}
-                  onPressedChange={handleToggleStar}
-                  render={
-                    <IconButton
-                      size="lg"
-                      aria-label={starToggleAccessibleLabel}
-                      className="group disabled:opacity-70"
-                    >
-                      <span
-                        aria-hidden
-                        className="i-custom-vender-solid-general-star size-4.5 text-text-tertiary group-data-pressed:text-text-warning-secondary"
-                      />
-                    </IconButton>
-                  }
-                />
-              }
-            />
-            <TooltipContent>{starToggleLabel}</TooltipContent>
-          </Tooltip>
+          {!isLocked && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Toggle
+                    pressed={isStarred}
+                    disabled={isTogglingStar}
+                    onPressedChange={handleToggleStar}
+                    render={
+                      <IconButton
+                        size="lg"
+                        aria-label={starToggleAccessibleLabel}
+                        className="group disabled:opacity-70"
+                      >
+                        <span
+                          aria-hidden
+                          className="i-custom-vender-solid-general-star size-4.5 text-text-tertiary group-data-pressed:text-text-warning-secondary"
+                        />
+                      </IconButton>
+                    }
+                  />
+                }
+              />
+              <TooltipContent>{starToggleLabel}</TooltipContent>
+            </Tooltip>
+          )}
           {shouldShowOperationsMenu && (
             <Menu
               modal={false}
@@ -484,8 +478,8 @@ export function AppCardInteractions({
               </MenuContent>
             </Menu>
           )}
-        </div>
-      </div>
+        </ResourceCardActions>
+      )}
     </>
   )
 }

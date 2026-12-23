@@ -118,6 +118,7 @@ describe('tool query selectors', () => {
     const detail = selectWorkflowToolDetail({
       name: 'tool',
       label: 'Tool',
+      workflow_app_status: 'normal',
       description: '',
       icon: { background: '#fff', content: '🔧' },
       parameters: [],

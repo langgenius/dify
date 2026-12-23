@@ -655,7 +655,7 @@ def test_disabled_app_is_indistinguishable_from_missing_before_mcp_dispatch(
     target.status = AppStatus.DISABLED if phase == "preflight" else AppStatus.NORMAL
     db.session.add_all([target, _server(module.AppMCPServerStatus.ACTIVE)])
     db.session.commit()
-    api = module.MCPAppApi()
+    api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
     parse = api._parse_mcp_request
 
     def parse_and_disable(

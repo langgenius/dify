@@ -1143,6 +1143,23 @@ class _RecordingBalancing(ModelLoadBalancingService):
         return ModelLoadBalancingSettingsState(enabled=True, effective_enabled=True, configs=list(_LB_ROWS))
 
     @override
+    def get_load_balancing_settings(
+        self,
+        tenant_id: str,
+        provider: str,
+        model: str,
+        model_type: str,
+        session: Session,
+        config_from: str = "",
+    ) -> ModelLoadBalancingSettingsState:
+        enabled, configs = self.get_load_balancing_configs(tenant_id, provider, model, model_type, session, config_from)
+        return ModelLoadBalancingSettingsState(enabled=enabled, effective_enabled=enabled, configs=configs)
+
+    @override
+    def ensure_load_balancing_modifiable(self, tenant_id: str) -> None:
+        assert tenant_id == "ws"
+
+    @override
     def update_load_balancing_configs(
         self,
         tenant_id: str,

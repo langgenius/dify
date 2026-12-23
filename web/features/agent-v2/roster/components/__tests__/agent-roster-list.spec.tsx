@@ -207,6 +207,7 @@ describe('AgentRosterList', () => {
             app_icon_background: '#E9F8D8',
             app_icon_type: 'emoji',
             app_name: 'RFP Review Flow',
+            app_status: 'normal',
           },
         ],
       }),
@@ -230,7 +231,9 @@ describe('AgentRosterList', () => {
     renderList([
       createAgent({
         published_reference_count: 1,
-        published_references: [{ app_name: 'Report workflow', app_id: 'workflow' }],
+        published_references: [
+          { app_name: 'Report workflow', app_id: 'workflow', app_status: 'normal' },
+        ],
         agent_app_references: [
           caller,
           caller,

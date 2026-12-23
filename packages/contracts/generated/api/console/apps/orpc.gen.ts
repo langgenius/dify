@@ -12,6 +12,7 @@ import {
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
   zAppDeployUnavailableError,
+  zAppDisabledError,
   zAppImportListModeMismatchError,
   zAppInUseError,
   zAppNotFoundError,
@@ -6617,6 +6618,7 @@ export const get111 = oc
   })
   .input(z.object({ params: zGetAppsByAppIdPath }))
   .output(zGetAppsByAppIdResponse)
+  .errors({ app_disabled: { status: 403, data: zAppDisabledError } })
 
 /**
  * Update application details

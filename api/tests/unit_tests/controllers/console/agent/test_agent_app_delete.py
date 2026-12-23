@@ -160,6 +160,7 @@ def test_delete_archives_agent_and_removes_access_grants_before_cleanup(
 
     assert response.status_code == HTTPStatus.NO_CONTENT
     assert response.data == b""
+    assert cleanup.deployments_asked == [app_id]
     with harness.sessions() as session:
         assert session.get(App, app_id) is None
         agent = session.get(Agent, agent_id)
@@ -344,10 +345,18 @@ def test_delete_rejects_cross_tenant_and_wrong_app_mode(harness: Harness, cleanu
         (AppDeploymentCheckError(), HTTPStatus.SERVICE_UNAVAILABLE, "app_deploy_unavailable"),
     ],
 )
+@pytest.mark.parametrize("agent_status", [AgentStatus.ACTIVE, AgentStatus.DISABLED])
 def test_an_agent_that_may_still_be_deployed_is_not_deleted(
-    harness: Harness, cleanup: RecordedCleanup, refusal: Exception, status: HTTPStatus, code: str
+    harness: Harness,
+    cleanup: RecordedCleanup,
+    refusal: Exception,
+    status: HTTPStatus,
+    code: str,
+    agent_status: AgentStatus,
 ) -> None:
     agent_id, app_id = harness.create_agent()
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).status = agent_status
     cleanup.deployment_refusal = refusal
 
     response = harness.client.delete(f"/console/api/agent/{agent_id}", headers=harness.headers)
@@ -357,6 +366,7 @@ def test_an_agent_that_may_still_be_deployed_is_not_deleted(
     assert cleanup.deployments_asked == [app_id]
     with harness.sessions() as session:
         assert session.get(App, app_id) is not None
+        assert session.get_one(Agent, agent_id).status == agent_status
     assert cleanup.published == []
 
 

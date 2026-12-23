@@ -1,7 +1,11 @@
 'use client'
 
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
@@ -27,11 +31,36 @@ const appModeLabelKeys = {
   workflow: 'types.workflow',
 } as const satisfies Record<RecentAppResponse['mode'], string>
 
-type ContinueWorkItemProps = {
-  app: RecentAppResponse
+function ContinueWorkCard({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      className={cn(
+        'relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-4 pt-4 pb-4 text-start shadow-xs shadow-shadow-shadow-3',
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
-export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
+export function ContinueWorkItemSkeleton() {
+  return (
+    <ContinueWorkCard>
+      <Skeleton className="size-10 rounded-[10px]" />
+      <div className="min-w-0 flex-1 py-px">
+        <SkeletonText className="w-2/3 system-md-semibold" />
+        <SkeletonText className="w-1/2 system-xs-regular" />
+      </div>
+    </ContinueWorkCard>
+  )
+}
+
+type ContinueWorkItemProps = {
+  app: RecentAppResponse
+  planLockDialog?: DialogHandle
+}
+
+export function ContinueWorkItem({ app, planLockDialog }: ContinueWorkItemProps) {
   const { t } = useTranslation(['app', 'explore'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const { data: currentUserId } = useSuspenseQuery({
@@ -48,16 +77,13 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   const updatedAt = app.updated_at * 1000
   const appModeLabel = t(($) => $[appModeLabelKeys[app.mode]], { ns: 'app' })
   const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
+  const isLocked = app.status === 'disabled'
   const href = getRedirectionPath(app, {
     currentUserId,
     resourceMaintainer: app.maintainer,
     workspacePermissionKeys,
     isRbacEnabled,
   })
-  const cardClassName = cn(
-    'relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-4 pt-4 pb-4 text-start shadow-xs shadow-shadow-shadow-3',
-    isPreviewOnly && 'cursor-not-allowed opacity-60',
-  )
 
   const showPreviewOnlyAccessWarning = () => {
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
@@ -65,7 +91,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
 
   const intentHandlers = usePrefetchOnIntent({
     href,
-    enabled: !isPreviewOnly && Boolean(app.id),
+    enabled: !isPreviewOnly && !isLocked && Boolean(app.id),
     getQueries: () => [
       consoleQuery.apps.byAppId.get.queryOptions({
         input: { params: { app_id: app.id } },
@@ -75,7 +101,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
 
   const cardContent = (
     <>
-      <div className="relative shrink-0">
+      <div className={cn('relative shrink-0', isLocked && 'opacity-60')}>
         <AppIcon size="large" icon={app} />
         <AppTypeIcon
           type={app.mode}
@@ -83,7 +109,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
           className="size-3"
         />
       </div>
-      <div className="min-w-0 py-px">
+      <div className={cn('min-w-0 py-px', isLocked && 'pe-6 opacity-60')}>
         <h3 id={appNameId} className="truncate system-md-semibold text-text-secondary">
           {app.name}
         </h3>
@@ -113,23 +139,39 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
     </>
   )
 
-  if (isPreviewOnly) {
+  if (isPreviewOnly || isLocked) {
+    const unavailableButton = (
+      <button
+        type="button"
+        aria-labelledby={`${appNameId} ${appModeId}`}
+        aria-describedby={appMetadataId}
+        className={cn(
+          'absolute inset-0 z-10 touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+          !isLocked && 'cursor-not-allowed',
+        )}
+        onClick={isLocked ? undefined : showPreviewOnlyAccessWarning}
+      />
+    )
     return (
-      <div className={cardClassName}>
-        <button
-          type="button"
-          aria-labelledby={`${appNameId} ${appModeId}`}
-          aria-describedby={appMetadataId}
-          className="absolute inset-0 z-10 cursor-not-allowed touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          onClick={showPreviewOnlyAccessWarning}
-        />
+      <ContinueWorkCard className={!isLocked ? 'cursor-not-allowed opacity-60' : undefined}>
+        {isLocked ? (
+          <DialogTrigger handle={planLockDialog} render={unavailableButton} />
+        ) : (
+          unavailableButton
+        )}
         {cardContent}
-      </div>
+        {isLocked && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-e-4 top-5 i-ri-lock-line size-4 text-text-tertiary"
+          />
+        )}
+      </ContinueWorkCard>
     )
   }
 
   return (
-    <div className={cardClassName}>
+    <ContinueWorkCard>
       <Link
         href={href}
         prefetch={isPrefetchEnabled ? null : false}
@@ -146,6 +188,6 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
         className="absolute inset-0 z-10 touch-manipulation rounded-xl outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       />
       {cardContent}
-    </div>
+    </ContinueWorkCard>
   )
 }

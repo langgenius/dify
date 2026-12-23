@@ -9,9 +9,10 @@ import { getAvatarInitial } from '@/utils/avatar'
 
 type AccountSectionProps = {
   compact?: boolean
+  preferencesOnly?: boolean
 }
 
-const AccountSection = ({ compact = false }: AccountSectionProps) => {
+const AccountSection = ({ compact = false, preferencesOnly }: AccountSectionProps) => {
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile,
@@ -19,6 +20,7 @@ const AccountSection = ({ compact = false }: AccountSectionProps) => {
 
   return (
     <AccountMenu
+      preferencesOnly={preferencesOnly}
       trigger={({ ariaLabel }) => (
         <button
           type="button"

@@ -11,8 +11,8 @@ import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import TryApp from '@/app/components/explore/try-app'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import {
   getStepByStepTourPermissionVariant,
   trackStepByStepTourEvent,
@@ -30,6 +30,7 @@ import { STEP_BY_STEP_TOUR_TASKS } from '@/app/components/step-by-step-tour/task
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useCanImportAgents } from '@/features/agent-v2/permissions'
 import { TemplateCreateDialog } from '@/features/app-creation/template-create-dialog'
+import { AppRetention } from '@/features/subscription-downgrade/app-retention'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
@@ -293,6 +294,7 @@ export function HomeContent() {
     <HomeShell>
       <div className="flex flex-1 flex-col overflow-y-auto">
         <HomeIntro />
+        <AppRetention />
         {systemFeatures.enable_explore_banner && <HomeBanner />}
         <HomeRecommendations
           canCreate={canCreateApp}
@@ -317,7 +319,7 @@ export function HomeContent() {
               <ul
                 // Safari drops list semantics from grid lists after preflight removes markers.
                 role="list"
-                className={cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
+                className={cn('content-start gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}
               >
                 {searchFilteredList.map((app) => (
                   <TemplateCard

@@ -101,6 +101,27 @@ def _refused_token(
     return error.value
 
 
+def test_disabled_workspace_member_is_refused_on_bearer_refresh_and_code_exchange(world: World) -> None:
+    client_id = register(world)
+    tokens = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
+    pending_flow = authorize(world, client_id=client_id, spaces=["kb-handbook"])
+
+    with world.sessions.begin() as session:
+        session.execute(
+            update(TenantAccountJoin)
+            .where(TenantAccountJoin.tenant_id == world.tenant, TenantAccountJoin.account_id == world.member)
+            .values(status=TenantAccountJoinStatus.DISABLED)
+        )
+
+    assert bearer_refusal(world, tokens.access_token) is WorkspaceMemberDisabledError
+    assert live_grants(world)
+    refresh_error = token_error(
+        world, {"grant_type": "refresh_token", "refresh_token": tokens.refresh_token, "client_id": client_id}
+    )
+    assert refresh_error.code == "invalid_grant"
+    assert token_error(world, code_form(pending_flow)).code == "invalid_grant"
+
+
 # -- Personal tokens and the switches ----------------------------------------------------------------
 
 

@@ -1,10 +1,12 @@
 'use client'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import type {
   BuiltInMetadataItem,
   MetadataItemWithValueLength,
 } from '@/app/components/datasets/metadata/types'
 import { Button } from '@langgenius/dify-ui/button'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
@@ -56,6 +58,7 @@ type DocumentsHeaderProps = {
 
   // Actions
   onAddDocument: () => void
+  uploadLimitDialog?: DialogHandle
 }
 
 const DocumentsHeader = ({
@@ -83,6 +86,7 @@ const DocumentsHeader = ({
   onDeleteMetaData,
   onBuiltInEnabledChange,
   onAddDocument,
+  uploadLimitDialog,
 }: DocumentsHeaderProps) => {
   const { t } = useTranslation(['dataset', 'datasetDocuments'])
   const statusFilterId = useId()
@@ -129,6 +133,20 @@ const DocumentsHeader = ({
     if (isDataSourceWeb) return t(($) => $['list.addUrl'], { ns: 'datasetDocuments' })
     return t(($) => $['list.addFile'], { ns: 'datasetDocuments' })
   }, [isDataSourceNotion, isDataSourceWeb, t])
+
+  const addDocumentButton = (
+    <Button
+      variant="primary"
+      onClick={uploadLimitDialog ? undefined : onAddDocument}
+      className="shrink-0"
+    >
+      <span
+        aria-hidden
+        className={uploadLimitDialog ? 'i-ri-lock-line size-4' : 'i-ri-add-line size-4'}
+      />
+      {addButtonText}
+    </Button>
+  )
 
   return (
     <>
@@ -210,12 +228,13 @@ const DocumentsHeader = ({
             isBuiltInEnabled={builtInEnabled}
             onIsBuiltInEnabledChange={onBuiltInEnabledChange}
           />
-          {embeddingAvailable && canAddDocument && (
-            <Button variant="primary" onClick={onAddDocument} className="shrink-0">
-              <span aria-hidden="true" className="i-ri-add-line size-4" />
-              {addButtonText}
-            </Button>
-          )}
+          {embeddingAvailable &&
+            canAddDocument &&
+            (uploadLimitDialog ? (
+              <DialogTrigger handle={uploadLimitDialog} render={addDocumentButton} />
+            ) : (
+              addDocumentButton
+            ))}
         </div>
       </div>
     </>

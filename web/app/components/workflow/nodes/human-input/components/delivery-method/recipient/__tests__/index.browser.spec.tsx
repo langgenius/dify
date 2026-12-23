@@ -17,6 +17,7 @@ const members = {
       avatar_url: null,
       role: 'normal',
       status: 'active',
+      member_status: 'active' as const,
     },
     {
       id: 'member-2',
@@ -25,6 +26,7 @@ const members = {
       avatar_url: null,
       role: 'normal',
       status: 'active',
+      member_status: 'active' as const,
     },
   ],
 }

@@ -100,6 +100,12 @@ export type AppDeployUnavailableError = ErrorResponse & {
   status: 503
 }
 
+export type AgentDisabledError = ErrorResponse & {
+  code: 'agent_disabled'
+  details?: AgentQuotaDisabledDetails
+  status: 403
+}
+
 export type AgentAppUpdatePayload = {
   description?: string | null
   icon?: string | null
@@ -1105,6 +1111,16 @@ export type AgentInviteOptionResponse = {
   updated_by?: string | null
   workflow_id?: string | null
   workflow_node_id?: string | null
+}
+
+export type AgentQuotaDisabledDetails = {
+  can_export?: boolean | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  icon_url?: string | null
+  id: string
+  name: string
 }
 
 export type AgentSoulConfig = {
@@ -3417,6 +3433,7 @@ export type GetAgentByAgentIdData = {
 }
 
 export type GetAgentByAgentIdErrors = {
+  403: AgentDisabledError | ErrorResponse
   404: AgentNotFoundError | ErrorResponse
   default: ErrorResponse
 }

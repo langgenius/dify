@@ -11,6 +11,7 @@ import { AppSelector } from '../index'
 const apps = [
   {
     id: 'app-1',
+    status: 'normal',
     name: 'Support Bot',
     mode: 'chat' as const,
     icon_type: 'emoji',
@@ -20,6 +21,7 @@ const apps = [
   },
   {
     id: 'app-2',
+    status: 'normal',
     name: 'Workflow App',
     mode: 'workflow' as const,
     icon_type: 'emoji',
@@ -29,6 +31,7 @@ const apps = [
   },
   {
     id: 'app-3',
+    status: 'normal',
     name: 'Sales Bot',
     mode: 'chat' as const,
     icon_type: 'emoji',

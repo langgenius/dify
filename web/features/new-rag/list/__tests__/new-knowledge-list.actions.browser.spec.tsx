@@ -145,3 +145,64 @@ describe('NewKnowledgeList card actions', () => {
     })
   })
 })
+
+it('opens the storage upgrade dialog instead of navigating at the Cloud limit', async () => {
+  fake.use({
+    console: {
+      features: { vectorSpace: { get: () => ({ size: 50, limit: 50 }) } },
+    },
+  })
+  await setup({
+    currentWorkspace: { role: 'owner' },
+    systemFeatures: { deployment_edition: 'CLOUD' },
+  })
+
+  await page.getByRole('button', { name: 'common.operation.create' }).click()
+  const dialog = page.getByRole('dialog', { name: 'billing.vectorSpace.createLimitTitle' })
+  await expect.element(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+})
+
+it('keeps the creation link when vector storage usage is unknown', async () => {
+  fake.use({
+    console: {
+      features: { vectorSpace: { get: () => ({ size: 50, limit: 50, usage_unknown: true }) } },
+    },
+  })
+  await setup({
+    currentWorkspace: { role: 'owner' },
+    systemFeatures: { deployment_edition: 'CLOUD' },
+  })
+  await expect
+    .element(page.getByRole('link', { name: 'common.operation.create' }).first())
+    .toHaveAttribute('href', '/datasets/new/create')
+})
+
+it.each([true, false])(
+  'shows the Knowledge creation limit with upgrade permission %s',
+  async (canUpgrade) => {
+    fake.use({
+      console: {
+        features: { vectorSpace: { get: () => ({ size: 50, limit: 50 }) } },
+      },
+    })
+    await setup({
+      currentWorkspace: { role: canUpgrade ? 'owner' : 'normal' },
+      systemFeatures: { deployment_edition: 'CLOUD' },
+    })
+
+    await page.getByRole('button', { name: 'knowledgeSpace.startEmpty' }).click()
+    const dialog = page.getByRole('dialog', { name: 'billing.vectorSpace.createLimitTitle' })
+    await expect.element(dialog).toBeVisible()
+    const upgrade = dialog.getByRole('button', { name: 'billing.upgradeBtn.plan' })
+    await expect.element(upgrade).toHaveLength(canUpgrade ? 1 : 0)
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        canUpgrade
+          ? 'billing.vectorSpace.createLimitDescription'
+          : 'billing.planLimit.contactWorkspaceAdmin',
+      )
+  },
+)

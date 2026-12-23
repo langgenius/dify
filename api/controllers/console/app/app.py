@@ -21,6 +21,7 @@ from controllers.console.app.error import (
     AppDeployUnavailableError,
     AppInUseError,
     AppNotFoundError,
+    AppQuotaDisabledError,
     InvalidTracingConfigError,
     TracingConfigConflictError,
     TracingConfigNotFoundError,
@@ -426,6 +427,7 @@ class AppStarApi(AppResource):
 
 @console_ns.route("/apps/<uuid:app_id>")
 class AppApi(AppResource):
+    @error_responses(AppQuotaDisabledError)
     @console_ns.doc("get_app_detail")
     @console_ns.doc(description="Get application details")
     @console_ns.doc(params={"app_id": "Application ID"})

@@ -1,5 +1,5 @@
 import type {
-  AccountWithRoleListResponse,
+  GetWorkspacesCurrentMembersResponse,
   RbacRoleList,
   WorkspaceAccessMatrix,
 } from '@dify/contracts/api/console/workspaces/types.gen'
@@ -199,8 +199,8 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
         byMemberId: {
           delete: {
             mutationOptions: {
-              // Contacts list workspace members.
-              meta: { alsoInvalidate: humanInputContactPaths },
+              // Contacts list members, and removing a member changes billing seats.
+              meta: { alsoInvalidate: [...humanInputContactPaths, 'features'] },
               // The row leaves at once; the refetch confirms it.
               onSuccess: async (_data, variables, _result, context) => {
                 if (
@@ -213,7 +213,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                   })
                 context.client.setQueriesData(
                   { queryKey: consoleQuery.workspaces.current.members.get.key({ type: 'query' }) },
-                  (members: AccountWithRoleListResponse | undefined) =>
+                  (members: GetWorkspacesCurrentMembersResponse | undefined) =>
                     members && {
                       ...members,
                       accounts: members.accounts.filter(

@@ -95,6 +95,7 @@ describe('TransferOwnershipContent', () => {
           email: 'owner@example.com',
           role: 'owner',
           status: 'active',
+          member_status: 'active',
           avatar_url: null,
         },
         {
@@ -103,6 +104,7 @@ describe('TransferOwnershipContent', () => {
           email: 'new@example.com',
           role: 'admin',
           status: 'active',
+          member_status: 'active',
           avatar_url: null,
         },
       ],

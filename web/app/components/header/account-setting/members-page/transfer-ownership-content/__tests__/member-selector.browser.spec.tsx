@@ -1,4 +1,4 @@
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { WorkspaceMemberListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -12,8 +12,8 @@ const memberId = (index: number) => `00000000-0000-4000-8000-${String(index).pad
 
 const createMember = (
   index: number,
-  overrides: Partial<AccountWithRoleResponse> = {},
-): AccountWithRoleResponse => ({
+  overrides: Partial<WorkspaceMemberListItemResponse> = {},
+): WorkspaceMemberListItemResponse => ({
   id: memberId(index),
   name: `Member ${index}`,
   email: `member${index}@example.com`,
@@ -24,6 +24,7 @@ const createMember = (
   last_active_at: 1731000000,
   last_login_at: 1731000000,
   created_at: 1731000000,
+  member_status: 'active',
   status: 'active',
   ...overrides,
 })
@@ -32,14 +33,14 @@ const OWNER_ID = memberId(1)
 const JANE_ID = memberId(2)
 const OTHER_JOHN_ID = memberId(4)
 
-const defaultAccounts: AccountWithRoleResponse[] = [
+const defaultAccounts: WorkspaceMemberListItemResponse[] = [
   createMember(1, { name: 'John Doe', email: 'john@example.com', role: 'owner' }),
   createMember(2, { name: 'Jane Smith', email: 'jane@example.com', role: 'admin' }),
   createMember(3, { name: 'Bob Wilson', email: 'bob@example.com' }),
   createMember(4, { name: 'John Smith', email: 'other@example.com' }),
 ]
 
-let accounts: AccountWithRoleResponse[] = defaultAccounts
+let accounts: WorkspaceMemberListItemResponse[] = defaultAccounts
 
 setupFakeApi({
   console: {

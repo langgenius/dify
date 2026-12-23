@@ -16,6 +16,7 @@ const appId = (index: number) => `00000000-0000-4000-8000-${String(index).padSta
 const apps = [
   {
     id: appId(1),
+    status: 'normal',
     name: 'Support Bot',
     mode: 'chat',
     icon_type: 'emoji',
@@ -25,6 +26,7 @@ const apps = [
   },
   {
     id: appId(2),
+    status: 'normal',
     name: 'Sales App',
     mode: 'chat',
     icon_type: 'emoji',

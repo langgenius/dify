@@ -1,14 +1,24 @@
 'use client'
 
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { AppListDialogHandles } from './app-list-dialogs'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useId, useMemo, useRef } from 'react'
+import { memo, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
+import {
+  ResourceCard,
+  ResourceCardButton,
+  ResourceCardHeader,
+  ResourceCardHeading,
+  ResourceCardLink,
+  ResourceCardTitle,
+} from '@/app/components/base/resource-card'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -25,6 +35,7 @@ import { StudioListLink } from './list-navigation'
 
 type StarredAppCardProps = {
   app: AppPartial
+  planLockDialog?: DialogHandle
   dialogs: AppListDialogHandles
   onDelete: (item: HTMLLIElement | null) => void
   stepByStepTourCardTarget?: string
@@ -34,6 +45,7 @@ type StarredAppCardProps = {
 export const StarredAppCard = memo(
   ({
     app,
+    planLockDialog,
     dialogs,
     onDelete,
     stepByStepTourCardTarget,
@@ -49,6 +61,7 @@ export const StarredAppCard = memo(
     const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
     const isRbacEnabled = systemFeatures.rbac_enabled
     const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
+    const isLocked = app.status === 'disabled'
 
     const editTimeText = useMemo(() => {
       const timestamp = app.updated_at || app.created_at
@@ -66,26 +79,28 @@ export const StarredAppCard = memo(
       workspacePermissionKeys,
       isRbacEnabled,
     })
-    const cardClassName = cn(
-      'flex h-18 min-w-0 items-center gap-3 rounded-xl px-4 py-3 outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
-    )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
     const intentHandlers = usePrefetchOnIntent({
       href,
-      enabled: !isPreviewOnly && Boolean(app.id),
+      enabled: !isPreviewOnly && !isLocked && Boolean(app.id),
       getQueries: () => [
         consoleQuery.apps.byAppId.get.queryOptions({
           input: { params: { app_id: app.id } },
         }),
       ],
     })
-    const appNameId = useId()
-    const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
-    const cardContent = (
-      <>
+    const entryContent = (
+      <ResourceCardHeader
+        className={cn(
+          'py-4',
+          isLocked && 'pe-10',
+          showsAppPublishStatus(app) &&
+            (!isPreviewOnly || isLocked) &&
+            '[@media(hover:none)]:pe-22',
+        )}
+      >
         <div className="relative shrink-0">
           <AppIcon size="large" icon={app} />
           <AppTypeIcon
@@ -94,10 +109,8 @@ export const StarredAppCard = memo(
             className="size-3"
           />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-          <div id={appNameId} className="truncate system-md-semibold text-text-secondary">
-            {app.name}
-          </div>
+        <ResourceCardHeading>
+          <ResourceCardTitle render={<h3>{app.name}</h3>} />
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
             {app.author_name && (
               <span
@@ -112,52 +125,66 @@ export const StarredAppCard = memo(
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}
             {editTimeText && <span className="min-w-0 truncate">{editTimeText}</span>}
           </div>
-        </div>
-      </>
+        </ResourceCardHeading>
+      </ResourceCardHeader>
     )
 
     return (
-      <li
+      <ResourceCard
         ref={itemRef}
-        className={cn(
-          "group relative isolate overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
-          !isPreviewOnly &&
-            'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
-        )}
+        interactive={!isPreviewOnly && !isLocked}
+        dimmed={isLocked}
+        className="h-18"
       >
-        {publishStatusId && <AppPublishStatus id={publishStatusId} />}
-        {isPreviewOnly ? (
-          <button
-            type="button"
-            aria-labelledby={appNameId}
-            aria-describedby={publishStatusId}
-            data-step-by-step-tour-target={stepByStepTourCardTarget}
-            data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-            className={cn(cardClassName, 'w-full text-start')}
-            onClick={showPreviewOnlyAccessWarning}
-          >
-            {cardContent}
-          </button>
+        {isPreviewOnly && !isLocked ? (
+          <>
+            <ResourceCardButton
+              data-step-by-step-tour-target={stepByStepTourCardTarget}
+              data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
+              className="cursor-not-allowed bg-background-section-burn"
+              onClick={showPreviewOnlyAccessWarning}
+            >
+              {entryContent}
+            </ResourceCardButton>
+            <AppPublishStatus app={app} />
+          </>
         ) : (
           <AppCardInteractions
             app={app}
             dialogs={dialogs}
             onDelete={() => onDelete(itemRef.current)}
           >
-            <StudioListLink
-              href={href}
-              aria-labelledby={appNameId}
-              aria-describedby={publishStatusId}
-              data-step-by-step-tour-target={stepByStepTourCardTarget}
-              data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={cn(cardClassName, publishStatusId && '[@media(hover:none)]:pe-22')}
-              {...intentHandlers}
-            >
-              {cardContent}
-            </StudioListLink>
+            {isLocked ? (
+              <DialogTrigger
+                handle={planLockDialog}
+                render={<ResourceCardButton />}
+                data-step-by-step-tour-target={stepByStepTourCardTarget}
+                data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
+              >
+                {entryContent}
+              </DialogTrigger>
+            ) : (
+              <ResourceCardLink
+                render={<StudioListLink href={href} />}
+                data-step-by-step-tour-target={stepByStepTourCardTarget}
+                data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
+                {...intentHandlers}
+              >
+                {entryContent}
+              </ResourceCardLink>
+            )}
           </AppCardInteractions>
         )}
-      </li>
+        {isLocked && (
+          <span
+            aria-hidden
+            className={cn(
+              'pointer-events-none absolute inset-e-3 bottom-3 i-ri-lock-line size-4 text-text-tertiary',
+              showsAppPublishStatus(app) && '[@media(hover:none)]:inset-e-13',
+            )}
+          />
+        )}
+      </ResourceCard>
     )
   },
 )

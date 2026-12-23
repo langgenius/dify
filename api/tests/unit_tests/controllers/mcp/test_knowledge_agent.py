@@ -229,6 +229,17 @@ def test_invalid_tokens_and_disabled_workspaces_are_refused(app: Flask, service:
     }
 
 
+def test_a_disabled_workspace_seat_is_refused_without_a_bearer_challenge(app: Flask, service: StubService) -> None:
+    service.auth = WorkspaceMemberDisabledError()
+    response = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Authorization": "Bearer dfok_x"})
+    assert response.status_code == 403
+    assert "WWW-Authenticate" not in response.headers
+    assert json.loads(response.get_data()) == {
+        "error": "workspace_member_disabled",
+        "error_description": "Your access to this workspace is disabled",
+    }
+
+
 # spec: knowledge-agent-access/revoked-or-unknown-token
 def test_a_bearer_is_counted_against_its_rate_limit_before_it_is_authenticated(
     app: Flask, service: StubService

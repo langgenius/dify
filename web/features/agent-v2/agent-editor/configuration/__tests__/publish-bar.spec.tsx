@@ -137,6 +137,7 @@ const savedDraftWithFile = {
 const publishedReferences: AgentReferencingWorkflowResponse[] = [
   {
     app_id: 'app-python',
+    app_status: 'normal',
     app_updated_at: 1710000100,
     app_mode: 'workflow',
     app_name: 'Python bug fixer',
@@ -146,6 +147,7 @@ const publishedReferences: AgentReferencingWorkflowResponse[] = [
   },
   {
     app_id: 'app-translation',
+    app_status: 'normal',
     app_icon: 'T',
     app_icon_background: '#E0F2FE',
     app_icon_type: 'emoji',

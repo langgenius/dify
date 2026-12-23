@@ -20,10 +20,13 @@ import { useAtomValue } from 'jotai'
 import { createParser, parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ResourceCardGrid } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { SearchInput } from '@/app/components/base/search-input'
+import { KnowledgeStorageLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
+import { useKnowledgeStorageLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
 import { creatorIdsParser } from '@/app/components/datasets/creator-filter-query'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
@@ -31,7 +34,6 @@ import { TagManagementDialog } from '@/features/tag-management/tag-management-di
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { hasPermission } from '@/utils/permission'
 import { DeleteKnowledgeForm } from '../delete-knowledge-form'
 import { KnowledgeUpgradeCard } from '../upgrade/knowledge-upgrade-card'
@@ -114,6 +116,8 @@ export function NewKnowledgeList() {
   const uploadAvailable = useAtomValue(knowledgeFsUploadEnabledAtom)
   const { dismissUpgrade, settleUpgrade, upgrades } = useKnowledgeUpgrade()
   const canCreate = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
+  const { canUpgrade, storageLimit } = useKnowledgeStorageLimit(canCreate)
+  const [showStorageLimit, setShowStorageLimit] = useState(false)
   const canConnect = hasPermission(workspacePermissionKeys, 'dataset.external.connect')
   const createLabel = tCommon(($) => $['operation.create'])
   const [searchValue, setSearchValue] = useQueryState('query', searchParser)
@@ -277,20 +281,40 @@ export function NewKnowledgeList() {
           />
         </div>
         <div className="flex items-center gap-2">
-          {canCreate && (
-            <Link
-              href="/datasets/new/create"
-              className={cn(
-                buttonVariants({ variant: 'primary', size: 'md' }),
-                'w-24 gap-0.5 overflow-hidden p-2!',
-              )}
-            >
-              <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
-              <span className="ps-1">{createLabel}</span>
-            </Link>
-          )}
+          {canCreate &&
+            (storageLimit === null ? (
+              <Link
+                href="/datasets/new/create"
+                className={cn(
+                  buttonVariants({ variant: 'primary', size: 'md' }),
+                  'w-24 gap-0.5 overflow-hidden p-2!',
+                )}
+              >
+                <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
+                <span className="ps-1">{createLabel}</span>
+              </Link>
+            ) : (
+              <Button
+                variant="primary"
+                className="px-2 shadow-xs"
+                aria-haspopup="dialog"
+                onClick={() => setShowStorageLimit(true)}
+              >
+                <span aria-hidden className="i-ri-lock-line size-4 shrink-0" />
+                <span>{createLabel}</span>
+                <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
+              </Button>
+            ))}
         </div>
       </header>
+      {storageLimit !== null && (
+        <KnowledgeStorageLimitDialog
+          limit={storageLimit}
+          canUpgrade={canUpgrade}
+          open={showStorageLimit}
+          onClose={() => setShowStorageLimit(false)}
+        />
+      )}
       <div className="flex min-h-0 flex-1 flex-col">
         {knowledgeSpacesQuery.isPending ||
         (knowledgeSpacesQuery.isPlaceholderData && !hasVisibleKnowledge) ||
@@ -347,6 +371,7 @@ export function NewKnowledgeList() {
           <NewKnowledgeEmptyState
             canConnect={canConnect}
             canCreate={canCreate}
+            onStorageLimit={storageLimit !== null ? () => setShowStorageLimit(true) : undefined}
             uploadAvailable={uploadAvailable}
           />
         ) : !hasVisibleKnowledge ? (
@@ -365,15 +390,11 @@ export function NewKnowledgeList() {
                 </Button>
               </div>
             )}
-            <ul
-              // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-              role="list"
+            <ResourceCardGrid
               aria-busy={knowledgeSpacesQuery.isPlaceholderData || undefined}
-              className={cn(
-                'gap-2.5',
-                MAIN_NAV_APP_CARD_GRID_CLASS_NAME,
-                knowledgeSpacesQuery.isPlaceholderData && 'opacity-60 transition-opacity',
-              )}
+              className={
+                knowledgeSpacesQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined
+              }
               aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
             >
               {pendingUpgradeCards.map((upgrade) => (
@@ -394,9 +415,7 @@ export function NewKnowledgeList() {
                       id: knowledgeSpace.control_space_id,
                       name:
                         knowledgeSpace.technical_summary?.name ?? knowledgeSpace.control_space_id,
-                      adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-                        sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-                      ),
+                      adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                       fallbackFocus: { current: null },
                     })
                   }
@@ -404,7 +423,7 @@ export function NewKnowledgeList() {
                   onOpenTagManagement={() => setShowTagManagementDialog(true)}
                 />
               ))}
-            </ul>
+            </ResourceCardGrid>
             {knowledgeSpacesQuery.isFetchNextPageError ? (
               <div className="mt-6 flex items-center justify-center gap-3" role="alert">
                 <span>{t(($) => $.errorDescription)}</span>

@@ -2110,6 +2110,34 @@ export const zAppImportListModeMismatchError = zErrorResponse.and(
 )
 
 /**
+ * AppQuotaDisabledDetails
+ *
+ * Minimal display identity and export permission returned on Console quota-disabled App errors.
+ */
+export const zAppQuotaDisabledDetails = z.object({
+  can_export: z.boolean().nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullish(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
+ * AppDisabledError
+ *
+ * App disabled by quota.
+ */
+export const zAppDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_disabled'),
+    details: zAppQuotaDisabledDetails.optional(),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * DebugChannel
  *
  * Delivery selection for editor debugging, resolved to current channel configuration.
@@ -3295,25 +3323,6 @@ export const zConversationVariableItemPayload = z.object({
  */
 export const zConversationVariableUpdatePayload = z.object({
   conversation_variables: z.array(zConversationVariableItemPayload),
-})
-
-/**
- * DraftWorkflowDependencyItemResponse
- */
-export const zDraftWorkflowDependencyItemResponse = z.object({
-  app_id: z.string().nullish(),
-  dependency_id: z.string(),
-  dependency_type: z.enum(['roster_agent', 'workflow_tool']),
-  name: z.string().nullish(),
-  node_id: z.string(),
-  status: z.enum(['available', 'disabled', 'missing']),
-})
-
-/**
- * DraftWorkflowDependenciesResponse
- */
-export const zDraftWorkflowDependenciesResponse = z.object({
-  dependencies: z.array(zDraftWorkflowDependencyItemResponse),
 })
 
 /**
@@ -4843,6 +4852,35 @@ export const zPublicationReferenceResponse = z.object({
   id: z.string(),
   kind: zAgentCallCandidateKind.nullish(),
   name: z.string().nullish(),
+})
+
+/**
+ * DraftWorkflowDependencyType
+ */
+export const zDraftWorkflowDependencyType = z.enum(['roster_agent', 'workflow_tool'])
+
+/**
+ * DraftWorkflowDependencyStatus
+ */
+export const zDraftWorkflowDependencyStatus = z.enum(['available', 'disabled', 'missing'])
+
+/**
+ * DraftWorkflowDependencyItemResponse
+ */
+export const zDraftWorkflowDependencyItemResponse = z.object({
+  app_id: z.string().nullish(),
+  dependency_id: z.string(),
+  dependency_type: zDraftWorkflowDependencyType,
+  name: z.string().nullish(),
+  node_id: z.string(),
+  status: zDraftWorkflowDependencyStatus,
+})
+
+/**
+ * DraftWorkflowDependenciesResponse
+ */
+export const zDraftWorkflowDependenciesResponse = z.object({
+  dependencies: z.array(zDraftWorkflowDependencyItemResponse),
 })
 
 /**

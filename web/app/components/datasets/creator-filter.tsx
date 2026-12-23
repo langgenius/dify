@@ -1,6 +1,6 @@
 'use client'
 
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { WorkspaceMemberListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -36,7 +36,7 @@ type CreatorFilterProps = {
   onChange: (value: string[]) => void
 }
 
-const formatCreatorLabel = (creator: Pick<AccountWithRoleResponse, 'name' | 'email'>) =>
+const formatCreatorLabel = (creator: Pick<WorkspaceMemberListItemResponse, 'name' | 'email'>) =>
   [creator.name, creator.email].filter(Boolean).join(' ')
 
 export function CreatorFilter({ value, onChange }: CreatorFilterProps) {

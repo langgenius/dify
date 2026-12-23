@@ -4,11 +4,11 @@ import type { useToolMarketplace } from './hooks'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
+import { CollectionSkeleton } from '@/app/components/plugins/marketplace/list/list-with-collection'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRouter } from '@/next/navigation'
@@ -116,12 +116,18 @@ const Marketplace = ({
         </div>
       </div>
       <div className="-mt-3.5 shrink-0 grow bg-background-default-subtle pb-2">
-        {isLoading && page === 1 && (
-          <div className="absolute top-1/2 left-1/2 -translate-1/2">
-            <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+        {isLoading && page === 1 ? (
+          <div
+            role="status"
+            aria-label={t(($) => $.loading, { ns: 'common' })}
+            className={marketplaceFrameClassName}
+          >
+            <CollectionSkeleton
+              cardContainerClassName={cardContainerClassName}
+              showTitle={!searchPluginText && filterPluginTags.length === 0}
+            />
           </div>
-        )}
-        {(!isLoading || page > 1) && (
+        ) : (
           <div className={marketplaceFrameClassName}>
             <List
               marketplaceCollections={marketplaceCollections || []}

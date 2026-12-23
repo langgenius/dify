@@ -14,11 +14,14 @@ import { getRosterRouteQueries } from '../queries'
 // boundary: build-time flag that is off in the test environment
 vi.mock('../../feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
-const analyst = createAgentFixture({ id: '00000000-0000-4000-8000-000000000001', name: 'Analyst' })
-const reviewer = createAgentFixture({
-  id: '00000000-0000-4000-8000-000000000002',
-  name: 'Reviewer',
-})
+const analyst: AgentAppPartial = {
+  ...createAgentFixture({ id: '00000000-0000-4000-8000-000000000001', name: 'Analyst' }),
+  status: 'active',
+}
+const reviewer: AgentAppPartial = {
+  ...createAgentFixture({ id: '00000000-0000-4000-8000-000000000002', name: 'Reviewer' }),
+  status: 'active',
+}
 const tagId = '00000000-0000-4000-8000-000000000011'
 
 const rosterPage = (data: AgentAppPartial[]) => ({
@@ -52,7 +55,7 @@ async function renderRoster(searchParams = '', queryClient?: QueryClient) {
 }
 
 const card = (name: string) => page.getByRole('listitem', { name })
-const loading = () => page.getByText('common.loading')
+const loading = () => page.getByRole('status', { name: 'common.loading' })
 
 it.each([
   { name: 'the default view', searchParams: '' },
@@ -79,12 +82,15 @@ it('keeps the toolbar usable and shows the skeleton while the first agents load'
   await renderRoster()
 
   await expect.element(loading()).toBeInTheDocument()
+  const list = page.getByRole('region', { name: 'agentRoster.roster.title' })
+  await expect.element(list).toHaveAttribute('aria-busy', 'true')
   await expect
     .element(page.getByRole('radio', { name: 'agentRoster.roster.filters.drafts 0' }))
     .toBeEnabled()
 
   roster.resolve(rosterPage([analyst]))
   await expect.element(card('Analyst')).toBeVisible()
+  await expect.element(list).toHaveAttribute('aria-busy', 'false')
   await expect
     .element(page.getByRole('radio', { name: 'agentRoster.roster.filters.drafts 4' }))
     .toBeVisible()

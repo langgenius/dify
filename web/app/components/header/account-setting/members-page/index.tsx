@@ -43,13 +43,14 @@ import {
   PaginationPrevious,
 } from '@/app/components/base/pagination'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
-import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
+import { getCountQuota } from '@/app/components/billing/quota'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import {
   currentWorkspaceAtom,
   currentWorkspaceIdAtom,
+  isCurrentWorkspaceManagerAtom,
   isCurrentWorkspaceOwnerAtom,
 } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -64,10 +65,12 @@ import { hasPermission } from '@/utils/permission'
 import { EditWorkspaceContent } from './edit-workspace-content'
 import { InviteModal } from './invite-modal'
 import { InvitedRow } from './invited-row'
+import { MemberAccessNotice } from './member-access-notice'
 import { MemberDetailsContent } from './member-details-content'
 import { MemberRow } from './member-row'
 import { MembersHeaderCard } from './members-header-card'
 import { MembersPageSkeleton } from './members-page-skeleton'
+import { MembersTable } from './members-table'
 import { keepPlatformContactField, useMemberRemoval } from './use-member-removal'
 
 const revealRow = (row: HTMLTableRowElement | null) => row?.scrollIntoView({ block: 'nearest' })
@@ -164,6 +167,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
     select: (data) => data.profile.email,
   })
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
+  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const canManageContacts = useAtomValue(canManageContactsAtom)
   const [page, setPage] = useState(1)
@@ -198,7 +202,10 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   const listRef = useRef<HTMLDivElement>(null)
   const removal = useMemberRemoval(listRef)
   const joinedAccounts = accounts.filter((account) => account.status !== 'pending')
-
+  const isCloud = systemFeatures.deployment_edition === 'CLOUD'
+  const showMemberLimitNotice =
+    isCloud && joinedAccounts.some((account) => account.member_status === 'disabled')
+  const canUpgrade = isCloud && isCurrentWorkspaceManager
   const memberLimit =
     features.plan !== 'team' && features.members.limit !== 'unlimited'
       ? features.members.limit
@@ -207,8 +214,8 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
 
   const joinedTotal = total - pendingTotal
   const invitedTotal = pendingTotal + invitations.length
-  const usedSeats = total + invitations.length
-  const totalPages = Math.max(1, Math.ceil(usedSeats / PAGE_SIZE))
+  const usedSeats = Math.max(features.members.usage, total) + invitations.length
+  const totalPages = Math.max(1, Math.ceil((total + invitations.length) / PAGE_SIZE))
   if (page > totalPages) setPage(totalPages)
   const firstInvitation = Math.max(0, (page - 1) * PAGE_SIZE - total)
   const visibleInvitations = invitations.slice(
@@ -230,8 +237,12 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
       expiresAt: invitation.expires_at,
     })),
   ]
-  const isMemberFull =
-    features.plan !== 'team' && isQuotaReached({ usage: usedSeats, limit: features.members.limit })
+  const seatAllowance = isCloud
+    ? features.members.limit === 'unlimited'
+      ? 'unlimited'
+      : Math.max(features.members.limit - usedSeats, 0)
+    : undefined
+  const isMemberFull = seatAllowance === 0
   const [revokeDialog] = useState(() => createAlertDialogHandle<Invitee>())
   const revocation = useMutation(
     consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.revoke.post.mutationOptions({
@@ -247,10 +258,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
           t(($) => $['api.actionFailed'], { ns: 'common' }),
         )
       : null
-  const roleColumnLabel = systemFeatures.rbac_enabled
-    ? t(($) => $['members.roles'], { ns: 'workspaceMembers' })
-    : t(($) => $['members.role'], { ns: 'workspaceMembers' })
-
   const roleUpdate = useMutation(
     consoleQuery.workspaces.current.rbac.members.byMemberId.rbacRoles.put.mutationOptions({
       meta: { errorToast: false },
@@ -353,15 +360,26 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                   </div>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                {isMemberFull && <UpgradeBtn className="shrink-0" loc="member-invite" />}
+              <div className="flex flex-wrap items-center gap-3 empty:hidden">
+                {isMemberFull &&
+                  !showMemberLimitNotice &&
+                  (canUpgrade ? (
+                    <UpgradeBtn className="shrink-0" loc="member-invite" />
+                  ) : (
+                    <span className="system-xs-regular text-text-tertiary">
+                      {t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
+                    </span>
+                  ))}
                 {canManageMembers && (
-                  <div className="shrink-0">
-                    <InviteModal onSend={(emails) => setInvitedEmails(new Set(emails))} />
-                  </div>
+                  <InviteModal
+                    seatAllowance={seatAllowance}
+                    fallbackFocus={listRef}
+                    onSend={(emails) => setInvitedEmails(new Set(emails))}
+                  />
                 )}
               </div>
             </MembersHeaderCard>
+            {showMemberLimitNotice && <MemberAccessNotice canUpgrade={canUpgrade} />}
             <div
               ref={listRef}
               tabIndex={-1}
@@ -369,27 +387,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               aria-label={t(($) => $['settings.members'], { ns: 'navigation' })}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
             >
-              <table className="w-full min-w-150 table-fixed">
-                <colgroup>
-                  <col className="w-65" />
-                  <col className="w-30" />
-                  <col />
-                  {canManageMembers && <col className="w-12" />}
-                </colgroup>
-                <thead>
-                  <tr className="border-b border-divider-regular">
-                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
-                      {t(($) => $['members.name'], { ns: 'workspaceMembers' })}
-                    </th>
-                    <th className="py-1.75 system-xs-medium-uppercase text-text-tertiary">
-                      {t(($) => $['members.lastActive'], { ns: 'workspaceMembers' })}
-                    </th>
-                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
-                      {roleColumnLabel}
-                    </th>
-                    {canManageMembers && <td />}
-                  </tr>
-                </thead>
+              <MembersTable canManage={canManageMembers}>
                 <tbody
                   aria-busy={isPaging || undefined}
                   className={cn(isPaging && 'opacity-60 transition-opacity')}
@@ -432,7 +430,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     />
                   ))}
                 </tbody>
-              </table>
+              </MembersTable>
             </div>
             {totalPages > 1 && (
               <Pagination
@@ -702,7 +700,7 @@ export function MembersPage() {
   return (
     <>
       {canManageMembers && workspaceId && <PendingInvitationsPrefetch workspaceId={workspaceId} />}
-      <Suspense fallback={<MembersPageSkeleton />}>
+      <Suspense fallback={<MembersPageSkeleton canManageMembers={canManageMembers} />}>
         <MembersPageContent language={language} canManageMembers={canManageMembers} />
       </Suspense>
     </>

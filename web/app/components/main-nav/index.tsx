@@ -8,7 +8,6 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { Suspense, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLinkSkeleton } from '@/app/components/app-sidebar/nav-link/skeleton'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import StepByStepTourMount from '@/app/components/step-by-step-tour/mount'
 import { workspacePermissionKeysLoadingAtom } from '@/context/permission-state'
@@ -29,7 +28,7 @@ import AccountSection from './components/account-section'
 import ContactSupport from './components/contact-support'
 import { EnvironmentBadge } from './components/environment-badge'
 import HelpMenu from './components/help-menu'
-import MainNavLink from './components/nav-link'
+import MainNavLink, { MainNavLinkSkeleton } from './components/nav-link'
 import { MainNavSearchButton } from './components/search-button'
 import WebAppsSection from './components/web-apps-section'
 import { WorkspaceCard } from './components/workspace-card'
@@ -140,12 +139,15 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
       </div>
       <nav
         aria-label={t(($) => $['navigation.primary'], { ns: 'common' })}
+        aria-busy={undecidedKey !== undefined}
         className="isolate flex flex-col gap-px p-2"
       >
         {navItems.map((item) => (
           <MainNavLink key={item.href} item={item} pathname={pathname} />
         ))}
-        <NavLinkSkeleton count={MAIN_NAV_ROUTES.length - decidedCount} />
+        {MAIN_NAV_ROUTES.slice(decidedCount).map((route) => (
+          <MainNavLinkSkeleton key={route.key} />
+        ))}
         {!undecidedKey && !isCurrentWorkspaceDatasetOperator && (
           <Suspense fallback={null}>
             <WebAppsSection />

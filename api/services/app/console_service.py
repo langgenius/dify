@@ -5,13 +5,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from contextlib import AbstractContextManager, closing
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import BinaryIO, Literal, Protocol
 from uuid import uuid4
 
 import yaml
 
-from domain.app_quota import ResourceKind
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.errors import InvalidRosterAgentPackageError
@@ -45,42 +44,15 @@ from services.entities.dsl_entities import (
     dsl_app_mode,
     ensure_import_listed,
 )
-from services.errors.app import ConsoleAppNotFoundError, ConsoleResourceLookupError
+from services.errors import app as app_errors
+from services.errors.app import ConsoleAppNotFoundError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
+ConsoleDisabledResourceIdentity = app_errors.ConsoleDisabledResourceIdentity
+ConsoleResourceLookupError = app_errors.ConsoleResourceLookupError
+ConsoleResourceQuotaDisabledError = app_errors.ConsoleResourceQuotaDisabledError
+
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class ConsoleDisabledResourceIdentity:
-    """Minimal display identity attached to a Console quota-disabled lookup error."""
-
-    id: str
-    name: str
-    icon_type: str | None = None
-    icon: str | None = None
-    icon_background: str | None = None
-    can_export: bool | None = None
-
-
-class ConsoleResourceQuotaDisabledError(ConsoleResourceLookupError):
-    """A visible resource is locked by quota rather than missing."""
-
-    def __init__(
-        self,
-        resource_type: ResourceKind = ResourceKind.APP,
-        *,
-        resource: ConsoleDisabledResourceIdentity | None = None,
-        maintainer: str | None = None,
-        bound_agent_id: str | None = None,
-        bound_agent_creator: str | None = None,
-    ) -> None:
-        self.resource_type = resource_type
-        self.resource = resource
-        self.maintainer = maintainer
-        self.bound_agent_id = bound_agent_id
-        self.bound_agent_creator = bound_agent_creator
-        super().__init__(f"{resource_type.capitalize()} disabled by quota")
 
 
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):

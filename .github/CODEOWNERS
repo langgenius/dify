@@ -240,7 +240,6 @@
 /packages/dify-ui/src/coachmark/ @lyzno1
 /packages/dify-ui/src/date-time/ @lyzno1
 /packages/dify-ui/src/themes/ @lyzno1 @WTW0313
-/packages/migrate-no-unchecked-indexed-access/ @hyoban @lyzno1
 /packages/tooling/ @hyoban @lyzno1
 /packages/tooling/scripts/ @hyoban @iamjoel
 

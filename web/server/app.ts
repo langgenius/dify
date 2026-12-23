@@ -86,7 +86,7 @@ export function createWebServerApp({
     return isDocumentRequest(c.req.raw, pathname) ? next() : notFound()
   })
 
-  // All remaining routes serve the SPA HTML document (or the 404/503 preflight results).
+  // All remaining routes serve the SPA HTML document or a preflight rejection.
   app.all('*', async (c) => {
     const { status, headers, nonce, clientIp } = await proxy(c.req.raw)
     if (status === 503) return new Response(null, { status, headers })
@@ -102,8 +102,12 @@ export function createWebServerApp({
       nonce,
       extraAttributes: {
         ...(basePathOption !== undefined ? { 'data-base-path': basePath } : undefined),
-        ...(status === 404
-          ? { 'data-app-unavailable': '1', 'data-app-unavailable-ip': clientIp }
+        ...(status === 403 || status === 404
+          ? {
+              'data-app-unavailable': '1',
+              'data-app-unavailable-status': status === 403 ? '403' : undefined,
+              'data-app-unavailable-ip': clientIp,
+            }
           : getStartupAttributes(pathname, c.req.raw.headers)),
       },
     })

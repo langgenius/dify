@@ -32,6 +32,13 @@ export default function UnavailableWebAppDocument() {
     }
   }, [])
 
-  const clientIp = document.documentElement.dataset.appUnavailableIp || undefined
-  return <AppNotAccessible account={account} syncDocument clientIp={clientIp} />
+  const { appUnavailableIp, appUnavailableStatus } = document.documentElement.dataset
+  return (
+    <AppNotAccessible
+      account={account}
+      syncDocument
+      clientIp={appUnavailableIp || undefined}
+      quotaDisabled={appUnavailableStatus === '403'}
+    />
+  )
 }

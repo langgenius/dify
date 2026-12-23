@@ -68,7 +68,7 @@ def console_personal_account_admission[T, **P, R](
         )
         return view(self, context, *args, **kwargs)
 
-    authenticated = login_required(inject_account_context)
+    authenticated = login_required_allowing_disabled_member(inject_account_context)
 
     @wraps(view)
     def require_browser_session(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
@@ -134,7 +134,7 @@ def console_account_admission[T, **P, R](
 ]:
     """Declare Console account admission and inject a stable RequestContext.
 
-    Checks run in a fixed order: setup, login/CSRF (and active workspace seat unless
+    Checks run in a fixed order: setup, optional browser-session admission, login/CSRF (and active workspace seat unless
     ``allow_disabled_workspace_member=True`` or ``require_active_workspace=False``), optional
     account initialization and active status, edition, license, feature and billing/rate-limit checks, role/RBAC
     checks, then context construction.

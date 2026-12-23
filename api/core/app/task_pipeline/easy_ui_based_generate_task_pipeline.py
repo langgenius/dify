@@ -2,6 +2,7 @@ import json
 import logging
 import time
 from collections.abc import Generator, Mapping, Sequence
+from dataclasses import replace
 from pathlib import PurePosixPath
 from threading import Thread
 from typing import Any, cast
@@ -354,7 +355,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                         if final_answer.startswith(delivered_answer):
                             tail = final_answer[len(delivered_answer) :]
                             if publisher:
-                                publisher.publish(message.model_copy(update={"event": QueueTextChunkEvent(text=tail)}))
+                                publisher.publish(replace(message, event=QueueTextChunkEvent(text=tail)))
                             yield self._message_cycle_manager.message_to_stream_response(
                                 answer=tail, message_id=self._message_id
                             )
@@ -432,9 +433,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
                     for response in self._handle_output_moderation_chunk(delta_text):
                         if publisher and moderated and isinstance(response, MessageStreamResponse):
-                            publisher.publish(
-                                message.model_copy(update={"event": QueueTextChunkEvent(text=response.answer)})
-                            )
+                            publisher.publish(replace(message, event=QueueTextChunkEvent(text=response.answer)))
                         yield response
                 case QueueMessageReplaceEvent():
                     yield self._message_cycle_manager.message_replace_to_stream_response(answer=event.text)

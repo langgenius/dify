@@ -15,7 +15,7 @@ type FilePreviewProps = {
 
 const FilePreview = ({ file, hidePreview }: FilePreviewProps) => {
   const { t } = useTranslation(['datasetPipeline'])
-  const { data: fileData, isFetching } = useQuery(
+  const { data: fileData, isLoading } = useQuery(
     consoleQuery.files.byFileId.preview.get.queryOptions({
       input: file.id ? { params: { file_id: file.id } } : skipToken,
     }),
@@ -60,12 +60,8 @@ const FilePreview = ({ file, hidePreview }: FilePreviewProps) => {
           <span aria-hidden="true" className="i-ri-close-line size-4.5" />
         </button>
       </div>
-      {isFetching && (
-        <div className="grow">
-          <Loading />
-        </div>
-      )}
-      {!isFetching && fileData && (
+      {isLoading && <Loading />}
+      {fileData && (
         <div className="grow overflow-hidden px-6 py-5 body-md-regular text-text-secondary">
           {fileData.content}
         </div>

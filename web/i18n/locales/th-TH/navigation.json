@@ -48,5 +48,18 @@
   "settings.trigger": "Trigger",
   "settings.workspace": "WORKSPACE",
   "toolsPage.description": "เครื่องมือทั้งหมดที่มีใน workspace ของคุณ — เครื่องมือในตัวและ integration ที่ติดตั้งจาก Marketplace",
-  "toolsPage.toolPlugin": "Tool Plugin"
+  "toolsPage.toolPlugin": "Tool Plugin",
+  "workspaceUnavailable.createWorkspace": "สร้างพื้นที่ทำงาน",
+  "workspaceUnavailable.createWorkspaceDescription": "สร้างแอปของคุณใน Dify Studio สร้างพื้นที่ทำงานเพื่อเริ่มต้น",
+  "workspaceUnavailable.createWorkspaceTitle": "สร้างพื้นที่ทำงาน",
+  "workspaceUnavailable.description": "คุณไม่มีสิทธิ์เข้าถึง <workspace>{{workspaceName}}</workspace> หากต้องการสิทธิ์เข้าถึง โปรดติดต่อเจ้าของหรือผู้ดูแลระบบของพื้นที่ทำงาน",
+  "workspaceUnavailable.descriptionWithoutName": "หากต้องการสิทธิ์เข้าถึง โปรดติดต่อเจ้าของหรือผู้ดูแลระบบของพื้นที่ทำงาน",
+  "workspaceUnavailable.planLimitDescription": "สิทธิ์เข้าถึงพื้นที่ทำงาน <workspace>{{workspaceName}}</workspace> ของคุณถูกปิดใช้งานเนื่องจากข้อจำกัดของแผน",
+  "workspaceUnavailable.planLimitDescriptionWithoutName": "สิทธิ์เข้าถึงพื้นที่ทำงานนี้ของคุณถูกปิดใช้งานเนื่องจากข้อจำกัดของแผน",
+  "workspaceUnavailable.planLimitHelp": "ติดต่อเจ้าของหรือผู้ดูแลพื้นที่ทำงานเพื่ออัปเกรดแผนและกู้คืนสิทธิ์เข้าถึง",
+  "workspaceUnavailable.planLimitTitle": "พื้นที่ทำงานนี้ไม่พร้อมใช้งาน",
+  "workspaceUnavailable.switchWorkspace": "สลับพื้นที่ทำงาน",
+  "workspaceUnavailable.title": "คุณไม่สามารถเข้าถึงพื้นที่ทำงานนี้ได้",
+  "workspaceUnavailable.workspaceName": "ชื่อพื้นที่ทำงาน",
+  "workspaceUnavailable.workspaceNamePlaceholder": "เช่น พื้นที่ทำงานของฉัน"
 }

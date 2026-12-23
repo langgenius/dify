@@ -78,6 +78,7 @@ const createMockApp = (overrides: Partial<AppPartial> = {}): AppPartial => ({
   icon_url: null,
   use_icon_as_answer_icon: false,
   mode: 'completion' as const,
+  status: 'normal',
   created_at: Date.now(),
   updated_at: Date.now(),
   tags: [],

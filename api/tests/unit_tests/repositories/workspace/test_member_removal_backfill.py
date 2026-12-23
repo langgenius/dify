@@ -1,4 +1,4 @@
-"""Cloud member removal seat transfer through real WorkspaceMemberService and WorkspaceRepository transactions."""
+"""Cloud seat transfer through the workspace member-removal use case and transaction."""
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor

@@ -9,6 +9,7 @@ vi.mock('@/context/i18n', async (importOriginal) => ({
 }))
 const app: RelatedAppResponse = {
   id: 'app-1',
+  status: 'normal',
   name: 'Support assistant',
   description: '',
   mode: 'chat',

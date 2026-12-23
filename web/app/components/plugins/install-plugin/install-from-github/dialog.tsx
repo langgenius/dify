@@ -3,11 +3,10 @@
 import type { DialogActions, DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { UpdatePluginPayload } from '../../types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PluginCategoryEnum } from '../../types'
 import createFoldAnimInto from '../hooks/create-fold-anim-into'
-
-const Installer = lazy(() => import('./index'))
+import Installer from './index'
 
 export function GitHubInstallDialog({
   handle,
@@ -78,18 +77,16 @@ export function GitHubInstallContent({
   popupRef: React.RefObject<HTMLDivElement | null>
 }) {
   return (
-    <Suspense fallback={null}>
-      <DialogContent
-        ref={popupRef}
-        className="max-h-[calc(100dvh-3rem)] w-140"
-        initialFocus={(interaction) =>
-          interaction === 'touch'
-            ? popupRef.current
-            : (popupRef.current?.querySelector<HTMLInputElement>('input[name="repoUrl"]') ?? true)
-        }
-      >
-        {children}
-      </DialogContent>
-    </Suspense>
+    <DialogContent
+      ref={popupRef}
+      className="max-h-[calc(100dvh-3rem)] w-140"
+      initialFocus={(interaction) =>
+        interaction === 'touch'
+          ? popupRef.current
+          : (popupRef.current?.querySelector<HTMLInputElement>('input[name="repoUrl"]') ?? true)
+      }
+    >
+      {children}
+    </DialogContent>
   )
 }

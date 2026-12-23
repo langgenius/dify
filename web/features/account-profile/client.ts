@@ -12,6 +12,15 @@ export type UserProfileWithMeta = {
   }
 }
 
+export const WORKSPACE_UNAVAILABLE_PATH = '/workspace-unavailable'
+
+export function isWorkspaceUnavailable(profile: GetAccountProfileResponse) {
+  return (
+    profile.current_workspace_member_status === 'disabled' ||
+    profile.current_workspace_member_status === null
+  )
+}
+
 export const userProfileQueryOptions = () =>
   queryOptions({
     queryKey: consoleQuery.account.profile.get.key({ type: 'query' }),

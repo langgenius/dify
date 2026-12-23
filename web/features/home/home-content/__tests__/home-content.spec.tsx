@@ -14,7 +14,10 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSetAtom } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
-import { LEARN_DIFY_HIDDEN_STORAGE_KEY } from '@/app/components/explore/learn-dify/storage'
+import {
+  LEARN_DIFY_COUNT_STORAGE_KEY,
+  LEARN_DIFY_HIDDEN_STORAGE_KEY,
+} from '@/app/components/explore/learn-dify/storage'
 import {
   resetStepByStepTourSessionAtom,
   stepByStepTourSessionAtom,
@@ -109,9 +112,11 @@ vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { unavailableAppRetentionAdjustment } = await import('@/test/fixtures/app')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.appRetentionAdjustment.get': async () => unavailableAppRetentionAdjustment,
       'onboarding.stepByStepTour.state.get': async () => mockStepByStepTour.state,
       'onboarding.stepByStepTour.state.patch': (input) => mockStepByStepTour.patchState(input),
       'explore.banners.get': async () => mockBanners,
@@ -212,6 +217,7 @@ const createWorkspaceApp = (overrides: Partial<RecentAppResponse> = {}): RecentA
   icon_background: overrides.icon_background ?? '#fff',
   icon_url: overrides.icon_url ?? null,
   mode: overrides.mode ?? 'chat',
+  status: overrides.status ?? 'normal',
   updated_at: overrides.updated_at ?? 1704153600,
   maintainer: overrides.maintainer ?? 'user-1',
   permission_keys: overrides.permission_keys,
@@ -391,7 +397,8 @@ describe('HomeContent', () => {
       expect(screen.queryByRole('link', { name: 'Explore Banner' })).not.toBeInTheDocument()
     })
 
-    it('should not render learn dify content while learn dify items are loading', () => {
+    it('should keep the place of learn dify while its items are loading', () => {
+      localStorage.setItem(LEARN_DIFY_COUNT_STORAGE_KEY, '4')
       mockExploreData = {
         categories: ['Writing'],
         allList: [createApp()],
@@ -401,10 +408,10 @@ describe('HomeContent', () => {
 
       renderHomeContent()
 
-      expect(
-        screen.queryByRole('heading', { name: 'explore.learnDify.title' }),
-      ).not.toBeInTheDocument()
-      expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'explore.learnDify.title' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      )
     })
 
     it('should not show the learn dify placeholder when the section is hidden', () => {

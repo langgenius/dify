@@ -64,6 +64,7 @@ export { get10Errors as 'GET /knowledge-fs/spaces/{control_space_id}/document-re
 export { get10Errors as 'GET /rag/pipelines/{pipeline_id}/workflows/default-workflow-block-configs/{block_type}' } from './rag/errors.gen.ts'
 export { get10Errors as 'GET /trial-apps/{app_id}/agent/config/skills' } from './trial-apps/errors.gen.ts'
 export { get110Errors as 'GET /apps/{app_id}/workflows' } from './apps/errors.gen.ts'
+export { get111Errors as 'GET /apps/{app_id}' } from './apps/errors.gen.ts'
 export { get11Errors as 'GET /agent/{agent_id}/composer' } from './agent/errors.gen.ts'
 export { get11Errors as 'GET /apps/{app_id}/agent/config/skills/{name}/files/content' } from './apps/errors.gen.ts'
 export { get11Errors as 'GET /installed-apps' } from './installed-apps/errors.gen.ts'

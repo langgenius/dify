@@ -6,17 +6,11 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  SkeletonContainer,
-  SkeletonPoint,
-  SkeletonRectangle,
-  SkeletonRow,
-} from '@/app/components/base/skeleton'
 import SummaryLabel from '@/app/components/datasets/documents/detail/completed/common/summary-label'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { ChunkingMode } from '@/models/datasets'
 import { DatasourceType } from '@/models/pipeline'
-import { ChunkContainer, QAPreview } from '../../../chunk'
+import { ChunkContainer, ChunkListSkeleton, QAPreview } from '../../../chunk'
 import PreviewDocumentPicker from '../../../common/document-picker/preview-document-picker'
 import { PreviewSlice } from '../../../formatted-text/flavours/preview-slice'
 import { FormattedText } from '../../../formatted-text/formatted'
@@ -55,7 +49,7 @@ const ChunkPreview = ({
   handlePreviewWebsitePageChange,
   handlePreviewOnlineDriveFileChange,
 }: ChunkPreviewProps) => {
-  const { t } = useTranslation(['datasetCreation', 'datasetPipeline'])
+  const { t } = useTranslation(['common', 'datasetCreation', 'datasetPipeline'])
   const currentDocForm = useDatasetDetailContextWithSelector((s) => s.dataset?.doc_form)
 
   const [previewFile, setPreviewFile] = useState<DocumentItem>(localFiles[0] as DocumentItem)
@@ -225,20 +219,7 @@ const ChunkPreview = ({
         </div>
       )}
       {isPending && (
-        <div className="size-full space-y-6 overflow-hidden">
-          {Array.from({ length: 10 }, (_, i) => (
-            <SkeletonContainer key={i}>
-              <SkeletonRow>
-                <SkeletonRectangle className="w-20" />
-                <SkeletonPoint />
-                <SkeletonRectangle className="w-24" />
-              </SkeletonRow>
-              <SkeletonRectangle className="w-full" />
-              <SkeletonRectangle className="w-full" />
-              <SkeletonRectangle className="w-105.5" />
-            </SkeletonContainer>
-          ))}
-        </div>
+        <ChunkListSkeleton role="status" aria-label={t(($) => $.loading, { ns: 'common' })} />
       )}
     </PreviewContainer>
   )

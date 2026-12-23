@@ -1,16 +1,24 @@
 'use client'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 
-export function MonacoEditorSkeleton() {
+type MonacoEditorSkeletonProps = {
+  isEmpty: boolean
+}
+
+export function MonacoEditorSkeleton({ isEmpty }: MonacoEditorSkeletonProps) {
   return (
-    <SkeletonContainer
+    <div
       aria-busy="true"
       data-testid="monaco-editor-loading"
-      className="h-full w-full flex-1 animate-pulse overflow-hidden rounded-lg bg-components-input-bg-normal p-2 motion-reduce:animate-none"
+      className="size-full flex-1 overflow-hidden rounded-lg bg-components-input-bg-normal ps-9 text-[13px] leading-4.5"
     >
-      <SkeletonRectangle className="my-0 h-3 w-3/5" />
-      <SkeletonRectangle className="my-0 h-3 w-4/5" />
-      <SkeletonRectangle className="my-0 h-3 w-2/5" />
-    </SkeletonContainer>
+      {!isEmpty && (
+        <>
+          <SkeletonText className="w-3/5" />
+          <SkeletonText className="w-4/5" />
+          <SkeletonText className="w-2/5" />
+        </>
+      )}
+    </div>
   )
 }

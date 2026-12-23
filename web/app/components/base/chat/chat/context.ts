@@ -15,6 +15,7 @@ export type ChatConfigContextValue = Pick<
   | 'onSend'
   | 'onRegenerate'
   | 'showRegenerate'
+  | 'annotationControls'
   | 'onAnnotationEdited'
   | 'onAnnotationAdded'
   | 'onAnnotationRemoved'

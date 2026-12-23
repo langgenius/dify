@@ -39,7 +39,7 @@ export const canEmbedPath = (pathname: string) =>
   matchesPathSegment(pathname, EMBEDDABLE_PATH_SEGMENTS)
 
 type DocumentGate = {
-  status: 200 | 404 | 503
+  status: 200 | 403 | 404 | 503
   /** Security and cache headers for the response. */
   headers: Headers
   nonce?: string

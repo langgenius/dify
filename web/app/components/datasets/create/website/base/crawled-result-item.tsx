@@ -1,8 +1,9 @@
 'use client'
 import type { CrawlResultItem as CrawlResultItemType } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -51,4 +52,19 @@ const CrawledResultItem = ({ isPreview, payload, isChecked, onCheckChange, onPre
     </div>
   )
 }
+
+export function CrawledResultItemSkeleton() {
+  return (
+    <div className="flex p-2">
+      <div className="flex h-5 items-center">
+        <CheckboxSkeleton className="me-2" />
+      </div>
+      <div className="flex min-w-0 grow flex-col">
+        <SkeletonText className="w-2/5 text-sm" />
+        <SkeletonText className="mt-0.5 w-1/2 text-xs" />
+      </div>
+    </div>
+  )
+}
+
 export default memo(CrawledResultItem)

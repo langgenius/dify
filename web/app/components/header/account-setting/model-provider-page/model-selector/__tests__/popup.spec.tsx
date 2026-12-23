@@ -708,7 +708,7 @@ describe('credentials in the model selector', () => {
     await user.click(screen.getByRole('button', { name: 'COMMON.OPERATION.ADD' }))
     const dialog = await credentialDialog()
     await user.type(
-      within(dialog).getByRole('textbox', { name: 'plugin.auth.authorizationName' }),
+      await within(dialog).findByRole('textbox', { name: 'plugin.auth.authorizationName' }),
       'New key',
     )
     await user.type(within(dialog).getByLabelText('API key', { exact: false }), 'new-secret')

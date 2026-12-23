@@ -168,6 +168,12 @@ export type AppDeployUnavailableError = ErrorResponse & {
   status: 503
 }
 
+export type AppDisabledError = ErrorResponse & {
+  code: 'app_disabled'
+  details?: AppQuotaDisabledDetails
+  status: 403
+}
+
 export type UpdateAppPayload = {
   description?: string | null
   icon?: string | null
@@ -2151,6 +2157,16 @@ export type WorkflowOnlineUsersByApp = {
   users: Array<WorkflowOnlineUser>
 }
 
+export type AppQuotaDisabledDetails = {
+  can_export?: boolean | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  icon_url?: string | null
+  id: string
+  name: string
+}
+
 export type AdvancedChatWorkflowRunForListResponse = {
   conversation_id?: string | null
   created_at?: number | null
@@ -3188,10 +3204,10 @@ export type ConversationVariableItemPayload = {
 export type DraftWorkflowDependencyItemResponse = {
   app_id?: string | null
   dependency_id: string
-  dependency_type: 'roster_agent' | 'workflow_tool'
+  dependency_type: DraftWorkflowDependencyType
   name?: string | null
   node_id: string
-  status: 'available' | 'disabled' | 'missing'
+  status: DraftWorkflowDependencyStatus
 }
 
 export type EnvironmentVariableItemResponse = {
@@ -4306,6 +4322,10 @@ export type PublicationReferenceResponse = {
   kind?: AgentCallCandidateKind | null
   name?: string | null
 }
+
+export type DraftWorkflowDependencyType = 'roster_agent' | 'workflow_tool'
+
+export type DraftWorkflowDependencyStatus = 'available' | 'disabled' | 'missing'
 
 export type WorkflowFileUploadPayload = {
   allowed_file_extensions?: Array<string> | null
@@ -6083,6 +6103,7 @@ export type GetAppsByAppIdData = {
 }
 
 export type GetAppsByAppIdErrors = {
+  403: AppDisabledError | ErrorResponse
   default: ErrorResponse
 }
 

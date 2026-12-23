@@ -109,11 +109,16 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
 
     @contextmanager
     def generation_context(self, app: TrialAppRef, account_id: str) -> Generator[tuple[App, Account, Session]]:
-        """Detach generation inputs before opening the runtime's independent write session."""
+        """Recheck admitted App availability and detach inputs before opening the runtime write session."""
         with self._session_factory(expire_on_commit=False) as read_session:
-            app_model = read_session.scalar(select(App).where(App.id == app.app_id, App.tenant_id == app.tenant_id))
-            if app_model is None:
+            target = read_session.execute(
+                select(App, available_app()).where(App.id == app.app_id, App.tenant_id == app.tenant_id)
+            ).one_or_none()
+            if target is None:
                 raise AppDefinitionUnavailableError(f"App {app.app_id} no longer exists in tenant {app.tenant_id}")
+            app_model, available = target
+            if not available:
+                raise AppExecutionUnavailableError("App unavailable")
             if app_model.mode != app.app_mode:
                 raise AppDefinitionUnavailableError(
                     f"App {app.app_id} mode changed from {app.app_mode} to {app_model.mode} after admission"

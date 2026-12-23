@@ -337,8 +337,7 @@ class ModelLoadBalancingService:
 
             if not inherit_config_exists:
                 if _get_read_policy().allow_inherit_init:
-                    # Initialize the inherit configuration
-                    # Saved under the name the query above reads, however short the caller's own name for the provider.
+                    # Use the canonical name read by the query, including for callers using an alias.
                     inherit_config = self._init_inherit_config(
                         tenant_id, provider_configuration.provider.provider, model, model_type_enum, session=session
                     )

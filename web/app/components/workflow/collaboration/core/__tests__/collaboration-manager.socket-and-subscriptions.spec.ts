@@ -3,6 +3,7 @@ import type { Node } from '@/app/components/workflow/types'
 import type { ExternalAgentWorkflowPreviewNodeData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { subscribeToWorkspaceAccessRejection } from '@/service/console/browser'
 import * as websocketManager from '../websocket-manager'
 import {
   createCollaborationTestEnvironment,
@@ -19,6 +20,7 @@ afterEach(cleanup)
 it.each([
   [401, 'unauthorized', 'denied'],
   [403, 'not_entitled', 'denied'],
+  [403, 'workspace_member_disabled', 'denied'],
   [503, 'collaboration_unavailable', 'unavailable'],
 ] as const)(
   'reports a %s join response after the socket connects',
@@ -33,6 +35,32 @@ it.each([
     expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(1)
     acknowledge('user_connect', { msg }, status)
     expect(failures).toHaveBeenLastCalledWith(expectedFailure)
+    expect(manager.canPersistLocalGraph()).toBe(false)
+  },
+)
+
+it.each([
+  ['workspace_member_disabled', true, null],
+  ['not_entitled', false, 'denied'],
+] as const)(
+  'handles a %s acknowledgement with a Console recovery listener',
+  async (msg, recovers, failure) => {
+    const { manager, receive, acknowledge } = await createSession({
+      connected: false,
+      role: 'pending',
+    })
+    const onRecovery = vi.fn()
+    const failures = vi.fn()
+    const unsubscribe = subscribeToWorkspaceAccessRejection(onRecovery)
+    onTestFinished(() => unsubscribe())
+    manager.onJoinFailure(failures)
+
+    receive('connect')
+    acknowledge('user_connect', { msg }, 403)
+
+    expect(onRecovery).toHaveBeenCalledTimes(recovers ? 1 : 0)
+    expect(manager.isConnected()).toBe(!recovers)
+    expect(failures).toHaveBeenLastCalledWith(failure)
     expect(manager.canPersistLocalGraph()).toBe(false)
   },
 )

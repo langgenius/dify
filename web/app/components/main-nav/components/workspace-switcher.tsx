@@ -151,7 +151,7 @@ export function WorkspaceSwitcher({
   isPending,
   onSwitchWorkspace,
 }: WorkspaceSwitcherProps) {
-  const { t } = useTranslation(['common', 'navigation'])
+  const { t } = useTranslation(['common', 'navigation', 'billing'])
   const workspaceListLabelId = useId()
   const [workspaceSearchText, setWorkspaceSearchText] = useState('')
   const [workspaceSort, setWorkspaceSort] = useState<WorkspaceSort>('lastOpened')
@@ -211,14 +211,16 @@ export function WorkspaceSwitcher({
           <ul aria-labelledby={workspaceListLabelId}>
             {displayedWorkspaces.map((workspace) => {
               const workspaceName = getWorkspaceName(workspace)
+              const disabled = workspace.member_status === 'disabled'
 
               return (
                 <li key={workspace.id}>
                   <button
                     type="button"
+                    disabled={disabled}
                     aria-current={workspace.current ? 'true' : undefined}
                     title={workspaceName}
-                    className="group flex h-8 w-full items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                    className="group flex h-8 w-full items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden not-disabled:hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:opacity-60"
                     onClick={() => {
                       onSwitchWorkspace(workspace.id)
                     }}
@@ -226,9 +228,15 @@ export function WorkspaceSwitcher({
                     <WorkspaceMenuItemContent
                       icon={<WorkspaceAvatar name={workspaceName} size="xs" />}
                       label={workspaceName}
-                      trailingClassName="hidden group-aria-current:flex"
+                      trailingClassName={disabled ? 'w-auto' : 'hidden group-aria-current:flex'}
                       trailing={
-                        <span aria-hidden className="i-ri-check-line size-4 text-text-accent" />
+                        disabled ? (
+                          <span className="system-xs-regular text-text-tertiary">
+                            {t(($) => $['plansCommon.unavailable'], { ns: 'billing' })}
+                          </span>
+                        ) : (
+                          <span aria-hidden className="i-ri-check-line size-4 text-text-accent" />
+                        )
                       }
                     />
                   </button>

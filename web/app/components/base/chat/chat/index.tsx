@@ -1,4 +1,4 @@
-import type { ReactNode, Ref, RefObject } from 'react'
+import type { ComponentType, ReactNode, Ref, RefObject } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatConfig, ChatItem, OnFeedback, OnRegenerate, OnSend } from '../types'
 import type { HumanInputFormSubmitData } from './answer/human-input-content/type'
@@ -19,6 +19,14 @@ import Question from './question'
 import TryToAsk from './try-to-ask'
 import { useChatLayout } from './use-chat-layout'
 import { useStableCallback } from './use-stable-callback'
+
+export type AddChatAnnotationProps = {
+  appId: string
+  messageId?: string
+  query: string
+  answer: string
+  onAdded: (annotationId: string, authorName: string) => void
+}
 
 export type ChatProps = {
   answerActionPosition?: AnswerActionPosition
@@ -47,6 +55,18 @@ export type ChatProps = {
   questionIcon?: ReactNode
   answerIcon?: ReactNode
   allToolIcons?: Record<string, ToolIcon>
+  annotationControls?: {
+    AddAnnotation?: ComponentType<AddChatAnnotationProps>
+    EditAnnotation: ComponentType<{
+      appId: string
+      annotationId: string
+      question: string
+      answer: string
+      createdAt?: number
+      onEdited: (question: string, answer: string) => void
+      onRemoved: () => void
+    }>
+  }
   onAnnotationEdited?: (question: string, answer: string, index: number) => void
   onAnnotationAdded?: (
     annotationId: string,
@@ -121,6 +141,7 @@ const Chat = ({
   canOpenLog,
   questionIcon,
   answerIcon,
+  annotationControls,
   onAnnotationAdded,
   onAnnotationEdited,
   onAnnotationRemoved,
@@ -209,6 +230,7 @@ const Chat = ({
       onSend={stableOnSend}
       onRegenerate={onRegenerate}
       showRegenerate={showRegenerate}
+      annotationControls={annotationControls}
       onAnnotationAdded={onAnnotationAdded}
       onAnnotationEdited={onAnnotationEdited}
       onAnnotationRemoved={onAnnotationRemoved}

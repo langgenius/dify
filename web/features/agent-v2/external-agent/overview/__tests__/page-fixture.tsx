@@ -39,6 +39,7 @@ export function createOverviewPageFixture() {
                   {
                     app_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
                     name: 'Approvals',
+                    status: 'normal',
                     mode: 'workflow',
                     node_ids: ['external'],
                     icon_type: null,

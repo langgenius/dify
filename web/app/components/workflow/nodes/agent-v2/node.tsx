@@ -1,6 +1,7 @@
 import type { NodeProps } from '../../types'
 import type { AgentDetailError, AgentV2NodeType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +9,7 @@ import { useUpdateNodeInternals } from 'reactflow'
 import AppIcon from '@/app/components/base/app-icon'
 import { NodeBranches } from '../_base/components/branch-list/node-branches'
 import { SettingItem } from '../_base/components/setting-item'
-import { useAgentRosterDetail, useRosterAgentError, useWorkflowInlineAgentDetail } from './hooks'
+import { useAgentRosterDetail, useRosterAgentError } from './hooks'
 import { hasInlineAgentBinding, hasValidRosterAgentBinding } from './types'
 
 function AgentNodeAvatar({
@@ -26,14 +27,19 @@ function AgentNodeAvatar({
     )
   }
 
-  if (!agent)
-    return <span aria-hidden className="size-8 shrink-0 rounded-full bg-text-quaternary/20" />
+  if (!agent) return null
 
   return <AppIcon size="small" icon={{ ...agent, icon_url: agent.icon }} />
 }
 
-function AgentNodeAvatarPlaceholder() {
-  return <span aria-hidden className="size-8 shrink-0 rounded-full bg-text-quaternary/20" />
+function UnavailableAgentBar({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden
+      // oxlint-disable-next-line dify/no-handwritten-skeleton -- Stands for an agent that cannot be shown; nothing is loading.
+      className={cn('shrink-0 bg-text-quaternary/20', className)}
+    />
+  )
 }
 
 function AgentNodeModel({
@@ -84,10 +90,15 @@ function AgentNodeModel({
           <div className="flex min-w-0 items-center gap-1 rounded-lg bg-workflow-block-parma-bg p-1">
             {isLoading ? (
               <>
-                <AgentNodeAvatarPlaceholder />
-                <div aria-hidden className="flex flex-col gap-1.5 py-0.5">
-                  <span className="h-2 w-20 rounded-xs bg-text-quaternary/20" />
-                  <span className="h-2 w-14 rounded-xs bg-text-quaternary/15" />
+                <Skeleton className="size-8 rounded-lg" />
+                <SkeletonText className="w-20 system-xs-regular" />
+              </>
+            ) : !isInlineAgent && !agent ? (
+              <>
+                <UnavailableAgentBar className="size-8 rounded-full" />
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <UnavailableAgentBar className="h-2 w-20 rounded-xs" />
+                  <UnavailableAgentBar className="h-2 w-14 rounded-xs" />
                 </div>
               </>
             ) : (
@@ -117,12 +128,8 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
   const isInlineAgent = hasInlineAgentBinding(data)
   const rosterAgentId =
     data.agent_binding?.binding_type === 'roster_agent' ? data.agent_binding.agent_id : undefined
-  const inlineAgentId =
-    data.agent_binding?.binding_type === 'inline_agent' ? data.agent_binding.agent_id : undefined
   const rosterAgentQuery = useAgentRosterDetail(rosterAgentId)
   const rosterError = useRosterAgentError(rosterAgentQuery.error)
-  const inlineAgentQuery = useWorkflowInlineAgentDetail(id, inlineAgentId)
-  const isInlineAgentDetailLoading = isInlineAgent && !!inlineAgentId && inlineAgentQuery.isPending
 
   if (isInlineAgent || hasValidAgent)
     return (
@@ -131,7 +138,7 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
           data={data}
           agent={rosterAgentQuery.data}
           error={hasValidAgent ? rosterError : undefined}
-          isLoading={hasValidAgent ? rosterAgentQuery.isPending : isInlineAgentDetailLoading}
+          isLoading={hasValidAgent && rosterAgentQuery.isPending}
         />
         {data.agent_output_routes?.enabled && (
           <div className="px-3 pb-2">

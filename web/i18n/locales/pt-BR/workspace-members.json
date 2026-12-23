@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Gerencie o acesso dos membros ou <upgrade>faça upgrade do seu plano</upgrade>.",
+  "members.accessLimited": "Alguns membros não podem acessar este espaço de trabalho devido aos limites do plano.",
   "members.adminTip": "Pode criar aplicativos e gerenciar configurações da equipe",
   "members.alreadyInTeam": "Já está na equipe",
   "members.alreadyInTeamTip": "Estes usuários já têm acesso a este espaço de trabalho.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Enviar convites",
   "members.sendInviteCount_one": "Enviar {{count}} convite",
   "members.sendInviteCount_other": "Enviar {{count}} convites",
+  "members.status": "Estado",
+  "members.statusActive": "Ativo",
+  "members.statusDisabled": "Desativado",
   "members.transferModal.codeLabel": "Código de verificação",
   "members.transferModal.codePlaceholder": "Cole o código de 6 dígitos",
   "members.transferModal.continue": "Continue",

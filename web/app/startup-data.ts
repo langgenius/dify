@@ -4,7 +4,7 @@ import type { Locale } from '@/i18n/locale'
 import type { Namespace } from '@/i18n/resources'
 import { isEqual } from 'es-toolkit/predicate'
 import { delay } from 'es-toolkit/promise'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { isWorkspaceUnavailable, userProfileQueryOptions } from '@/features/account-profile/client'
 import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-constants'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
@@ -55,11 +55,16 @@ async function loadTranslations() {
   }
 }
 
-const loadAccount = () =>
-  Promise.all([
-    loadTranslations(),
-    settleSoon(getQueryClient().query({ ...userProfileQueryOptions(), staleTime: 'static' })),
-  ])
+const loadProfile = () =>
+  getQueryClient().query({ ...userProfileQueryOptions(), staleTime: 'static' })
+
+const loadAccount = () => Promise.all([loadTranslations(), settleSoon(loadProfile())])
+
+const canPreloadWorkspace = () =>
+  loadProfile().then(
+    ({ profile }) => !isWorkspaceUnavailable(profile),
+    () => false,
+  )
 
 export const systemFeaturesLoader = loadOnce(async (request) => {
   const isErrorDocument =
@@ -90,12 +95,15 @@ export const consoleLoader = loadOnce(() => {
   const queryClient = getQueryClient()
   const options = { staleTime: 'static', retry: retryUnlessRefused } as const
   const { current } = consoleQuery.workspaces
-  return Promise.all([
-    loadAccount(),
-    settleSoon(queryClient.query({ ...current.rbac.myPermissions.get.queryOptions(), ...options })),
-    settleSoon(queryClient.query({ ...current.summary.get.queryOptions(), ...options })),
-    settleSoon(queryClient.query({ ...consoleQuery.features.get.queryOptions(), ...options })),
-  ])
+  const loadWorkspace = async () => {
+    if (!(await canPreloadWorkspace())) return
+    await Promise.allSettled([
+      queryClient.query({ ...current.rbac.myPermissions.get.queryOptions(), ...options }),
+      queryClient.query({ ...current.summary.get.queryOptions(), ...options }),
+      queryClient.query({ ...consoleQuery.features.get.queryOptions(), ...options }),
+    ])
+  }
+  return Promise.all([loadTranslations(), settleSoon(loadWorkspace())])
 })
 
 /**
@@ -109,8 +117,12 @@ export const consoleLoader = loadOnce(() => {
 export const pageDataLoader = (route: PageDataRoute, { wait = false } = {}): RouteLoader => {
   const requestData = async ({ request, params }: LoaderFunctionArgs) => {
     // Part of the navigation's chunk. A static import would add every list's code to the entry.
-    const { requestPageQueries } = await import('./components/main-nav/route-prefetch')
-    const requests = requestPageQueries(
+    const [{ requestPageQueries }, canPreload] = await Promise.all([
+      import('./components/main-nav/route-prefetch'),
+      canPreloadWorkspace(),
+    ])
+    if (!canPreload) return
+    await requestPageQueries(
       getQueryClient(),
       route,
       {
@@ -120,13 +132,12 @@ export const pageDataLoader = (route: PageDataRoute, { wait = false } = {}): Rou
       },
       wait ? { staleTime: 'static' } : undefined,
     )
-    await (wait ? settleSoon(requests) : requests)
   }
 
   return {
     loader: async (args) => {
       const loading = requestData(args).catch(reportClientError)
-      if (wait) await loading
+      if (wait) await settleSoon(loading)
       return null
     },
     // Another app, agent or dataset is another page. New filters are up to the page.

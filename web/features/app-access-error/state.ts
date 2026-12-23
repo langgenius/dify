@@ -1,8 +1,11 @@
 import { atom, createStore } from 'jotai/vanilla'
 import { z } from 'zod'
+import { getQueryClient } from '@/app/get-query-client'
 import { env } from '@/env'
 import { isAppDeletingOrDeleted } from '@/service/app-deletion'
+import { consoleQuery } from '@/service/console'
 import { markErrorHandled } from '@/service/handled-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { registerRequestGuard } from '@/service/request-guard'
 import { parseWebAppAddress } from '@/service/webapp-address'
 import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
@@ -10,7 +13,7 @@ import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
 export type AppAccessScope = Readonly<{ key: string; epoch: number }>
 
 type AppAccessError = {
-  reason: 'ip_access_denied' | 'app_not_found'
+  reason: 'ip_access_denied' | 'app_not_found' | 'webapp_disabled'
   scope: AppAccessScope
   clientIp?: string
 }
@@ -117,7 +120,31 @@ export function handleAppAccessError(
 ) {
   // Console resource layouts own their missing-resource redirects; forms own expiration.
   if (status === 404 && scope && /^(?:form|app|agent):/.test(scope.key)) return false
-  if (!scope || !isAppAccessErrorResponse(status, data, appIdentity)) return false
+  if (!scope) return false
+  const code = typeof data === 'object' && data !== null && 'code' in data ? data.code : undefined
+  const consoleQuotaLock =
+    (scope.key.startsWith('app:') && code === 'app_disabled') ||
+    (scope.key.startsWith('agent:') && code === 'agent_disabled')
+  if (status === 403 && consoleQuotaLock) {
+    // A protected request can see the lock before the already-open detail rechecks it.
+    if (!appIdentity && isAppAccessScopeCurrent(scope)) {
+      const [kind, id] = scope.key.split(':')
+      if (id) {
+        const detailKey =
+          kind === 'app'
+            ? consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: id } } })
+            : consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: id } } })
+        void invalidateQueryKeys(getQueryClient(), [detailKey], {
+          exact: true,
+          cancelRefetch: false,
+        })
+      }
+    }
+    markErrorHandled(error)
+    return true
+  }
+  const reason = getAppAccessErrorReason(status, data, scope.key.startsWith('webapp:'), appIdentity)
+  if (!reason) return false
   if (isScopeBeingDeleted(scope)) return false
 
   if (error) {
@@ -127,14 +154,14 @@ export function handleAppAccessError(
   }
   if (!isAppAccessScopeCurrent(scope)) return true
 
-  const clientIp = getClientIp(data)
+  const clientIp = reason === 'webapp_disabled' ? undefined : getClientIp(data)
   const errorAtom = errorAtomFor(scope)
   const previous = appAccessStore.get(errorAtom)
   if (previous?.scope !== scope || (!previous.clientIp && clientIp))
     appAccessStore.set(errorAtom, {
       scope,
       clientIp,
-      reason: previous?.reason ?? (status === 403 ? 'ip_access_denied' : 'app_not_found'),
+      reason: previous?.reason ?? reason,
     })
 
   return true
@@ -153,16 +180,16 @@ export function getClientIp(data: unknown): string | undefined {
   return ipAddressSchema.safeParse(value).success ? value : undefined
 }
 
-function isAppAccessErrorResponse(status: number, data: unknown, appIdentity = false) {
-  return (
-    isIpAccessDeniedResponse(status, data) ||
-    (status === 404 &&
-      (appIdentity ||
-        (typeof data === 'object' &&
-          data !== null &&
-          'code' in data &&
-          data.code === 'app_not_found')))
-  )
+function getAppAccessErrorReason(
+  status: number,
+  data: unknown,
+  isWebApp: boolean,
+  appIdentity: boolean,
+): AppAccessError['reason'] | undefined {
+  if (isIpAccessDeniedResponse(status, data)) return 'ip_access_denied'
+  const code = typeof data === 'object' && data !== null && 'code' in data ? data.code : undefined
+  if (isWebApp && status === 403 && code === 'webapp_disabled') return 'webapp_disabled'
+  if (status === 404 && (appIdentity || code === 'app_not_found')) return 'app_not_found'
 }
 
 /** Match the request to the captured route; unrelated resource 404s keep their own owner. */

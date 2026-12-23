@@ -248,6 +248,7 @@ it('rechecks and confirms installed app connections when starting another unsent
               app: {
                 id: TEST_APP_ID,
                 name: 'Installed research assistant',
+                status: 'normal',
                 description: '',
                 mode: 'advanced-chat',
                 icon_type: 'emoji',

@@ -3,7 +3,7 @@ import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
-import { cdp, page } from 'vite-plus/test/browser'
+import { cdp, page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -29,7 +29,10 @@ setupFakeApi({
 const longName = 'Quarterly Revenue Forecast Automation'
 const author = 'Quarterly Revenue Analytics Team'
 
-async function renderCard(variant: 'starred' | 'catalog' | 'preview') {
+async function renderCard(
+  variant: 'starred' | 'catalog' | 'preview',
+  status: 'normal' | 'disabled' = 'normal',
+) {
   await page.viewport(390, 844)
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { id: 'owner' },
@@ -44,7 +47,10 @@ async function renderCard(variant: 'starred' | 'catalog' | 'preview') {
   const app = createAppDetailFixture({
     name: variant === 'preview' ? 'Draft' : longName,
     maintainer: 'owner',
-    permission_keys: [variant === 'preview' ? AppACLPermission.Preview : AppACLPermission.Edit],
+    permission_keys: [
+      variant === 'preview' ? AppACLPermission.Preview : AppACLPermission.Edit,
+      ...(status === 'disabled' ? [AppACLPermission.Delete] : []),
+    ],
     mode: 'workflow',
     workflow: null,
   })
@@ -54,16 +60,32 @@ async function renderCard(variant: 'starred' | 'catalog' | 'preview') {
     switchApp: createDialogHandle(),
     exportSecrets: createAlertDialogHandle(),
   }
-  const item = { ...app, author_name: variant === 'preview' ? 'Alex' : author, is_starred: true }
+  const item = {
+    ...app,
+    author_name: variant === 'preview' ? 'Alex' : author,
+    is_starred: true,
+    status,
+  }
+  const planLockDialog = createDialogHandle()
   return render(
     <NavigationProvider>
       <I18nextProvider i18n={i18n}>
         {variant === 'catalog' ? (
           <ul>
-            <AppCard app={item} dialogs={dialogs} onDelete={vi.fn()} />
+            <AppCard
+              app={item}
+              dialogs={dialogs}
+              planLockDialog={planLockDialog}
+              onDelete={vi.fn()}
+            />
           </ul>
         ) : (
-          <StarredAppList apps={[item]} dialogs={dialogs} onDelete={vi.fn()} />
+          <StarredAppList
+            apps={[item]}
+            dialogs={dialogs}
+            planLockDialog={planLockDialog}
+            onDelete={vi.fn()}
+          />
         )}
       </I18nextProvider>
     </NavigationProvider>,
@@ -132,4 +154,38 @@ it('makes the entire preview-only starred card clickable beneath the corner badg
   expect(
     button.element().contains(document.elementFromPoint(badge.right - 4, badge.bottom - 4)),
   ).toBe(true)
+})
+
+it('keeps the lock visible next to the touch menu on an unpublished starred app', async () => {
+  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+  onTestFinished(async () => {
+    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  })
+  const screen = await renderCard('starred', 'disabled')
+  const app = screen.getByRole('button', { name: longName, exact: true })
+  await expect.element(app).toHaveAccessibleDescription('Unpublished')
+  const menu = screen.getByRole('button', { name: `More actions for ${longName}` })
+  await expect.element(menu).toBeVisible()
+  const lock = page.elementLocator(
+    screen.getByRole('listitem').element().querySelector('.i-ri-lock-line')!,
+  )
+  await expect.element(lock).toBeVisible()
+  expect(lock.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+    menu.element().getBoundingClientRect().left,
+  )
+})
+
+it('tabs from the catalog card link to its actions and then its tags', async () => {
+  const screen = await renderCard('catalog')
+  const link = screen.getByRole('link', { name: longName })
+  await expect.element(link).toBeVisible()
+  link.element().focus()
+  for (const stop of [
+    screen.getByRole('button', { name: `Star app: ${longName}` }),
+    screen.getByRole('button', { name: `More actions for ${longName}` }),
+    screen.getByRole('combobox', { name: new RegExp(`: ${longName}$`) }),
+  ]) {
+    await userEvent.keyboard('{Tab}')
+    await expect.element(stop).toHaveFocus()
+  }
 })

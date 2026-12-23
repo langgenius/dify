@@ -1,10 +1,13 @@
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { ReactNode } from 'react'
 import { createInstance } from 'i18next'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import appMessages from '@/i18n/locales/en-US/app.json'
+import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
 import explore from '@/i18n/locales/en-US/explore.json'
 import { consoleQuery } from '@/service/console'
@@ -14,6 +17,7 @@ import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AppACLPermission } from '@/utils/permission'
+import { ContinueWork } from '../continue-work'
 import { ContinueWorkItem } from '../item'
 
 vi.unmock('react-i18next')
@@ -27,44 +31,58 @@ const createApp = (overrides: Partial<RecentAppResponse> = {}): RecentAppRespons
   icon_background: '#FFEAD5',
   icon_url: null,
   mode: 'chat',
+  status: 'normal',
   maintainer: 'maintainer-1',
   updated_at: Date.parse('2026-11-12T12:00:00Z') / 1000,
   permission_keys: [AppACLPermission.Edit],
   ...overrides,
 })
 
-async function renderItem(app: RecentAppResponse, rbacEnabled = true) {
+async function renderRecents(
+  content: ReactNode,
+  apps: RecentAppResponse[],
+  rbacEnabled = true,
+  role: 'owner' | 'editor' = 'owner',
+) {
   onTestFinished(guardUnexpectedFetch())
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { app: appMessages, common, explore } },
+    resources: { 'en-US': { app: appMessages, billing, common, explore } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
-    systemFeatures: { rbac_enabled: rbacEnabled },
+    currentWorkspace: { role },
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
   })
-  queryClient.setQueryData(
-    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: app.id } } }),
-    createAppDetailFixture({ id: app.id, name: app.name }),
-  )
+  for (const app of apps) {
+    queryClient.setQueryData(
+      consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: app.id } } }),
+      createAppDetailFixture({ id: app.id, name: app.name }),
+    )
+  }
   return render(
     <Providers>
-      <I18nextProvider i18n={i18n}>
-        <button type="button">Before recent app</button>
-        <div style={{ width: 400 }}>
-          <ContinueWorkItem app={app} />
-        </div>
-        <AppToaster />
-      </I18nextProvider>
+      <NuqsTestingAdapter>
+        <I18nextProvider i18n={i18n}>
+          <button type="button">Before recent app</button>
+          <div style={{ width: 400 }}>{content}</div>
+          <AppToaster />
+        </I18nextProvider>
+      </NuqsTestingAdapter>
     </Providers>,
   )
 }
 
-beforeEach(() => vi.setSystemTime(new Date('2026-11-12T12:05:00Z')))
+const renderItem = (app: RecentAppResponse, rbacEnabled = true) =>
+  renderRecents(<ContinueWorkItem app={app} />, [app], rbacEnabled)
+
+beforeEach(() => {
+  vi.setSystemTime(new Date('2026-11-12T12:05:00Z'))
+})
 afterEach(() => vi.useRealTimers())
 
 it('names the keyboard entry separately from its author and real relative edit time', async () => {
@@ -114,6 +132,36 @@ it('explains preview-only access through the real notification for pointer, Ente
     await expect.element(card).toHaveFocus()
   }
 })
+
+it.each([true, false])(
+  'locks the disabled recent app with upgrade permission %s',
+  async (canUpgrade) => {
+    const apps = [createApp(), createApp({ id: 'app-2', name: 'Disabled app', status: 'disabled' })]
+    const screen = await renderRecents(
+      <ContinueWork apps={apps} />,
+      apps,
+      true,
+      canUpgrade ? 'owner' : 'editor',
+    )
+    const card = screen.getByRole('button', { name: 'Disabled app Chatbot', exact: true })
+    await card.click()
+    const dialog = screen.getByRole('dialog', { name: appMessages['studio.planLocked.title'] })
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        canUpgrade
+          ? appMessages['studio.planLocked.upgradeDescription']
+          : appMessages['studio.planLocked.contactDescription'],
+      )
+    const upgrade = dialog.getByRole('button', { name: 'Upgrade', exact: true })
+    await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect.element(card).toHaveFocus()
+    await expect
+      .element(screen.getByRole('link', { name: 'Continue App Chatbot', exact: true }))
+      .toHaveAttribute('href', '/app/app-1/configuration')
+  },
+)
 
 it('prefetches app detail on sustained hover or focus and skips preview-only recent apps', async () => {
   const i18n = createInstance()

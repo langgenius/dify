@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Керуйте доступом учасників або <upgrade>перейдіть на вищий тариф</upgrade>.",
+  "members.accessLimited": "Деякі учасники не мають доступу до цього робочого простору через обмеження тарифу.",
   "members.adminTip": "Може створювати програми та керувати налаштуваннями команди",
   "members.alreadyInTeam": "Уже в команді",
   "members.alreadyInTeamTip": "Ці користувачі вже мають доступ до цього робочого простору.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Надіслати запрошення",
   "members.sendInviteCount_one": "Надіслати {{count}} запрошення",
   "members.sendInviteCount_other": "Надіслати {{count}} запрошення",
+  "members.status": "Статус",
+  "members.statusActive": "Активний",
+  "members.statusDisabled": "Вимкнено",
   "members.transferModal.codeLabel": "Код перевірки",
   "members.transferModal.codePlaceholder": "Вставте 6-значний код",
   "members.transferModal.continue": "Продовжувати",

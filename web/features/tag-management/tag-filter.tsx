@@ -126,7 +126,18 @@ export function CompactTagFilter({
   )
 }
 
-export const TagFilter = ({
+export function TagFilter(props: TagFilterProps) {
+  const { data: options = EMPTY_TAGS } = useWorkspaceTags(props.type)
+  const tagOptions = useMemo(
+    () => options.filter((tag) => tag.type === props.type),
+    [options, props.type],
+  )
+  return <TagFilterControl {...props} options={tagOptions} />
+}
+
+export function TagFilterControl({
+  options: tagOptions,
+  disabled,
   iconOnly = false,
   type,
   value,
@@ -136,15 +147,12 @@ export const TagFilter = ({
   showLeadingIcon = true,
   triggerClassName,
   portalProps,
-}: TagFilterProps) => {
+}: TagFilterProps & { options: readonly Tag[]; disabled?: boolean }) {
   const { t } = useTranslation(['common'])
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
-  const { data: tagList = EMPTY_TAGS } = useWorkspaceTags(type)
-
-  const tagById = useMemo(() => new Map(tagList.map((tag) => [tag.id, tag])), [tagList])
-  const tagOptions = useMemo(() => tagList.filter((tag) => tag.type === type), [tagList, type])
+  const tagById = useMemo(() => new Map(tagOptions.map((tag) => [tag.id, tag])), [tagOptions])
   const tagItems = useMemo(
     () => tagOptions.map((tag) => ({ value: tag.id, label: tag.name })),
     [tagOptions],
@@ -172,6 +180,7 @@ export const TagFilter = ({
   return (
     <SelectFilterProvider filter={filterTagOption}>
       <Select<Tag['id'], true>
+        disabled={disabled}
         open={open}
         onOpenChange={setOpen}
         items={tagItems}
@@ -230,6 +239,7 @@ export const TagFilter = ({
           {value.length > 0 ? (
             <IconButton
               size="xs"
+              disabled={disabled}
               aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
               className="group/clear absolute inset-e-2 top-1/2 -translate-y-1/2"
               onClick={(event) => {

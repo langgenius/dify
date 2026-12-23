@@ -22,14 +22,15 @@ import {
 import { noop } from 'es-toolkit/function'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import AgentLogModal from '@/app/components/base/agent-log-modal'
 import Chat from '@/app/components/base/chat/chat'
 import CopyIcon from '@/app/components/base/copy-icon'
 import ErrorBoundary from '@/app/components/base/error-boundary'
-import MessageLogModal from '@/app/components/base/message-log-modal'
 import PromptLogModal from '@/app/components/base/prompt-log-modal'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
+import MessageLogModal from '@/app/components/workflow/run/message-log-modal'
 import { reportRequestError } from '@/app/query-error-toast'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -298,6 +299,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                 } as ChatConfig
               }
               chatList={threadChatItems}
+              annotationControls={chatAnnotationControls}
               onAnnotationAdded={handleAnnotationAdded}
               onAnnotationEdited={handleAnnotationEdited}
               onAnnotationRemoved={handleAnnotationRemoved}
@@ -342,6 +344,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                   } as ChatConfig
                 }
                 chatList={threadChatItems}
+                annotationControls={chatAnnotationControls}
                 onAnnotationAdded={handleAnnotationAdded}
                 onAnnotationEdited={handleAnnotationEdited}
                 onAnnotationRemoved={handleAnnotationRemoved}

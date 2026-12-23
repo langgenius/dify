@@ -1,29 +1,28 @@
 'use client'
 
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { useAtomValue } from 'jotai'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
+import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
+import { deploymentEditionAtom } from '@/features/system-features/state'
 import Link from '@/next/link'
-import { ContinueWorkItem } from './item'
+import { ContinueWorkItem, ContinueWorkItemSkeleton } from './item'
 
-type ContinueWorkProps = {
-  apps: RecentAppResponse[]
-  className?: string
-}
-
-export function ContinueWork({ apps, className }: ContinueWorkProps) {
+function ContinueWorkSection({ children }: { children: ReactNode }) {
   const { t } = useTranslation(['explore'])
-
-  if (apps.length === 0) return null
+  const titleId = useId()
 
   return (
-    <section className={cn('px-8 pb-5', className)} aria-labelledby="continue-work-title">
+    <section className="px-8 pb-5" aria-labelledby={titleId}>
       <div className="flex items-center gap-3 pt-2">
-        <h2
-          id="continue-work-title"
-          className="min-w-0 flex-1 truncate system-xl-medium text-text-primary"
-        >
+        <h2 id={titleId} className="min-w-0 flex-1 truncate system-xl-medium text-text-primary">
           {t(($) => $['continueWork.title'], { ns: 'explore' })}
         </h2>
         <Link
@@ -37,11 +36,49 @@ export function ContinueWork({ apps, className }: ContinueWorkProps) {
           />
         </Link>
       </div>
-      <div className={cn('gap-2.5 pt-2', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}>
-        {apps.map((app) => (
-          <ContinueWorkItem key={app.id} app={app} />
-        ))}
-      </div>
+      <div className={cn('gap-2.5 pt-2', RESOURCE_CARD_GRID_CLASS_NAME)}>{children}</div>
     </section>
+  )
+}
+
+function RecentAppPlanLockDialog({ handle }: { handle: DialogHandle }) {
+  const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const edition = useAtomValue(deploymentEditionAtom)
+  return (
+    <AppPlanLockDialog canUpgrade={edition === 'CLOUD' && isWorkspaceManager} handle={handle} />
+  )
+}
+
+export function ContinueWork({ apps }: { apps: RecentAppResponse[] }) {
+  const [planLockDialog] = useState(() => createDialogHandle())
+  if (apps.length === 0) return null
+
+  return (
+    <>
+      <ContinueWorkSection>
+        {apps.map((app) => (
+          <ContinueWorkItem
+            key={app.id}
+            app={app}
+            planLockDialog={app.status === 'disabled' ? planLockDialog : undefined}
+          />
+        ))}
+      </ContinueWorkSection>
+      {apps.some((app) => app.status === 'disabled') && (
+        <RecentAppPlanLockDialog handle={planLockDialog} />
+      )}
+    </>
+  )
+}
+
+export function ContinueWorkSkeleton({ count }: { count: number }) {
+  if (count === 0) return null
+
+  return (
+    <ContinueWorkSection>
+      {Array.from({ length: count }, (_, index) => (
+        <ContinueWorkItemSkeleton key={index} />
+      ))}
+    </ContinueWorkSection>
   )
 }

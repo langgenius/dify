@@ -1041,8 +1041,9 @@ class WorkspaceMemberRemovalRepository(WorkspaceMemberRemovalStore):
 
         The caller admits the actor and owns the transaction. When the workspace,
         actor, member and owner pass validation, run the callback before deleting
-        the membership and reassigning its resources. The caller commits or rolls
-        back the callback and removal writes together.
+        the membership and reassigning its resources. When Cloud seat backfill is
+        enabled, transfer a freed active seat in the same transaction. The caller
+        commits or rolls back the callback and removal writes together.
         """
         session = self._session
         workspace = _lock_workspace_row(session, workspace_id=workspace_id)
@@ -1090,6 +1091,11 @@ class WorkspaceMemberRemovalRepository(WorkspaceMemberRemovalStore):
         if len(owner_ids) != 1:
             raise ValueError(f"Workspace owner not found for tenant {workspace_id}.")
         owner_id = owner_ids[0]
+        releases_valid_seat = (
+            workspace.status == TenantStatus.NORMAL
+            and membership.status == TenantAccountJoinStatus.ACTIVE
+            and account.status == AccountStatus.ACTIVE
+        )
         if self._before_removal is not None:
             self._before_removal()
 
@@ -1116,11 +1122,6 @@ class WorkspaceMemberRemovalRepository(WorkspaceMemberRemovalStore):
             replacement_owner_account_id=owner_id,
         )
         session.delete(membership)
-        if (
-            backfill
-            and workspace.status == TenantStatus.NORMAL
-            and membership.status == TenantAccountJoinStatus.ACTIVE
-            and account.status == AccountStatus.ACTIVE
-        ):
+        if backfill and releases_valid_seat:
             _backfill_removed_member_seat(session, workspace_id=workspace_id)
         return WorkspaceMemberRemoval(account_id, account.email)

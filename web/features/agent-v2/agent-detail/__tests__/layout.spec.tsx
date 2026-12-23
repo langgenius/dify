@@ -48,6 +48,36 @@ describe('AgentDetailLayout', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     location.pathname = '/agents/agent-1/configure'
+    detailRequest.mockImplementation(() => new Promise(() => {}))
+  })
+
+  // spec: agent-v2-access/show-a-restricted-roster-agent-detail
+  it('shows the plan limit for a quota-disabled Agent opened directly', async () => {
+    const { wrapper } = createConsoleQueryWrapper()
+    detailRequest.mockRejectedValue(
+      createHttpError(new Response(null, { status: 403 }), {
+        code: 'agent_disabled',
+        details: { id: 'agent-1', name: 'Locked Research Agent', icon_type: 'emoji', icon: '🧪' },
+      }),
+    )
+
+    render(content, { wrapper })
+
+    expect(
+      await screen.findByRole('heading', { name: 'app.studio.planLocked.title' }),
+    ).toBeVisible()
+    expect(screen.getByText('Locked Research Agent')).toBeVisible()
+    expect(screen.getByText('🧪')).toBeVisible()
+    expect(document.title).toContain('Locked Research Agent')
+    expect(
+      screen.queryByRole('button', { name: 'common.operation.export' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'agentRoster.roster.title' })).toHaveAttribute(
+      'href',
+      '/agents',
+    )
+    expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
+    expect(router.replace).not.toHaveBeenCalled()
   })
 
   it.each(['configure', 'evaluation', 'access', 'logs', 'monitoring', 'access-config'])(

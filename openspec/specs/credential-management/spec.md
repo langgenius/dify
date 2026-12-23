@@ -125,6 +125,20 @@ The first saved model provider credential SHALL become active and switch the pro
 - **WHEN** an execution runs
 - **THEN** the credential marked default is selected, or the oldest stored credential if none is marked default
 
+#### Scenario: Save dismisses read-only model settings on a restricted Cloud plan
+
+- **GIVEN** a Cloud workspace's plan does not support load balancing and a model uses the provider-managed credential
+- **WHEN** a member opens the model settings
+- **THEN** the settings hide the action to add a load-balancing credential and show any saved load-balancing credential switches as disabled
+- **AND** selecting Save dismisses the settings with the same effect as Cancel
+
+#### Scenario: Plan limits reject a load-balancing save after a downgrade
+
+- **GIVEN** a member edits load balancing while the workspace plan supports it
+- **WHEN** the workspace loses that entitlement before the member saves
+- **THEN** the attempted load-balancing changes are rejected and the previously saved settings are preserved
+- **AND** model settings remain open, explain the plan limit and show load balancing as read-only
+
 ### Requirement: Activate an assigned model credential through the Enterprise service
 
 An authenticated Enterprise service SHALL activate a saved model credential only within its workspace and provider or custom model. Provider activation SHALL prefer the custom configuration. Activation SHALL initialize missing configuration, invalidate affected caches, and return only the selected credential ID.

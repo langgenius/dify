@@ -48,5 +48,18 @@
   "settings.trigger": "トリガー",
   "settings.workspace": "ワークスペース",
   "toolsPage.description": "ワークスペースで利用可能なすべてのツール —— 組み込みのものとマーケットプレイスからインストールしたものを含みます。",
-  "toolsPage.toolPlugin": "ツールプラグイン"
+  "toolsPage.toolPlugin": "ツールプラグイン",
+  "workspaceUnavailable.createWorkspace": "ワークスペースを作成",
+  "workspaceUnavailable.createWorkspaceDescription": "Dify Studio でアプリを作成できます。まずはワークスペースを作成してください。",
+  "workspaceUnavailable.createWorkspaceTitle": "ワークスペースを作成する",
+  "workspaceUnavailable.description": "<workspace>{{workspaceName}}</workspace> へのアクセス権がありません。 アクセスが必要な場合は、ワークスペースのオーナーまたは管理者に連絡してください。",
+  "workspaceUnavailable.descriptionWithoutName": "アクセスが必要な場合は、ワークスペースのオーナーまたは管理者に連絡してください。",
+  "workspaceUnavailable.planLimitDescription": "プランの上限により、<workspace>{{workspaceName}}</workspace> へのアクセスが無効になっています。",
+  "workspaceUnavailable.planLimitDescriptionWithoutName": "プランの上限により、このワークスペースへのアクセスが無効になっています。",
+  "workspaceUnavailable.planLimitHelp": "プランをアップグレードしてアクセスを再開するには、ワークスペースのオーナーまたは管理者にお問い合わせください。",
+  "workspaceUnavailable.planLimitTitle": "このワークスペースは利用できません",
+  "workspaceUnavailable.switchWorkspace": "ワークスペースを切り替える",
+  "workspaceUnavailable.title": "このワークスペースにアクセスできません",
+  "workspaceUnavailable.workspaceName": "ワークスペース名",
+  "workspaceUnavailable.workspaceNamePlaceholder": "例：マイワークスペース"
 }

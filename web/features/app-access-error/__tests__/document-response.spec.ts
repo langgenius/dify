@@ -123,6 +123,20 @@ describe('WebApp document admission', () => {
     expect(result.headers.get('cache-control')).toBe('no-store')
   })
 
+  // spec: webapp-auth-and-passport/public-visits-show-a-quota-disabled-web-app-as-unavailable
+  it('keeps the 403 status and omits the visitor IP on a quota-disabled app', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json(
+        { code: 'webapp_disabled', status: 403, message: 'App unavailable' },
+        { status: 403 },
+      ),
+    )
+    const result = await proxy(request('/workflow/code'))
+    expect(result.status).toBe(403)
+    expect(result.clientIp).toBeUndefined()
+    expect(result.headers.get('cache-control')).toBe('no-store')
+  })
+
   it('shows no visitor IP on a direct error-page visit', async () => {
     expect(await gate(request('/webapp-unavailable?client_ip=198.51.100.1'))).toEqual({
       status: 404,

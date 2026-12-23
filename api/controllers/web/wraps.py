@@ -49,8 +49,9 @@ def validate_jwt_token[**P, R](
             try:
                 return view(app_model, end_user, *args, **kwargs)
             except AppExecutionUnavailableError as exc:
-                if application_services().web_passport.is_app_quota_disabled(
-                    tenant_id=app_model.tenant_id, app_id=app_model.id, app_code=request.headers[HEADER_NAME_APP_CODE]
+                app_code = request.headers.get(HEADER_NAME_APP_CODE)
+                if app_code and application_services().web_passport.is_app_quota_disabled(
+                    tenant_id=app_model.tenant_id, app_id=app_model.id, app_code=app_code
                 ):
                     raise WebAppQuotaDisabledError from exc
                 raise WebAppNotFoundError() from exc

@@ -1,4 +1,4 @@
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { WorkspaceMemberListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Role } from '@/models/access-control'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -68,7 +68,7 @@ const createRole = (overrides: Partial<Role>): Role => ({
   ...overrides,
 })
 
-const defaultAccounts: AccountWithRoleResponse[] = [
+const defaultAccounts: WorkspaceMemberListItemResponse[] = [
   {
     id: '1',
     name: 'Owner User',
@@ -80,6 +80,7 @@ const defaultAccounts: AccountWithRoleResponse[] = [
     last_login_at: 1731000000,
     created_at: 1731000000,
     status: 'active',
+    member_status: 'active',
     roles: [createRole({ id: 'owner-role', name: 'Owner', is_builtin: true, role_tag: 'owner' })],
   },
   {
@@ -93,11 +94,12 @@ const defaultAccounts: AccountWithRoleResponse[] = [
     last_login_at: 1731000000,
     created_at: 1731000000,
     status: 'active',
+    member_status: 'active',
     roles: [createRole({ id: 'admin-role', name: 'Admin', is_builtin: true })],
   },
 ]
 
-let accounts: AccountWithRoleResponse[]
+let accounts: WorkspaceMemberListItemResponse[]
 const choices = [
   createRole({ id: 'admin', name: 'Admin' }),
   createRole({ id: 'role-next', name: 'Next role' }),
@@ -259,7 +261,7 @@ describe('MembersPage', () => {
       })),
     )
     const page2Deferred = createDeferred<{
-      accounts: AccountWithRoleResponse[]
+      accounts: WorkspaceMemberListItemResponse[]
       total: number
       pending_total: number
     }>()
@@ -300,6 +302,12 @@ describe('MembersPage', () => {
     const row = screen.getByRole('row', { name: /admin@example.com/ })
     expect(within(row).getByRole('cell', { name: 'active:1700000000000' })).toBeInTheDocument()
     expect(within(row).getByRole('cell', { name: 'Admin' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('columnheader', { name: 'workspaceMembers.members.status' }),
+    ).toBeInTheDocument()
+    expect(
+      within(row).getByRole('cell', { name: 'workspaceMembers.members.statusActive' }),
+    ).toBeInTheDocument()
     expect(within(row).getByRole('button', { name: 'Admin User' })).not.toHaveTextContent(
       'admin@example.com',
     )
@@ -565,13 +573,15 @@ describe('MembersPage', () => {
     expect(screen.getByRole('textbox', { name: /members\.emailRecipients/ })).toHaveValue('')
   })
 
-  it('keeps invitation available at the displayed plan limit', async () => {
-    const user = userEvent.setup()
-    await renderMembersPage({
-      systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true },
-      features: { billing: { subscription: { plan: 'sandbox' } }, members: { size: 2, limit: 2 } },
-    })
-    await user.click(screen.getByRole('button', { name: /members\.invite$/ }))
-    expect(screen.getByRole('dialog', { name: /members\.inviteTeamMember$/ })).toBeInTheDocument()
-  })
+  it.each(['sandbox', 'team'] as const)(
+    'replaces the invitation with an upgrade when billing reports a full %s plan',
+    async (plan) => {
+      await renderMembersPage({
+        systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true },
+        features: { billing: { subscription: { plan } }, members: { size: 3, limit: 3 } },
+      })
+      expect(screen.queryByRole('button', { name: /members\.invite$/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'billing.upgradeBtn.encourage' })).toBeVisible()
+    },
+  )
 })

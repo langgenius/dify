@@ -52,7 +52,11 @@ function DraftEditor({
     </>
   )
 }
-function setup(props: ComponentProps<typeof DraftEditor> = {}, enabled = true) {
+function setup(
+  props: ComponentProps<typeof DraftEditor> = {},
+  enabled = true,
+  role: 'owner' | 'normal' = 'owner',
+) {
   const onUrlUpdate = vi.fn()
   renderWithConsoleQuery(
     <NuqsTestingAdapter onUrlUpdate={onUrlUpdate}>
@@ -61,6 +65,7 @@ function setup(props: ComponentProps<typeof DraftEditor> = {}, enabled = true) {
     {
       systemFeatures: { deployment_edition: 'CLOUD' },
       features: { model_load_balancing_enabled: enabled },
+      currentWorkspace: { role },
       workspacePermissionKeys: ['credential.use'],
     },
   )
@@ -94,12 +99,14 @@ it('selects an existing credential through the real menu and removes only the ch
   expect(screen.queryByText(/loadBalancingLeastKeyWarning/)).not.toBeInTheDocument()
   expect(readDraft().configs).toEqual([
     ...createDraft().configs,
-    { credential_id: 'cred-2', enabled: true, name: 'Key 2' },
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
   ])
   await user.click(screen.getByRole('button', { name: 'common.operation.remove Key 1' }))
   expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
   expect(screen.getByRole('switch', { name: 'Key 2' })).toBeChecked()
-  expect(readDraft().configs).toEqual([{ credential_id: 'cred-2', enabled: true, name: 'Key 2' }])
+  expect(readDraft().configs).toEqual([
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
+  ])
   expect(screen.getByText(/loadBalancingLeastKeyWarning/)).toBeInTheDocument()
 })
 
@@ -157,11 +164,15 @@ it('hides mode activation without entitlement and offers the pricing page', asyn
   await expectUpgradeBlockedWithoutEntitlement(user, onUrlUpdate)
 })
 
-it('allows an existing configuration to be disabled after its entitlement expires', async () => {
-  const { user } = setup({ withSwitch: true }, false)
-  await user.click(screen.getByRole('switch', { name: balancingName }))
-  expect(readDraft()).toEqual(createDraft(false))
-  expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
+it('keeps saved settings readonly and hides the upgrade action from a member', () => {
+  setup({ withSwitch: true }, false, 'normal')
+
+  expect(screen.getByText('billing.planLimit.contactWorkspaceAdmin')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'billing.upgradeBtn.encourage' }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByTestId('load-balancing-main-panel')).toHaveAttribute('inert')
+  expect(readDraft()).toEqual(createDraft())
 })
 
 function renderInheritedDefaultConfig(configurationMethod: ConfigurationMethodEnum) {

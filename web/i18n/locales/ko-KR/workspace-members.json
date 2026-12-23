@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "멤버의 액세스 권한을 관리하거나 <upgrade>요금제를 업그레이드하세요</upgrade>.",
+  "members.accessLimited": "요금제 제한으로 인해 일부 멤버가 이 작업 공간에 액세스할 수 없습니다.",
   "members.adminTip": "앱 빌드 및 팀 설정 관리 가능",
   "members.alreadyInTeam": "이미 팀에 있습니다",
   "members.alreadyInTeamTip": "이 사용자들은 이미 이 작업 공간에 액세스할 수 있습니다.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "초대 보내기",
   "members.sendInviteCount_one": "초대 {{count}}개 보내기",
   "members.sendInviteCount_other": "초대 {{count}}개 보내기",
+  "members.status": "상태",
+  "members.statusActive": "활성",
+  "members.statusDisabled": "비활성화됨",
   "members.transferModal.codeLabel": "검증 코드",
   "members.transferModal.codePlaceholder": "6자리 코드를 붙여넣으세요",
   "members.transferModal.continue": "계속하다",

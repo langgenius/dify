@@ -3,9 +3,22 @@ import type {
   AppDetailWithSite,
   AppModelConfigResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppRetentionAdjustmentResponse } from '@dify/contracts/api/console/billing/types.gen'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
 import { zTrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/zod.gen'
 import { TEST_APP_ID } from '@/test/console/ids'
+
+export const unavailableAppRetentionAdjustment = {
+  status: 'unavailable',
+  can_confirm: false,
+  limit: 0,
+  total_count: 0,
+  active_count: 0,
+  disabled_count: 0,
+  selected_app_ids: [],
+  selected_agent_ids: [],
+  candidates: [],
+} satisfies AppRetentionAdjustmentResponse
 
 export function createAppModelConfigFixture(
   overrides: Partial<AppModelConfigResponse> = {},

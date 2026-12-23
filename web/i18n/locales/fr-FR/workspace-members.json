@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Gérez l’accès des membres ou <upgrade>passez à un forfait supérieur</upgrade>.",
+  "members.accessLimited": "Certains membres ne peuvent pas accéder à cet espace de travail en raison des limites du forfait.",
   "members.adminTip": "Peut construire des applications & gérer les paramètres de l'équipe",
   "members.alreadyInTeam": "Déjà dans l’équipe",
   "members.alreadyInTeamTip": "Ces utilisateurs ont déjà accès à cet espace de travail.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Envoyer les invitations",
   "members.sendInviteCount_one": "Envoyer {{count}} invitation",
   "members.sendInviteCount_other": "Envoyer {{count}} invitations",
+  "members.status": "Statut",
+  "members.statusActive": "Actif",
+  "members.statusDisabled": "Désactivé",
   "members.transferModal.codeLabel": "Code de vérification",
   "members.transferModal.codePlaceholder": "Collez le code à 6 chiffres",
   "members.transferModal.continue": "Continuer",

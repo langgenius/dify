@@ -33,6 +33,13 @@ Toggling a published app's Web App service flag SHALL immediately make the publi
 - **WHEN** an authorized operator disables the Web App service and later re-enables it
 - **THEN** visitors find the published Web App unavailable while disabled and accessible again once re-enabled without modifying orchestration or published state
 
+#### Scenario: Public visits show a quota-disabled Web App as unavailable
+
+- **GIVEN** a published app with its Web App service enabled that is locked by workspace subscription limits
+- **WHEN** a visitor opens the Web App
+- **THEN** the visitor sees that the app is unavailable and cannot access the app
+- **AND** the page exposes neither the app content nor the visitor's IP address
+
 ### Requirement: Resolve Web App access modes and enforce user permissions
 
 When Web App auth is disabled, omitting an app reference SHALL return `public`, while supplying an app identifier or code SHALL verify an active, published, site-enabled app before returning `public`, and all users SHALL be allowed. When enabled, public lookups SHALL require a live site-enabled app (`public`, `private`, `private_all`, or `sso_verified`), while management contexts MAY read unpublished/disabled apps. Restricted modes (`private`, `private_all`) SHALL check per-app user permission.

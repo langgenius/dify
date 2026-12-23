@@ -11,6 +11,7 @@ import { resolveClassName } from '../internal/resolve-class-name'
 const iconClassNames = {
   question: 'i-dify-ui-ri-question-line',
   information: 'i-dify-ui-ri-information-line',
+  'information-2': 'i-dify-ui-ri-information-2-line',
   warning: 'i-dify-ui-ri-error-warning-line',
 } as const
 

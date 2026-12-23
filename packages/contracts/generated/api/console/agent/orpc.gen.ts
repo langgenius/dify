@@ -6,6 +6,7 @@ import {
   zAgentArchivedError,
   zAgentBackendUnreachableError,
   zAgentBuildSandboxNotFoundError,
+  zAgentDisabledError,
   zAgentHomeSnapshotCreateFailedError,
   zAgentHomeSnapshotTooLargeError,
   zAgentLogExportFileNotFoundError,
@@ -2483,7 +2484,10 @@ export const get48 = oc
   })
   .input(z.object({ params: zGetAgentByAgentIdPath }))
   .output(zGetAgentByAgentIdResponse)
-  .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
+  .errors({
+    agent_disabled: { status: 403, data: zAgentDisabledError },
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  })
 
 /**
  * Update a roster Agent App and return its current detail

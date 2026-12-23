@@ -1120,6 +1120,34 @@ export const zWorkflowPartial = z.object({
 })
 
 /**
+ * AgentQuotaDisabledDetails
+ *
+ * Minimal display identity and export permission returned on Console quota-disabled Agent errors.
+ */
+export const zAgentQuotaDisabledDetails = z.object({
+  can_export: z.boolean().nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullish(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
+ * AgentDisabledError
+ *
+ * Agent disabled by quota.
+ */
+export const zAgentDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_disabled'),
+    details: zAgentQuotaDisabledDetails.optional(),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * ComposerBindingPayload
  */
 export const zComposerBindingPayload = z.object({

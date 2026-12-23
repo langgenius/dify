@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "จัดการสิทธิ์การเข้าถึงของสมาชิกหรือ<upgrade>อัปเกรดแผนของคุณ</upgrade>",
+  "members.accessLimited": "สมาชิกบางคนไม่สามารถเข้าถึงพื้นที่ทำงานนี้ได้เนื่องจากข้อจำกัดของแผน",
   "members.adminTip": "สามารถสร้างแอพและจัดการการตั้งค่าทีมได้",
   "members.alreadyInTeam": "อยู่ในทีมแล้ว",
   "members.alreadyInTeamTip": "ผู้ใช้เหล่านี้มีสิทธิ์เข้าถึงพื้นที่ทำงานนี้อยู่แล้ว",
@@ -75,6 +77,9 @@
   "members.sendInvite": "ส่งคําเชิญ",
   "members.sendInviteCount_one": "ส่งคำเชิญ {{count}} รายการ",
   "members.sendInviteCount_other": "ส่งคำเชิญ {{count}} รายการ",
+  "members.status": "สถานะ",
+  "members.statusActive": "ใช้งานอยู่",
+  "members.statusDisabled": "ปิดใช้งาน",
   "members.transferModal.codeLabel": "รหัสยืนยัน",
   "members.transferModal.codePlaceholder": "กรุณาวางรหัส 6 หลัก",
   "members.transferModal.continue": "ดำเนินต่อไป",

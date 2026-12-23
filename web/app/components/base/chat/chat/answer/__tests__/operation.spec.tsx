@@ -11,6 +11,7 @@ import {
   createChatThoughtFixture,
   createChatConfigFixture as makeChatConfig,
 } from '@/test/fixtures/chat'
+import { chatAnnotationControlsFixture } from '@/test/fixtures/chat-annotation-controls'
 import { ChatContextProvider } from '../../context-provider'
 import Operation from '../operation'
 
@@ -71,6 +72,7 @@ const mockContextValue: ChatContextValue = {
   config: makeChatConfig({ supportFeedback: true }),
   onFeedback: vi.fn().mockResolvedValue(undefined),
   onRegenerate: vi.fn(),
+  annotationControls: chatAnnotationControlsFixture,
   onAnnotationAdded: vi.fn(),
   onAnnotationEdited: vi.fn(),
   onAnnotationRemoved: vi.fn(),

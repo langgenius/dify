@@ -289,6 +289,8 @@ def admit_service_api_app(
         )
     except AppModelConfigBrokenError:
         raise http_errors.AppUnavailableError() from None
+    except AppExecutionUnavailableError as error:
+        raise http_errors.AppAbnormalStatusError() from error
     except AppDefinitionUnavailableError as error:
         raise http_errors.AppNotFoundError() from error
     except AppAbnormalStatusError as error:

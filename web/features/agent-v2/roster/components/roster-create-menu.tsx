@@ -1,8 +1,10 @@
 'use client'
 
+import { Button } from '@langgenius/dify-ui/button'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CreateAppMenu } from '@/app/components/app/create-app-menu'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
 import CreateAppTemplateDialog from '@/features/app-creation/template-dialog'
@@ -15,9 +17,11 @@ type RosterCreateMenuProps = {
    * Creating from a template imports a DSL too, so it follows the same permission.
    */
   onImportDSL?: () => void
+  onOpenCreationLimit?: () => void
 }
 
-export function RosterCreateMenu({ onImportDSL }: RosterCreateMenuProps) {
+export function RosterCreateMenu({ onImportDSL, onOpenCreationLimit }: RosterCreateMenuProps) {
+  const { t } = useTranslation(['common'])
   const [createDialog] = useState(() => createDialogHandle())
   const [templateDialog] = useState(() => createDialogHandle())
   const canCreate = useCanCreateAgents()
@@ -25,6 +29,21 @@ export function RosterCreateMenu({ onImportDSL }: RosterCreateMenuProps) {
   const canCreateFromTemplate = deploymentEdition === 'CLOUD' && onImportDSL !== undefined
 
   if (!canCreate && !onImportDSL) return null
+
+  if (onOpenCreationLimit)
+    return (
+      <Button
+        variant="primary"
+        size="md"
+        className="px-2 whitespace-nowrap shadow-xs shadow-shadow-shadow-3"
+        aria-haspopup="dialog"
+        onClick={onOpenCreationLimit}
+      >
+        <span aria-hidden className="i-ri-lock-line size-4 shrink-0" />
+        <span>{t(($) => $['operation.create'])}</span>
+        <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
+      </Button>
+    )
 
   return (
     <>

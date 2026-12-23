@@ -1,5 +1,9 @@
-import type { NetworkAccessGroupListResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  NetworkAccessGroupListResponse,
+  WorkspaceMemberListItemResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Resource } from 'i18next'
+import type { UrlUpdateEvent } from 'nuqs/adapters/testing'
 import type { AccountSettingTab } from '../constants'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -7,6 +11,7 @@ import { Suspense, useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import commonTranslations from '@/i18n/locales/en-US/common.json'
+import workspaceMembersTranslations from '@/i18n/locales/en-US/workspace-members.json'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createNetworkAccessGroupFixture } from '@/test/console/network-access'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -34,9 +39,16 @@ const resources: Resource = {
       'settings.members': 'Members',
     },
     workspaceMembers: {
+      'members.accessLimited': workspaceMembersTranslations['members.accessLimited'],
+      'members.accessLimitRecovery': workspaceMembersTranslations['members.accessLimitRecovery'],
       'members.memberDetails.rolePermissionSummary':
         '{{role}}: <permissionList>{{permissions}}</permissionList>',
       'members.memberDetails.title': 'Member details',
+      'members.lastActive': workspaceMembersTranslations['members.lastActive'],
+      'members.name': workspaceMembersTranslations['members.name'],
+      'members.role': workspaceMembersTranslations['members.role'],
+      'members.status': workspaceMembersTranslations['members.status'],
+      'members.statusActive': workspaceMembersTranslations['members.statusActive'],
       'members.memberActions': 'Member actions',
       'members.editRole': 'Edit Role',
       'members.invite': 'Invite members',
@@ -59,6 +71,7 @@ function Settings({ initialTab }: { initialTab: AccountSettingTab }) {
 function renderSettings(
   initialTab: AccountSettingTab = ACCOUNT_SETTING_TAB.MEMBERS,
   systemFeatures: ConsoleQueryTestOptions['systemFeatures'] = {},
+  onUrlUpdate?: (event: UrlUpdateEvent) => void,
 ) {
   const queryClient = createConsoleQueryClient()
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
@@ -66,12 +79,12 @@ function renderSettings(
     currentWorkspace: { id: TEST_WORKSPACE_ID, name: 'Workspace', role: 'owner' },
     workspacePermissionKeys: ['workspace.member.manage'],
     systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, ...systemFeatures },
-    features: { billing: { subscription: { plan: 'team' } } },
+    features: { billing: { subscription: { plan: 'team' } }, members: { size: 1, limit: 10 } },
   })
   return render(
     <Wrapper>
       <I18nClientProvider locale="en-US" resource={structuredClone(resources)}>
-        <NuqsTestingAdapter>
+        <NuqsTestingAdapter onUrlUpdate={onUrlUpdate}>
           <Suspense fallback={<span>Loading settings</span>}>
             <Settings initialTab={initialTab} />
           </Suspense>
@@ -100,6 +113,19 @@ function deferNamespace(namespace: string) {
   return { started, finishLoading }
 }
 
+const member: WorkspaceMemberListItemResponse = {
+  id: '6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f',
+  name: 'Ada',
+  email: 'ada@example.com',
+  avatar_url: null,
+  role: 'admin',
+  status: 'active',
+  member_status: 'active',
+  created_at: 1731000000,
+  last_active_at: 1731000000,
+  roles: [{ id: 'admin', name: 'Admin' }],
+}
+
 const fake = setupFakeApi(() => ({
   console: {
     workspaces: {
@@ -113,21 +139,7 @@ const fake = setupFakeApi(() => ({
           currentIp: { get: () => ({ client_ip: '203.0.113.42' }) },
         },
         members: {
-          get: () => ({
-            accounts: [
-              {
-                id: '6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f',
-                name: 'Ada',
-                email: 'ada@example.com',
-                avatar_url: null,
-                role: 'admin',
-                status: 'active',
-                created_at: 1731000000,
-                last_active_at: 1731000000,
-                roles: [{ id: 'admin', name: 'Admin' }],
-              },
-            ],
-          }),
+          get: () => ({ accounts: [member] }),
         },
         rbac: {
           members: {
@@ -177,7 +189,8 @@ describe('Settings content loading', () => {
       await expect
         .poll(() => fake.console.workspaces.current.networkAccessGroups.get.mock.calls.length)
         .toBe(1)
-      await expect.element(settings.getByRole('progressbar', { name: 'Loading' })).toBeVisible()
+      const policies = settings.getByRole('table', { name: 'IP Policies' })
+      await expect.element(policies).toHaveAttribute('aria-busy', 'true')
       await expect
         .element(settings.getByRole('button', { name: 'Add', exact: true }))
         .not.toBeInTheDocument()
@@ -186,9 +199,7 @@ describe('Settings content loading', () => {
 
       groups.resolve({ tenant_id: TEST_WORKSPACE_ID, entitled: true, groups: [] })
       await expect.element(create).toBeVisible()
-      await expect
-        .element(settings.getByRole('progressbar', { name: 'Loading' }))
-        .not.toBeInTheDocument()
+      await expect.element(policies).not.toBeInTheDocument()
       await expect
         .element(settings.getByRole('button', { name: 'Add', exact: true }))
         .not.toBeInTheDocument()
@@ -239,23 +250,55 @@ describe('Settings content loading', () => {
   })
 
   it('exposes working member actions after shared form translations load', async () => {
+    await page.viewport(1790, 772)
     const { started, finishLoading } = deferNamespace('permission')
     await renderSettings()
     await started
     await expect.element(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
-    await expect
-      .element(page.getByRole('button', { name: 'Invite members' }))
-      .not.toBeInTheDocument()
+    await expect.element(page.getByRole('button', { name: 'Invite members' })).toBeDisabled()
     finishLoading()
     await page.getByRole('button', { name: 'Member actions: Ada' }).click()
     await page.getByRole('menuitem', { name: 'Edit Role' }).click()
     await expect.element(page.getByRole('dialog', { name: 'Edit Role' })).toBeVisible()
     await userEvent.keyboard('{Escape}')
     await expect.element(page.getByRole('dialog', { name: 'Edit Role' })).not.toBeInTheDocument()
-    await expect.element(page.getByRole('table')).toBeVisible()
+    const table = page.getByRole('table')
+    await expect.element(table.getByRole('columnheader', { name: /^status$/i })).toBeVisible()
+    await expect.element(table.getByRole('cell', { name: /^active$/i })).toBeVisible()
+    expect(table.element().parentElement?.scrollWidth).toBe(
+      table.element().parentElement?.clientWidth,
+    )
     await page.getByRole('button', { name: 'Invite members' }).click()
     await expect.element(page.getByRole('dialog', { name: 'Invite team member' })).toBeVisible()
     await expect.element(page.getByText('Loading settings')).not.toBeInTheDocument()
+  })
+
+  it('places the member access notice above the table and opens pricing from its upgrade action', async () => {
+    await page.viewport(1790, 772)
+    fake.console.workspaces.current.members.get.mockResolvedValueOnce({
+      accounts: [{ ...member, member_status: 'disabled' }],
+    })
+    const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>()
+    await renderSettings(ACCOUNT_SETTING_TAB.MEMBERS, {}, onUrlUpdate)
+
+    const notice = page.getByText('Some members can’t access this workspace due to plan limits.', {
+      exact: false,
+    })
+    const workspaceName = page.getByText('Workspace', { exact: true })
+    const table = page.getByRole('table')
+    await expect.element(notice).toBeVisible()
+    await expect
+      .element(notice)
+      .toHaveTextContent(
+        'Some members can’t access this workspace due to plan limits. Manage member access or upgrade your plan.',
+      )
+    await expect.element(table).toBeVisible()
+    const noticeBounds = notice.element().getBoundingClientRect()
+    expect(noticeBounds.top).toBeGreaterThan(workspaceName.element().getBoundingClientRect().bottom)
+    expect(noticeBounds.bottom).toBeLessThan(table.element().getBoundingClientRect().top)
+
+    await page.getByRole('button', { name: 'upgrade your plan', exact: true }).click()
+    await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
   })
 
   it('keeps member details usable while the role permission translations load', async () => {

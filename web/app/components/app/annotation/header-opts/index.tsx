@@ -1,6 +1,9 @@
 'use client'
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import {
   Menu,
   MenuContent,
@@ -10,15 +13,17 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { noop, useMutation, useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { jsonToCSV } from 'react-papaparse'
 import { useLocale } from '#i18n'
+import { AnnotationCreationLimitDialog } from '@/app/components/billing/annotation-full/creation-limit-dialog'
 import { LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import AddAnnotationDialog from '../add-annotation-modal'
 import BatchAddModal from '../batch-add-annotation-modal'
+import { useAnnotationQuotaReached } from '../chat-controls'
 import { ClearAllAnnotationsConfirmContent } from '../clear-all-annotations-confirm-modal'
 
 const CSV_HEADER_QA_EN = ['Question', 'Answer']
@@ -31,6 +36,7 @@ type Props = {
 
 type OperationsMenuProps = {
   list: Annotation[]
+  creationRestricted: boolean
   onBulkImport: () => void
   onClearAll: () => void
   onExportJsonl: () => void
@@ -56,22 +62,26 @@ const downloadAnnotationCsv = (list: Annotation[], locale: string) => {
   downloadBlob({ data: file, fileName: `annotations-${locale}.csv` })
 }
 
-const OperationsMenu = ({ list, onBulkImport, onClearAll, onExportJsonl }: OperationsMenuProps) => {
+const OperationsMenu = ({
+  list,
+  creationRestricted,
+  onBulkImport,
+  onClearAll,
+  onExportJsonl,
+}: OperationsMenuProps) => {
   const { t } = useTranslation(['appAnnotation'])
   const locale = useLocale()
   const annotationUnavailable = list.length === 0
 
   return (
     <>
-      <MenuItem
-        className="gap-2"
-        onClick={() => {
-          onBulkImport()
-        }}
-      >
+      <MenuItem aria-haspopup="dialog" className="gap-2" onClick={onBulkImport}>
         <span
           aria-hidden
-          className="i-custom-vender-line-files-file-plus-02 size-4 shrink-0 text-text-tertiary"
+          className={cn(
+            'size-4 shrink-0 text-text-tertiary',
+            creationRestricted ? 'i-ri-lock-line' : 'i-custom-vender-line-files-file-plus-02',
+          )}
         />
         {t(($) => $['table.header.bulkImport'], { ns: 'appAnnotation' })}
       </MenuItem>
@@ -119,6 +129,10 @@ const OperationsMenu = ({ list, onBulkImport, onClearAll, onExportJsonl }: Opera
 const HeaderOptions = ({ appId, onAdded }: Props) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const locale = useLocale()
+  const creationRestricted = useAnnotationQuotaReached()
+  const [creationLimitDialog] = useState(() => createDialogHandle())
+  const creationLimitReturnFocusRef = useRef<HTMLElement>(null)
+  const moreMenuTriggerRef = useRef<HTMLButtonElement>(null)
   // The export menu is enabled only when there is something to export, so the full list
   // stays loaded; annotation changes refresh it through the annotations key.
   const { data: list = [] } = useQuery(
@@ -141,8 +155,13 @@ const HeaderOptions = ({ appId, onAdded }: Props) => {
     }),
   )
   const handleShowBulkImportModal = useCallback(() => {
+    if (creationRestricted) {
+      creationLimitReturnFocusRef.current = moreMenuTriggerRef.current
+      creationLimitDialog.open(null)
+      return
+    }
     setShowBulkImportModal(true)
-  }, [])
+  }, [creationLimitDialog, creationRestricted])
   const handleClearAll = useCallback(() => {
     setShowClearConfirm(true)
   }, [])
@@ -152,10 +171,24 @@ const HeaderOptions = ({ appId, onAdded }: Props) => {
 
   return (
     <div className="flex space-x-2">
-      {/* A new annotation refreshes the list and export through its cache policy. */}
-      <AddAnnotationDialog appId={appId} onAdded={noop} />
+      {creationRestricted ? (
+        <DialogTrigger
+          handle={creationLimitDialog}
+          render={<Button variant="primary" />}
+          onClick={(event) => {
+            creationLimitReturnFocusRef.current = event.currentTarget
+          }}
+        >
+          <span aria-hidden className="i-ri-lock-line size-4 shrink-0" />
+          {t(($) => $['table.header.addAnnotation'], { ns: 'appAnnotation' })}
+        </DialogTrigger>
+      ) : (
+        // A new annotation refreshes the list and export through its cache policy.
+        <AddAnnotationDialog appId={appId} onAdded={noop} />
+      )}
       <Menu modal={false}>
         <MenuTrigger
+          ref={moreMenuTriggerRef}
           aria-label={t(($) => $['operation.more'], { ns: 'common' })}
           className="me-0 box-border inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-0 text-components-button-secondary-text shadow-xs backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover data-popup-open:border-components-button-secondary-border-hover data-popup-open:bg-components-button-secondary-bg-hover"
         >
@@ -164,18 +197,27 @@ const HeaderOptions = ({ appId, onAdded }: Props) => {
         <MenuContent align="end" className="w-38.75">
           <OperationsMenu
             list={list}
+            creationRestricted={creationRestricted}
             onBulkImport={handleShowBulkImportModal}
             onClearAll={handleClearAll}
             onExportJsonl={handleExportJsonl}
           />
         </MenuContent>
       </Menu>
-      <BatchAddModal
-        appId={appId}
-        isShow={showBulkImportModal}
-        onCancel={() => setShowBulkImportModal(false)}
-        onAdded={onAdded}
-      />
+      {creationRestricted && (
+        <AnnotationCreationLimitDialog
+          handle={creationLimitDialog}
+          finalFocus={creationLimitReturnFocusRef}
+        />
+      )}
+      {!creationRestricted && (
+        <BatchAddModal
+          appId={appId}
+          isShow={showBulkImportModal}
+          onCancel={() => setShowBulkImportModal(false)}
+          onAdded={onAdded}
+        />
+      )}
       <AlertDialog
         open={showClearConfirm}
         onOpenChange={(open, details) => {

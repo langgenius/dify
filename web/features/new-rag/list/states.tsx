@@ -5,8 +5,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import CornerLabel from '@/app/components/base/corner-label'
-import { KnowledgeCardSkeleton } from '@/app/components/base/knowledge-card'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import Link from '@/next/link'
 import { newKnowledgeCreatePathWithStartMode } from '../routes'
 
@@ -17,11 +17,11 @@ export function NewKnowledgeLoadingState() {
 
   return (
     <div
-      className={cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
+      className={cn('gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}
       role="status"
       aria-label={t(($) => $.loading, { ns: 'common' })}
     >
-      <KnowledgeCardSkeleton count={8} />
+      <ResourceCardSkeleton count={8} />
     </div>
   )
 }
@@ -52,6 +52,7 @@ function EmptyAction({
   href,
   iconClassName,
   iconSizeClassName,
+  onClick,
   recommended = false,
   title,
 }: {
@@ -59,6 +60,7 @@ function EmptyAction({
   href?: string
   iconClassName: string
   iconSizeClassName?: string
+  onClick?: () => void
   recommended?: boolean
   title: string
 }) {
@@ -68,12 +70,14 @@ function EmptyAction({
   const descriptionId = useId()
   const unavailableId = useId()
   const recommendedId = useId()
+  const available = Boolean(href || onClick)
 
   return (
     <ButtonOrLink
-      href={href}
+      href={onClick ? undefined : href}
+      onClick={onClick}
       aria-label={title}
-      aria-describedby={`${descriptionId}${href ? '' : ` ${unavailableId}`}${recommended ? ` ${recommendedId}` : ''}`}
+      aria-describedby={`${descriptionId}${available ? '' : ` ${unavailableId}`}${recommended ? ` ${recommendedId}` : ''}`}
       className="relative flex min-h-14.5 w-full items-center overflow-hidden rounded-xl bg-components-button-secondary-bg px-3 py-2 text-start text-text-secondary outline-hidden backdrop-blur-[6px] hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-components-button-secondary-bg"
     >
       <span className="me-3 flex size-9 shrink-0 items-center justify-center rounded-lg bg-background-section">
@@ -83,7 +87,7 @@ function EmptyAction({
             iconClassName,
             'size-4',
             iconSizeClassName,
-            href ? 'text-text-tertiary' : 'text-text-disabled',
+            available ? 'text-text-tertiary' : 'text-text-disabled',
           )}
         />
       </span>
@@ -91,7 +95,7 @@ function EmptyAction({
         <span
           className={cn(
             'block system-md-medium',
-            href ? 'text-text-primary' : 'text-text-disabled',
+            available ? 'text-text-primary' : 'text-text-disabled',
           )}
         >
           {title}
@@ -100,13 +104,13 @@ function EmptyAction({
           id={descriptionId}
           className={cn(
             'mt-0.5 block system-xs-regular',
-            href ? 'text-text-tertiary' : 'text-text-disabled',
+            available ? 'text-text-tertiary' : 'text-text-disabled',
           )}
         >
           {description}
         </span>
       </span>
-      {!href && (
+      {!available && (
         <span id={unavailableId} className="ms-3 shrink-0 system-xs-medium text-text-disabled">
           {unavailable}
         </span>
@@ -129,6 +133,7 @@ function EmptyAction({
 function ButtonOrLink({
   children,
   href,
+  onClick,
   ...props
 }: {
   'aria-describedby': string
@@ -136,6 +141,7 @@ function ButtonOrLink({
   children: ReactNode
   className: string
   href?: string
+  onClick?: () => void
 }) {
   if (href)
     return (
@@ -145,7 +151,13 @@ function ButtonOrLink({
     )
 
   return (
-    <button type="button" disabled {...props}>
+    <button
+      type="button"
+      disabled={!onClick}
+      aria-haspopup={onClick ? 'dialog' : undefined}
+      onClick={onClick}
+      {...props}
+    >
       {children}
     </button>
   )
@@ -154,9 +166,7 @@ function ButtonOrLink({
 function EmptyGhostGrid() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        className={cn('absolute inset-x-8 inset-y-2 gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
-      >
+      <div className={cn('absolute inset-x-8 inset-y-2 gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}>
         {EMPTY_GHOST_CARD_IDS.map((id) => (
           <div key={id} className="h-41.5 rounded-xl bg-background-default-lighter opacity-75" />
         ))}
@@ -169,10 +179,12 @@ function EmptyGhostGrid() {
 export function NewKnowledgeEmptyState({
   canConnect,
   canCreate,
+  onStorageLimit,
   uploadAvailable,
 }: {
   canConnect: boolean
   canCreate: boolean
+  onStorageLimit?: () => void
   uploadAvailable: boolean
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
@@ -203,6 +215,7 @@ export function NewKnowledgeEmptyState({
                 title={t(($) => $.connectSource)}
                 description={t(($) => $.connectSourceDescription)}
                 href={newKnowledgeCreatePathWithStartMode('source')}
+                onClick={onStorageLimit}
               />
             )}
             {canCreate && (
@@ -211,6 +224,7 @@ export function NewKnowledgeEmptyState({
                 title={t(($) => $.uploadFiles)}
                 description={t(($) => $.uploadFilesDescription)}
                 href={uploadAvailable ? newKnowledgeCreatePathWithStartMode('upload') : undefined}
+                onClick={uploadAvailable ? onStorageLimit : undefined}
               />
             )}
             {canCreate && (
@@ -225,6 +239,7 @@ export function NewKnowledgeEmptyState({
                   title={t(($) => $.startEmpty)}
                   description={t(($) => $.startEmptyDescription)}
                   href={newKnowledgeCreatePathWithStartMode('empty')}
+                  onClick={onStorageLimit}
                 />
               </>
             )}

@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "ຈັດການສິດເຂົ້າເຖິງຂອງສະມາຊິກ ຫຼື <upgrade>ອັບເກຣດແຜນຂອງທ່ານ</upgrade>.",
+  "members.accessLimited": "ສະມາຊິກບາງຄົນບໍ່ສາມາດເຂົ້າເຖິງພື້ນທີ່ເຮັດວຽກນີ້ໄດ້ ເນື່ອງຈາກຂໍ້ຈຳກັດຂອງແຜນ.",
   "members.adminTip": "ສາມາດສ້າງແອັບ ແລະ ຈັດການການຕັ້ງຄ່າທີມໄດ້",
   "members.alreadyInTeam": "ຢູ່ໃນທີມແລ້ວ",
   "members.alreadyInTeamTip": "ຜູ້ໃຊ້ເຫຼົ່ານີ້ມີສິດເຂົ້າເຖິງພື້ນທີ່ເຮັດວຽກນີ້ຢູ່ແລ້ວ.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "ສົ່ງຄຳເຊີນ",
   "members.sendInviteCount_one": "ສົ່ງ {{count}} ຄຳເຊີນ",
   "members.sendInviteCount_other": "ສົ່ງ {{count}} ຄຳເຊີນ",
+  "members.status": "ສະຖານະ",
+  "members.statusActive": "ເປີດໃຊ້ງານ",
+  "members.statusDisabled": "ຄົນພິການ",
   "members.transferModal.codeLabel": "ລະຫັດຢືນຢັນ",
   "members.transferModal.codePlaceholder": "ວາງລະຫັດ 6 ຫຼັກ",
   "members.transferModal.continue": "ດຳເນີນການຕໍ່",

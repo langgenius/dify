@@ -13,7 +13,11 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ConnectedSourceConfiguration } from '../sources/setup/connected-source-configuration'
-import { CrawlPreviewPageSelection } from '../sources/setup/crawl-selection'
+import {
+  CrawlPageSkeletonRows,
+  CrawlPreviewPageSelection,
+  CrawlPreviewProgress,
+} from '../sources/setup/crawl-selection'
 import { WebsiteDatasourceParameterForm } from '../sources/setup/datasource-parameter-form'
 import {
   SourceNameField,
@@ -31,12 +35,6 @@ import {
   useSourceSetupInputs,
 } from './source-state'
 
-const CRAWL_PREVIEW_SKELETONS = [
-  { id: 'short', sourceWidth: 'w-22.5', titleWidth: 'w-37.5' },
-  { id: 'medium', sourceWidth: 'w-26', titleWidth: 'w-42.5' },
-  { id: 'long', sourceWidth: 'w-29.5', titleWidth: 'w-47.5' },
-  { id: 'longest', sourceWidth: 'w-33', titleWidth: 'w-52.5' },
-] as const
 const CRAWL_POLL_INTERVAL_MS = 1500
 
 type LocalCrawlState = 'error' | 'idle' | 'running' | 'stopped' | 'success'
@@ -411,11 +409,9 @@ function CreateSourceSetupSession({
           <section
             aria-label={t(($) => $.crawlPreview, { ns: 'knowledgeCreate' })}
             className={cn(
-              crawlState === 'running'
-                ? 'flex h-60 flex-col gap-3.5 overflow-hidden rounded-xl border border-divider-deep bg-background-default-subtle p-4'
-                : crawlState === 'success'
-                  ? ''
-                  : 'min-h-40 rounded-lg border border-dashed border-divider-regular px-4 py-4',
+              crawlState !== 'running' &&
+                crawlState !== 'success' &&
+                'min-h-40 rounded-lg border border-dashed border-divider-regular px-4 py-4',
             )}
           >
             {crawlState === 'idle' && (
@@ -432,53 +428,28 @@ function CreateSourceSetupSession({
               </div>
             )}
             {crawlState === 'running' && (
-              <div className="flex h-6 shrink-0 items-center gap-2">
-                <span
-                  aria-hidden
-                  className="i-ri-loader-4-line size-4 animate-spin text-text-accent"
-                />
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className="min-w-0 flex-1 truncate system-xs-medium text-text-primary"
-                >
-                  {t(($) => $.crawlingPages, {
-                    count: previewPages.length,
-                    host: installedProviderOption.label,
-                  })}
-                </p>
-                <Button
-                  type="button"
-                  variant="ghost-accent"
-                  size="sm"
-                  className="ms-auto shrink-0"
-                  loading={stoppingPreview}
-                  onClick={() => void stopPreview()}
-                >
-                  {t(($) => $.stopCrawl)}
-                </Button>
-              </div>
+              <CrawlPreviewProgress
+                status={t(($) => $.crawlingPages, {
+                  count: previewPages.length,
+                  host: installedProviderOption.label,
+                })}
+                action={
+                  <Button
+                    type="button"
+                    variant="ghost-accent"
+                    size="sm"
+                    loading={stoppingPreview}
+                    onClick={() => void stopPreview()}
+                  >
+                    {t(($) => $.stopCrawl)}
+                  </Button>
+                }
+              >
+                <ul>
+                  <CrawlPageSkeletonRows />
+                </ul>
+              </CrawlPreviewProgress>
             )}
-            {crawlState === 'running' &&
-              CRAWL_PREVIEW_SKELETONS.map(({ id, sourceWidth, titleWidth }) => (
-                <div key={id} aria-hidden className="flex h-8 shrink-0 items-center gap-2.5 py-1">
-                  <span className="size-4 animate-pulse rounded bg-util-colors-gray-gray-200 motion-reduce:animate-none" />
-                  <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <span
-                      className={cn(
-                        'block h-2.5 animate-pulse rounded bg-util-colors-gray-gray-200 motion-reduce:animate-none',
-                        titleWidth,
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        'block h-2 animate-pulse rounded bg-background-section-burn motion-reduce:animate-none',
-                        sourceWidth,
-                      )}
-                    />
-                  </span>
-                </div>
-              ))}
             {crawlState === 'error' && (
               <p role="alert" className="system-xs-regular text-text-destructive">
                 {crawlFailure

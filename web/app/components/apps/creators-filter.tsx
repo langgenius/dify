@@ -1,6 +1,5 @@
 'use client'
 
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import {
   Avatar,
   AvatarFallback,
@@ -40,11 +39,18 @@ type CreatorsFilterProps = {
   onChange: (value: string[]) => void
 }
 
-const formatCreatorLabel = (creator: Pick<AccountWithRoleResponse, 'name' | 'email'>) =>
+type CreatorOption = {
+  id: string
+  name: string
+  email?: string | null
+  avatarUrl: string | null
+  isYou?: boolean
+}
+
+const formatCreatorLabel = (creator: CreatorOption) =>
   [creator.name, creator.email].filter(Boolean).join(' ')
 
 const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
-  const { t } = useTranslation(['app', 'common'])
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -52,9 +58,6 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
   const { data: membersData } = useQuery(
     consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
   )
-  const { contains } = useSelectFilter({ sensitivity: 'base', ignorePunctuation: false })
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const selectedCountId = useId()
 
   const creators = useMemo(() => {
     return [...(membersData?.accounts ?? [])]
@@ -64,7 +67,28 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
         if (right.id === currentUserId) return 1
         return left.name.localeCompare(right.name)
       })
+      .map((member) => ({
+        id: member.id,
+        name: member.name,
+        email: member.email,
+        avatarUrl: member.avatar_url,
+        isYou: member.id === currentUserId,
+      }))
   }, [currentUserId, membersData?.accounts])
+
+  return <CreatorsFilterControl options={creators} value={value} onChange={onChange} />
+}
+
+export function CreatorsFilterControl({
+  options: creators,
+  value,
+  onChange,
+  disabled,
+}: CreatorsFilterProps & { options: readonly CreatorOption[]; disabled?: boolean }) {
+  const { t } = useTranslation(['app', 'common'])
+  const { contains } = useSelectFilter({ sensitivity: 'base', ignorePunctuation: false })
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const selectedCountId = useId()
 
   const creatorsById = useMemo(
     () => new Map(creators.map((creator) => [creator.id, creator])),
@@ -96,6 +120,7 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
     <SelectFilterProvider filter={contains} autoHighlight>
       <Select<string, true>
         multiple
+        disabled={disabled}
         items={creatorItems}
         value={value}
         onValueChange={(nextValue) => onChange(nextValue)}
@@ -130,7 +155,7 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
                           {visibleAvatarCreators.map((creator) => (
                             <Avatar key={creator.id} aria-hidden="true">
                               <AvatarFallback>{getAvatarInitial(creator.name)}</AvatarFallback>
-                              <AvatarImage src={creator.avatar_url || undefined} alt="" />
+                              <AvatarImage src={creator.avatarUrl || undefined} alt="" />
                             </Avatar>
                           ))}
                           {remainingCount > 0 ? (
@@ -156,6 +181,7 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
           {selectedCount > 0 ? (
             <IconButton
               type="button"
+              disabled={disabled}
               size="sm"
               aria-label={resetLabel}
               className="absolute inset-e-1 top-1/2 -translate-y-1/2"
@@ -206,12 +232,12 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
                         className="border-[0.5px] border-divider-regular"
                       >
                         <AvatarFallback>{getAvatarInitial(creator.name)}</AvatarFallback>
-                        <AvatarImage src={creator.avatar_url || undefined} alt="" />
+                        <AvatarImage src={creator.avatarUrl || undefined} alt="" />
                       </Avatar>
                       <span className="min-w-0 flex-1 truncate system-sm-regular">
                         {creator.name}
                       </span>
-                      {creator.id === currentUserId ? (
+                      {creator.isYou ? (
                         <span className="shrink-0 system-sm-regular text-text-quaternary">
                           {youLabel}
                         </span>

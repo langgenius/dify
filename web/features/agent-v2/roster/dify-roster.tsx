@@ -15,12 +15,16 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState, useQueryStates } from 'nuqs'
 import { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AppListPlanNotice } from '@/app/components/apps/app-list-plan-notice'
+import { useAppListPlanLimits } from '@/app/components/apps/use-app-list-plan-limits'
 import ErrorBoundary from '@/app/components/base/error-boundary'
+import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import {
   AppImportFileDrop,
   AppImportFileDropHint,
 } from '@/features/app-creation/app-import-file-drop'
 import CreateFromDSLDialog from '@/features/app-creation/dsl-dialog'
+import { AppRetention } from '@/features/subscription-downgrade/app-retention'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
 import { useCanImportAgents } from '../permissions'
@@ -52,6 +56,8 @@ function RosterResults({
   params,
   isStale,
   canImport,
+  canUpgrade,
+  creationRestricted,
   onClearFilters,
   onOpenTagManagement,
 }: {
@@ -59,6 +65,8 @@ function RosterResults({
   params: DifyRosterQueryParams
   isStale: boolean
   canImport: boolean
+  canUpgrade: boolean
+  creationRestricted: boolean
   onClearFilters: () => void
   onOpenTagManagement: () => void
 }) {
@@ -101,8 +109,10 @@ function RosterResults({
           isFetching: isFetching || isStale,
         }}
         onOpenTagManagement={onOpenTagManagement}
+        canUpgrade={canUpgrade}
+        creationRestricted={creationRestricted}
       />
-      {canImport && agents.length > 0 && (
+      {canImport && !creationRestricted && agents.length > 0 && (
         <AppImportFileDropHint>{t(($) => $['roster.dropDSLToCreateAgent'])}</AppImportFileDropHint>
       )}
     </>
@@ -110,8 +120,11 @@ function RosterResults({
 }
 
 export function DifyRoster({ labelledBy }: { labelledBy: string }) {
+  const { t } = useTranslation(['app', 'billing'])
   const queryClient = useQueryClient()
   const canImport = useCanImportAgents()
+  const plan = useAppListPlanLimits()
+  const [showCreationLimitDialog, setShowCreationLimitDialog] = useState(false)
   // DSL import has no URL; it holds the file dropped on the roster, if any.
   const [dslDialog] = useState(() => createDialogHandle<CreateFromDSLDialogPayload>())
   const [filters, setFilters] = useQueryStates(rosterFilters)
@@ -178,7 +191,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   return (
     <>
       <AppImportFileDrop
-        disabled={!canImport}
+        disabled={!canImport || plan.showCreationLimit}
         onFileSelect={(file) => dslDialog.openWithPayload({ droppedFile: file })}
         className="flex min-h-0 flex-1 flex-col"
       >
@@ -205,8 +218,18 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
               }}
               onOpenTagManagement={openTagManagement}
               onImportDSL={canImport ? () => dslDialog.openWithPayload({}) : undefined}
+              onOpenCreationLimit={
+                plan.showCreationLimit ? () => setShowCreationLimitDialog(true) : undefined
+              }
             />
           </div>
+          <AppRetention
+            fallback={
+              plan.exceededLimit !== null && (
+                <AppListPlanNotice limit={plan.exceededLimit} canUpgrade={plan.canUpgrade} />
+              )
+            }
+          />
 
           <ErrorBoundary
             // The counts share the list's query, so their refetch can recover a failed list.
@@ -233,6 +256,8 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
                 params={deferredParams}
                 isStale={deferredParams !== params}
                 canImport={canImport}
+                canUpgrade={plan.canUpgrade}
+                creationRestricted={plan.showCreationLimit}
                 onClearFilters={clearFilters}
                 onOpenTagManagement={openTagManagement}
               />
@@ -243,7 +268,22 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
           <TagManagementDialogContent type="agent" />
         </Dialog>
       </AppImportFileDrop>
-      {canImport && <CreateFromDSLDialog handle={dslDialog} listMode="agent" />}
+      {canImport && !plan.showCreationLimit && (
+        <CreateFromDSLDialog handle={dslDialog} listMode="agent" />
+      )}
+      {plan.showCreationLimit && (
+        <PlanLimitDialog
+          title={t(($) => $['studio.activeAppLimit.dialogTitle'], { ns: 'app' })}
+          description={
+            plan.canUpgrade
+              ? t(($) => $['studio.activeAppLimit.dialogDescription'], { ns: 'app' })
+              : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })
+          }
+          upgradeLabelKey={plan.canUpgrade ? undefined : null}
+          open={showCreationLimitDialog}
+          onClose={() => setShowCreationLimitDialog(false)}
+        />
+      )}
     </>
   )
 }

@@ -5,6 +5,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useImperativeHandle, useMemo } from 'react'
+import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import { toast } from '@/app/components/app/configuration/toast'
 import Chat from '@/app/components/base/chat/chat'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
@@ -210,6 +211,7 @@ const DebugWithSingleModel = ({
         </Avatar>
       }
       allToolIcons={allToolIcons}
+      annotationControls={chatAnnotationControls}
       onAnnotationEdited={canManageAnnotation ? handleAnnotationEdited : undefined}
       onAnnotationAdded={canManageAnnotation ? handleAnnotationAdded : undefined}
       onAnnotationRemoved={canManageAnnotation ? handleAnnotationRemoved : undefined}

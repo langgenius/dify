@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Gestionează accesul membrilor sau <upgrade>treci la un plan superior</upgrade>.",
+  "members.accessLimited": "Unii membri nu pot accesa acest spațiu de lucru din cauza limitelor planului.",
   "members.adminTip": "Poate construi aplicații și gestiona setările echipei",
   "members.alreadyInTeam": "Deja în echipă",
   "members.alreadyInTeamTip": "Acești utilizatori au deja acces la acest spațiu de lucru.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Trimite invitații",
   "members.sendInviteCount_one": "Trimite {{count}} invitație",
   "members.sendInviteCount_other": "Trimite {{count}} invitații",
+  "members.status": "Stare",
+  "members.statusActive": "Activ",
+  "members.statusDisabled": "Dezactivat",
   "members.transferModal.codeLabel": "Cod de verificare",
   "members.transferModal.codePlaceholder": "Introduceți codul de 6 cifre",
   "members.transferModal.continue": "Continuați",

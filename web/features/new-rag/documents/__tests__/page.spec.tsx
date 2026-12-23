@@ -487,6 +487,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleClient,
     consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
       [`${space}.documents.byDocumentId.patch`]: renameDocumentMutation,
+      'features.vectorSpace.get': () => ({ size: 0, limit: -1 }),
       'features.get': () =>
         track(() => ({ billing: { subscription: { plan: uploadPlanMock.plan } } })),
       [`${space}.backgroundTasks.get`]: paged('tasks', tasksQuery, taskApiResponse),

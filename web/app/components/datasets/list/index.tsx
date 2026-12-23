@@ -1,5 +1,6 @@
 'use client'
 
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
 import { useDebouncedValue } from 'foxact/use-debounced-value'
@@ -7,8 +8,9 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-// Components
 import FilterEmptyState from '@/app/components/base/filter-empty-state'
+import { KnowledgeStorageLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
+import { useKnowledgeStorageLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import {
   activeStepByStepTourGuideGroupAtom,
   activeStepByStepTourGuideIndexAtom,
@@ -57,6 +59,8 @@ function LegacyList() {
 
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateDataset = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
+  const { canUpgrade, storageLimit } = useKnowledgeStorageLimit(canCreateDataset)
+  const [storageLimitDialog] = useState(() => createDialogHandle())
   const canConnectExternalDataset = hasPermission(
     workspacePermissionKeys,
     'dataset.external.connect',
@@ -135,6 +139,7 @@ function LegacyList() {
         isCurrentWorkspaceOwner={isCurrentWorkspaceOwner}
         keywords={keywords}
         tagFilterValue={tagFilterValue}
+        storageLimitDialog={storageLimit !== null ? storageLimitDialog : undefined}
         onCreateDataset={() => push('/datasets/create')}
         onCreateFromPipeline={() => push('/datasets/create-from-pipeline')}
         onConnectDataset={() => push('/datasets/connect')}
@@ -158,6 +163,7 @@ function LegacyList() {
         <DatasetFirstEmptyState
           canConnectExternalDataset={canConnectExternalDataset}
           canCreateDataset={canCreateDataset}
+          onStorageLimit={storageLimit !== null ? () => storageLimitDialog.open(null) : undefined}
         />
       ) : (
         <Datasets
@@ -179,6 +185,13 @@ function LegacyList() {
           }
           stepByStepTourActionMenuOpen={shouldOpenStepByStepTourDatasetCardActionMenu}
           stepByStepTourCardTarget={STEP_BY_STEP_TOUR_TARGETS.knowledgeWithDatasetsFirstCard}
+        />
+      )}
+      {storageLimit !== null && (
+        <KnowledgeStorageLimitDialog
+          limit={storageLimit}
+          canUpgrade={canUpgrade}
+          handle={storageLimitDialog}
         />
       )}
       <TagManagementDialog

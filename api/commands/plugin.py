@@ -32,6 +32,9 @@ from services.plugin.plugin_migration import PluginMigration
 logger = logging.getLogger(__name__)
 
 
+_DICT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+
+
 @click.command("setup-system-tool-oauth-client", help="Setup system tool oauth client.")
 @click.option("--provider", prompt=True, help="Provider name")
 @click.option("--client-params", prompt=True, help="Client Params")
@@ -44,7 +47,7 @@ def setup_system_tool_oauth_client(provider: str, client_params: str):
     plugin_id = provider_id.plugin_id
 
     try:
-        client_params_dict = TypeAdapter(dict[str, Any]).validate_json(client_params)
+        client_params_dict = _DICT_ADAPTER.validate_json(client_params)
         oauth_client_params = encrypt_system_params(client_params_dict)
     except Exception:
         click.echo(click.style("Invalid OAuth Client parameters.", fg="red"), err=True)
@@ -92,7 +95,7 @@ def setup_system_trigger_oauth_client(provider: str, client_params: str):
     try:
         # json validate
         click.echo(click.style(f"Validating client params: {client_params}", fg="yellow"))
-        client_params_dict = TypeAdapter(dict[str, Any]).validate_json(client_params)
+        client_params_dict = _DICT_ADAPTER.validate_json(client_params)
         click.echo(click.style("Client params validated successfully.", fg="green"))
 
         click.echo(click.style(f"Encrypting client params: {client_params}", fg="yellow"))
@@ -139,7 +142,7 @@ def setup_datasource_oauth_client(provider: str, client_params: str):
     try:
         # json validate
         click.echo(click.style(f"Validating client params: {client_params}", fg="yellow"))
-        client_params_dict = TypeAdapter(dict[str, Any]).validate_json(client_params)
+        client_params_dict = _DICT_ADAPTER.validate_json(client_params)
         click.echo(click.style("Client params validated successfully.", fg="green"))
     except Exception as e:
         click.echo(click.style(f"Error parsing client params: {str(e)}", fg="red"))

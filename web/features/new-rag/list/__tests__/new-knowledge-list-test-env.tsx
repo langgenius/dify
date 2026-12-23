@@ -113,6 +113,7 @@ export const members = [
   avatar_url: null,
   email: `${member.id}@example.test`,
   role: 'normal' as const,
+  member_status: 'active' as const,
 }))
 
 export const knowledgeList = () => page.getByRole('list', { name: 'dataset.knowledge' })

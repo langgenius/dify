@@ -16,6 +16,12 @@ import {
 } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { AppPlanLockedDetails } from '@/features/subscription-downgrade/app-plan-locked-details'
+import {
+  getQuotaLockedConsoleResourceDetails,
+  isQuotaLockedConsoleResource,
+  retryConsoleResourceDetail,
+} from '@/features/subscription-downgrade/locked-resource-error'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { usePathname } from '@/next/navigation'
@@ -101,24 +107,40 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
   const { data: appDetail, error: appDetailError } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
       input: { params: { app_id: appId } },
+      staleTime: 0,
+      retry: retryConsoleResourceDetail,
     }),
   )
   const isPermissionContextReady =
     !!currentWorkspace.id && !isLoadingCurrentWorkspace && !isLoadingWorkspacePermissionKeys
+  const permissionOptions = {
+    currentUserId,
+    resourceMaintainer: appDetail?.maintainer,
+    workspacePermissionKeys,
+    isRbacEnabled,
+  }
   const redirectPath =
     appDetail && isPermissionContextReady
-      ? getAppDetailRedirectPath(appDetail, pathname, {
-          currentUserId,
-          resourceMaintainer: appDetail.maintainer,
-          workspacePermissionKeys,
-          isRbacEnabled,
-        })
+      ? getAppDetailRedirectPath(appDetail, pathname, permissionOptions)
       : undefined
+  const lockedResource = getQuotaLockedConsoleResourceDetails(appDetailError, 'app_disabled', appId)
+  const resourceName = lockedResource?.name ?? appDetail?.name
 
   useDocumentTitle(
-    `${pageTitle} · ${appDetail?.name || t(($) => $['menus.appDetail'], { ns: 'navigation' })}`,
+    `${pageTitle} · ${resourceName || t(($) => $['menus.appDetail'], { ns: 'navigation' })}`,
   )
 
+  if (isQuotaLockedConsoleResource(appDetailError)) {
+    const canExport =
+      lockedResource?.can_export ??
+      (appDetail &&
+        isPermissionContextReady &&
+        getAppACLCapabilities(appDetail.permission_keys, permissionOptions).canImportExportDSL)
+    const resource = lockedResource ?? appDetail
+    return (
+      <AppPlanLockedDetails resource={resource} exportableApp={canExport ? resource : undefined} />
+    )
+  }
   if (appDetailError && !appDetail) {
     if (isNotFoundError(appDetailError)) return <Navigate to="/apps" replace />
     throw appDetailError

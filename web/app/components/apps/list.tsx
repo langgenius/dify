@@ -8,20 +8,25 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
+import { AppRetention } from '@/features/subscription-downgrade/app-retention'
 import dynamic from '@/next/dynamic'
 import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
+import { AppListPlanNotice } from './app-list-plan-notice'
 import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { StudioListNavigation } from './list-navigation'
 import { NotionResult } from './notion-result'
 import { buildAppListQueryInput } from './queries'
 import { appCreationQueryParsers, appListQueryParsers, serializeAppListQuery } from './query-params'
+import { useAppListPlanLimits } from './use-app-list-plan-limits'
 
 const TagManagementDialog = dynamic(
   () =>
@@ -47,6 +52,9 @@ type Props = {
 }
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
+  const { t } = useTranslation(['app', 'billing'])
+  const plan = useAppListPlanLimits()
+  const [showCreationLimitDialog, setShowCreationLimitDialog] = useState(false)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const { enabled: isBuilderEnabled, isPending: isBuilderFeaturePending } =
     useDifyBuilderAvailability()
@@ -67,6 +75,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     ? { type: 'dsl', ...dslImport }
     : creationQuery.create && { type: creationQuery.create }
   const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const creationRestricted = canCreateApp && plan.showCreationLimit
   const hasActiveFilters =
     category !== 'all' ||
     tagIDs.length > 0 ||
@@ -122,12 +131,16 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const openCreationDialog = useCallback(
     async (create: 'blank' | 'template') => {
       if (!canCreateApp) return
+      if (creationRestricted) {
+        setShowCreationLimitDialog(true)
+        return
+      }
       const switching = creationQuery.create !== null
       const pushed = !switching || isPushedCreationEntry()
       await setCreationQuery({ create, mode: null }, { history: switching ? 'replace' : 'push' })
       if (pushed) markPushedCreationEntry()
     },
-    [canCreateApp, creationQuery.create, setCreationQuery],
+    [canCreateApp, creationQuery.create, creationRestricted, setCreationQuery],
   )
   const openCreateBlankModal = useCallback(
     () => void openCreationDialog('blank'),
@@ -148,8 +161,13 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     }
   }, [dslImport, setCreationQuery])
   const openCreateFromDSLModal = useCallback(() => {
-    if (canCreateApp) setDSLImport({})
-  }, [canCreateApp])
+    if (!canCreateApp) return
+    if (creationRestricted) {
+      setShowCreationLimitDialog(true)
+      return
+    }
+    setDSLImport({})
+  }, [canCreateApp, creationRestricted])
   const openTagManagement = useCallback(() => setShowTagManagementDialog(true), [])
 
   return (
@@ -161,7 +179,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
       }
     >
       <AppImportFileDrop
-        disabled={!canCreateApp}
+        disabled={!canCreateApp || creationRestricted}
         onFileSelect={(file) => setDSLImport({ droppedFile: file })}
         className="flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body"
       >
@@ -193,15 +211,29 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             onImportDSL={openCreateFromDSLModal}
             onOpenTagManagement={openTagManagement}
             showCreateButton={canCreateApp}
+            onOpenCreationLimit={
+              creationRestricted ? () => setShowCreationLimitDialog(true) : undefined
+            }
+          />
+          <AppRetention
+            fallback={
+              plan.exceededLimit !== null && (
+                <AppListPlanNotice limit={plan.exceededLimit} canUpgrade={plan.canUpgrade} />
+              )
+            }
           />
           <AppListCatalog
             appListQuery={appListQuery}
             canCreateApp={canCreateApp}
+            canUpgrade={plan.canUpgrade}
+            creationRestricted={creationRestricted}
             hasActiveFilters={hasActiveFilters}
-            isBuilderEnabled={isBuilderEnabled}
-            isBuilderFeaturePending={isBuilderFeaturePending}
+            isBuilderEnabled={isBuilderEnabled && !creationRestricted}
+            isBuilderFeaturePending={isBuilderFeaturePending && !creationRestricted}
             onCreateBlank={openCreateBlankModal}
-            onCreateLearnDify={onCreateLearnDify}
+            onCreateLearnDify={
+              creationRestricted ? () => setShowCreationLimitDialog(true) : onCreateLearnDify
+            }
             onCreateTemplate={openCreateTemplateDialog}
             onImportDSL={openCreateFromDSLModal}
             onOpenTagManagement={openTagManagement}
@@ -219,7 +251,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
       </AppImportFileDrop>
 
       <AppListCreationModals
-        canCreateApp={canCreateApp}
+        canCreateApp={canCreateApp && !creationRestricted}
         defaultMode={creationQuery.mode ?? (category === 'all' ? 'advanced-chat' : category)}
         dialog={creationDialog}
         onOpenChange={(open) => {
@@ -228,6 +260,22 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         onOpenBlank={openCreateBlankModal}
         onOpenTemplate={openCreateTemplateDialog}
       />
+      {creationRestricted && (
+        <PlanLimitDialog
+          title={t(($) => $['studio.activeAppLimit.dialogTitle'])}
+          description={
+            plan.canUpgrade
+              ? t(($) => $['studio.activeAppLimit.dialogDescription'])
+              : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })
+          }
+          upgradeLabelKey={plan.canUpgrade ? undefined : null}
+          open={showCreationLimitDialog || !!creationDialog}
+          onClose={() => {
+            setShowCreationLimitDialog(false)
+            if (creationDialog) closeCreationDialog()
+          }}
+        />
+      )}
     </StudioListNavigation>
   )
 }

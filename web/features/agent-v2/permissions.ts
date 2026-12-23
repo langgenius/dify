@@ -3,6 +3,7 @@
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { canCreateAgentsAtom, canImportAgentsAtom } from '@/context/permission-state'
+import { retryConsoleResourceDetail } from '@/features/subscription-downgrade/locked-resource-error'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getAgentACLCapabilities } from './acl'
@@ -20,6 +21,8 @@ export function useAgentPermissions(agentId: string | undefined) {
   const agentQuery = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: agentId ? { params: { agent_id: agentId } } : skipToken,
+      staleTime: 0,
+      retry: retryConsoleResourceDetail,
     }),
   )
 

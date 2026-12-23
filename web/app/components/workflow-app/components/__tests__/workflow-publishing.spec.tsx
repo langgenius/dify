@@ -114,6 +114,7 @@ beforeEach(() => {
   api.toolDetail.mockReset().mockResolvedValue({
     workflow_app_id: 'app-1',
     workflow_tool_id: 'tool-1',
+    workflow_app_status: 'normal',
     name: 'workflow_tool',
     label: 'Workflow app',
     description: '',

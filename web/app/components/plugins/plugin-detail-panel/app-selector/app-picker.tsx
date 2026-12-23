@@ -26,12 +26,17 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { appListOptions } from './app-list-query'
 
+export type AppPickerItem = Pick<
+  AppPartial,
+  'id' | 'name' | 'mode' | 'icon' | 'icon_background' | 'icon_type' | 'icon_url'
+>
+
 type AppPickerProps = {
-  value: AppPartial | null
-  onSelect: (app: AppPartial) => void
+  value: AppPickerItem | null
+  onSelect: (app: AppPickerItem) => void
 }
 
-function getAppTypeLabel(app: AppPartial) {
+function getAppTypeLabel(app: AppPickerItem) {
   switch (app.mode) {
     case 'advanced-chat':
       return 'chatflow'
@@ -48,7 +53,7 @@ function getAppTypeLabel(app: AppPartial) {
   }
 }
 
-function AppPickerOption({ app }: { app: AppPartial }) {
+function AppPickerOption({ app }: { app: AppPickerItem }) {
   return (
     <ComboboxItem
       key={app.id}
@@ -94,7 +99,7 @@ export function AppPicker({ value, onSelect }: AppPickerProps) {
       : (data?.pages.flatMap((page) => page.data) ?? [])
 
   return (
-    <Combobox<AppPartial>
+    <Combobox<AppPickerItem>
       inline
       open
       items={apps}

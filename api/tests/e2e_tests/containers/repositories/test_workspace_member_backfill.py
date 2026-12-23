@@ -49,6 +49,7 @@ def test_member_removal_reads_membership_status_after_concurrent_plan_change(
         )
 
     def remove_target() -> WorkspaceMemberRemoval:
+        """Attempt removal while Billing holds the workspace lock."""
         with sessions.begin() as session:
             return WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id=tenant.id,

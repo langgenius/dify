@@ -35,6 +35,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
   return {
     post: {
       mutationOptions: {
+        meta: { alsoInvalidate: ['features'] },
         // Waits for the agent list the new agent appears in.
         onSuccess: (_createdAgent, _variables, _onMutateResult, context) =>
           invalidateQueryKeys(context.client, [consoleQuery.agent.get.key()]),
@@ -193,6 +194,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
       copy: {
         post: {
           mutationOptions: {
+            meta: { alsoInvalidate: ['features'] },
             // The copy's detail is written from the response; waits for the agent list it appears
             // in.
             onSuccess: async (copiedAgent, _variables, _onMutateResult, context) => {
@@ -478,8 +480,19 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
       },
       delete: {
         mutationOptions: {
-          // The agent's tags lose their usage.
-          meta: { alsoInvalidate: ['tags', 'workspaces.current.logExports'] },
+          // An available native Agent can hand its slot to a disabled App.
+          meta: {
+            alsoInvalidate: [
+              'tags',
+              'workspaces.current.logExports',
+              'features',
+              'billing.appRetentionAdjustment.get',
+              'apps.get',
+              'apps.starred.get',
+              'apps.recent.get',
+              'apps.byAppId.get',
+            ],
+          },
           onSuccess: async (_data, variables, _onMutateResult, context) => {
             context.client.removeQueries({
               queryKey: consoleQuery.agent.byAgentId.key({

@@ -177,7 +177,8 @@ class WorkspaceMemberRemovalStore(Protocol):
         The caller admits the operator and owns the transaction. Lock the workspace
         and membership rows to recheck membership and, for legacy roles, the
         operator's privilege. Reject missing memberships or invalid ownership
-        before applying changes. The removal and its receivers commit together.
+        before applying changes. When requested, transfer an eligible freed seat.
+        The removal, its receivers and any backfill commit together.
         """
         ...
 

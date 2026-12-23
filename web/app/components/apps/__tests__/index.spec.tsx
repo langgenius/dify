@@ -48,9 +48,11 @@ vi.mock('@/service/marketplace-templates', async (importOriginal) => ({
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { unavailableAppRetentionAdjustment } = await import('@/test/fixtures/app')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.appRetentionAdjustment.get': async () => unavailableAppRetentionAdjustment,
       'apps.get': async () =>
         zAppPagination.parse({ data: [], page: 1, limit: 30, total: 0, has_more: false }),
       'apps.starred.get': async () =>

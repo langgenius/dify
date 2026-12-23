@@ -31,6 +31,17 @@ Dify and External Agent usage SHALL include visible Agent Apps that directly sel
 - **THEN** the card and usage details count the Parent once, the list links to that Parent, and the indirect Workflow is absent
 - **AND** deletion or disabling warnings account for direct Agent App use
 
+### Requirement: Present quota-locked Roster Agents as unavailable
+
+A quota-locked native Roster Agent SHALL open a restricted detail view with a way back to the Roster. The view SHALL provide plan upgrade guidance appropriate to the user's workspace role and SHALL protect Agent editing and access settings.
+
+#### Scenario: Show a restricted Roster Agent detail
+
+- **WHEN** a user follows a direct link to a quota-locked native Roster Agent
+- **THEN** the Console presents the restricted detail view and provides a way back to the Roster
+- **AND** the native Agent's controls are unavailable
+- **AND** the view shows the Agent name and icon when the Console receives its authorized display identity
+
 ## Verification References
 
 - [Console Agent API tests](../../../api/tests/unit_tests/controllers/console/agent/test_api_access.py) cover read-only access, unpublished Agents, and workspace isolation for the Service API toggle. [Conversation Runtime](../agent-v2-conversation-runtime/spec.md) defines snapshot selection once a request is admitted.

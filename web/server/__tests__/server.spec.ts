@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { precompress } from '../../scripts/precompress'
 
 const configuration = vi.hoisted(() => ({
   NEXT_PUBLIC_BASE_PATH: '',
@@ -125,6 +126,47 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(missingRes.status).toBe(404)
     expect(missingRes.headers.get('cache-control')).toBe('no-store')
     expect(missingRes.headers.get('content-type')).not.toContain('text/html')
+  })
+
+  it.each([
+    { accept: 'gzip, deflate, br, zstd', encoding: 'gzip', decode: zlib.gunzipSync },
+    { accept: 'gzip, deflate', encoding: 'gzip', decode: zlib.gunzipSync },
+    {
+      accept: 'identity',
+      encoding: null,
+      decode: (body: Uint8Array) => new TextDecoder().decode(body),
+    },
+  ])('serves precompressed files to clients that accept $accept', async (row) => {
+    const source = 'console.log("ok");\n'.repeat(100)
+    const files = ['assets/app-large.js', 'worker.mjs']
+    for (const file of files) fs.writeFileSync(path.join(clientDir, file), source)
+    await precompress(clientDir, 2)
+
+    const { createNodeWebApp } = await import('../node-app')
+    const app = createNodeWebApp({ clientDistDir: clientDir })
+    const request = (file: string, headers = {}) =>
+      app.fetch(
+        new Request(`http://localhost:3000/${file}`, {
+          headers: { 'Accept-Encoding': row.accept, ...headers },
+        }),
+      )
+
+    for (const file of files) {
+      const res = await request(file)
+      const body = new Uint8Array(await res.arrayBuffer())
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toContain('text/javascript')
+      expect(res.headers.get('content-encoding')).toBe(row.encoding)
+      expect(res.headers.get('vary')).toBe('Accept-Encoding')
+      // Only a file from disk has a known length; a response compressed on the fly has none.
+      expect(res.headers.get('content-length')).toBe(String(body.length))
+      expect(row.decode(body).toString()).toBe(source)
+    }
+
+    const etag = (await request('worker.mjs')).headers.get('etag') ?? ''
+    const unchanged = await request('worker.mjs', { 'If-None-Match': etag })
+    expect(unchanged.status).toBe(304)
+    expect(unchanged.headers.get('content-encoding')).toBeNull()
   })
 
   it('answers a missing Next.js chunk with 404 instead of the SPA document', async () => {
@@ -377,6 +419,33 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
       configuration.NEXT_PUBLIC_CSP_WHITELIST = ''
       vi.unstubAllEnvs()
     }
+  })
+
+  it('serves the unavailable SPA document without visitor details for quota-disabled apps', async () => {
+    configuration.WEBAPP_ACCESS_PREFLIGHT_URL =
+      'http://gateway.internal:8080/api/webapp/access-mode'
+    configuration.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET = 'unit-test-secret'
+    fetchMock.mockResolvedValue(
+      Response.json({ code: 'webapp_disabled', status: 403 }, { status: 403 }),
+    )
+    const { createWebServerApp } = await import('../app')
+    const app = createWebServerApp({ getIndexHtml: () => '<!doctype html><html></html>' })
+
+    const response = await app.fetch(
+      new Request('https://apps.example/chat/disabled-code', {
+        headers: {
+          'X-Dify-Webapp-Client-Ip': '203.0.113.42',
+          'X-Dify-Webapp-Proxy-Secret': 'unit-test-secret',
+        },
+      }),
+    )
+
+    expect(response.status).toBe(403)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    const html = await response.text()
+    expect(html).toContain('data-app-unavailable="1"')
+    expect(html).toContain('data-app-unavailable-status="403"')
+    expect(html).not.toContain('data-app-unavailable-ip')
   })
 })
 

@@ -26,6 +26,7 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import { AgentCallActivity } from '@/app/components/base/chat/chat/answer/agent-call-activity'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
@@ -455,6 +456,7 @@ export function AgentPreviewChatConversation({
           <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
         </Avatar>
       }
+      annotationControls={chatAnnotationControls}
       onAnnotationEdited={handleAnnotationEdited}
       onAnnotationAdded={handleAnnotationAdded}
       onAnnotationRemoved={handleAnnotationRemoved}

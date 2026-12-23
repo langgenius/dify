@@ -111,7 +111,7 @@ from models.model import AppMode
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
 from services.app.audio.contracts import AudioAppRef, SpeechRequest
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app_definition_query_service import AppDefinitionUnavailableError, AppExecutionUnavailableError
 from services.app_preview_query_service import (
     AppPreviewOwnerUnavailableError,
     AppPreviewRef,
@@ -552,6 +552,10 @@ def _trial_generation_errors() -> Generator[None]:
         raise NotChatAppError() from error
     except TrialAppNotCompletionError as error:
         raise NotCompletionAppError() from error
+    except (AppExecutionUnavailableError, TrialAppUnavailableError, TrialAppUsageLimitExceededError):
+        raise
+    except AppDefinitionUnavailableError as error:
+        raise AppUnavailableError() from error
     except AccountNotFoundError as error:
         raise UnauthorizedError("Account no longer exists.") from error
     except services.errors.conversation.ConversationNotExistsError as error:

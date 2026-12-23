@@ -15,6 +15,7 @@ from controllers.console import console_ns
 from controllers.console.agent.error import AgentNotFoundHTTPError, AgentVersionNotFoundHTTPError
 from controllers.console.app.error import (
     AppNotFoundError,
+    AppQuotaDisabledError,
     AppUnavailableError,
     AudioTooLargeError,
     CompletionRequestError,
@@ -25,6 +26,7 @@ from controllers.console.app.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
+from domain.app_quota import ResourceKind
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -32,8 +34,9 @@ from machinery.context import RequestContext
 from services.account_errors import AccountNotFoundError
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.agent_config_contracts import AgentConfigVersionMissingError
+from services.agent.errors import AgentQuotaDisabledError
 from services.app.audio.contracts import SpeechRequest
-from services.errors.app import ConsoleAppNotFoundError
+from services.errors.app import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 
 CONSOLE_AUDIO_ERRORS = AudioErrors(
     AppUnavailableError,
@@ -112,6 +115,10 @@ def studio_audio_errors() -> Generator[None]:
     with audio_errors(CONSOLE_AUDIO_ERRORS):
         try:
             yield
+        except ConsoleResourceQuotaDisabledError as exc:
+            if exc.resource_type == ResourceKind.ROSTER_AGENT:
+                raise AgentQuotaDisabledError() from exc
+            raise AppQuotaDisabledError() from exc
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc) or None) from exc
         except AgentAppNotFoundError as exc:

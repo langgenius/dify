@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useKnowledgeUploadLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { toast } from '@/app/notifications'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -39,14 +40,10 @@ import { queryKeyMatchesKnowledgeSpace } from '../tasks/recovery'
 import { DocumentStagingCanceledError } from './model'
 import { useDocumentUploadSession } from './use-document-upload-session'
 
-function DocumentUploadHeader() {
+function DocumentUploadHeader({ formOpen }: { formOpen: boolean }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const canRead = useAtomValueRawSync(documentCanReadAtom)
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
-  const uploadAvailable = useAtomValueRawSync(knowledgeFsUploadEnabledAtom)
-  const uploadRequest = useAtomValueRawSync(documentUploadAtom)
-  const formOpen =
-    documentUploadAvailability(canWrite, uploadAvailable).canUpload && uploadRequest === '1'
 
   return (
     <header>
@@ -104,7 +101,9 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
     uploading,
   } = useDocumentUploadSession()
   const { canUpload } = documentUploadAvailability(canWrite, uploadAvailable)
-  const formOpen = canUpload && uploadRequest === '1'
+  const { uploadsRestricted } = useKnowledgeUploadLimit(canUpload)
+  const uploadEnabled = canUpload && !uploadsRestricted
+  const formOpen = uploadEnabled && uploadRequest === '1'
 
   const refreshDocuments = useCallback(() => {
     void Promise.allSettled([
@@ -198,7 +197,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
 
   const uploadFiles = useCallback(
     async (files: File[]): Promise<boolean> => {
-      if (!canUpload || !files.length) return false
+      if (!uploadEnabled || !files.length) return false
       if (!supportBatchUpload && files.length > 1) {
         toast.error(
           tDatasetCreation(($) => $['stepOne.uploader.validation.filesNumber'], { filesNumber: 1 }),
@@ -283,7 +282,6 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
     },
     [
       cancel,
-      canUpload,
       checkUploadQuota,
       completedUploadCount,
       denyWrite,
@@ -296,6 +294,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
       t,
       tDatasetCreation,
       tError,
+      uploadEnabled,
       uploadStagedFiles,
     ],
   )
@@ -347,7 +346,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
       }
       accept={DOCUMENT_UPLOAD_ACCEPT}
       multiple={supportBatchUpload}
-      disabled={!canUpload || uploading}
+      disabled={!uploadEnabled || uploading}
       validate={false}
       onFilesSelect={deliverFiles}
     >
@@ -356,7 +355,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
           {t(($) => $['cornerLabel.unavailable'], { ns: 'dataset' })}
         </span>
       )}
-      <DocumentUploadHeader />
+      <DocumentUploadHeader formOpen={formOpen} />
       {formOpen ? (
         <DocumentUploadForm
           ref={formRef}

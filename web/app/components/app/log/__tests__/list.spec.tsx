@@ -1,7 +1,4 @@
-import type {
-  ConversationDetail,
-  ConversationMessageDetail,
-} from '@dify/contracts/api/console/apps/types.gen'
+import type { ConversationDetail } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { consoleClient } from '@/service/console'
@@ -178,7 +175,7 @@ const createChatDetail = (overrides: Partial<ConversationDetail> = {}): Conversa
     },
     ...overrides,
   })
-const createCompletionDetail = (answer = 'Generated output'): ConversationMessageDetail =>
+const createCompletionDetail = (answer = 'Generated output') =>
   zConversationMessageDetail.parse({
     id: 'conversation-1',
     from_source: 'console',

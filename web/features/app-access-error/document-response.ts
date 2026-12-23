@@ -12,7 +12,7 @@ const VERIFIED_IP_HEADER = 'x-dify-webapp-client-ip'
 const MAX_PREFLIGHT_BYTES = 8192
 
 type WebAppDocumentRejection = {
-  status: 404 | 503
+  status: 403 | 404 | 503
   /** The visitor IP attested by the ingress, shown on the not-found page. */
   clientIp?: string
 }
@@ -90,7 +90,8 @@ export async function getWebAppDocumentRejection(
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     })
-    if (response.status !== 200 && response.status !== 404) return UNAVAILABLE
+    if (response.status !== 200 && response.status !== 403 && response.status !== 404)
+      return UNAVAILABLE
     const payload = await readPreflightPayload(response)
     if (typeof payload !== 'object' || payload === null) return UNAVAILABLE
     if (
@@ -110,6 +111,14 @@ export async function getWebAppDocumentRejection(
       payload.message === 'App not found.'
     )
       return { status: 404, clientIp }
+    if (
+      response.status === 403 &&
+      'code' in payload &&
+      payload.code === 'webapp_disabled' &&
+      'status' in payload &&
+      payload.status === 403
+    )
+      return { status: 403 }
     return UNAVAILABLE
   } catch {
     // Do not log the URL, ingress proof, visitor IP, or upstream error body.

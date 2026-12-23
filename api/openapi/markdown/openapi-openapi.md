@@ -739,6 +739,7 @@ Upload a file to use as an input variable when running the app
 | ---- | ----------- | ------ |
 | 200 | Form submitted | **application/json**: [FormSubmitResponse](#formsubmitresponse)<br> |
 | 400 | Bad Request | **application/json**: [InvalidInputError](#invalidinputerror)<br>[ErrorBody](#errorbody)<br> |
+| 403 | Forbidden | **application/json**: [HumanInputAppDisabledError](#humaninputappdisablederror)<br>[ErrorBody](#errorbody)<br> |
 | 409 | Conflict | **application/json**: [AlreadySubmittedError](#alreadysubmittederror)<br>[WorkflowNotActiveError](#workflownotactiveerror)<br>[ErrorBody](#errorbody)<br> |
 | 410 | Gone | **application/json**: [ExpiredError](#expirederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2802,13 +2803,15 @@ the entry with `inherit` true reuses the active credential.
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [PUT] /workspaces/{workspace_id}/model-providers/{provider}/models/settings
-**Replace a model's enabled flag and load-balancing entries**
+**Set a model's enabled flag and optionally replace its load-balancing entries**
 
-The list is declarative: load-balancing entries the workspace has but
-the request omits are deleted. An entry with a null `credential_id`
-reuses the active credential; at most one such entry is allowed, and
-duplicate credential ids answer 422. Load-balancing entries always
-reference saved credentials — inline credential values are not
+Omit `load_balancing` (or send null) to update only `enabled` without
+touching stored load-balancing entries or the switch. When
+`load_balancing` is provided, the list is declarative: entries the
+workspace has but the request omits are deleted. An entry with a null
+`credential_id` reuses the active credential; at most one such entry is
+allowed, and duplicate credential ids answer 422. Load-balancing entries
+always reference saved credentials — inline credential values are not
 accepted.
 
 #### Parameters
@@ -2829,6 +2832,7 @@ accepted.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Model settings | **application/json**: [ModelSettingsResponse](#modelsettingsresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -4526,6 +4530,14 @@ A next step: the op id to call and its ready input.
 | op | string |  | Yes |
 | summary | string |  | Yes |
 
+#### HumanInputAppDisabledError
+
+This app is currently unavailable. Please try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| HumanInputAppDisabledError |  | This app is currently unavailable. Please try again later. |  |
+
 #### HumanInputFormDefinitionResponse
 
 | Name | Type | Description | Required |
@@ -4920,6 +4932,7 @@ List direct children in stable Agent Knowledge Base traversal order.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| effective_enabled | boolean | Whether load balancing is currently active under the workspace's plan and saved toggle | Yes |
 | enabled | boolean |  | Yes |
 | entries | [ [LoadBalancingEntry](#loadbalancingentry) ] |  | Yes |
 
@@ -5181,7 +5194,7 @@ The model a credential or settings op addresses, as query parameters.
 | ---- | ---- | ----------- | -------- |
 | config_from | [ModelConfigFrom](#modelconfigfrom) | predefined-model: entries point at provider credentials; custom-model: at the model's own | Yes |
 | enabled | boolean |  | Yes |
-| load_balancing | [LoadBalancingPayload](#loadbalancingpayload) | Load-balancing settings to replace the stored ones | Yes |
+| load_balancing | [LoadBalancingPayload](#loadbalancingpayload) | Load-balancing settings to replace the stored ones; omit or send null to leave them unchanged | No |
 | model | string | Model name, as in get.model | Yes |
 | model_type | [ModelType](#modeltype) |  | Yes |
 
@@ -5260,7 +5273,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OpenApiErrorCode | string, <br>**Available values:** "agent_access_disabled", "agent_not_published", "app_deploy_unavailable", "app_in_use", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_base_agent_access_blocked", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
+| OpenApiErrorCode | string, <br>**Available values:** "agent_access_disabled", "agent_not_published", "app_deploy_unavailable", "app_in_use", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_base_agent_access_blocked", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "paid_plan_required", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled", "workspace_member_disabled" |  |  |
 
 #### OpenApiFormSubmitPayload
 

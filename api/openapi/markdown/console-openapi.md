@@ -386,9 +386,9 @@ payload validation or credential writes; failures leave credentials unchanged.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /account/profile
-**Return the profile for an admitted Console workspace without provisioning one**
+**Return the profile and current workspace seat status without provisioning or Billing lookups**
 
-Get the Console Account profile. A session without an active workspace returns 401.
+Get the Console Account profile, including current workspace member availability. A session without an active workspace returns 401.
 
 #### Responses
 
@@ -575,6 +575,7 @@ name/pagination filters; the response contains detached Agent tags.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Agent app detail | **application/json**: [AgentAppDetailWithSite](#agentappdetailwithsite)<br> |
+| 403 | Forbidden | **application/json**: [AgentDisabledError](#agentdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -2656,6 +2657,7 @@ Get application details
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AppDetailWithSite](#appdetailwithsite)<br> |
+| 403 | Forbidden | **application/json**: [AppDisabledError](#appdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /apps/{app_id}
@@ -3579,7 +3581,7 @@ Enable or disable app API
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/audio-to-text
-**Transcribe multipart audio for a visible chat App**
+**Require a usable chat App before reading the upload and recheck access before transcription**
 
 Transcript audio to text for chat messages
 
@@ -5991,6 +5993,25 @@ Update conversation variables for workflow draft
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflows/draft/dependencies
+**Return live availability for Workflow-as-Tool and Roster Agent nodes in the draft workflow**
+
+Get live availability status of dependencies referenced by a draft workflow
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Draft workflow dependencies retrieved successfully | **application/json**: [DraftWorkflowDependenciesResponse](#draftworkflowdependenciesresponse)<br> |
+| 404 | Draft workflow not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[DraftWorkflowNotExistError](#draftworkflownotexisterror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /apps/{app_id}/workflows/draft/environment-variables
 Get environment variables for workflow
 
@@ -7363,6 +7384,42 @@ Delete an API key for an app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /billing/app-retention-adjustment
+**Return workspace retention adjustment state and preset-ordered candidates with enabled status**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AppRetentionAdjustmentResponse](#appretentionadjustmentresponse)<br> |
+| 403 | Forbidden | **application/json**: [AppRetentionSelectionForbiddenError](#appretentionselectionforbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not available | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 502 | Billing operation failed | **application/json**: [BillingOperationFailedErrorResponse](#billingoperationfailederrorresponse)<br>[BillingOperationFailedError](#billingoperationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Billing unavailable | **application/json**: [BillingUnavailableErrorResponse](#billingunavailableerrorresponse)<br>[BillingUnavailableError](#billingunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /billing/app-retention-adjustment/confirm
+**Confirm the complete workspace App & Roster Agent retention list once for the current plan change**
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ConfirmAppRetentionAdjustmentPayload](#confirmappretentionadjustmentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AppRetentionAdjustmentResponse](#appretentionadjustmentresponse)<br> |
+| 403 | Forbidden | **application/json**: [AppRetentionSelectionForbiddenError](#appretentionselectionforbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not available | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Adjustment stale, expired, unavailable, or already confirmed | **application/json**: [AppRetentionAdjustmentAlreadyConfirmedError](#appretentionadjustmentalreadyconfirmederror)<br>[AppRetentionAdjustmentExpiredError](#appretentionadjustmentexpirederror)<br>[AppRetentionAdjustmentStaleError](#appretentionadjustmentstaleerror)<br>[AppRetentionAdjustmentUnavailableError](#appretentionadjustmentunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 422 | Invalid selection or limit exceeded | **application/json**: [AppRetentionSelectionInvalidError](#appretentionselectioninvaliderror)<br>[AppRetentionSelectionLimitExceededError](#appretentionselectionlimitexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 502 | Billing operation failed | **application/json**: [BillingOperationFailedErrorResponse](#billingoperationfailederrorresponse)<br>[BillingOperationFailedError](#billingoperationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Billing unavailable | **application/json**: [BillingUnavailableErrorResponse](#billingunavailableerrorresponse)<br>[BillingUnavailableError](#billingunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /billing/invoices
@@ -10347,6 +10404,7 @@ Read a frozen v2 form using the current Account's Contact authorization.
 | ---- | ----------- | ------ |
 | 200 | Approval accepted | **application/json**: [ConsoleHumanInputV2SubmitResponse](#consolehumaninputv2submitresponse)<br> |
 | 400 | Bad Request | **application/json**: [InvalidInputError](#invalidinputerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [HumanInputAppDisabledError](#humaninputappdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AlreadySubmittedError](#alreadysubmittederror)<br>[WorkflowNotActiveError](#workflownotactiveerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 410 | Gone | **application/json**: [ExpiredError](#expirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -10401,6 +10459,7 @@ Request body:
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [ConsoleHumanInputFormSubmitResponse](#consolehumaninputformsubmitresponse)<br> |
 | 400 | Bad Request | **application/json**: [InvalidFormDataError](#invalidformdataerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [HumanInputAppDisabledError](#humaninputappdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 412 | Precondition Failed | **application/json**: [HumanInputFormExpiredError](#humaninputformexpirederror)<br>[HumanInputFormSubmittedError](#humaninputformsubmittederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -14153,6 +14212,7 @@ Called by /signin in the Account origin before showing a login form and after su
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Existing Account session | **application/json**: [WebAppAccountSessionResponse](#webappaccountsessionresponse)<br> |
+| 403 | Forbidden | **application/json**: [WebappDisabledError](#webappdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 503 | Service Unavailable | **application/json**: [WebLoginUnavailableError](#webloginunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -16880,6 +16940,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NoAudioUploadedError](#noaudiouploadederror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[SpeechToTextDisabledError](#speechtotextdisablederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Request Entity Too Large | **application/json**: [AudioTooLargeError](#audiotoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedAudioTypeError](#unsupportedaudiotypeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -16904,6 +16965,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success |  |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NotChatAppError](#notchatapperror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 429 | Too Many Requests | **application/json**: [RateLimitError](#ratelimiterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -16922,6 +16984,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 | 400 | Bad Request | **application/json**: [NotChatAppError](#notchatapperror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /trial-apps/{app_id}/completion-messages
@@ -16944,6 +17007,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success |  |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NotCompletionAppError](#notcompletionapperror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 429 | Too Many Requests | **application/json**: [RateLimitError](#ratelimiterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -17006,6 +17070,7 @@ Remove one or more tag bindings from a target.
 | 201 | File uploaded successfully | **application/json**: [FileResponse](#fileresponse)<br> |
 | 400 | Bad Request | **application/json**: [FileExtensionBlockedError](#fileextensionblockederror)<br>[FilenameNotExistsError](#filenamenotexistserror)<br>[NoFileUploadedError](#nofileuploadederror)<br>[TooManyFilesError](#toomanyfileserror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Request Entity Too Large | **application/json**: [FileTooLargeError](#filetoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedFileTypeError](#unsupportedfiletypeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -17025,7 +17090,7 @@ Remove one or more tag bindings from a target.
 | 200 | Success | **application/json**: [SuggestedQuestionsResponse](#suggestedquestionsresponse)<br> |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NotChatAppError](#notchatapperror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [AppSuggestedQuestionsAfterAnswerDisabledError](#appsuggestedquestionsafteranswerdisablederror)<br>[TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /trial-apps/{app_id}/parameters
@@ -17068,7 +17133,7 @@ Remove one or more tag bindings from a target.
 | 201 | File uploaded successfully | **application/json**: [FileWithSignedUrl](#filewithsignedurl)<br> |
 | 400 | Bad Request | **application/json**: [FileExtensionBlockedError](#fileextensionblockederror)<br>[RemoteFileAccessDeniedError](#remotefileaccessdeniederror)<br>[RemoteFileInvalidUrlError](#remotefileinvalidurlerror)<br>[RemoteFileUrlBlockedError](#remotefileurlblockederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
-| 404 | Not Found | **application/json**: [RemoteFileNotFoundError](#remotefilenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[RemoteFileNotFoundError](#remotefilenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 413 | Request Entity Too Large | **application/json**: [FileTooLargeError](#filetoolargeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 415 | Unsupported Media Type | **application/json**: [UnsupportedFileTypeError](#unsupportedfiletypeerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 502 | Bad Gateway | **application/json**: [RemoteFileInvalidResponseError](#remotefileinvalidresponseerror)<br>[RemoteFileUnavailableError](#remotefileunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -17114,6 +17179,7 @@ Returns the site configuration for the application including theme, icons, and t
 | 200 | Success | **application/json**: null<br>**audio/aac**: binary<br>**audio/flac**: binary<br>**audio/mp4**: binary<br>**audio/mpeg**: binary<br>**audio/ogg**: binary<br>**audio/wav**: binary<br>**audio/webm**: binary<br> |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /trial-apps/{app_id}/workflows
@@ -17156,6 +17222,7 @@ Returns the site configuration for the application including theme, icons, and t
 | 200 | Success |  |
 | 400 | Bad Request | **application/json**: [AppUnavailableError](#appunavailableerror)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[NotWorkflowAppError](#notworkflowapperror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppLimitExceededError](#trialapplimitexceedederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 429 | Too Many Requests | **application/json**: [RateLimitError](#ratelimiterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -17176,6 +17243,7 @@ Returns the site configuration for the application including theme, icons, and t
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 | 400 | Bad Request | **application/json**: [NotWorkflowAppError](#notworkflowapperror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [TrialAppFeatureDisabledError](#trialappfeaturedisablederror)<br>[TrialAppNotAllowedError](#trialappnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /trial-models
@@ -17438,6 +17506,22 @@ Returns information about why and where the workflow is paused.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [TenantListResponse](#tenantlistresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workspaces
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [CreateWorkspacePayload](#createworkspacepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Workspace created | **application/json**: [WorkspaceTenantResultResponse](#workspacetenantresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [AccountNotFoundError](#accountnotfounderror)<br>[LimitExceededError](#limitexceedederror)<br>[NotAllowedCreateWorkspaceError](#notallowedcreateworkspaceerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [ActiveWorkspaceAlreadyExistsError](#activeworkspacealreadyexistserror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/activate
@@ -19006,6 +19090,7 @@ Recover the current account's active exports and undismissed results in its acti
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Model updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /workspaces/current/model-providers/{provider}/models/credentials
@@ -22813,6 +22898,9 @@ Account not link tenant.
 | avatar | string |  | No |
 | avatar_url | string |  | Yes |
 | created_at | integer |  | No |
+| current_workspace_id | string | Identifier of the resolved current normal workspace, or null when none is in scope. | No |
+| current_workspace_member_status | [TenantAccountJoinStatus](#tenantaccountjoinstatus) | Plan-based seat availability in the resolved current workspace ('active' or 'disabled'). Null when no workspace membership is in scope. | No |
+| current_workspace_name | string | Display name of the resolved current normal workspace, or null when none is in scope. | No |
 | email | string |  | Yes |
 | first_workspace_created_at | integer | First owned workspace creation time or migrated legacy Builder baseline; null if neither is recorded. | No |
 | has_owned_tenant | boolean | Whether the Account owns an existing tenant, including archived tenants. Null means unavailable. | No |
@@ -22931,6 +23019,14 @@ FE can show "auto-continuing...".
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | result | string | Operation result | Yes |
+
+#### ActiveWorkspaceAlreadyExistsError
+
+An active workspace already exists for this account.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ActiveWorkspaceAlreadyExistsError |  | An active workspace already exists for this account. |  |
 
 #### AddPlatformContactsRequest
 
@@ -23213,6 +23309,7 @@ default (the config form sends the full desired feature state on save).
 | app_icon_type | string |  | No |
 | app_id | string |  | Yes |
 | app_name | string |  | Yes |
+| app_status | [AppStatus](#appstatus) |  | Yes |
 
 #### AgentAppReferenceResponse
 
@@ -23873,6 +23970,14 @@ Derived health of a bound managed ``difyctl`` PAT.
 | last_used_at | string |  | No |
 | secret_last_four | string |  | No |
 | status | [AgentDifyctlPatHealth](#agentdifyctlpathealth) |  | No |
+
+#### AgentDisabledError
+
+Agent disabled by quota.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentDisabledError |  | Agent disabled by quota. |  |
 
 #### AgentEnvVariableConfig
 
@@ -24621,10 +24726,25 @@ Publish the Agent before enabling Web App or API access.
 | app_id | string |  | Yes |
 | app_mode | string |  | Yes |
 | app_name | string |  | Yes |
+| app_status | [AppStatus](#appstatus) |  | Yes |
 | app_updated_at | integer |  | No |
 | node_ids | [ string ] |  | No |
 | workflow_id | string |  | Yes |
 | workflow_version | string |  | Yes |
+
+#### AgentQuotaDisabledDetails
+
+Minimal display identity and export permission returned on Console quota-disabled Agent errors.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_export | boolean |  | No |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| icon_url | string |  | No |
+| id | string |  | Yes |
+| name | string |  | Yes |
 
 #### AgentReferencingWorkflowResponse
 
@@ -24636,6 +24756,7 @@ Publish the Agent before enabling Web App or API access.
 | app_id | string |  | Yes |
 | app_mode | string |  | Yes |
 | app_name | string |  | Yes |
+| app_status | [AppStatus](#appstatus) |  | Yes |
 | app_updated_at | integer |  | No |
 | node_ids | [ string ] |  | No |
 | workflow_id | string |  | Yes |
@@ -25022,7 +25143,7 @@ Soft lifecycle state for Agent records.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentStatus | string, <br>**Available values:** "active", "archived" | Soft lifecycle state for Agent records. |  |
+| AgentStatus | string, <br>**Available values:** "active", "archived", "disabled" | Soft lifecycle state for Agent records. |  |
 
 #### AgentStrategyEntity
 
@@ -25909,6 +26030,14 @@ Cannot verify the deployment status of this resource right now. Please try again
 | workflow_kind | string |  | No |
 | workflow_type | string |  | No |
 
+#### AppDisabledError
+
+App disabled by quota.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppDisabledError |  | App disabled by quota. |  |
+
 #### AppDisabledExternalDataToolResponse
 
 | Name | Type | Description | Required |
@@ -26588,6 +26717,8 @@ The app preview owner is unavailable.
 
 #### AppPartial
 
+Studio app list item including persisted quota status ('normal' or 'disabled').
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | access_mode | [WebAppAccessMode](#webappaccessmode) |  | No |
@@ -26611,6 +26742,7 @@ The app preview owner is unavailable.
 | model_config | [ModelConfigPartial](#modelconfigpartial) |  | No |
 | name | string |  | Yes |
 | permission_keys | [ string ] |  | No |
+| status | [AppStatus](#appstatus) |  | Yes |
 | tags | [ [Tag](#tag) ] |  | No |
 | updated_at | integer |  | No |
 | updated_by | string |  | No |
@@ -26658,6 +26790,20 @@ The app preview owner is unavailable.
 | tool_name | string |  | Yes |
 | tool_parameters | object |  | Yes |
 
+#### AppQuotaDisabledDetails
+
+Minimal display identity and export permission returned on Console quota-disabled App errors.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_export | boolean |  | No |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| icon_url | string |  | No |
+| id | string |  | Yes |
+| name | string |  | Yes |
+
 #### AppRerankingModelPayload
 
 | Name | Type | Description | Required |
@@ -26671,6 +26817,114 @@ The app preview owner is unavailable.
 | ---- | ---- | ----------- | -------- |
 | reranking_model_name | string |  | No |
 | reranking_provider_name | string |  | No |
+
+#### AppRetentionAdjustmentAlreadyConfirmedError
+
+This workspace has already confirmed its retention selection for the current plan change.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionAdjustmentAlreadyConfirmedError |  | This workspace has already confirmed its retention selection for the current plan change. |  |
+
+#### AppRetentionAdjustmentExpiredError
+
+The seven-day retention adjustment window has expired.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionAdjustmentExpiredError |  | The seven-day retention adjustment window has expired. |  |
+
+#### AppRetentionAdjustmentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| active_count | integer |  | Yes |
+| adjustment_id | string |  | No |
+| can_confirm | boolean |  | Yes |
+| candidates | [ [AppRetentionCandidateResponse](#appretentioncandidateresponse) ] |  | Yes |
+| confirmed_at | string |  | No |
+| deadline_at | string |  | No |
+| disabled_count | integer |  | Yes |
+| limit | integer |  | Yes |
+| phase | [AppRetentionPhase](#appretentionphase) |  | No |
+| selected_agent_ids | [ string ] |  | Yes |
+| selected_app_ids | [ string ] |  | Yes |
+| status | [AppRetentionViewStatus](#appretentionviewstatus) |  | Yes |
+| total_count | integer |  | Yes |
+| window_started_at | string |  | No |
+
+#### AppRetentionAdjustmentStaleError
+
+This retention adjustment is no longer current. Refresh and try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionAdjustmentStaleError |  | This retention adjustment is no longer current. Refresh and try again. |  |
+
+#### AppRetentionAdjustmentUnavailableError
+
+Retention adjustment is not available because there are no quota-disabled resources.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionAdjustmentUnavailableError |  | Retention adjustment is not available because there are no quota-disabled resources. |  |
+
+#### AppRetentionCandidateResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| author_name | string |  | No |
+| created_at | dateTime |  | Yes |
+| created_by | string |  | No |
+| enabled | boolean |  | Yes |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| icon_url | string |  | Yes |
+| id | string |  | Yes |
+| kind | [ResourceKind](#resourcekind) |  | Yes |
+| last_run_at | string |  | No |
+| mode | string |  | Yes |
+| name | string |  | Yes |
+| status | string |  | Yes |
+| tags | [ [Tag](#tag) ] |  | No |
+| updated_at | dateTime |  | Yes |
+
+#### AppRetentionPhase
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionPhase | string, <br>**Available values:** "post_downgrade", "pre_renewal" |  |  |
+
+#### AppRetentionSelectionForbiddenError
+
+Only the workspace owner can perform this action.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionSelectionForbiddenError |  | Only the workspace owner can perform this action. |  |
+
+#### AppRetentionSelectionInvalidError
+
+The submitted retention selection contains invalid, duplicate, or out-of-scope resources.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionSelectionInvalidError |  | The submitted retention selection contains invalid, duplicate, or out-of-scope resources. |  |
+
+#### AppRetentionSelectionLimitExceededError
+
+The submitted retention selection exceeds the current workspace app limit.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionSelectionLimitExceededError |  | The submitted retention selection exceeds the current workspace app limit. |  |
+
+#### AppRetentionViewStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppRetentionViewStatus | string, <br>**Available values:** "confirmed", "expired", "open", "unavailable" |  |  |
 
 #### AppRetrievalWeightsPayload
 
@@ -26782,6 +27036,14 @@ The app preview site is unavailable.
 | show_workflow_steps | boolean |  | No |
 | title | string |  | No |
 | use_icon_as_answer_icon | boolean |  | No |
+
+#### AppStatus
+
+App Status Enum
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppStatus | string, <br>**Available values:** "disabled", "normal" | App Status Enum |  |
 
 #### AppSuggestedQuestionsAfterAnswerDisabledError
 
@@ -28263,6 +28525,14 @@ Enum class for configurate method of provider model.
 | ---- | ---- | ----------- | -------- |
 | ConfigurateMethod | string, <br>**Available values:** "customizable-model", "predefined-model" | Enum class for configurate method of provider model. |  |
 
+#### ConfirmAppRetentionAdjustmentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| adjustment_id | string (uuid) | Opaque identifier for the current retention adjustment window | Yes |
+| agent_ids | [ string (uuid) ] | Native Roster Agent IDs to keep active | No |
+| app_ids | [ string (uuid) ] | Ordinary App IDs to keep normal | No |
+
 #### ConflictError
 
 The resource changed while the request was being processed. Please retry.
@@ -28506,6 +28776,7 @@ Frozen form definition and effective expiration in UTC epoch seconds.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| app_disabled | boolean |  | No |
 | expiration_time | integer |  | Yes |
 | resolved_form | [ResolvedForm](#resolvedform) |  | Yes |
 
@@ -29072,6 +29343,12 @@ Payload for creating a new snippet.
 | input_fields | [ [InputFieldDefinition](#inputfielddefinition) ] |  | No |
 | name | string |  | Yes |
 | type | string, <br>**Available values:** "group", "node", <br>**Default:** node | *Enum:* `"group"`, `"node"` | No |
+
+#### CreateWorkspacePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
 
 #### CreatorUserRole
 
@@ -31219,6 +31496,35 @@ The uploaded file for file documents; Notion and website documents repeat their 
 | total_segments | integer |  | No |
 | word_count | integer |  | No |
 
+#### DraftWorkflowDependenciesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| dependencies | [ [DraftWorkflowDependencyItemResponse](#draftworkflowdependencyitemresponse) ] |  | Yes |
+
+#### DraftWorkflowDependencyItemResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | No |
+| dependency_id | string |  | Yes |
+| dependency_type | [DraftWorkflowDependencyType](#draftworkflowdependencytype) |  | Yes |
+| name | string |  | No |
+| node_id | string |  | Yes |
+| status | [DraftWorkflowDependencyStatus](#draftworkflowdependencystatus) |  | Yes |
+
+#### DraftWorkflowDependencyStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DraftWorkflowDependencyStatus | string, <br>**Available values:** "available", "disabled", "missing" |  |  |
+
+#### DraftWorkflowDependencyType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DraftWorkflowDependencyType | string, <br>**Available values:** "roster_agent", "workflow_tool" |  |  |
+
 #### DraftWorkflowNodeRunPayload
 
 | Name | Type | Description | Required |
@@ -32303,6 +32609,7 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | mode | string |  | Yes |
 | name | string |  | Yes |
 | node_ids | [ string ] |  | Yes |
+| status | [AppStatus](#appstatus) |  | Yes |
 
 #### ExternalAgentAssetResponse
 
@@ -33525,6 +33832,14 @@ Optional per-request overrides for an external knowledge provider.
 | id | string |  | Yes |
 | title | string |  | Yes |
 
+#### HumanInputAppDisabledError
+
+This app is currently unavailable. Please try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| HumanInputAppDisabledError |  | This app is currently unavailable. Please try again later. |  |
+
 #### HumanInputContact
 
 One contact entity returned by contact-related APIs.
@@ -34152,6 +34467,7 @@ Sandbox inspector is unavailable.
 | id | string |  | Yes |
 | mode | [AppMode](#appmode) |  | Yes |
 | name | string |  | Yes |
+| status | [AppStatus](#appstatus) |  | Yes |
 | use_icon_as_answer_icon | boolean |  | Yes |
 
 #### InstalledAppListMode
@@ -39239,6 +39555,7 @@ Enum class for llm feature.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | configs | [ [ModelLoadBalancingConfigResponse](#modelloadbalancingconfigresponse) ] |  | Yes |
+| effective_enabled | boolean |  | Yes |
 | enabled | boolean |  | Yes |
 
 #### ModelParameterRuleListResponse
@@ -39473,6 +39790,7 @@ Network access groups are not available for this workspace.
 | id | string |  | Yes |
 | mode | string |  | Yes |
 | name | string |  | Yes |
+| status | [AppStatus](#appstatus) |  | Yes |
 
 #### NetworkAccessGroupBoundError
 
@@ -40829,7 +41147,7 @@ Shared permission levels for resources (datasets, credentials, etc.)
 | available | boolean |  | Yes |
 | display_name | string |  | Yes |
 | parent_app_id | string |  | No |
-| reason | string |  | Yes |
+| reason | [PersonalAccessTokenResourceUnavailableReason](#personalaccesstokenresourceunavailablereason) | Unavailability reason when available is false; null when available is true. | Yes |
 | resource_id | string |  | Yes |
 | resource_type | string, <br>**Available values:** "app", "app_deployment", "dataset" | *Enum:* `"app"`, `"app_deployment"`, `"dataset"` | Yes |
 | workspace_id | string |  | Yes |
@@ -40841,6 +41159,18 @@ Shared permission levels for resources (datasets, credentials, etc.)
 | ---- | ---- | ----------- | -------- |
 | mode | string, <br>**Available values:** "all", "none", "selected", <br>**Default:** all | *Enum:* `"all"`, `"none"`, `"selected"` | No |
 | resources | [ [PersonalAccessTokenResourcePayload](#personalaccesstokenresourcepayload) ] |  | No |
+
+#### PersonalAccessTokenResourceUnavailableReason
+
+Reason a saved PAT resource grant is currently unavailable.
+
+``WORKSPACE_NOT_CURRENT`` applies only to ``app_deployment`` grants whose active
+workspace is not the caller's current Console workspace and does not count as an
+access issue.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PersonalAccessTokenResourceUnavailableReason | string, <br>**Available values:** "access_removed", "workspace_member_disabled", "workspace_not_current" | Reason a saved PAT resource grant is currently unavailable.  ``WORKSPACE_NOT_CURRENT`` applies only to ``app_deployment`` grants whose active workspace is not the caller's current Console workspace and does not count as an access issue. |  |
 
 #### PersonalAccessTokenResponse
 
@@ -40883,7 +41213,7 @@ Shared permission levels for resources (datasets, credentials, etc.)
 | ---- | ---- | ----------- | -------- |
 | available | boolean |  | Yes |
 | display_name | string |  | Yes |
-| reason | string |  | Yes |
+| reason | [PersonalAccessTokenWorkspaceUnavailableReason](#personalaccesstokenworkspaceunavailablereason) | Unavailability reason when available is false; null when available is true. | Yes |
 | role | string |  | Yes |
 | workspace_id | string |  | Yes |
 
@@ -40893,6 +41223,14 @@ Shared permission levels for resources (datasets, credentials, etc.)
 | ---- | ---- | ----------- | -------- |
 | mode | string, <br>**Available values:** "all", "none", "selected", <br>**Default:** all | *Enum:* `"all"`, `"none"`, `"selected"` | No |
 | workspace_ids | [ string (uuid) ] |  | No |
+
+#### PersonalAccessTokenWorkspaceUnavailableReason
+
+Reason a saved PAT workspace grant is currently unavailable.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PersonalAccessTokenWorkspaceUnavailableReason | string, <br>**Available values:** "not_a_member", "workspace_member_disabled" | Reason a saved PAT workspace grant is currently unavailable. |  |
 
 #### Phase
 
@@ -42160,6 +42498,7 @@ Data entity
 | mode | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" | *Enum:* `"advanced-chat"`, `"agent-chat"`, `"chat"`, `"completion"`, `"workflow"` | Yes |
 | name | string |  | Yes |
 | permission_keys | [ string ] |  | No |
+| status | [AppStatus](#appstatus) |  | Yes |
 | updated_at | integer |  | Yes |
 
 #### RecommendedAgentExportQuery
@@ -42290,6 +42629,7 @@ A configured credential whose stored value is omitted.
 | id | string |  | Yes |
 | mode | [AppMode](#appmode) |  | Yes |
 | name | string |  | Yes |
+| status | [AppStatus](#appstatus) |  | Yes |
 
 #### RemoteFileAccessDeniedError
 
@@ -42562,6 +42902,14 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | ---- | ---- | ----------- | -------- |
 | name | string |  | Yes |
 | resources | [ [ResourceAccessTokenResourcePayload](#resourceaccesstokenresourcepayload) ] |  | Yes |
+
+#### ResourceKind
+
+The two resource kinds counted against the Apps quota.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ResourceKind | string, <br>**Available values:** "agent", "app" | The two resource kinds counted against the Apps quota. |  |
 
 #### ResourceOption
 
@@ -44273,6 +44621,7 @@ Plan-based seat availability, independent of role and account or tenant lifecycl
 | current | boolean |  | Yes |
 | id | string |  | Yes |
 | last_opened_at | integer |  | No |
+| member_status | [TenantAccountJoinStatus](#tenantaccountjoinstatus) | Plan-based seat availability for the current account in this workspace ('active' or 'disabled'). | No |
 | name | string |  | No |
 | plan | [CloudPlan](#cloudplan) |  | No |
 | status | string |  | No |
@@ -44683,6 +45032,7 @@ removes TOOLS_SELECTOR from PluginParameterType
 | type | [ToolProviderType](#toolprovidertype) |  | Yes |
 | updated_at | integer |  | No |
 | workflow_app_id | string | The app id of the workflow tool | No |
+| workflow_app_status | [AppStatus](#appstatus) | The app status of the workflow tool | No |
 
 #### ToolProviderCredentialApiEntity
 
@@ -45815,6 +46165,14 @@ The app access service is unavailable. Please try again later.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | WebappAccessUnavailableError |  | The app access service is unavailable. Please try again later. |  |
+
+#### WebappDisabledError
+
+App unavailable
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WebappDisabledError |  | App unavailable |  |
 
 #### WebappPublicAccessDisabledError
 
@@ -47502,6 +47860,7 @@ Data entity
 | synced | boolean |  | Yes |
 | tool | [ToolApiEntity](#toolapientity) |  | Yes |
 | workflow_app_id | string |  | Yes |
+| workflow_app_status | [AppStatus](#appstatus) |  | Yes |
 | workflow_tool_id | string |  | Yes |
 
 #### WorkflowToolGetQuery

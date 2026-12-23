@@ -110,6 +110,7 @@ it('waits for direct Agent App references before disabling', async () => {
           agent_id: '44444444-4444-4444-8444-444444444444',
           name: 'Calling Agent',
           mode: 'agent',
+          status: 'normal',
           node_ids: [],
           icon: null,
           icon_background: null,

@@ -34,6 +34,7 @@ const members = {
       last_login_at: null,
       created_at: null,
       status: 'active',
+      member_status: 'active' as const,
     },
     {
       id: 'updater-id',
@@ -46,6 +47,7 @@ const members = {
       last_login_at: null,
       created_at: null,
       status: 'active',
+      member_status: 'active' as const,
     },
   ],
 }

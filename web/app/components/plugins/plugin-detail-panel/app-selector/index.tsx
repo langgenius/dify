@@ -1,7 +1,7 @@
 'use client'
 
-import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
+import type { AppPickerItem } from './app-picker'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
@@ -27,7 +27,7 @@ type AppSelectorProps = {
 export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
   const { t } = useTranslation(['app'])
   const pickerActionsRef = useRef<PopoverActions>(null)
-  const [selectedApp, setSelectedApp] = useState<AppPartial>()
+  const [selectedApp, setSelectedApp] = useState<AppPickerItem>()
   const { data } = useInfiniteQuery(appListOptions())
   const appId = value?.app_id
   const appInputs = value?.inputs
@@ -51,7 +51,7 @@ export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
   }, [appPages, selectedApp, selectedAppDetail, appId])
 
   const handleSelectApp = useCallback(
-    (app: AppPartial) => {
+    (app: AppPickerItem) => {
       setSelectedApp(app)
       pickerActionsRef.current?.close()
       const shouldClearValue = app.id !== appId

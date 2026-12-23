@@ -59,6 +59,7 @@ const renderSnippetList = async () => {
                     name: 'Alice',
                     role: 'owner',
                     status: 'active',
+                    member_status: 'active',
                   },
                 ],
               }),

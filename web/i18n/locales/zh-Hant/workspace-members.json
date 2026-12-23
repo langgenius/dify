@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "管理成員的存取權限或<upgrade>升級方案</upgrade>。",
+  "members.accessLimited": "受方案限制，部分成員無法存取這個工作空間。",
   "members.adminTip": "能夠建立應用程式和管理團隊設定",
   "members.alreadyInTeam": "已在團隊中",
   "members.alreadyInTeamTip": "以下使用者已經可以存取此工作區。",
@@ -75,6 +77,9 @@
   "members.sendInvite": "傳送邀請",
   "members.sendInviteCount_one": "傳送 {{count}} 個邀請",
   "members.sendInviteCount_other": "傳送 {{count}} 個邀請",
+  "members.status": "狀態",
+  "members.statusActive": "已啟用",
+  "members.statusDisabled": "已停用",
   "members.transferModal.codeLabel": "驗證碼",
   "members.transferModal.codePlaceholder": "請貼上六位數驗證碼",
   "members.transferModal.continue": "繼續",

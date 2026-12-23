@@ -1,7 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type {
   Credential,
-  CustomConfigurationModelFixedFields,
   CustomModelCredential,
   ModelCredential,
   ModelLoadBalancingConfig,
@@ -9,6 +8,7 @@ import type {
   ModelProvider,
 } from '../declarations'
 import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
+import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -17,12 +17,12 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
-import s from '@/app/components/custom/style.module.css'
 import AddCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/add-credential-in-load-balancing'
+import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum } from '../declarations'
@@ -33,7 +33,6 @@ type ModelLoadBalancingConfigsProps = {
   setDraftConfig: Dispatch<SetStateAction<ModelLoadBalancingConfig | undefined>>
   provider: ModelProvider
   configurationMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
   withSwitch?: boolean
   className?: string
   modelCredential: ModelCredential
@@ -48,7 +47,6 @@ const ModelLoadBalancingConfigs = ({
   provider,
   model,
   configurationMethod,
-  currentCustomConfigurationModelFixedFields,
   withSwitch = false,
   className,
   modelCredential,
@@ -57,7 +55,8 @@ const ModelLoadBalancingConfigs = ({
 }: ModelLoadBalancingConfigsProps) => {
   const loadBalancingLabelId = useId()
 
-  const { t } = useTranslation(['common', 'modelProvider'])
+  const { t } = useTranslation(['common', 'modelProvider', 'billing'])
+  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
@@ -69,6 +68,8 @@ const ModelLoadBalancingConfigs = ({
       select: (features) => features.model_load_balancing_enabled,
     }),
   )
+  const restrictedByPlan = deploymentEdition === 'CLOUD' && modelLoadBalancingEnabled === false
+  const canUpgrade = restrictedByPlan && isCurrentWorkspaceManager
 
   const updateConfigEntry = useCallback(
     (
@@ -92,7 +93,7 @@ const ModelLoadBalancingConfigs = ({
 
   const addConfigEntry = useCallback(
     (credential: Credential) => {
-      setDraftConfig((prev: any) => {
+      setDraftConfig((prev) => {
         if (!prev) return prev
         return {
           ...prev,
@@ -101,7 +102,8 @@ const ModelLoadBalancingConfigs = ({
             {
               credential_id: credential.credential_id,
               enabled: true,
-              name: credential.credential_name,
+              name: credential.credential_name ?? '',
+              credentials: {},
             },
           ],
         }
@@ -112,7 +114,7 @@ const ModelLoadBalancingConfigs = ({
 
   const toggleModalBalancing = useCallback(
     (enabled: boolean) => {
-      if ((modelLoadBalancingEnabled || !enabled) && draftConfig) {
+      if (modelLoadBalancingEnabled && draftConfig) {
         setDraftConfig({
           ...draftConfig,
           enabled,
@@ -151,16 +153,15 @@ const ModelLoadBalancingConfigs = ({
     return draftConfig.configs
   }, [draftConfig])
 
-  const draftConfigs = draftConfig?.configs
   const handleRemove = useCallback(
     (credentialId: string) => {
-      const index = draftConfigs?.findIndex(
+      const index = validDraftConfigList.findIndex(
         (item) => item.credential_id === credentialId && item.name !== '__inherit__',
       )
-      if (typeof index === 'number' && index > -1) updateConfigEntry(index, () => undefined)
+      if (index !== -1) updateConfigEntry(index, () => undefined)
       onRemove?.(credentialId)
     },
-    [draftConfigs, updateConfigEntry, onRemove],
+    [validDraftConfigList, updateConfigEntry, onRemove],
   )
 
   if (!draftConfig) return null
@@ -170,12 +171,13 @@ const ModelLoadBalancingConfigs = ({
       <div
         className={cn(
           'relative isolate min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
-          withSwitch || !draftConfig.enabled
+          withSwitch || !draftConfig.enabled || restrictedByPlan
             ? 'border-components-panel-border'
             : 'border-util-colors-blue-blue-600',
           className,
         )}
         data-testid="load-balancing-main-panel"
+        inert={!modelLoadBalancingEnabled && draftConfig.enabled ? true : undefined}
       >
         {!withSwitch && !draftConfig.enabled && modelLoadBalancingEnabled && (
           <button
@@ -216,7 +218,7 @@ const ModelLoadBalancingConfigs = ({
               checked={Boolean(draftConfig.enabled)}
               size="lg"
               className="ms-3 justify-self-end"
-              disabled={!modelLoadBalancingEnabled && !draftConfig.enabled}
+              disabled={!modelLoadBalancingEnabled}
               onCheckedChange={(value) => toggleModalBalancing(value)}
               data-testid="load-balancing-switch-main"
             />
@@ -274,34 +276,32 @@ const ModelLoadBalancingConfigs = ({
                   </div>
                   <div className="flex items-center gap-1">
                     {!isProviderManaged && (
-                      <>
-                        <div className="flex items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <IconButton
-                                  size="lg"
-                                  aria-labelledby={`${removeLabelId} ${entryLabelId}`}
-                                  className="bg-components-button-secondary-bg text-text-tertiary hover:bg-components-button-secondary-bg-hover"
-                                  onClick={() => updateConfigEntry(index, () => undefined)}
-                                  data-testid={`load-balancing-remove-${config.id || index}`}
-                                >
-                                  <span
-                                    aria-hidden="true"
-                                    className="i-ri-indeterminate-circle-line size-4"
-                                  />
-                                </IconButton>
-                              }
-                            />
-                            <TooltipContent>
-                              {t(($) => $['operation.remove'], { ns: 'common' })}
-                            </TooltipContent>
-                          </Tooltip>
-                          <span id={removeLabelId} className="sr-only">
+                      <div className="flex items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <IconButton
+                                size="lg"
+                                aria-labelledby={`${removeLabelId} ${entryLabelId}`}
+                                className="bg-components-button-secondary-bg text-text-tertiary hover:bg-components-button-secondary-bg-hover"
+                                onClick={() => updateConfigEntry(index, () => undefined)}
+                                data-testid={`load-balancing-remove-${config.id || index}`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="i-ri-indeterminate-circle-line size-4"
+                                />
+                              </IconButton>
+                            }
+                          />
+                          <TooltipContent>
                             {t(($) => $['operation.remove'], { ns: 'common' })}
-                          </span>
-                        </div>
-                      </>
+                          </TooltipContent>
+                        </Tooltip>
+                        <span id={removeLabelId} className="sr-only">
+                          {t(($) => $['operation.remove'], { ns: 'common' })}
+                        </span>
+                      </div>
                     )}
                     {(config.credential_id || config.name === '__inherit__') && (
                       <>
@@ -312,7 +312,7 @@ const ModelLoadBalancingConfigs = ({
                           size="md"
                           className="justify-self-end"
                           onCheckedChange={(value) => toggleConfigEntryEnabled(index, value)}
-                          disabled={credential?.not_allowed_to_use}
+                          disabled={restrictedByPlan || credential?.not_allowed_to_use}
                           data-testid={`load-balancing-switch-${config.id || index}`}
                         />
                       </>
@@ -321,18 +321,17 @@ const ModelLoadBalancingConfigs = ({
                 </div>
               )
             })}
-            <AddCredentialInLoadBalancing
-              provider={provider}
-              model={model}
-              configurationMethod={configurationMethod}
-              currentCustomConfigurationModelFixedFields={
-                currentCustomConfigurationModelFixedFields
-              }
-              modelCredential={modelCredential}
-              onSelectCredential={addConfigEntry}
-              onUpdate={onUpdate}
-              onRemove={handleRemove}
-            />
+            {!restrictedByPlan && (
+              <AddCredentialInLoadBalancing
+                provider={provider}
+                model={model}
+                configurationMethod={configurationMethod}
+                modelCredential={modelCredential}
+                onSelectCredential={addConfigEntry}
+                onUpdate={onUpdate}
+                onRemove={handleRemove}
+              />
+            )}
           </div>
         )}
         {draftConfig.enabled && validDraftConfigList.length < 2 && (
@@ -343,15 +342,22 @@ const ModelLoadBalancingConfigs = ({
         )}
       </div>
 
-      {modelLoadBalancingEnabled === false && deploymentEdition === 'CLOUD' && (
-        <GridMask canvasClassName="rounded-xl!">
-          <div className="mt-2 flex h-14 items-center justify-between rounded-xl border-[0.5px] border-components-panel-border px-4 shadow-md">
-            <div className={cn('text-gradient text-sm/tight font-semibold', s.textGradient)}>
-              {t(($) => $['modelProvider.upgradeForLoadBalancing'], { ns: 'modelProvider' })}
-            </div>
-            <UpgradeBtn />
-          </div>
-        </GridMask>
+      {restrictedByPlan && (
+        <Alert type="info" size="lg" role="note" className="mt-3">
+          <AlertTitle>
+            {canUpgrade
+              ? t(($) => $['modelProvider.upgradeForLoadBalancing'], { ns: 'modelProvider' })
+              : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
+          </AlertTitle>
+          <p className="system-xs-regular wrap-break-word text-text-tertiary">
+            {t(($) => $['modelProvider.loadBalancingPlanRestriction'], { ns: 'modelProvider' })}
+          </p>
+          {canUpgrade && (
+            <AlertActions>
+              <UpgradeBtn size="custom" className="ms-auto h-8 rounded-lg px-2.5" />
+            </AlertActions>
+          )}
+        </Alert>
       )}
     </>
   )

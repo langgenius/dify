@@ -19,6 +19,7 @@ const createAgent = (overrides: Partial<AgentAppPartial> = {}): AgentAppPartial 
   name: 'Research Agent',
   permission_keys: [],
   role: 'Research Assistant',
+  status: 'active',
   ...overrides,
 })
 

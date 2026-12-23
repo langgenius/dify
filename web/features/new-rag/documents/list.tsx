@@ -7,6 +7,7 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import {
   Popover,
   PopoverContent,
@@ -24,11 +25,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
+import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
+import { useKnowledgeUploadLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
@@ -257,13 +261,10 @@ function DocumentSourceCell({ documentId }: { documentId: string }) {
   return (
     <td className="hidden w-58.5 pe-6 align-middle system-xs-regular text-text-secondary lg:table-cell">
       {pending ? (
-        <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="h-3 w-24 animate-pulse rounded bg-background-section motion-reduce:animate-none"
-          />
+        <>
+          <SkeletonText className="w-24" />
           <span className="sr-only">{tCommon(($) => $.loading)}</span>
-        </span>
+        </>
       ) : (
         <span className="block truncate">
           {source ?? t(($) => $.manualUpload, { ns: 'knowledgeDocuments' })}
@@ -281,13 +282,10 @@ function DocumentStatusCell({ documentId }: { documentId: string }) {
   return (
     <td className="w-24 pe-2 align-middle sm:w-66 sm:pe-6">
       {statusPending ? (
-        <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="h-3 w-20 animate-pulse rounded bg-background-section motion-reduce:animate-none"
-          />
+        <>
+          <SkeletonText className="w-20 text-xs leading-4" />
           <span className="sr-only">{tCommon(($) => $.loading)}</span>
-        </span>
+        </>
       ) : failureMessageKey ? (
         <Suspense fallback={<DocumentStatus status={status} />}>
           <Translation ns={['knowledgeErrors']}>
@@ -352,6 +350,7 @@ export function DocumentsEmpty() {
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
   const uploadAvailable = useAtomValueRawSync(knowledgeFsUploadEnabledAtom)
   const { canUpload } = documentUploadAvailability(canWrite, uploadAvailable)
+  const { uploadsRestricted } = useKnowledgeUploadLimit(canUpload)
 
   return (
     <div className="flex min-h-96 flex-1 flex-col items-center justify-center gap-4 overflow-clip p-6 text-center">
@@ -364,7 +363,7 @@ export function DocumentsEmpty() {
       <p className="w-115 max-w-full text-[13px] leading-4 font-normal text-text-tertiary">
         {t(($) => $.documentsEmptyDescription)}
       </p>
-      {canUpload && (
+      {canUpload && !uploadsRestricted && (
         <p className="system-xs-regular text-text-quaternary">
           {t(($) => $.documentsDropHint, { ns: 'knowledgeDocuments' })}
         </p>
@@ -374,7 +373,7 @@ export function DocumentsEmpty() {
 }
 
 export function DocumentsToolbar() {
-  const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
+  const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments', 'billing'])
   const filter = useAtomValueRawSync(documentFilterAtom)
   const setFilter = useSetAtom(documentFilterAtom)
   const search = useAtomValueRawSync(documentSearchAtom)
@@ -385,9 +384,24 @@ export function DocumentsToolbar() {
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
   const uploadAvailable = useAtomValueRawSync(knowledgeFsUploadEnabledAtom)
   const uploading = useAtomValueRawSync(documentUploadingAtom)
+  const [uploadLimitDialog] = useState(() => createDialogHandle())
   const { canUpload, restrictionReasonId: uploadRestrictionReasonId } = documentUploadAvailability(
     canWrite,
     uploadAvailable,
+  )
+  const { canUpgrade, uploadsRestricted } = useKnowledgeUploadLimit(canUpload)
+  const addDocumentButton = (
+    <Button
+      className="gap-1 ps-3"
+      variant="primary"
+      disabled={!canUpload}
+      loading={uploading}
+      aria-describedby={!canUpload ? uploadRestrictionReasonId : undefined}
+      onClick={uploadsRestricted ? undefined : () => void setUploadRequest('1')}
+    >
+      <span aria-hidden className="i-ri-add-line size-4" />
+      {t(($) => $.addDocument)}
+    </Button>
   )
 
   return (
@@ -437,17 +451,31 @@ export function DocumentsToolbar() {
         <span aria-hidden className="i-ri-file-text-line size-4" />
         {t(($) => $.metadata)}
       </Button>
-      <Button
-        className="gap-1 ps-3"
-        variant="primary"
-        disabled={!canUpload}
-        loading={uploading}
-        aria-describedby={!canUpload ? uploadRestrictionReasonId : undefined}
-        onClick={() => void setUploadRequest('1')}
-      >
-        <span aria-hidden className="i-ri-add-line size-4" />
-        {t(($) => $.addDocument)}
-      </Button>
+      {uploadsRestricted ? (
+        <DialogTrigger
+          disabled={!canUpload || uploading}
+          handle={uploadLimitDialog}
+          render={addDocumentButton}
+        />
+      ) : (
+        addDocumentButton
+      )}
+      {uploadsRestricted && (
+        <PlanLimitDialog
+          handle={uploadLimitDialog}
+          title={t(($) => $['vectorSpace.documentLimitTitle'], { ns: 'billing' })}
+          description={t(
+            ($) =>
+              $[
+                canUpgrade
+                  ? 'vectorSpace.documentLimitDescription'
+                  : 'planLimit.contactWorkspaceAdmin'
+              ],
+            { ns: 'billing' },
+          )}
+          upgradeLabelKey={canUpgrade ? 'upgradeBtn.plan' : null}
+        />
+      )}
     </div>
   )
 }

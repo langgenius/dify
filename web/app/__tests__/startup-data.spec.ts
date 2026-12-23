@@ -7,6 +7,7 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
 import { consoleQuery } from '@/service/console'
 import { prefetchQuery } from '@/service/prefetch-query'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { getQueryClient } from '../get-query-client'
 import { appRoutes } from '../router'
@@ -40,12 +41,14 @@ describe('startup data loaders', () => {
   const fetchMock = vi.fn<typeof fetch>()
 
   beforeEach(() => {
-    getQueryClient().clear()
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
+    seedAccountProfileQuery(getQueryClient(), { current_workspace_member_status: 'active' })
   })
 
   afterEach(() => {
+    // Loaders stop waiting before a failed request stops retrying. Cancel it while `fetch` is mocked.
+    getQueryClient().clear()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     delete document.documentElement.dataset.appUnavailable
@@ -98,6 +101,7 @@ describe('startup data loaders', () => {
   })
 
   it('leaves a failed account request to the page instead of failing the route', async () => {
+    getQueryClient().removeQueries({ queryKey: userProfileQueryOptions().queryKey })
     fetchMock.mockImplementation(async () => json({ message: 'Forbidden' }, 403))
 
     await expect(runLoader(accountLoader)).resolves.toBeNull()
@@ -124,6 +128,26 @@ describe('startup data loaders', () => {
     ])
       expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
   })
+
+  it.each(['disabled', null] as const)(
+    'loads only the account before workspace recovery when the current seat is %s',
+    async (current_workspace_member_status) => {
+      getQueryClient().removeQueries({ queryKey: userProfileQueryOptions().queryKey })
+      fetchMock.mockImplementation(async () => json({ current_workspace_member_status }))
+
+      await Promise.all([
+        runLoader(consoleLoader),
+        runLoader(pageDataLoader('/apps', { wait: true })),
+      ])
+
+      expect(fetchMock).toHaveBeenCalledOnce()
+      const [profileRequest] = fetchMock.mock.calls[0]!
+      expect(new URL((profileRequest as Request).url).pathname).toMatch(/\/account\/profile$/)
+      expect(matchRoutes(appRoutes, '/workspace-unavailable')?.at(-1)?.route.path).toBe(
+        'workspace-unavailable',
+      )
+    },
+  )
 
   it('starts the page requests with the filters of the URL and does not wait for them', async () => {
     fetchMock.mockImplementation(() => new Promise(() => {}))

@@ -283,5 +283,6 @@ export function useInstallMultiState({
     getVersionInfo,
     installableIndexes,
     installedInfo: isLoadedAllData ? installedInfo : undefined,
+    isLoadedAllData,
   }
 }

@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Zarządzaj dostępem członków lub <upgrade>zmień plan na wyższy</upgrade>.",
+  "members.accessLimited": "Niektórzy członkowie nie mają dostępu do tego obszaru roboczego ze względu na limity planu.",
   "members.adminTip": "Może tworzyć aplikacje i zarządzać ustawieniami zespołu",
   "members.alreadyInTeam": "Już w zespole",
   "members.alreadyInTeamTip": "Ci użytkownicy mają już dostęp do tego obszaru roboczego.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Wyślij zaproszenia",
   "members.sendInviteCount_one": "Wyślij {{count}} zaproszenie",
   "members.sendInviteCount_other": "Wyślij {{count}} zaproszenia",
+  "members.status": "Stan",
+  "members.statusActive": "Aktywny",
+  "members.statusDisabled": "Wyłączone",
   "members.transferModal.codeLabel": "Kod weryfikacyjny",
   "members.transferModal.codePlaceholder": "Wklej 6-cyfrowy kod",
   "members.transferModal.continue": "Kontynuuj",

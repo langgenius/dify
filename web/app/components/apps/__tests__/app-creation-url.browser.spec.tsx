@@ -1,8 +1,10 @@
+import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zAppPagination, zPostAppsImportsResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsAdapter } from 'nuqs/adapters/react'
+import { act } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -20,7 +22,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createAppDetailFixture, unavailableAppRetentionAdjustment } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
 import { List } from '../list'
 
@@ -43,12 +45,19 @@ async function setup(
   {
     features = {},
     systemFeatures,
-  }: Pick<ConsoleQueryTestOptions, 'features' | 'systemFeatures'> = {},
+    currentWorkspace = { role: 'owner' },
+    apps = [],
+    starredApps = [],
+  }: Pick<ConsoleQueryTestOptions, 'features' | 'systemFeatures' | 'currentWorkspace'> & {
+    apps?: AppPartial[]
+    starredApps?: AppPartial[]
+  } = {},
 ) {
   await page.viewport(1280, 800)
   window.history.replaceState(null, '', '/previous-page')
   window.history.pushState(null, '', listUrl)
   const noApps = zAppPagination.parse({ data: [], page: 1, limit: 30, has_more: false, total: 0 })
+  const appPage = { ...noApps, data: apps, total: apps.length }
   api.create
     .mockReset()
     .mockImplementation(async ({ body }) =>
@@ -60,10 +69,18 @@ async function setup(
       routes: autoAvatarLibraryRoutes(),
       console: {
         apps: {
-          get: () => noApps,
+          get: () => appPage,
           post: ({ body }) => api.create({ body }),
           imports: { post: ({ body }) => api.import({ body }) },
-          starred: { get: () => noApps },
+          starred: { get: () => ({ ...noApps, data: starredApps, total: starredApps.length }) },
+          byAppId: {
+            get: ({ params }) => createAppDetailFixture({ id: params.app_id }),
+          },
+        },
+        billing: {
+          appRetentionAdjustment: {
+            get: () => unavailableAppRetentionAdjustment,
+          },
         },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
         features: { get: () => api.features() },
@@ -96,8 +113,9 @@ async function setup(
   })
   const { queryClient } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
-    workspacePermissionKeys: ['app.create_and_management'],
+    workspacePermissionKeys: ['app.create_and_management', 'app.tag.manage'],
     features,
+    currentWorkspace,
     systemFeatures: { rbac_enabled: true, enable_learn_app: false, ...systemFeatures },
   })
   const { NavigationProvider, router } = createTestNavigation({ url: listUrl })
@@ -250,6 +268,142 @@ it.each([
   },
 )
 
+const withCloudAppQuota = (size: number, limit: number) => ({
+  features: { apps: { size, limit } },
+  systemFeatures: { deployment_edition: 'CLOUD' as const },
+})
+
+it.each([1, 5])('offers pricing when usage exceeds the shared limit of %i', async (limit) => {
+  const { screen } = await setup('/apps', withCloudAppQuota(7, limit))
+  await expect.element(screen.getByText('Active app and agent limit reached')).toBeVisible()
+  await expect
+    .element(screen.getByText(`Your plan allows up to ${limit} active apps and agents combined.`))
+    .toBeVisible()
+  await expect.element(screen.getByText('Some apps are disabled.')).not.toBeInTheDocument()
+  await screen.getByRole('button', { name: 'Upgrade', exact: true }).click()
+  await expect.poll(currentUrl).toBe('/apps?pricing=open')
+})
+
+it.each([true, false])(
+  'applies workspace upgrade permission %s above quota',
+  async (canUpgrade) => {
+    const { screen } = await setup('/apps', {
+      ...withCloudAppQuota(7, 5),
+      currentWorkspace: { role: canUpgrade ? 'owner' : 'editor' },
+    })
+    await expect.element(screen.getByText('Active app and agent limit reached')).toBeVisible()
+    const upgrade = screen.getByRole('button', { name: 'Upgrade', exact: true })
+    await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
+
+    await screen.getByRole('button', { name: 'Create', exact: true }).click()
+    const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+    await expect.element(dialog).toBeVisible()
+    const dialogUpgrade = dialog.getByRole('button', { name: 'Upgrade plan' })
+    await expect.poll(() => dialogUpgrade.elements().length).toBe(Number(canUpgrade))
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        canUpgrade
+          ? appMessages['studio.activeAppLimit.dialogDescription']
+          : billing['planLimit.contactWorkspaceAdmin'],
+      )
+  },
+)
+
+it('opens the upgrade dialog at the app limit without creating an app', async () => {
+  const { screen } = await setup('/apps', withCloudAppQuota(5, 5))
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  await expect.element(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Upgrade plan' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.poll(currentUrl).toBe('/apps?pricing=open')
+})
+
+it('replaces a direct creation link with the app limit dialog at quota', async () => {
+  const { screen } = await setup('/apps?create=blank', withCloudAppQuota(5, 5))
+  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  await expect.element(dialog).toBeVisible()
+  await expect
+    .element(screen.getByRole('dialog', { name: 'Create from Blank' }))
+    .not.toBeInTheDocument()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(currentUrl).toBe('/apps')
+})
+
+it('ignores dropped app files while Studio creation is at quota', async () => {
+  const { screen } = await setup('/apps', withCloudAppQuota(5, 5))
+  const create = screen.getByRole('button', { name: 'Create', exact: true })
+  await expect.element(create).toHaveAttribute('aria-haspopup', 'dialog')
+  const studio = screen.getByRole('region', { name: 'Studio' }).element()
+  const dataTransfer = new DataTransfer()
+  dataTransfer.items.add(new File(['kind: app'], 'app.yaml', { type: 'application/yaml' }))
+  act(() => {
+    studio.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+  })
+  await expect
+    .element(screen.getByRole('dialog', { name: /Import App|App limit reached/ }))
+    .not.toBeInTheDocument()
+})
+
+it.each([
+  {
+    canUpgrade: true,
+    description: 'This app is unavailable due to plan limits. Upgrade your plan to restore access.',
+  },
+  {
+    canUpgrade: false,
+    description:
+      'This app is unavailable due to plan limits. Contact workspace owner or an admin to upgrade plan',
+  },
+])(
+  'opens the API-disabled app and starred-app dialogs with upgrade permission $canUpgrade',
+  async ({ canUpgrade, description }) => {
+    const { screen } = await setup('/apps', {
+      ...withCloudAppQuota(2, 5),
+      currentWorkspace: { role: canUpgrade ? 'owner' : 'editor' },
+      apps: [
+        {
+          ...createAppDetailFixture({
+            id: '00000000-0000-4000-8000-000000000002',
+            name: 'Available app',
+          }),
+          status: 'normal',
+        },
+        {
+          ...createAppDetailFixture({
+            id: '00000000-0000-4000-8000-000000000001',
+            name: 'Locked app',
+          }),
+          status: 'disabled',
+        },
+      ],
+      starredApps: [
+        {
+          ...createAppDetailFixture({
+            id: '00000000-0000-4000-8000-000000000003',
+            name: 'Locked starred app',
+          }),
+          status: 'disabled',
+        },
+      ],
+    })
+    const addTags = screen.getByRole('combobox', { name: 'Add tags: Locked app' })
+    await expect.element(addTags).toBeEnabled()
+    for (const name of ['Locked app', 'Locked starred app']) {
+      const lockedApp = screen.getByRole('button', { name, exact: true })
+      await lockedApp.click()
+      const dialog = screen.getByRole('dialog', { name: 'This app is unavailable' })
+      await expect.element(dialog).toHaveAccessibleDescription(description)
+      const upgrade = dialog.getByRole('button', { name: 'Upgrade', exact: true })
+      await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
+      await dialog.getByRole('button', { name: 'Close' }).click()
+      await expect.element(lockedApp).toHaveFocus()
+    }
+    await expect.element(screen.getByRole('link', { name: 'Available app' })).toBeVisible()
+  },
+)
+
 it('switches from a linked blank dialog to templates in the same history entry', async () => {
   const { screen, goBack } = await setup('/apps?category=workflow&create=blank')
   const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
@@ -393,18 +547,23 @@ it('closes the Builder starter and opens templates from its template entry', asy
   await expect.element(screen.getByRole('dialog', { name: 'Create from Template' })).toBeVisible()
 })
 
-it('honors the Cloud app quota inside the original form', async () => {
+it('shows the plan-limit contact prompt when an editor opens a direct creation link at quota', async () => {
   const { screen } = await setup('/apps?create=blank', {
     features: {
       apps: { size: 10, limit: 10 },
       billing: { subscription: { plan: 'team' } },
     },
+    currentWorkspace: { role: 'editor' },
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
-  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
-  await blank.getByRole('textbox', { name: 'App name' }).fill('Quota test')
-  await expect.element(blank.getByRole('meter', { name: 'Apps' })).toBeVisible()
-  await expect.element(blank.getByRole('button', { name: /^Create\b/ })).toBeDisabled()
+  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(billing['planLimit.contactWorkspaceAdmin'])
+  await expect.element(dialog.getByRole('button', { name: 'Upgrade plan' })).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('dialog', { name: 'Create from Blank' }))
+    .not.toBeInTheDocument()
   expect(api.create).not.toHaveBeenCalled()
 })
 
