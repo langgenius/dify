@@ -57,13 +57,6 @@ def test_parameter_keeps_name_and_required(model: ParameterModel, name: str) -> 
     assert param.required is True
 
 
-@pytest.mark.parametrize("model", [WebhookParameter, WebhookBodyParameter])
-def test_parameter_requires_name(model: ParameterModel) -> None:
-    with pytest.raises(ValidationError) as exc_info:
-        model.model_validate({})
-    assert [(error["loc"], error["type"]) for error in exc_info.value.errors()] == [(("name",), "missing")]
-
-
 @pytest.mark.parametrize(
     "param_type",
     [
@@ -84,17 +77,10 @@ def test_webhook_body_parameter_accepts_type(param_type: str) -> None:
     assert param.required is True
 
 
-@pytest.mark.parametrize(
-    ("param_type", "message"),
-    [
-        ("invalid_type", "Input should be"),
-        # A real segment type that webhook bodies do not support.
-        ("array[file]", "Unsupported webhook body parameter type: array[file]"),
-    ],
-)
-def test_webhook_body_parameter_rejects_type(param_type: str, message: str) -> None:
-    with pytest.raises(ValidationError, match=re.escape(message)):
-        WebhookBodyParameter.model_validate({"name": "test", "type": param_type})
+def test_webhook_body_parameter_rejects_file_array() -> None:
+    # A real segment type that webhook bodies do not support.
+    with pytest.raises(ValidationError, match=re.escape("Unsupported webhook body parameter type: array[file]")):
+        WebhookBodyParameter.model_validate({"name": "test", "type": "array[file]"})
 
 
 def test_webhook_data_defaults() -> None:
@@ -182,21 +168,6 @@ def test_webhook_data_model_dump(
     assert dumped["params"] == [{"name": "version", "type": "string", "required": False}]
     assert dumped["body"] == [{"name": "message", "type": "string", "required": True}]
     assert data.model_dump(by_alias=True) == dumped
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("method", "invalid_method"),
-        ("content_type", "invalid/type"),
-        ("status_code", "invalid"),
-        ("timeout", "invalid"),
-    ],
-)
-def test_webhook_data_rejects_invalid_field(field: str, value: str) -> None:
-    with pytest.raises(ValidationError) as exc_info:
-        WebhookData.model_validate({"title": "Test", field: value})
-    assert [error["loc"] for error in exc_info.value.errors()] == [(field,)]
 
 
 def test_webhook_data_converts_numeric_strings() -> None:

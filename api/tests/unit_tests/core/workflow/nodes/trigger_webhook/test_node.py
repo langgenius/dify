@@ -1,10 +1,11 @@
-from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import patch
 
 import pytest
+from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.trigger_webhook.entities import (
     ContentType,
     Method,
@@ -20,14 +21,19 @@ from core.workflow.nodes.trigger_webhook.node import (
     parse_webhook_file,
 )
 from core.workflow.system_variables import default_system_variables
+from enums.creator import CreatorUserRole
+from extensions.storage.storage_type import StorageType
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.node_events import NodeRunResult
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import FileVariable, StringVariable
+from models import UploadFile
+from services.trigger.webhook_service import RawWebhookDataDict
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_variable_pool
 
 NODE_ID = "webhook-node-1"
+TENANT_ID = "webhook-tenant"
 
 
 def _build_variable_pool(inputs: dict[str, Any], node_id: str = NODE_ID) -> VariablePool:
@@ -42,12 +48,12 @@ def _create_webhook_node(
     return TriggerWebhookNode(
         node_id=node_id,
         data=webhook_data,
-        init_params=build_test_graph_init_params(invoke_from=InvokeFrom.SERVICE_API),
+        init_params=build_test_graph_init_params(tenant_id=TENANT_ID, invoke_from=InvokeFrom.SERVICE_API),
         runtime_state=RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0),
     )
 
 
-def _configured_outputs(result: NodeRunResult) -> dict[str, Any]:
+def _configured_outputs(result: NodeRunResult) -> dict[str, object]:
     """Return the outputs of the configured parameters, without system variables and the raw payload."""
     return {
         name: value for name, value in result.outputs.items() if name != "_webhook_raw" and not name.startswith("sys.")
@@ -58,6 +64,7 @@ def create_test_file_dict(
     filename: str = "test.jpg",
     file_type: str = "image",
     transfer_method: str = "local_file",
+    related_id: str = "related-123",
 ) -> WebhookFileDict:
     """Create a test file dictionary as it would come from webhook service."""
     return {
@@ -68,7 +75,7 @@ def create_test_file_dict(
         "extension": ".jpg",
         "mime_type": "image/jpeg",
         "transfer_method": transfer_method,
-        "related_id": "related-123",
+        "related_id": related_id,
         "storage_key": "storage-key-123",
         "size": 1024,
         "url": "https://example.com/test.jpg",
@@ -78,14 +85,55 @@ def create_test_file_dict(
     }
 
 
+def _store_upload(session: Session, name: str, mime_type: str) -> UploadFile:
+    upload = UploadFile(
+        tenant_id=TENANT_ID,
+        storage_type=StorageType.LOCAL,
+        key=f"uploads/{name}",
+        name=name,
+        size=1024,
+        extension=name.rpartition(".")[2],
+        mime_type=mime_type,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="end-user",
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        used=False,
+        source_url=f"https://example.com/{name}",
+    )
+    session.add(upload)
+    session.commit()
+    return upload
+
+
+def _file_of(upload: UploadFile, file_id: str, file_type: FileType) -> File:
+    """Return the file that downstream nodes should receive for a stored upload."""
+    return File(
+        file_id=file_id,
+        file_type=file_type,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        remote_url=upload.source_url,
+        reference=build_file_reference(record_id=upload.id),
+        filename=upload.name,
+        extension=f".{upload.extension}",
+        mime_type=upload.mime_type,
+        size=upload.size,
+        storage_key=upload.key,
+    )
+
+
 @pytest.mark.parametrize(
     ("method", "content_type"),
     [(Method.GET, ContentType.JSON), (Method.POST, ContentType.FORM_DATA)],
 )
-def test_webhook_node_mixed_parameters(method: Method, content_type: ContentType) -> None:
+def test_webhook_node_mixed_parameters(sqlite_session: Session, method: Method, content_type: ContentType) -> None:
     """File dictionaries must reach downstream nodes as FileVariable, next to the plain parameters."""
-    file_dict = create_test_file_dict("mixed_test.jpg")
-    webhook_data: dict[str, Any] = {
+    upload = _store_upload(sqlite_session, "mixed_test.jpg", "image/jpeg")
+    # The declared type wins over the detected one.
+    file_dict = create_test_file_dict("mixed_test.jpg", file_type="document", related_id=upload.id)
+    # The node replaces this with the id of the referenced record.
+    file_dict["upload_file_id"] = "stale-id"
+    webhook_data: RawWebhookDataDict = {
+        "method": method.value,
         "headers": {"Authorization": "Bearer token123"},
         "query_params": {"version": "v1"},
         "body": {"text_param": "Test message", "number_param": 7, "bool_param": False},
@@ -105,18 +153,10 @@ def test_webhook_node_mixed_parameters(method: Method, content_type: ContentType
         ],
     )
     node = _create_webhook_node(data, _build_variable_pool({"webhook_data": webhook_data}))
-    file_obj = File(
-        file_type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.LOCAL_FILE,
-        related_id="related-123",
-        filename="mixed_test.jpg",
-    )
 
-    with patch.object(node._file_reference_factory, "build_from_mapping", return_value=file_obj) as mock_file_factory:
-        result = node._run()
+    result = node._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    mock_file_factory.assert_called_once_with(mapping={**file_dict, "upload_file_id": "related-123"})
     assert result.outputs["Authorization"] == "Bearer token123"
     assert result.outputs["version"] == "v1"
     assert result.outputs["text_param"] == "Test message"
@@ -125,7 +165,7 @@ def test_webhook_node_mixed_parameters(method: Method, content_type: ContentType
     file_variable = result.outputs["file_param"]
     assert isinstance(file_variable, FileVariable)
     assert file_variable.name == "file_param"
-    assert file_variable.value == file_obj
+    assert file_variable.value == _file_of(upload, "file-123", FileType.DOCUMENT)
     assert file_variable.selector == [NODE_ID, "file_param"]
     assert result.outputs["_webhook_raw"] == webhook_data
 
@@ -134,30 +174,16 @@ def test_webhook_node_mixed_parameters(method: Method, content_type: ContentType
     ("method", "content_type"),
     [(Method.GET, ContentType.JSON), (Method.POST, ContentType.FORM_DATA)],
 )
-def test_webhook_node_converts_each_file_parameter(method: Method, content_type: ContentType) -> None:
+def test_webhook_node_converts_each_file_parameter(
+    sqlite_session: Session, method: Method, content_type: ContentType
+) -> None:
+    image = _store_upload(sqlite_session, "image.jpg", "image/jpeg")
+    document = _store_upload(sqlite_session, "document.pdf", "application/pdf")
     # The image and the video share one record id; each parameter must still get its own file.
     files = {
-        "image": File(
-            file_type=FileType.IMAGE,
-            transfer_method=FileTransferMethod.LOCAL_FILE,
-            related_id="file1",
-            filename="image.jpg",
-            mime_type="image/jpeg",
-        ),
-        "document": File(
-            file_type=FileType.DOCUMENT,
-            transfer_method=FileTransferMethod.LOCAL_FILE,
-            related_id="file2",
-            filename="document.pdf",
-            mime_type="application/pdf",
-        ),
-        "video": File(
-            file_type=FileType.VIDEO,
-            transfer_method=FileTransferMethod.LOCAL_FILE,
-            related_id="file1",
-            filename="video.mp4",
-            mime_type="video/mp4",
-        ),
+        "image": _file_of(image, "file-1", FileType.IMAGE),
+        "document": _file_of(document, "file-2", FileType.DOCUMENT),
+        "video": _file_of(image, "file-3", FileType.VIDEO),
     }
     data = WebhookData(
         title="Test Webhook",
@@ -170,34 +196,18 @@ def test_webhook_node_converts_each_file_parameter(method: Method, content_type:
             WebhookBodyParameter(name="missing_file", type="file", required=False),
         ],
     )
-    variable_pool = _build_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {},
-                "files": {name: file.to_dict() for name, file in files.items()},
-            }
-        },
-        node_id="1",
-    )
-    node = _create_webhook_node(data, variable_pool, node_id="1")
+    webhook_data: RawWebhookDataDict = {
+        "method": method.value,
+        "headers": {},
+        "query_params": {},
+        "body": {},
+        "files": {name: file.to_dict() for name, file in files.items()},
+    }
+    variable_pool = _build_variable_pool({"webhook_data": webhook_data}, node_id="1")
 
-    def _to_file(*, mapping: Mapping[str, Any]) -> File:
-        return File(
-            file_type=FileType(mapping["type"]),
-            transfer_method=FileTransferMethod(mapping["transfer_method"]),
-            related_id=mapping["upload_file_id"],
-            filename=mapping["filename"],
-            mime_type=mapping["mime_type"],
-        )
-
-    # Replace the file reference boundary because the real factory loads the upload from the database.
-    with patch.object(node._file_reference_factory, "build_from_mapping", side_effect=_to_file) as mock_file_factory:
-        result = node._run()
+    result = _create_webhook_node(data, variable_pool, node_id="1")._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert mock_file_factory.call_count == 3
     for name, file in files.items():
         file_variable = result.outputs[name]
         assert isinstance(file_variable, FileVariable)
@@ -218,7 +228,13 @@ def test_webhook_node_converts_each_file_parameter(method: Method, content_type:
     ],
 )
 def test_webhook_node_succeeds_without_usable_file(files: dict[str, str | None]) -> None:
-    webhook_data: dict[str, Any] = {"headers": {}, "query_params": {}, "body": {}, "files": files}
+    webhook_data: RawWebhookDataDict = {
+        "method": "POST",
+        "headers": {},
+        "query_params": {},
+        "body": {},
+        "files": files,
+    }
     data = WebhookData(
         title="Test Webhook",
         method=Method.POST,
@@ -330,7 +346,13 @@ def test_webhook_node_run_with_query_params() -> None:
     assert _configured_outputs(result) == {"page": "1", "limit": "10", "missing": None}
 
     # The same node must read the current payload on every run.
-    second_payload: dict[str, Any] = {"headers": {}, "query_params": {"page": "2"}, "body": {}, "files": {}}
+    second_payload: RawWebhookDataDict = {
+        "method": "GET",
+        "headers": {},
+        "query_params": {"page": "2"},
+        "body": {},
+        "files": {},
+    }
     node.runtime_state.variable_pool.add([NODE_ID, "webhook_data"], second_payload)
 
     second_result = node._run()
@@ -350,7 +372,13 @@ def test_webhook_node_run_with_body_params() -> None:
         ],
     )
     body: dict[str, Any] = {"message": "Hello World", "count": 42, "active": True, "metadata": {"key": "value"}}
-    webhook_data: dict[str, Any] = {"headers": {}, "query_params": {}, "body": body, "files": {}}
+    webhook_data: RawWebhookDataDict = {
+        "method": "POST",
+        "headers": {},
+        "query_params": {},
+        "body": body,
+        "files": {},
+    }
 
     result = _create_webhook_node(data, _build_variable_pool({"webhook_data": webhook_data}))._run()
 
