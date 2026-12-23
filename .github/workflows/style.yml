@@ -131,6 +131,12 @@ jobs:
           GUARD_BASE_REV: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base-rev }}
         run: uv run --project api python scripts/check_no_new_multi_string_literal.py --base-rev "$GUARD_BASE_REV"
 
+      - name: Run No New In-Function TypeAdapter Guard
+        if: inputs.run-python-style
+        env:
+          GUARD_BASE_REV: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base-rev }}
+        run: uv run --project api python scripts/check_no_new_in_function_type_adapter.py --base-rev "$GUARD_BASE_REV"
+
       - name: Run No New Test Doubles Guard
         if: inputs.run-python-style || inputs.run-dify-agent-style
         # A PR event can retain an older base SHA after its target branch advances.
