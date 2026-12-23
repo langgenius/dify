@@ -52,7 +52,7 @@ class ObservabilityLayer(Layer):
     def __init__(
         self,
         default_parser: NodeOTelParser | None = None,
-        tracer_factory: Callable[[str], Tracer] = get_tracer,
+        tracer_factory: Callable[[str], Tracer] | None = None,
     ) -> None:
         """Initialize the parser registry and optional OpenTelemetry tracer.
 
@@ -72,7 +72,7 @@ class ObservabilityLayer(Layer):
         self._default_parser: NodeOTelParser = default_parser
         self._is_disabled: bool = False
         self._tracer: Tracer | None = None
-        self._tracer_factory: Callable[[str], Tracer] = tracer_factory
+        self._tracer_factory: Callable[[str], Tracer] = get_tracer if tracer_factory is None else tracer_factory
         self._build_parser_registry()
         self._init_tracer()
 
