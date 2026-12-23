@@ -79,6 +79,16 @@ def _model(
     return ModelWithProviderEntity.model_validate({**data, "provider": simple})
 
 
+def test_rows_carry_their_provider() -> None:
+    [row] = model_rows([_model("gpt-4o")], words="", language=None)
+    assert (row.provider, row.provider_label, row.model, row.label) == (
+        "langgenius/openai/openai",
+        "OpenAI",
+        "gpt-4o",
+        "GPT-4O",
+    )
+
+
 def test_llm_rows_carry_the_node_model_block() -> None:
     model = _model("gpt-4o", model_properties={ModelPropertyKey.MODE: "chat"})
     [row] = model_rows([model], words="", language=None)

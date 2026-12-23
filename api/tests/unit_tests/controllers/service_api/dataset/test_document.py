@@ -34,7 +34,7 @@ from controllers.service_api.dataset.document import (
 )
 from controllers.service_api.dataset.error import ArchivedDocumentImmutableError
 from enums.knowledge import KnowledgeProviderFailure
-from fields.service_api.document import DocumentTextCreatePayload, DocumentTextUpdate
+from fields.service_api.document import DocumentListQuery, DocumentTextCreatePayload, DocumentTextUpdate
 from libs.exception import BaseHTTPException
 from machinery.context import RequestContext
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
@@ -254,6 +254,14 @@ class TestDocumentPayloads:
     def test_update_requires_name_when_text_is_present(self) -> None:
         with pytest.raises(ValidationError, match="name is required"):
             DocumentTextUpdate(text="replacement")
+
+    def test_list_query_defaults(self) -> None:
+        query = DocumentListQuery()
+
+        assert query.page == 1
+        assert query.limit == 20
+        assert query.keyword is None
+        assert query.status is None
 
 
 class TestDocumentControllerDelegation:

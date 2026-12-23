@@ -226,6 +226,14 @@ class TestChatRequestPayloadController:
         with pytest.raises(ValidationError):
             ChatRequestPayload.model_validate({"inputs": {}, "query": "hi", "conversation_id": "bad-id"})
 
+    def test_payload_with_required_fields(self) -> None:
+        """Test payload with required fields."""
+        payload = ChatRequestPayload(inputs={"key": "value"}, query="Hello")
+        assert payload.inputs == {"key": "value"}
+        assert payload.query == "Hello"
+        assert payload.conversation_id is None
+        assert payload.auto_generate_name is True
+
 
 class TestCompletionApiController:
     @pytest.mark.parametrize("response_mode", ["blocking", "streaming"])
@@ -328,6 +336,7 @@ class TestCompletionStopApiController:
 
         assert status == 200
         assert response == {"result": "success"}
+        stop_mock.assert_called_once()
 
 
 class TestChatApiController:

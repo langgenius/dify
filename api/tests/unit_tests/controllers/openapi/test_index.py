@@ -50,6 +50,20 @@ class TestMetaVersionCases:
         assert payload["edition"] in {edition.value for edition in DeploymentEdition}
 
     @staticmethod
+    def test_version_endpoint_ignores_bearer_header(openapi_app: Flask) -> None:
+        """Endpoint is auth-free — a bogus bearer should not break it."""
+        client = openapi_app.test_client()
+        response = client.get(
+            "/openapi/v1/_version",
+            headers={"Authorization": "Bearer total-nonsense"},
+        )
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert "version" in payload
+        assert "edition" in payload
+
+    @staticmethod
     def test_version_endpoint_reflects_edition_config(openapi_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
 

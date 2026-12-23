@@ -32,6 +32,8 @@ from controllers.openapi.datasets import (
     DocumentUpdateByTextApi,
     _dataset_detail_row,
     _dataset_row,
+    _display_status,
+    _document_row,
 )
 from services.knowledge.documents.application import DocumentTextUpload
 from tests.helpers.unit.model_factories import make_account, make_tenant
@@ -187,6 +189,19 @@ def test_dataset_row_maps_external_knowledge_fields() -> None:
     assert row.external_knowledge_api_id == "api-1"
     assert row.external_knowledge_id == "kb-9"
     assert row.retrieval_model == {"search_method": "semantic_search"}
+
+
+def test_display_status_uses_public_vocabulary() -> None:
+    assert _display_status({"display_status": "available"}) == "available"
+    assert _display_status({"display_status": "error"}) == "error"
+    assert _display_status({}) is None
+
+
+def test_document_row_carries_dataset_id_and_mapped_status() -> None:
+    row = _document_row(_document(), dataset_id="ds-1")
+    assert row.dataset_id == "ds-1"
+    assert row.display_status == "available"
+    assert row.document_process_rule == {"mode": "custom", "rules": {}}
 
 
 def test_invalid_retrieval_model_is_rejected_by_the_payload() -> None:
