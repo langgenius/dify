@@ -36,8 +36,25 @@ export function openapi(
     watchedDirectories.add(directory)
     server.watcher.add(directory)
   }
-  const refreshLater = backgroundRefresh(
-    async (file) => {
+  function watchDependencies(files: string[]) {
+    if (!server) return
+    for (const file of files) {
+      const stat = statSync(file, { throwIfNoEntry: false })
+      // Vite treats addWatchFile as an implicit import. Missing optional
+      // inputs and directories belong to the watcher, not its module graph.
+      if (!stat || stat.isDirectory()) watchDirectory(stat ? file : dirname(file))
+      // Registering a file that was just created makes Chokidar treat it as known, so its
+      // watched directory never reports the addition and other modules stay stale.
+      else if (!isWatched(file)) server.watcher.add(file)
+    }
+  }
+  const refreshLater = backgroundRefresh({
+    onInputs(file, inputs) {
+      const known = dependencies.get(file)
+      if (known) known.source = inputs
+      watchDependencies(inputs)
+    },
+    async onChange(file) {
       cache.delete(file)
       for (const environment of Object.values(server!.environments)) {
         const { moduleGraph } = environment
@@ -48,8 +65,9 @@ export function openapi(
         if (entry) await environment.reloadModule(entry)
       }
     },
-    (error) => server!.config.logger.error(`Kept the previous API document: ${String(error)}`),
-  )
+    onError: (error) =>
+      server!.config.logger.error(`Kept the previous API document: ${String(error)}`),
+  })
   async function compile(fileName: string, context: Pick<Rolldown.PluginContext, 'resolve'>) {
     return compileRuntime(
       await readFile(fileName, 'utf8'),
@@ -147,19 +165,10 @@ export function openapi(
         if (server && render.outdated) void refreshLater(fileName)
       }
       dependencies.set(fileName, render.dependencies)
+      const inputs = [...render.dependencies.source, ...render.dependencies.sidecars]
+      if (server) watchDependencies(inputs)
       // One-off builds never re-read inputs; registering them for every module is quadratic.
-      const { source, sidecars } = render.dependencies
-      for (const dependency of server || this.meta.watchMode ? [...source, ...sidecars] : []) {
-        const stat = statSync(dependency, { throwIfNoEntry: false })
-        // Vite treats addWatchFile as an implicit import. Missing optional
-        // inputs and directories belong to the watcher, not its module graph.
-        if (server && (!stat || stat.isDirectory()))
-          watchDirectory(stat?.isDirectory() ? dependency : dirname(dependency))
-        // Registering a file that was just created makes Chokidar treat it as known, so its
-        // watched directory never reports the addition and other modules stay stale.
-        else if (!server) this.addWatchFile(dependency)
-        else if (!isWatched(dependency)) server.watcher.add(dependency)
-      }
+      else if (this.meta.watchMode) for (const input of inputs) this.addWatchFile(input)
       watchDirectory(dirname(fileName))
       return {
         code:

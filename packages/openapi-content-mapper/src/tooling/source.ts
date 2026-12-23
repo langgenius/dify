@@ -270,12 +270,7 @@ export function resolveDocument(
 }
 
 /** Runs a command source again without blocking. Returns whether its document changed. */
-async function refreshDocument(
-  content: string,
-  fileName: string,
-  inputSnapshots: Map<string, InputSnapshot>,
-): Promise<boolean> {
-  const source = inspectSource(content, fileName, inputSnapshots)
+async function refreshDocument(source: Source, fileName: string): Promise<boolean> {
   const cached = sources.get(fileName)
   if (cached?.identity === source.identity) return false
   const command = sharedCommand(source)
@@ -299,10 +294,16 @@ async function refreshDocument(
  * An exporter can take seconds, so run it in the background. The caller keeps the previous document
  * until a different one is ready, and also when the export fails.
  */
-export function backgroundRefresh(
-  onChange: (fileName: string) => Promise<void> | void,
-  onError: (error: unknown) => void,
-) {
+export function backgroundRefresh({
+  onInputs,
+  onChange,
+  onError,
+}: {
+  /** Reports the current inputs before each export, because a changed descriptor can select others. */
+  onInputs?: (fileName: string, dependencies: string[]) => void
+  onChange: (fileName: string) => Promise<void> | void
+  onError: (error: unknown) => void
+}) {
   const queue = new Set<string>()
   let running = false
   return async (fileName: string) => {
@@ -317,8 +318,9 @@ export function backgroundRefresh(
       const inputSnapshots = new Map<string, InputSnapshot>()
       for (const file of files) {
         try {
-          const content = await readFile(file, 'utf8')
-          if (await refreshDocument(content, file, inputSnapshots)) await onChange(file)
+          const source = inspectSource(await readFile(file, 'utf8'), file, inputSnapshots)
+          onInputs?.(file, source.dependencies)
+          if (await refreshDocument(source, file)) await onChange(file)
         } catch (error) {
           onError(error)
         }

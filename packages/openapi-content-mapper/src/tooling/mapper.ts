@@ -36,12 +36,12 @@ function startedByEditor() {
 }
 const editor = startedByEditor()
 
-const refreshLater = backgroundRefresh(
+const refreshLater = backgroundRefresh({
   // TypeScript opens a project again when a watched file changes. The new time announces the
   // document without changing the descriptor.
-  (file) => utimes(file, new Date(), new Date()),
-  (error) => process.stderr.write(`Kept the previous API document: ${String(error)}\n`),
-)
+  onChange: (file) => utimes(file, new Date(), new Date()),
+  onError: (error) => process.stderr.write(`Kept the previous API document: ${String(error)}\n`),
+})
 
 /** TypeScript sends `moduleDetection` and `module` as enum values. */
 function forcesModules(value: unknown) {

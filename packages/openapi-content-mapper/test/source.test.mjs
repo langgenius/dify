@@ -357,6 +357,52 @@ console.error(`,
   assert.equal(reloads, 1, 'Neither an identical nor a failed export may reload the page')
 })
 
+test('Vite watches inputs added to a descriptor whose document stays the same', async (t) => {
+  const { directory, file, content } = fixture(t)
+  const exporter = join(directory, 'export.mjs')
+  const added = join(directory, 'added/schema.txt')
+  mkdirSync(join(directory, 'added'))
+  writeFileSync(added, 'string')
+  writeFileSync(
+    exporter,
+    readFileSync(exporter, 'utf8')
+      .replaceAll("'schema.txt'", "'added/schema.txt'")
+      .replace("'/pets':", "['/' + readFileSync('added/schema.txt','utf8')]:"),
+  )
+  const server = await createServer({
+    configFile: false,
+    root: directory,
+    logLevel: 'silent',
+    plugins: [openapi({ singleModuleInDev: true })],
+    optimizeDeps: { noDiscovery: true },
+    cacheDir: 'unwatched/.vite',
+    server: { port: 0, watch: { useFsEvents: false, usePolling: false } },
+  })
+  t.after(() => server.close())
+  const watcherReady = new Promise((resolve) => server.watcher.once('ready', resolve))
+  await server.listen()
+  await watcherReady
+  const code = async () => (await server.transformRequest('/pets.openapi-source')).code
+  assert.match(await code(), /"\/string"/)
+
+  const calls = () => readFileSync(join(directory, 'unwatched/calls'), 'utf8').length
+  const descriptor = JSON.parse(content)
+  writeFileSync(
+    file,
+    JSON.stringify({ ...descriptor, inputs: [...descriptor.inputs, 'added/*.txt'] }),
+  )
+  const deadline = Date.now() + 10_000
+  while (calls() < 2) {
+    assert(Date.now() < deadline, 'The changed descriptor must start an export')
+    await delay(10)
+  }
+  writeFileSync(added, 'number')
+  while (!/"\/number"/.test(await code())) {
+    assert(Date.now() < deadline, 'A change to the added input must refresh the document')
+    await delay(20)
+  }
+})
+
 test('Vite applies a sidecar added beside the exporter', async (t) => {
   const { directory } = fixture(t)
   writeFileSync(join(directory, 'entry.ts'), "export { api } from './pets.openapi-source'")
