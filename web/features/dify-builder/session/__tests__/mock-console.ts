@@ -1,5 +1,5 @@
 import type { ConsoleClient } from '@/service/console'
-import { createConsoleQuery } from '@/service/console/query-policies'
+import { createConsoleQuery } from '@/test/console/create-console-query'
 
 const noop = () => Promise.resolve(undefined)
 

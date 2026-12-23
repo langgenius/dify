@@ -29,3 +29,5 @@ describe('Contacts IM platform release gate', () => {
     },
   )
 })
+
+export {}

@@ -15,7 +15,7 @@ vi.mock('#i18n', async (importOriginal) => ({
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses } = await import('@/test/console/service-responses')
-  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const { createConsoleQuery } = await import('@/test/console/create-console-query')
   const responses = {
     'account.changeEmail.checkEmailUnique.post': vi.fn(),
     'account.changeEmail.reset.post': vi.fn(),

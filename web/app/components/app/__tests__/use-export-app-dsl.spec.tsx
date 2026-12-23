@@ -43,7 +43,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const { createConsoleQuery } = await import('@/test/console/create-console-query')
   // Keep the real policies (including read freshness) over stubbed export requests.
   const consoleClient = new Proxy(actual.consoleClient, {
     get(target, property, receiver) {
