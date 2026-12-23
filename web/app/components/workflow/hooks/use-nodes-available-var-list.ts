@@ -12,7 +12,7 @@ import {
   filterSnippetSystemVars,
 } from '@/app/components/workflow/nodes/_base/hooks/snippet-input-field-vars'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useWorkflow } from './use-workflow'
+import { useWorkflow, useWorkflowGraph } from './use-workflow'
 import { useWorkflowVariables } from './use-workflow-variables'
 
 type Params = {
@@ -54,7 +54,7 @@ const useNodesAvailableVarList = (
 ) => {
   const { t } = useTranslation(['snippet'])
   const snippetInputFields = useSnippetDraftStore((s) => s.inputFields)
-  const { getTreeLeafNodes, getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
+  const { getTreeLeafNodes, getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const { getNodeAvailableVars } = useWorkflowVariables()
   const isChatflow = useAtomValue(isChatflowAtom)
   const isSnippetFlow = useAtomValue(editorResourceKindAtom) === 'snippet'

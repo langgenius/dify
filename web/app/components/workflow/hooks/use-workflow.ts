@@ -1,7 +1,8 @@
-import type { Connection } from 'reactflow'
+import type { Connection, ReactFlowState } from 'reactflow'
 import type { Shape as WorkflowState } from '../store/workflow'
 import type { Edge, Node, ValueSelector } from '../types'
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
+import { useStore as useReactFlowStore } from 'reactflow'
 import { CUSTOM_ITERATION_START_NODE } from '@/app/components/workflow/nodes/iteration-start/constants'
 import { CUSTOM_LOOP_START_NODE } from '@/app/components/workflow/nodes/loop-start/constants'
 import { SUPPORT_OUTPUT_VARS_NODE } from '../constants'
@@ -110,145 +111,185 @@ const includesConnectionBlock = (blocks: readonly BlockEnum[], type: BlockEnum) 
   // Existing legacy nodes still use the same connection rules as V2.
   (type === BlockEnum.HumanInput && blocks.includes(BlockEnum.HumanInputV2))
 
+type WorkflowGraph = { nodes: Node[]; edges: Edge[] }
+
+const createWorkflowGraphQueries = (
+  readGraph: () => WorkflowGraph,
+  nodesMap: ReturnType<typeof useNodesMetaData>['nodesMap'],
+) => {
+  const getNodeById = (nodeId: string) => readGraph().nodes.find((node) => node.id === nodeId)
+
+  const getTreeLeafNodes = (nodeId: string) => {
+    const { nodes, edges } = readGraph()
+    const { nodeMap, incomersMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
+    const currentNode = nodeMap.get(nodeId)
+
+    let startNodes =
+      nodes.filter((node) => nodesMap?.[node.data.type as BlockEnum]?.metaData.isStart) || []
+
+    if (currentNode?.parentId) {
+      const startNode = nodes.find(
+        (node) =>
+          node.parentId === currentNode.parentId &&
+          (node.type === CUSTOM_ITERATION_START_NODE || node.type === CUSTOM_LOOP_START_NODE),
+      )
+      if (startNode) startNodes = [startNode]
+    }
+
+    if (!startNodes.length) return []
+
+    const list: Node[] = []
+    const visited = new Set<string>()
+    const added = new Set<string>()
+
+    const preOrder = (root: Node) => {
+      if (root.id === nodeId || visited.has(root.id)) return
+      visited.add(root.id)
+      const outgoers = outgoersMap.get(root.id)
+
+      if (outgoers?.length) {
+        for (const outgoer of outgoers) preOrder(outgoer)
+      } else if (!added.has(root.id)) {
+        added.add(root.id)
+        list.push(root)
+      }
+    }
+
+    for (const startNode of startNodes) preOrder(startNode)
+
+    for (const incomer of incomersMap.get(nodeId) ?? []) {
+      if (!added.has(incomer.id)) {
+        added.add(incomer.id)
+        list.push(incomer)
+      }
+    }
+
+    return list.filter((item) => SUPPORT_OUTPUT_VARS_SET.has(item.data.type))
+  }
+
+  const resolveBeforeNodes = (nodeId: string, newNodes?: Node[], newEdges?: Edge[]) => {
+    const { nodes, edges } = readGraph()
+    const index = buildWorkflowGraphIndex(newNodes || nodes, newEdges || edges)
+    return { beforeNodes: getBeforeNodesInSameBranchFromIndex(nodeId, index), index }
+  }
+
+  const getBeforeNodesInSameBranch = (nodeId: string, newNodes?: Node[], newEdges?: Edge[]) =>
+    resolveBeforeNodes(nodeId, newNodes, newEdges).beforeNodes
+
+  const getBeforeNodesInSameBranchIncludeParent = (
+    nodeId: string,
+    newNodes?: Node[],
+    newEdges?: Edge[],
+  ) => {
+    const { beforeNodes, index } = resolveBeforeNodes(nodeId, newNodes, newEdges)
+    const node = index.nodeMap.get(nodeId)
+    const parentNode = node?.parentId ? index.nodeMap.get(node.parentId) : undefined
+    if (parentNode) beforeNodes.push(parentNode)
+
+    return beforeNodes
+  }
+
+  const getAfterNodesInSameBranch = (nodeId: string) => {
+    const { nodes, edges } = readGraph()
+    const { nodeMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
+    const currentNode = nodeMap.get(nodeId)
+
+    if (!currentNode) return []
+    const list: Node[] = [currentNode]
+    const visited = new Set<string>([currentNode.id])
+
+    const traverse = (root: Node) => {
+      const outgoers = outgoersMap.get(root.id)
+      if (!outgoers?.length) return
+      for (const node of outgoers) {
+        if (!visited.has(node.id)) {
+          visited.add(node.id)
+          list.push(node)
+          traverse(node)
+        }
+      }
+    }
+    traverse(currentNode)
+
+    return list
+  }
+
+  const getChildNodes = (nodeId: string) =>
+    readGraph().nodes.filter((node) => node.parentId === nodeId)
+
+  return {
+    getNodeById,
+    getTreeLeafNodes,
+    getBeforeNodesInSameBranch,
+    getBeforeNodesInSameBranchIncludeParent,
+    getAfterNodesInSameBranch,
+    getIterationNodeChildren: getChildNodes,
+    getLoopNodeChildren: getChildNodes,
+  }
+}
+
+const isSameGraphNode = (a: Node, b: Node) =>
+  a === b ||
+  (a.id === b.id &&
+    a.type === b.type &&
+    a.parentId === b.parentId &&
+    a.data === b.data &&
+    a.width === b.width &&
+    a.height === b.height &&
+    // A drag moves the node on every frame. Its final position arrives when the drag ends.
+    (!!b.dragging || (a.position.x === b.position.x && a.position.y === b.position.y)))
+
+const isSameWorkflowGraph = (a: WorkflowGraph, b: WorkflowGraph) =>
+  a.edges === b.edges &&
+  (a.nodes === b.nodes ||
+    (a.nodes.length === b.nodes.length &&
+      a.nodes.every((node, index) => isSameGraphNode(node, b.nodes[index]!))))
+
+// Every subscriber selects on each store change, including every frame of a pan. The node map is
+// replaced only when nodes change, so subscribers share one list per map.
+const nodeLists = new WeakMap<ReactFlowState['nodeInternals'], Node[]>()
+const selectWorkflowGraph = (state: ReactFlowState): WorkflowGraph => {
+  let nodes = nodeLists.get(state.nodeInternals)
+  if (!nodes) {
+    nodes = state.getNodes()
+    nodeLists.set(state.nodeInternals, nodes)
+  }
+  return { nodes, edges: state.edges }
+}
+
+/** The graph for rendering, without the node metadata that branch queries need. */
+export const useWorkflowGraphSnapshot = () =>
+  useReactFlowStore(selectWorkflowGraph, isSameWorkflowGraph)
+
+/**
+ * Graph queries for rendering. They read a subscribed snapshot, so the component updates with the
+ * graph, and they change identity with it, so memoized results are recomputed.
+ *
+ * In event handlers use `useWorkflow`, whose stable functions read the latest graph when called.
+ */
+export const useWorkflowGraph = () => {
+  const graph = useWorkflowGraphSnapshot()
+  const { nodesMap } = useNodesMetaData()
+
+  return useMemo(
+    () => ({ ...graph, ...createWorkflowGraphQueries(() => graph, nodesMap) }),
+    [graph, nodesMap],
+  )
+}
+
+/**
+ * Graph operations for event handlers. The functions are stable and read the store when called, so
+ * their results must not be rendered; use `useWorkflowGraph` for that.
+ */
 export const useWorkflow = () => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { getAvailableBlocks } = useAvailableBlocks()
   const { nodesMap } = useNodesMetaData()
-
-  const getNodeById = useCallback(
-    (nodeId: string) => {
-      const { nodes } = collaborativeWorkflow.getState()
-      return nodes.find((node) => node.id === nodeId)
-    },
-    [collaborativeWorkflow],
-  )
-
-  const getTreeLeafNodes = useCallback(
-    (nodeId: string) => {
-      const { nodes, edges } = collaborativeWorkflow.getState()
-      const { nodeMap, incomersMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
-      const currentNode = nodeMap.get(nodeId)
-
-      let startNodes =
-        nodes.filter((node) => nodesMap?.[node.data.type as BlockEnum]?.metaData.isStart) || []
-
-      if (currentNode?.parentId) {
-        const startNode = nodes.find(
-          (node) =>
-            node.parentId === currentNode.parentId &&
-            (node.type === CUSTOM_ITERATION_START_NODE || node.type === CUSTOM_LOOP_START_NODE),
-        )
-        if (startNode) startNodes = [startNode]
-      }
-
-      if (!startNodes.length) return []
-
-      const list: Node[] = []
-      const visited = new Set<string>()
-      const added = new Set<string>()
-
-      const preOrder = (root: Node) => {
-        if (root.id === nodeId || visited.has(root.id)) return
-        visited.add(root.id)
-        const outgoers = outgoersMap.get(root.id)
-
-        if (outgoers?.length) {
-          for (const outgoer of outgoers) preOrder(outgoer)
-        } else if (!added.has(root.id)) {
-          added.add(root.id)
-          list.push(root)
-        }
-      }
-
-      for (const startNode of startNodes) preOrder(startNode)
-
-      for (const incomer of incomersMap.get(nodeId) ?? []) {
-        if (!added.has(incomer.id)) {
-          added.add(incomer.id)
-          list.push(incomer)
-        }
-      }
-
-      return list.filter((item) => SUPPORT_OUTPUT_VARS_SET.has(item.data.type))
-    },
+  const queries = useMemo(
+    () => createWorkflowGraphQueries(collaborativeWorkflow.getState, nodesMap),
     [collaborativeWorkflow, nodesMap],
   )
-
-  const resolveBeforeNodes = useCallback(
-    (nodeId: string, newNodes?: Node[], newEdges?: Edge[]) => {
-      const { nodes: storedNodes, edges: storedEdges } = collaborativeWorkflow.getState()
-      const index = buildWorkflowGraphIndex(newNodes || storedNodes, newEdges || storedEdges)
-      return {
-        beforeNodes: getBeforeNodesInSameBranchFromIndex(nodeId, index),
-        index,
-      }
-    },
-    [collaborativeWorkflow],
-  )
-
-  const getBeforeNodesInSameBranch = useCallback(
-    (nodeId: string, newNodes?: Node[], newEdges?: Edge[]) =>
-      resolveBeforeNodes(nodeId, newNodes, newEdges).beforeNodes,
-    [resolveBeforeNodes],
-  )
-
-  const getBeforeNodesInSameBranchIncludeParent = useCallback(
-    (nodeId: string, newNodes?: Node[], newEdges?: Edge[]) => {
-      const { beforeNodes, index } = resolveBeforeNodes(nodeId, newNodes, newEdges)
-      const node = index.nodeMap.get(nodeId)
-      const parentNode = node?.parentId ? index.nodeMap.get(node.parentId) : undefined
-      if (parentNode) beforeNodes.push(parentNode)
-
-      return beforeNodes
-    },
-    [resolveBeforeNodes],
-  )
-
-  const getAfterNodesInSameBranch = useCallback(
-    (nodeId: string) => {
-      const { nodes, edges } = collaborativeWorkflow.getState()
-      const { nodeMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
-      const currentNode = nodeMap.get(nodeId)
-
-      if (!currentNode) return []
-      const list: Node[] = [currentNode]
-      const visited = new Set<string>([currentNode.id])
-
-      const traverse = (root: Node) => {
-        const outgoers = outgoersMap.get(root.id)
-        if (!outgoers?.length) return
-        for (const node of outgoers) {
-          if (!visited.has(node.id)) {
-            visited.add(node.id)
-            list.push(node)
-            traverse(node)
-          }
-        }
-      }
-      traverse(currentNode)
-
-      return list
-    },
-    [collaborativeWorkflow],
-  )
-
-  const getIterationNodeChildren = useCallback(
-    (nodeId: string) => {
-      const { nodes } = collaborativeWorkflow.getState()
-
-      return nodes.filter((node) => node.parentId === nodeId)
-    },
-    [collaborativeWorkflow],
-  )
-
-  const getLoopNodeChildren = useCallback(
-    (nodeId: string) => {
-      const { nodes } = collaborativeWorkflow.getState()
-
-      return nodes.filter((node) => node.parentId === nodeId)
-    },
-    [collaborativeWorkflow],
-  )
+  const { getAfterNodesInSameBranch } = queries
 
   const handleOutVarRenameChange = useCallback(
     (nodeId: string, oldValeSelector: ValueSelector, newVarSelector: ValueSelector) => {
@@ -354,17 +395,11 @@ export const useWorkflow = () => {
   )
 
   return {
-    getNodeById,
-    getTreeLeafNodes,
-    getBeforeNodesInSameBranch,
-    getBeforeNodesInSameBranchIncludeParent,
-    getAfterNodesInSameBranch,
+    ...queries,
     handleOutVarRenameChange,
     isVarUsedInNodes,
     removeUsedVarInNodes,
     isValidConnection,
-    getIterationNodeChildren,
-    getLoopNodeChildren,
     getNode,
   }
 }
@@ -425,44 +460,17 @@ export const useNodesReadOnly = () => {
   return useNodesReadOnlyBase(canEdit)
 }
 
-export const useIsNodeInIteration = (iterationId: string) => {
-  const collaborativeWorkflow = useCollaborativeWorkflow()
+const useIsChildNode = (parentId: string) => {
+  const { nodes } = useWorkflowGraphSnapshot()
 
-  const isNodeInIteration = useCallback(
-    (nodeId: string) => {
-      const { nodes } = collaborativeWorkflow.getState()
-      const node = nodes.find((node) => node.id === nodeId)
-
-      if (!node) return false
-
-      if (node.parentId === iterationId) return true
-
-      return false
-    },
-    [iterationId, collaborativeWorkflow],
+  return useCallback(
+    (nodeId: string) => nodes.find((node) => node.id === nodeId)?.parentId === parentId,
+    [nodes, parentId],
   )
-  return {
-    isNodeInIteration,
-  }
 }
 
-export const useIsNodeInLoop = (loopId: string) => {
-  const collaborativeWorkflow = useCollaborativeWorkflow()
+export const useIsNodeInIteration = (iterationId: string) => ({
+  isNodeInIteration: useIsChildNode(iterationId),
+})
 
-  const isNodeInLoop = useCallback(
-    (nodeId: string) => {
-      const { nodes } = collaborativeWorkflow.getState()
-      const node = nodes.find((node) => node.id === nodeId)
-
-      if (!node) return false
-
-      if (node.parentId === loopId) return true
-
-      return false
-    },
-    [loopId, collaborativeWorkflow],
-  )
-  return {
-    isNodeInLoop,
-  }
-}
+export const useIsNodeInLoop = (loopId: string) => ({ isNodeInLoop: useIsChildNode(loopId) })

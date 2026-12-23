@@ -53,7 +53,6 @@ const Prompt = ({
       ? t(($) => $.chatSubTitle, { ns: 'appDebug' })
       : t(($) => $.completionSubTitle, { ns: 'appDebug' })
   const featuresStore = useFeaturesStore()
-  const { features, setFeatures } = featuresStore!.getState()
 
   const { eventEmitter } = useEventEmitterContextContext()
   const {
@@ -138,6 +137,7 @@ const Prompt = ({
 
     if (mode !== 'completion') {
       setIntroduction(res.opening_statement || '')
+      const { features, setFeatures } = featuresStore!.getState()
       const newFeatures = produce(features, (draft) => {
         draft.opening = {
           ...draft.opening,

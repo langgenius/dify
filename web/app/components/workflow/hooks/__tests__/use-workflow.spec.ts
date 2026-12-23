@@ -1,5 +1,6 @@
 import type { Edge, Node, NodeDefault } from '../../types'
 import { act } from '@testing-library/react'
+import { useStoreApi } from 'reactflow'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import {
   baseRunningData,
@@ -14,6 +15,7 @@ import {
   useNodesReadOnly,
   useNodesReadOnlyByCanEdit,
   useWorkflow,
+  useWorkflowGraph,
   useWorkflowReadOnly,
 } from '../use-workflow'
 
@@ -431,5 +433,45 @@ describe('workflow performance regressions', () => {
       'start',
       'branch-a',
     ])
+  })
+})
+
+describe('useWorkflowGraph', () => {
+  const setup = () => {
+    const nodes = [createNode({ id: 'a' }), createNode({ id: 'b' })]
+    const { result } = renderWorkflowFlowHook(
+      () => ({ graph: useWorkflowGraph(), store: useStoreApi() }),
+      { nodes, edges: [] },
+    )
+    return { nodes, result }
+  }
+
+  it('publishes new queries when a connection changes what a node can read', () => {
+    const { result } = setup()
+    const before = result.current.graph
+    expect(before.getBeforeNodesInSameBranch('b')).toEqual([])
+
+    act(() => result.current.store.getState().setEdges([createEdge({ source: 'a', target: 'b' })]))
+
+    const after = result.current.graph
+    expect(after.getBeforeNodesInSameBranch).not.toBe(before.getBeforeNodesInSameBranch)
+    expect(after.getBeforeNodesInSameBranch('b').map((node) => node.id)).toEqual(['a'])
+  })
+
+  it('stays unchanged while a node is dragged and publishes where it is dropped', () => {
+    const { nodes, result } = setup()
+    const before = result.current.graph
+    const moveTo = (x: number, dragging: boolean) =>
+      act(() =>
+        result.current.store
+          .getState()
+          .setNodes([{ ...nodes[0]!, position: { x, y: 0 }, dragging }, nodes[1]!]),
+      )
+
+    moveTo(700, true)
+    expect(result.current.graph).toBe(before)
+
+    moveTo(900, false)
+    expect(result.current.graph.getNodeById('a')?.position.x).toBe(900)
   })
 })
