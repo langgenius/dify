@@ -125,6 +125,10 @@ def _local_audio() -> File:
     ],
 )
 def test_build_conversation_variable(value_type: str, value: JsonValue, expected_class: type[Segment]) -> None:
+    # Taken before the call, so a value that the factory changes in place no longer matches.
+    # repr also tells 2 from 2.0, so a number element must keep its own type.
+    expected_repr = repr(value)
+
     result = variable_factory.build_conversation_variable_from_mapping(
         {
             "id": "variable-id",
@@ -136,8 +140,7 @@ def test_build_conversation_variable(value_type: str, value: JsonValue, expected
     )
 
     assert type(result) is expected_class
-    # repr also tells 2 from 2.0, so a number element must keep its own type.
-    assert repr(result.value) == repr(value)
+    assert repr(result.value) == expected_repr
     assert result.id == "variable-id"
     assert result.name == "test_variable"
     assert result.description == "Description of the variable."
