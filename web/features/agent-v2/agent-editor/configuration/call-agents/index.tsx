@@ -42,6 +42,7 @@ export function AgentCallAgents({
   const labelId = useId()
   const temporaryAgentsLabelId = useId()
   const addButtonRef = useRef<HTMLButtonElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const inFlightRef = useRef(false)
   const focusAddOnCloseRef = useRef(false)
   const connectRequestRef = useRef<{ replace?: AgentCallCandidateRef; waitingForPicker: boolean }>(
@@ -134,7 +135,7 @@ export function AgentCallAgents({
           <PopoverContent
             align="end"
             className="w-100 max-w-[calc(100vw-1rem)] overflow-hidden backdrop-blur-[5px]"
-            initialFocus={(interaction) => interaction === 'keyboard' || interaction === 'touch'}
+            initialFocus={searchInputRef}
             finalFocus={() => {
               if (connectRequestRef.current) return false
               return focusAddOnCloseRef.current ? addButtonRef.current : true
@@ -145,6 +146,7 @@ export function AgentCallAgents({
             </PopoverTitle>
             <CallAgentPicker
               agentId={agentId}
+              searchInputRef={searchInputRef}
               addedAgentIds={new Set(candidates.map((candidate) => candidate.agent_id))}
               pending={pending}
               pendingTargetId={pendingTargetId}
