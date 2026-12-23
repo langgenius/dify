@@ -878,6 +878,7 @@ class TestMyPermissions:
     def test_get_forwards_one_resource_and_parses_its_snapshot(
         self, transport: RBACTransport, resource_type: str
     ) -> None:
+        resource_id = f"{resource_type}-1"
         snapshots: dict[str, JsonValue] = {
             "workspace": {"permission_keys": []},
             "app": {"default_permission_keys": [], "overrides": []},
@@ -885,27 +886,29 @@ class TestMyPermissions:
         }
         snapshots[resource_type] = {
             "default_permission_keys": [f"{resource_type}.acl.preview"],
-            "overrides": [{"resource_id": "res-1", "permission_keys": [f"{resource_type}.acl.edit"]}],
+            "overrides": [{"resource_id": resource_id, "permission_keys": [f"{resource_type}.acl.edit"]}],
         }
         transport.response = snapshots
 
         out = svc.RBACService.MyPermissions.get(
             "tenant-1",
             "acct-1",
-            app_id="res-1" if resource_type == "app" else None,
-            dataset_id="res-1" if resource_type == "dataset" else None,
-            agent_id="res-1" if resource_type == "agent" else None,
+            app_id=resource_id if resource_type == "app" else None,
+            dataset_id=resource_id if resource_type == "dataset" else None,
+            agent_id=resource_id if resource_type == "agent" else None,
         )
 
         assert transport.only_request == _request(
-            "GET", "/rbac/my-permissions", params={f"{resource_type}_id": "res-1"}
+            "GET", "/rbac/my-permissions", params={f"{resource_type}_id": resource_id}
         )
         assert out.workspace.permission_keys == []
         for other_type in rbac_contracts.RBACResourceType:
             snapshot = out.resource_snapshot(other_type)
             if other_type == resource_type:
                 assert snapshot.default_permission_keys == [f"{resource_type}.acl.preview"]
-                assert snapshot.permission_keys_by_resource_ids(["res-1"]) == {"res-1": [f"{resource_type}.acl.edit"]}
+                assert snapshot.permission_keys_by_resource_ids([resource_id]) == {
+                    resource_id: [f"{resource_type}.acl.edit"]
+                }
             else:
                 assert snapshot == rbac_contracts.ResourcePermissionSnapshot()
 

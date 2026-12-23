@@ -45,21 +45,27 @@ class TestTryPreUninstallPlugin:
             )
 
     @pytest.mark.parametrize(
-        "error",
+        ("error", "tenant_id", "plugin_id"),
         [
-            HTTPStatusError(
-                "502 Bad Gateway",
-                request=Request("POST", "https://example.com"),
-                response=Response(502),
+            (
+                HTTPStatusError(
+                    "502 Bad Gateway",
+                    request=Request("POST", "https://example.com"),
+                    response=Response(502),
+                ),
+                "tenant-456",
+                "com.example.other_plugin",
             ),
-            ConnectionError("network unreachable"),
+            (ConnectionError("network unreachable"), "tenant-789", "com.example.failing_plugin"),
         ],
         ids=["http-error", "network-error"],
     )
-    def test_try_pre_uninstall_plugin_soft_fails(self, caplog: pytest.LogCaptureFixture, error: Exception) -> None:
+    def test_try_pre_uninstall_plugin_soft_fails(
+        self, caplog: pytest.LogCaptureFixture, error: Exception, tenant_id: str, plugin_id: str
+    ) -> None:
         body = PreUninstallPluginRequest(
-            tenant_id="tenant-456",
-            plugin_unique_identifier="com.example.other_plugin",
+            tenant_id=tenant_id,
+            plugin_unique_identifier=plugin_id,
         )
 
         with patch(
@@ -72,15 +78,15 @@ class TestTryPreUninstallPlugin:
             mock_send_request.assert_called_once_with(
                 "POST",
                 "/pre-uninstall-plugin",
-                json={"tenant_id": "tenant-456", "plugin_unique_identifier": "com.example.other_plugin"},
+                json={"tenant_id": tenant_id, "plugin_unique_identifier": plugin_id},
                 timeout=dify_config.ENTERPRISE_REQUEST_TIMEOUT,
             )
         assert caplog.record_tuples == [
             (
                 MODULE,
                 logging.ERROR,
-                "failed to perform pre uninstall plugin hook. tenant_id: tenant-456, "
-                "plugin_unique_identifier: com.example.other_plugin",
+                f"failed to perform pre uninstall plugin hook. tenant_id: {tenant_id}, "
+                f"plugin_unique_identifier: {plugin_id}",
             )
         ]
 

@@ -80,15 +80,15 @@ class TestSyncWorkspaceMemberRemoval:
     def test_queue_failure_is_logged_and_reported(
         self, queue: _Queue, caplog: pytest.LogCaptureFixture, error: Exception
     ) -> None:
-        queue.failures["ws-1"] = error
+        queue.failures["ws-2"] = error
 
-        assert sync_workspace_member_removal(workspace_id="ws-1", member_id="member-1", source="removed") is False
+        assert sync_workspace_member_removal(workspace_id="ws-2", member_id="member-2", source="left") is False
 
         assert caplog.record_tuples == [
             (
                 "services.enterprise.account_deletion_sync",
                 logging.ERROR,
-                f"Failed to queue account deletion sync for workspace ws-1, member member-1: {error}",
+                f"Failed to queue account deletion sync for workspace ws-2, member member-2: {error}",
             )
         ]
 
