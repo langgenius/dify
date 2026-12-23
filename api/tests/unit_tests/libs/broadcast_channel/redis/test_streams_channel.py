@@ -5,6 +5,7 @@ import threading
 from collections.abc import Callable
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from libs.broadcast_channel.channel import Subscriber, Subscription, SupportsPreparedSubscription
 from libs.broadcast_channel.exc import SubscriptionClosedError
@@ -42,6 +43,14 @@ def _watch_queue(subscription: Subscription, monkeypatch: pytest.MonkeyPatch) ->
     messages = SignallingQueue[object]()
     monkeypatch.setattr(subscription, "_queue", messages)
     return messages
+
+
+def _receive(subscription: Subscription) -> bytes | None:
+    return subscription.receive(timeout=None)
+
+
+def _iterate(subscription: Subscription) -> bytes | None:
+    return next(iter(subscription))
 
 
 @pytest.fixture
@@ -91,7 +100,7 @@ class TestPublish:
     def test_retention_error_does_not_fail_publish(
         self, redis: FakeStreamsRedis, topic: StreamsTopic, caplog: pytest.LogCaptureFixture
     ) -> None:
-        redis.command_errors["expire"] = ConnectionError("expire failed")
+        redis.command_errors["expire"] = RuntimeError("expire failed")
 
         topic.publish(b"event")
 
@@ -146,11 +155,12 @@ class TestDeliveryBoundary:
             topic.publish(b"after entering")
             assert list(itertools.islice(subscription, 2)) == [b"before entering", b"after entering"]
             assert subscription.receive(timeout=0.01) is None
+        assert redis.boundary_reads == [(KEY, 1)]
 
     def test_boundary_error_reaches_caller(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
-        redis.command_errors["xrevrange"] = ConnectionError("xrevrange failed")
+        redis.command_errors["xrevrange"] = RedisConnectionError("xrevrange failed")
 
-        with pytest.raises(ConnectionError, match="^xrevrange failed$"):
+        with pytest.raises(RedisConnectionError, match="^xrevrange failed$"):
             _prepare(topic)
 
 
@@ -162,6 +172,28 @@ class TestDelivery:
                 assert subscription.receive(timeout=0.01) is None
                 assert find_thread(LISTENER_NAME).daemon
                 assert len(redis.reads) == 1
+
+    @pytest.mark.parametrize("read", [_receive, _iterate], ids=["receive", "iterate"])
+    def test_reading_starts_subscription_that_was_not_entered(
+        self, topic: StreamsTopic, read: Callable[[Subscription], bytes | None]
+    ) -> None:
+        """The Dify Builder progress stream reads a prepared subscription without entering it."""
+        subscription = _prepare(topic)
+        topic.publish(b"event")
+        try:
+            assert run_in_thread(lambda: read(subscription)).result(GUARD_SECONDS) == b"event"
+        finally:
+            subscription.close()
+
+    def test_close_signal_does_not_hide_next_event_of_same_read(
+        self, redis: FakeStreamsRedis, topic: StreamsTopic
+    ) -> None:
+        subscription = _prepare(topic)
+        redis.xadd(KEY, {b"data": SIG_CLOSE})
+        topic.publish(b"event")
+        with subscription:
+            assert subscription.receive(timeout=GUARD_SECONDS) == b"event"
+            assert subscription.receive(timeout=0.01) is None
 
     def test_unusable_entries_are_skipped(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
         with _prepare(topic) as subscription:
@@ -183,6 +215,9 @@ class TestDelivery:
         with _prepare(topic) as subscription:
             redis.wait_until_idle()
             redis.time_out_read()
+            # A waiting entry would be returned before the empty read, so let that one finish first.
+            redis.wait_until_idle()
+            assert len(redis.reads) == 2
             topic.publish(b"event")
             assert subscription.receive(timeout=GUARD_SECONDS) == b"event"
 
@@ -303,7 +338,7 @@ class TestClose:
         with topic.subscribe():
             redis.wait_until_idle()
             listener = find_thread(LISTENER_NAME)
-            redis.command_errors["xadd"] = ConnectionError("xadd failed")
+            redis.command_errors["xadd"] = RedisConnectionError("xadd failed")
 
         assert not listener.is_alive()
         assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
@@ -320,7 +355,7 @@ class TestClose:
             listener = find_thread(LISTENER_NAME)
             received = run_in_thread(lambda: subscription.receive(timeout=None))
             assert messages.consumer_waiting.wait(GUARD_SECONDS)
-            redis.fail_read(ConnectionError("connection lost"))
+            redis.fail_read(RedisConnectionError("connection lost"))
 
             with pytest.raises(SubscriptionClosedError, match=CLOSED_MESSAGE):
                 received.result(GUARD_SECONDS)

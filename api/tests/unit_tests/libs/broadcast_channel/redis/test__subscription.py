@@ -7,8 +7,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from libs.broadcast_channel.channel import BroadcastChannel as BroadcastChannelProtocol
+from libs.broadcast_channel.channel import Subscription
 from libs.broadcast_channel.exc import SubscriptionClosedError
 from libs.broadcast_channel.redis import _subscription
 from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel, _RedisSubscription
@@ -75,6 +77,14 @@ def _connect(variant: Variant, server: PubSubServer) -> Connection:
     return Connection(server, server.connections[-1], subscription, topic.publish)
 
 
+def _receive(subscription: Subscription) -> bytes | None:
+    return subscription.receive(timeout=None)
+
+
+def _iterate(subscription: Subscription) -> bytes | None:
+    return next(iter(subscription))
+
+
 @pytest.fixture(params=[REGULAR, SHARDED], ids=lambda variant: variant.name)
 def variant(request: pytest.FixtureRequest) -> Variant:
     assert isinstance(request.param, Variant)
@@ -127,6 +137,7 @@ class TestActivation:
         pubsub.acknowledge()
         entered.result(GUARD_SECONDS)
         assert subscription.receive(timeout=0) == b"early"
+        assert [read.ignore_subscribe_messages for read in pubsub.reads[:4]] == [False] * 4
         subscription.close()
 
     @pytest.mark.parametrize("busy", [False, True], ids=["silent", "unrelated-traffic"])
@@ -149,7 +160,7 @@ class TestActivation:
                 TimeoutError,
                 match=f"^Timed out waiting for Redis {variant.name} subscription acknowledgement for channel {TOPIC}$",
             ):
-                entered.result(2)
+                entered.result(1)
         finally:
             stop.set()
 
@@ -164,11 +175,11 @@ class TestActivation:
         self, connection: Connection, variant: Variant, caplog: pytest.LogCaptureFixture
     ) -> None:
         connection.pubsub.command_errors = {
-            variant.subscribe: ConnectionError("subscribe failed"),
-            "close": ConnectionError("close failed"),
+            variant.subscribe: RedisConnectionError("subscribe failed"),
+            "close": RedisConnectionError("close failed"),
         }
 
-        with pytest.raises(ConnectionError, match="^subscribe failed$"):
+        with pytest.raises(RedisConnectionError, match="^subscribe failed$"):
             connection.subscription.receive()
 
         assert connection.pubsub.commands == [(variant.subscribe, TOPIC), ("close",)]
@@ -185,6 +196,18 @@ class TestActivation:
                 assert subscription.receive(timeout=0) is None
                 assert connection.pubsub.commands == [(variant.subscribe, TOPIC)]
                 find_thread(variant.listener_name)
+
+    @pytest.mark.parametrize("read", [_receive, _iterate], ids=["receive", "iterate"])
+    def test_reading_activates_subscription_that_was_not_entered(
+        self, connection: Connection, read: Callable[[Subscription], bytes | None]
+    ) -> None:
+        received = run_in_thread(lambda: read(connection.subscription))
+        try:
+            connection.pubsub.wait_until_idle()
+            connection.publish(b"event")
+            assert received.result(GUARD_SECONDS) == b"event"
+        finally:
+            connection.subscription.close()
 
     def test_concurrent_activation_subscribes_once(self, unacknowledged: Connection, variant: Variant) -> None:
         subscription, pubsub = unacknowledged.subscription, unacknowledged.pubsub
@@ -444,7 +467,7 @@ class TestRedisFailures:
         with connection.subscription as subscription:
             listener = find_thread(variant.listener_name)
             connection.publish(b"before the error")
-            connection.pubsub.fail_read(ConnectionError("connection lost"))
+            connection.pubsub.fail_read(Exception("connection lost"))
             listener.join(GUARD_SECONDS)
 
             assert not listener.is_alive()
@@ -459,7 +482,7 @@ class TestRedisFailures:
     def test_cleanup_error_is_logged(
         self, connection: Connection, variant: Variant, caplog: pytest.LogCaptureFixture
     ) -> None:
-        connection.pubsub.command_errors = {"close": ConnectionError("close failed")}
+        connection.pubsub.command_errors = {"close": RedisConnectionError("close failed")}
         with connection.subscription:
             listener = find_thread(variant.listener_name)
 
@@ -473,7 +496,7 @@ class TestRedisFailures:
     ) -> None:
         with connection.subscription:
             connection.pubsub.wait_until_idle()
-            connection.server.publish_error = ConnectionError("publish failed")
+            connection.server.publish_error = RedisConnectionError("publish failed")
 
         assert connection.pubsub.commands == variant.lifecycle
         assert caplog.messages == ["failed to publish close event"]
@@ -481,7 +504,7 @@ class TestRedisFailures:
     def test_error_releasing_unused_connection_is_logged(
         self, connection: Connection, variant: Variant, caplog: pytest.LogCaptureFixture
     ) -> None:
-        connection.pubsub.command_errors = {"close": ConnectionError("close failed")}
+        connection.pubsub.command_errors = {"close": RedisConnectionError("close failed")}
 
         connection.subscription.close()
 
