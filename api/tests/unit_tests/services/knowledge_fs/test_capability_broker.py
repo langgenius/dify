@@ -694,7 +694,7 @@ def test_audit_failure_is_terminal_and_retry_reuses_the_unique_grant(sqlite_sess
 @pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
 def test_uncutover_workspace_cannot_issue_a_product_capability(
     sqlite_session: Session,
-    principal_kind: Literal["interactive", "service", "app"],
+    principal_kind: str,
 ) -> None:
     space, service_profile, app_profile = _seed_external_principals(sqlite_session)
     product = FakeProduct(space)
@@ -707,7 +707,7 @@ def test_uncutover_workspace_cannot_issue_a_product_capability(
         issuer=issuer,  # type: ignore[arg-type]
     )
 
-    with pytest.raises(KnowledgeFSOperationUnavailableError, match="not cut over"):
+    def issue() -> None:
         if principal_kind == "interactive":
             broker.issue_interactive(
                 tenant_id="tenant-1",
@@ -719,6 +719,9 @@ def test_uncutover_workspace_cannot_issue_a_product_capability(
             broker.issue_service(profile=service_profile, operation_id="createQuery")
         else:
             broker.issue_app(profile=app_profile, operation_id="createQuery")
+
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="not cut over"):
+        issue()
 
     assert cutover_gate.calls == ["tenant-1"]
     assert product.calls == []

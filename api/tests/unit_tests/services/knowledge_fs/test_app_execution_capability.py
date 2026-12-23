@@ -378,6 +378,45 @@ class TestKnowledgeFsAppExecutionCapabilityCases:
         apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, KNOWLEDGE_FS_ENABLED=True)
 
     @staticmethod
+    def test_app_execution_capability_always_admits_binding_before_broker_issuance() -> None:
+        admission = Admission()
+        broker = _KnowledgeFsAppExecutionCapabilityBroker()
+        service = KnowledgeFSAppExecutionCapabilityService(  # type: ignore[arg-type]
+            admission=admission,
+            broker=broker,
+            remote=_KnowledgeFsAppExecutionCapabilityRemote(),
+        )
+
+        issued = service.issue(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            control_space_id="control-1",
+            caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW,
+            operation_id="createResearchTask",
+            resource_id="research-1",
+            trace_id="trace-1",
+        )
+
+        assert issued.token == "token"
+        assert admission.calls == [
+            {
+                "tenant_id": "tenant-1",
+                "app_id": "app-1",
+                "control_space_id": "control-1",
+                "caller_kind": KnowledgeFSAppSpaceJoinType.WORKFLOW,
+                "operation_id": "createResearchTask",
+            }
+        ]
+        assert broker.calls == [
+            {
+                "profile": admission.profile,
+                "operation_id": "createResearchTask",
+                "resource_id": "research-1",
+                "trace_id": "trace-1",
+            }
+        ]
+
+    @staticmethod
     def test_disabled_feature_blocks_app_issuance_and_investigation_capture_before_io(
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -662,6 +701,37 @@ class TestKnowledgeFsAppExecutionCapabilityCases:
         assert first_request.payload is None
         assert first_request.query == (("limit", "100"),)
         assert second_request.query == (("cursor", "cursor-2"), ("limit", "50"))
+
+    @staticmethod
+    def test_list_metadata_fields_fails_closed_when_product_operation_is_unavailable(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        admission = Admission()
+        broker = _KnowledgeFsAppExecutionCapabilityBroker()
+        remote = _KnowledgeFsAppExecutionCapabilityRemote()
+        service = KnowledgeFSAppExecutionCapabilityService(  # type: ignore[arg-type]
+            admission=admission,
+            broker=broker,
+            remote=remote,
+        )
+        monkeypatch.setattr(app_execution_capability, "is_product_operation_ready", lambda _operation_id: False)
+
+        with pytest.raises(KnowledgeFSOperationUnavailableError):
+            service.list_metadata_fields(
+                run_context=DifyRunContext(
+                    tenant_id="tenant-1",
+                    app_id="app-1",
+                    user_id="user-1",
+                    user_from=UserFrom.ACCOUNT,
+                    invoke_from=InvokeFrom.DEBUGGER,
+                ),
+                caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW,
+                resource=KnowledgeResourceRef(kind="knowledge_fs", control_space_id="control-1"),
+            )
+
+        assert admission.calls == []
+        assert broker.calls == []
+        assert remote.calls == []
 
     @staticmethod
     def test_capture_workflow_failed_retrieval_uses_fresh_transport_trace_and_business_event_id() -> None:

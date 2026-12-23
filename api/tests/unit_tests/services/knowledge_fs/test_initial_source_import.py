@@ -769,6 +769,21 @@ def test_initial_website_source_import_polls_existing_workflow_without_recreatin
     assert source_update_payload.status == "active"
 
 
+def test_initial_website_source_import_keeps_polling_existing_running_workflow() -> None:
+    facade = _facade()
+    facade.script(
+        "get_source_workflow",
+        source_workflow_response(workflow_id="workflow-1", source_id="source-1", state="importing"),
+    )
+
+    with pytest.raises(KnowledgeFSInitialSourceNotReadyError, match="still running") as raised:
+        _start(facade, _knowledge_fs_initial_source_import_payload(), workflow_id="workflow-1")
+
+    assert raised.value.workflow_id == "workflow-1"
+    assert facade.call_count("import_selected_source_crawl") == 0
+    assert facade.call_count("get_source") == 0
+
+
 def test_initial_website_source_import_exposes_failed_source_without_activating_it() -> None:
     facade = _facade()
     facade.script(

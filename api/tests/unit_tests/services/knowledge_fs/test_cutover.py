@@ -1189,6 +1189,40 @@ def test_shadow_completion_requires_fresh_trusted_evidence_and_exact_replay(
     assert ledger.phase is KnowledgeFSWorkspaceCutoverPhase.FROZEN
 
 
+def test_shadow_completion_allows_trusted_traffic_zero_attestation(
+    cutover_context: tuple[KnowledgeFSWorkspaceCutoverService, sessionmaker[Session]],
+) -> None:
+    service, _ = cutover_context
+    payload = _inventory()
+    tenant_id = str(payload.tenant_id)
+    service.inventory(payload, apply=True)
+    service.backfill(payload, apply=True)
+    service.begin_shadow(
+        tenant_id=tenant_id,
+        expected_cas_version=_cas(service, tenant_id),
+        started_at=_BASE_TIME,
+    )
+    completion = service.complete_shadow(
+        _shadow_completion(service, tenant_id, traffic_zero=True),
+        apply=True,
+    )
+    assert completion.observation_count == 0
+    assert completion.traffic_zero is True
+    service.legacy_dependency_dashboard(
+        tenant_id=tenant_id,
+        dependencies=(),
+        expected_cas_version=_cas(service, tenant_id),
+        checked_at=_BASE_TIME,
+        apply=True,
+    )
+    ledger = service.freeze(
+        tenant_id=tenant_id,
+        expected_cas_version=_cas(service, tenant_id),
+        freeze_at=_BASE_TIME + timedelta(hours=5),
+    )
+    assert ledger.shadow_traffic_zero is True
+
+
 def test_shadow_completion_requires_latest_observation_at_applicable_final_revision(
     cutover_context: tuple[KnowledgeFSWorkspaceCutoverService, sessionmaker[Session]],
 ) -> None:
