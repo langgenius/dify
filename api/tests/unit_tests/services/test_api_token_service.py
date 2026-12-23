@@ -602,6 +602,11 @@ class TestApiTokenServiceCases:
             mock_redis.sadd.assert_called_once()
 
         @patch("services.api_token_service.redis_client")
+        def test_remove_from_tenant_index_should_skip_when_tenant_id_missing(self, mock_redis: MagicMock) -> None:
+            ApiTokenCache._remove_from_tenant_index(None, "api_token:app:token-123")
+            mock_redis.srem.assert_not_called()
+
+        @patch("services.api_token_service.redis_client")
         def test_remove_from_tenant_index_should_swallow_redis_errors(self, mock_redis: MagicMock) -> None:
             mock_redis.srem.side_effect = Exception("redis down")
             ApiTokenCache._remove_from_tenant_index("tenant-123", "api_token:app:token-123")
