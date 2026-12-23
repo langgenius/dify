@@ -49,12 +49,16 @@ class SimpleSuccessResult(TypedDict):
     result: Literal["success"]
 
 
+_API_TOOL_BUNDLES_ADAPTER: TypeAdapter[list[ApiToolBundle]] = TypeAdapter(list[ApiToolBundle])
+_PROVIDER_CONFIGS_ADAPTER: TypeAdapter[list[ProviderConfig]] = TypeAdapter(list[ProviderConfig])
+
+
 def _dump_api_tool_bundles(tool_bundles: list[ApiToolBundle]) -> list[dict[str, Any]]:
-    return cast(list[dict[str, Any]], TypeAdapter(list[ApiToolBundle]).dump_python(tool_bundles, mode="json"))
+    return cast(list[dict[str, Any]], _API_TOOL_BUNDLES_ADAPTER.dump_python(tool_bundles, mode="json"))
 
 
 def _dump_provider_configs(configs: list[ProviderConfig]) -> list[dict[str, Any]]:
-    return cast(list[dict[str, Any]], TypeAdapter(list[ProviderConfig]).dump_python(configs, mode="json"))
+    return cast(list[dict[str, Any]], _PROVIDER_CONFIGS_ADAPTER.dump_python(configs, mode="json"))
 
 
 class ApiToolManageService:
