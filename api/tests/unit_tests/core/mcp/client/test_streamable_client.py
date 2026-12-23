@@ -10,6 +10,7 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
+from typing import TypedDict, override
 from unittest.mock import patch
 
 import httpx
@@ -42,6 +43,15 @@ CREATE_CLIENT = "core.mcp.client.streamable_client.create_ssrf_proxy_mcp_http_cl
 NOTIFICATION: dict[str, object] = {"jsonrpc": "2.0", "method": "notifications/something"}
 # The source sends this positive value; JSON-RPC defines -32600, so it is probably a mistake, not a promise.
 SENT_ERROR_CODE = 32600
+
+
+class TimeoutOptions(TypedDict, total=False):
+    timeout: float | timedelta
+    sse_read_timeout: float | timedelta
+
+
+class CloseOptions(TypedDict, total=False):
+    terminate_on_close: bool
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -120,7 +130,7 @@ def _payloads(q: queue.Queue) -> list[dict[str, object]]:
     ids=["default", "seconds", "timedelta"],
 )
 def test_streamablehttp_client_timeout_configuration(
-    monkeypatch: pytest.MonkeyPatch, options: dict[str, float | timedelta], expected: httpx.Timeout
+    monkeypatch: pytest.MonkeyPatch, options: TimeoutOptions, expected: httpx.Timeout
 ):
     """Pass configured timeouts and authorization to the HTTP client factory."""
     configurations: list[tuple[dict[str, str], httpx.Timeout]] = []
@@ -207,7 +217,7 @@ def test_streamablehttp_client_json_vs_sse_mode(
     ids=["default", "enabled", "disabled"],
 )
 def test_streamablehttp_client_terminate_on_close(
-    monkeypatch: pytest.MonkeyPatch, options: dict[str, bool], session_id: str, methods: list[str]
+    monkeypatch: pytest.MonkeyPatch, options: CloseOptions, session_id: str, methods: list[str]
 ):
     """Delete initialized sessions on close only when termination is enabled."""
     requests: list[httpx.Request] = []
@@ -954,11 +964,13 @@ class OpenEventStream(httpx.SyncByteStream):
         self.chunk = chunk
         self.closed = threading.Event()
 
+    @override
     def __iter__(self) -> Iterator[bytes]:
         yield self.chunk
         # Bounded, so a missing close fails the test instead of hanging it.
         self.closed.wait(timeout=5)
 
+    @override
     def close(self) -> None:
         self.closed.set()
 
