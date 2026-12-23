@@ -31,8 +31,16 @@ class TestSerializeRequest:
 
         assert raw_data == b"GET " + target + b" HTTP/1.1\r\nHost: localhost\r\n\r\n"
         restored_request = deserialize_request(raw_data)
+        assert restored_request.method == "GET"
         assert restored_request.path == "/api/search"
         assert restored_request.query_string == query_string.encode()
+        assert dict(restored_request.headers) == {"Host": "localhost"}
+
+    def test_without_headers(self) -> None:
+        environ = EnvironBuilder(path="/api/test").get_environ()
+        del environ["HTTP_HOST"]
+
+        assert serialize_request(Request(environ)) == b"GET /api/test HTTP/1.1\r\n\r\n"
 
     def test_headers_and_body(self) -> None:
         request = Request(

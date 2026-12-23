@@ -142,7 +142,7 @@ def test_merge_blob_chunks_rejects_incomplete_or_invalid_streams_when_required(
     response = _stream(_chunk(b"hello", sequence=sequence, total_length=total_length, end=end))
 
     with pytest.raises(ValueError, match=f"^{error}$"):
-        list(merge_blob_chunks(response, require_complete=True))
+        next(merge_blob_chunks(response, require_complete=True))
 
 
 @pytest.mark.parametrize(
@@ -156,7 +156,7 @@ def test_merge_blob_chunks_rejects_inconsistent_following_chunk_when_required(se
     )
 
     with pytest.raises(ValueError, match="^Plugin file chunks have an invalid sequence or length$"):
-        list(merge_blob_chunks(response, require_complete=True))
+        next(merge_blob_chunks(response, require_complete=True))
 
 
 def test_merge_blob_chunks_accepts_sizes_equal_to_the_limits() -> None:
@@ -186,7 +186,7 @@ def test_merge_blob_chunks_rejects_chunk_above_default_limit() -> None:
     response = _stream(_chunk(b"x" * 8193, total_length=8193, end=True))
 
     with pytest.raises(ValueError, match=r"^File chunk is too large which reached the limit of 8\.0KB$"):
-        list(merge_blob_chunks(response))
+        next(merge_blob_chunks(response))
 
 
 def test_merge_blob_chunks_rejects_received_bytes_above_file_limit() -> None:
@@ -198,7 +198,7 @@ def test_merge_blob_chunks_rejects_received_bytes_above_file_limit() -> None:
     )
 
     with pytest.raises(ValueError, match=r"^File is too large which reached the limit of 1\.0MB$"):
-        list(merge_blob_chunks(response, max_file_size=max_file_size, max_chunk_size=max_file_size))
+        next(merge_blob_chunks(response, max_file_size=max_file_size, max_chunk_size=max_file_size))
 
 
 def test_merge_blob_chunks_rejects_declared_size_above_limit() -> None:
@@ -206,7 +206,7 @@ def test_merge_blob_chunks_rejects_declared_size_above_limit() -> None:
     response = _stream(_chunk(b"x", total_length=max_file_size + 1))
 
     with pytest.raises(ValueError, match=r"^File is too large which reached the limit of 1\.0MB$"):
-        list(merge_blob_chunks(response, max_file_size=max_file_size))
+        next(merge_blob_chunks(response, max_file_size=max_file_size))
 
 
 def test_merge_blob_chunks_rejects_absurd_declared_size_before_allocating() -> None:
@@ -214,4 +214,4 @@ def test_merge_blob_chunks_rejects_absurd_declared_size_before_allocating() -> N
     response = _stream(_chunk(b"x", total_length=2**62))
 
     with pytest.raises(ValueError, match=r"^File is too large which reached the limit of 30\.0MB$"):
-        list(merge_blob_chunks(response))
+        next(merge_blob_chunks(response))
