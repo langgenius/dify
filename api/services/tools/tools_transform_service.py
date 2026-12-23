@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from yarl import URL
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from core.helper.provider_cache import ToolProviderCredentialsCache
 from core.mcp.types import Tool as MCPTool
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
@@ -215,7 +216,7 @@ class ToolTransformService:
         """
         convert provider controller to provider
         """
-        return WorkflowToolProviderController.from_db(db_provider)
+        return WorkflowToolProviderController.from_db(db_provider, session_maker=session_factory.get_session_maker())
 
     @staticmethod
     def workflow_provider_to_user_provider(
