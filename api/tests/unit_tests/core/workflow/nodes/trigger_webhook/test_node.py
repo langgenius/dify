@@ -78,7 +78,11 @@ def create_test_file_dict(
     }
 
 
-def test_webhook_node_mixed_parameters() -> None:
+@pytest.mark.parametrize(
+    ("method", "content_type"),
+    [(Method.GET, ContentType.JSON), (Method.POST, ContentType.FORM_DATA)],
+)
+def test_webhook_node_mixed_parameters(method: Method, content_type: ContentType) -> None:
     """File dictionaries must reach downstream nodes as FileVariable, next to the plain parameters."""
     file_dict = create_test_file_dict("mixed_test.jpg")
     webhook_data: dict[str, Any] = {
@@ -89,8 +93,8 @@ def test_webhook_node_mixed_parameters() -> None:
     }
     data = WebhookData(
         title="Test Webhook",
-        method=Method.POST,
-        content_type=ContentType.FORM_DATA,
+        method=method,
+        content_type=content_type,
         headers=[WebhookParameter(name="Authorization", required=True)],
         params=[WebhookParameter(name="version", required=False)],
         body=[
@@ -126,7 +130,12 @@ def test_webhook_node_mixed_parameters() -> None:
     assert result.outputs["_webhook_raw"] == webhook_data
 
 
-def test_webhook_node_converts_each_file_parameter() -> None:
+@pytest.mark.parametrize(
+    ("method", "content_type"),
+    [(Method.GET, ContentType.JSON), (Method.POST, ContentType.FORM_DATA)],
+)
+def test_webhook_node_converts_each_file_parameter(method: Method, content_type: ContentType) -> None:
+    # The image and the video share one record id; each parameter must still get its own file.
     files = {
         "image": File(
             file_type=FileType.IMAGE,
@@ -145,13 +154,15 @@ def test_webhook_node_converts_each_file_parameter() -> None:
         "video": File(
             file_type=FileType.VIDEO,
             transfer_method=FileTransferMethod.LOCAL_FILE,
-            related_id="file3",
+            related_id="file1",
             filename="video.mp4",
             mime_type="video/mp4",
         ),
     }
     data = WebhookData(
         title="Test Webhook",
+        method=method,
+        content_type=content_type,
         body=[
             WebhookBodyParameter(name="image", type="file", required=True),
             WebhookBodyParameter(name="document", type="file", required=False),
@@ -381,6 +392,21 @@ def test_webhook_node_reads_own_and_system_variables() -> None:
     assert result.outputs["sys.query"] == "hello"
 
 
+@pytest.mark.parametrize(
+    "method",
+    [Method.GET, Method.POST, Method.PUT, Method.DELETE, Method.PATCH, Method.HEAD],
+)
+def test_webhook_node_different_methods(method: Method) -> None:
+    data = WebhookData(title="Test Webhook", method=method)
+    variable_pool = _build_variable_pool({"webhook_data": {"headers": {}, "query_params": {}, "body": {}, "files": {}}})
+
+    node = _create_webhook_node(data, variable_pool)
+    result = node._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert node._node_data.method == method
+
+
 def test_parse_webhook_file_rejects_non_mapping_and_empty_values() -> None:
     assert parse_webhook_file(None) is None
     assert parse_webhook_file("file-123") is None
@@ -438,7 +464,7 @@ def test_generate_file_var_returns_none_when_file_build_fails() -> None:
     )
     node = _create_webhook_node(data, _build_variable_pool({"webhook_data": {}}))
 
-    # The real factory rejects a remote-url entry without any url before touching storage.
+    # The real factory rejects the entry before touching storage because "related-123" is not a UUID.
     file = create_test_file_dict(transfer_method="remote_url")
     del file["url"]
     assert node.generate_file_var("upload", file) is None
