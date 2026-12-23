@@ -134,6 +134,7 @@ export function AgentCallAgents({
         {({ payload }) => (
           <PopoverContent
             align="end"
+            sideOffset={4}
             className="w-100 max-w-[calc(100vw-1rem)] overflow-hidden backdrop-blur-[5px]"
             initialFocus={searchInputRef}
             finalFocus={() => {
