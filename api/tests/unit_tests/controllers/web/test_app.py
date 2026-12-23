@@ -123,7 +123,8 @@ class TestAppParameterApi:
             with pytest.raises(http_error):
                 AppParameterApi().get(_make_app(), _make_end_user())
 
-    @pytest.mark.parametrize(("allow_anonymous", "login_enabled"), [(False, True), (True, False)])
+    @pytest.mark.parametrize("allow_anonymous", [True, False])
+    @pytest.mark.parametrize("login_enabled", [True, False])
     def test_parameters_route_returns_console_web_url(
         self,
         account_application_services: ApplicationServices,

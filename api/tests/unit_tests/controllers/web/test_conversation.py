@@ -43,6 +43,9 @@ class TestChatMessagePayload:
 
 
 class TestConversationListQuery:
+    def test_defaults(self) -> None:
+        assert ConversationListQuery().sort_by == "-updated_at"
+
     def test_limit_lower_bound(self) -> None:
         with pytest.raises(ValidationError):
             ConversationListQuery(limit=0)  # pyrefly: ignore[bad-argument-type]

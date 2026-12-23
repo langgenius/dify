@@ -143,6 +143,14 @@ class TestCompletionStopApi:
             with pytest.raises(NotCompletionAppError):
                 CompletionStopApi().post(_chat_app(), _end_user(), "task-1")
 
+    @patch("controllers.web.completion.AppTaskService.stop_task")
+    def test_stop_success(self, mock_stop: MagicMock, app: Flask) -> None:
+        with app.test_request_context("/completion-messages/task-1/stop", method="POST"):
+            result, status = CompletionStopApi().post(_completion_app(), _end_user(), "task-1")
+
+        assert status == 200
+        assert result == {"result": "success"}
+
 
 # ---------------------------------------------------------------------------
 # ChatApi
@@ -257,3 +265,11 @@ class TestChatStopApi:
         with app.test_request_context("/chat-messages/task-1/stop", method="POST"):
             with pytest.raises(NotChatAppError):
                 ChatStopApi().post(_completion_app(), _end_user(), "task-1")
+
+    @patch("controllers.web.completion.AppTaskService.stop_task")
+    def test_stop_success(self, mock_stop: MagicMock, app: Flask) -> None:
+        with app.test_request_context("/chat-messages/task-1/stop", method="POST"):
+            result, status = ChatStopApi().post(_chat_app(), _end_user(), "task-1")
+
+        assert status == 200
+        assert result == {"result": "success"}
