@@ -386,8 +386,3 @@ def test_non_dict_payload_fails_all_required_outputs() -> None:
 
     assert all(r.status == OutputTypeCheckStatus.TYPE_CHECK_FAILED for r in outcome.results)
     assert outcome.failures[0].reason == "Backend output is not a JSON object."
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Aggregation helpers
-# ──────────────────────────────────────────────────────────────────────────────

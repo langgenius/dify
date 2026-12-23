@@ -1768,6 +1768,7 @@ def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks(mo
     agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
     assert agent_backend["run_id"] == "fake-run-1"
     assert agent_backend["status"] == "succeeded"
+    assert agent_backend["agent_message_delta_count"] == 1
 
 
 def test_agent_node_default_value_strategy_suppresses_tool_activity_and_stream_chunks():
