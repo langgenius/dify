@@ -22,7 +22,10 @@ export function CardStatus({
 }: CardStatusProps) {
   const toneClassName = toneClassNames[tone]
   return (
-    <div className="pointer-events-none absolute inset-e-0 top-[-0.5px] flex h-5 items-start overflow-hidden">
+    <div
+      data-card-status=""
+      className="pointer-events-none absolute inset-e-0 top-[-0.5px] flex h-5 items-start overflow-hidden"
+    >
       <div
         className={cn(
           'h-5 w-3 [clip-path:polygon(0_0,100%_0,100%_100%)] rtl:-scale-x-100',

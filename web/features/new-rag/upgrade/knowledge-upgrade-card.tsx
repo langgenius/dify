@@ -6,17 +6,17 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CardStatus } from '@/app/components/base/card-status'
 import {
-  KnowledgeCard,
-  KnowledgeCardDescription,
-  KnowledgeCardFooter,
-  KnowledgeCardFooterSeparator,
-  KnowledgeCardFooterText,
-  KnowledgeCardLink,
-  KnowledgeCardStat,
-  KnowledgeCardStatus,
-  KnowledgeCardTags,
-} from '@/app/components/base/knowledge-card'
+  ResourceCard,
+  ResourceCardDescription,
+  ResourceCardFooter,
+  ResourceCardFooterSeparator,
+  ResourceCardFooterText,
+  ResourceCardLink,
+  ResourceCardStat,
+  ResourceCardTags,
+} from '@/app/components/base/resource-card'
 import DatasetCardHeader from '@/app/components/datasets/list/dataset-card/components/dataset-card-header'
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
@@ -120,18 +120,28 @@ export function KnowledgeUpgradeCard({
         dataset={dataset}
         nameTitle={succeeded && job.new_control_space_id ? undefined : dataset.name}
       />
-      <KnowledgeCardDescription>
+      <ResourceCardDescription>
         {failed
           ? failureMessage || t(($) => $['upgrade.failedDescription'], { ns: 'knowledgeUpgrade' })
           : dataset.description}
-      </KnowledgeCardDescription>
+      </ResourceCardDescription>
     </>
   )
 
   return (
-    <KnowledgeCard interactive={false} dimmed={active || failed} highlighted={highlighted}>
+    <ResourceCard interactive={false} dimmed={active || failed} highlighted={highlighted}>
+      {succeeded && job.new_control_space_id ? (
+        <ResourceCardLink
+          render={<Link href={newKnowledgeOverviewPath(job.new_control_space_id)} />}
+          aria-label={dataset.name}
+        >
+          {headline}
+        </ResourceCardLink>
+      ) : (
+        headline
+      )}
       {(active || failed) && (
-        <KnowledgeCardStatus
+        <CardStatus
           tone={active ? 'accent' : 'destructive'}
           icon={
             active ? (
@@ -145,45 +155,35 @@ export function KnowledgeUpgradeCard({
           {active
             ? t(($) => $['upgrade.statusUpgrading'], { ns: 'knowledgeUpgrade' })
             : t(($) => $['upgrade.statusFailed'], { ns: 'knowledgeUpgrade' })}
-        </KnowledgeCardStatus>
+        </CardStatus>
       )}
-      {succeeded && job.new_control_space_id ? (
-        <KnowledgeCardLink
-          render={<Link href={newKnowledgeOverviewPath(job.new_control_space_id)} />}
-          aria-label={dataset.name}
-        >
-          {headline}
-        </KnowledgeCardLink>
-      ) : (
-        headline
-      )}
-      <KnowledgeCardTags className="pointer-events-none gap-1 overflow-hidden px-1 pt-1">
+      <ResourceCardTags className="gap-1 overflow-hidden px-1 pt-1">
         {dataset.tags.slice(0, 3).map((tag) => (
           <Badge key={tag.id}>{tag.name}</Badge>
         ))}
-      </KnowledgeCardTags>
-      <KnowledgeCardFooter>
-        <KnowledgeCardStat
+      </ResourceCardTags>
+      <ResourceCardFooter className="gap-3">
+        <ResourceCardStat
           icon="i-ri-file-text-fill"
           aria-label={`${t(($) => $.documents)}: ${documentsProgress}`}
         >
           {documentsProgress}
-        </KnowledgeCardStat>
-        <KnowledgeCardStat
+        </ResourceCardStat>
+        <ResourceCardStat
           icon="i-ri-database-2-fill"
           aria-label={`${t(($) => $.sources)}: ${sourcesProgress}`}
         >
           {sourcesProgress}
-        </KnowledgeCardStat>
-        <KnowledgeCardFooterSeparator />
-        <KnowledgeCardFooterText>
+        </ResourceCardStat>
+        <ResourceCardFooterSeparator className="text-divider-deep">/</ResourceCardFooterSeparator>
+        <ResourceCardFooterText>
           {active
             ? t(($) => $['upgrade.migratingDocuments'], { ns: 'knowledgeUpgrade' })
             : failed
               ? t(($) => $['upgrade.justNow'], { ns: 'knowledgeUpgrade' })
               : t(($) => $['upgrade.upgradedJustNow'], { ns: 'knowledgeUpgrade' })}
-        </KnowledgeCardFooterText>
-      </KnowledgeCardFooter>
+        </ResourceCardFooterText>
+      </ResourceCardFooter>
       {failed && (
         <div className="absolute inset-x-0 bottom-0 flex h-14 items-end justify-end gap-1 bg-linear-to-b from-transparent to-components-card-bg p-2">
           {canRetry && (
@@ -203,6 +203,6 @@ export function KnowledgeUpgradeCard({
           </a>
         </div>
       )}
-    </KnowledgeCard>
+    </ResourceCard>
   )
 }

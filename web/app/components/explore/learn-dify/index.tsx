@@ -8,7 +8,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import LearnDifyItem from './item'
@@ -130,7 +130,7 @@ const LearnDifyContent = ({
             </button>
           )}
         </div>
-        <div className={cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}>
+        <div className={cn('gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}>
           {visibleItems.map((item) => (
             <LearnDifyItem
               key={item.app_id}

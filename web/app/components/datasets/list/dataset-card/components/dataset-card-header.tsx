@@ -5,10 +5,10 @@ import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import {
-  KnowledgeCardHeader,
-  KnowledgeCardHeading,
-  KnowledgeCardTitle,
-} from '@/app/components/base/knowledge-card'
+  ResourceCardHeader,
+  ResourceCardHeading,
+  ResourceCardTitle,
+} from '@/app/components/base/resource-card'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import { DOC_FORM_ICON_CLASS_WITH_BG, DOC_FORM_TEXT } from '@/models/datasets'
 
@@ -125,7 +125,7 @@ const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProp
   }, [dataset.icon_info])
 
   return (
-    <KnowledgeCardHeader>
+    <ResourceCardHeader>
       <div className="relative shrink-0">
         <AppIcon size="large" icon={iconInfo} />
         {(isShowChunkingModeIcon || isExternalProvider) && (
@@ -134,17 +134,17 @@ const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProp
           </div>
         )}
       </div>
-      <KnowledgeCardHeading>
-        <KnowledgeCardTitle id={nameId} title={nameTitle}>
+      <ResourceCardHeading className="gap-1">
+        <ResourceCardTitle id={nameId} title={nameTitle}>
           {dataset.name}
-        </KnowledgeCardTitle>
+        </ResourceCardTitle>
         <DocModeInfo
           dataset={dataset}
           isExternalProvider={isExternalProvider}
           isShowDocModeInfo={isShowDocModeInfo}
         />
-      </KnowledgeCardHeading>
-    </KnowledgeCardHeader>
+      </ResourceCardHeading>
+    </ResourceCardHeader>
   )
 }
 
