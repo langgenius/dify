@@ -3,7 +3,6 @@ import inspect
 import logging
 import string
 import sys
-import types
 from collections.abc import Collection
 from collections.abc import Set as AbstractSet
 from typing import Literal, override
@@ -234,22 +233,35 @@ class _FakeEncoding:
         return "".join(chr(token_id) for token_id in token_ids)
 
 
+class _FakeTiktoken:
+    """Stand in for the lazily imported tiktoken module."""
+
+    def __init__(self) -> None:
+        self.named_encoding = _FakeEncoding()
+        self.model_encoding = _FakeEncoding()
+
+    def get_encoding(self, encoding_name: str) -> _FakeEncoding:
+        assert encoding_name == "gpt2"
+        return self.named_encoding
+
+    def encoding_for_model(self, model_name: str) -> _FakeEncoding:
+        assert model_name == "gpt-4"
+        return self.model_encoding
+
+
 class TestTokenTextSplitter:
-    def test_splits_with_named_encoding(self) -> None:
-        fake_tiktoken = types.SimpleNamespace(get_encoding=lambda name: _FakeEncoding())
+    def test_splits_with_default_encoding(self) -> None:
+        fake_tiktoken = _FakeTiktoken()
         with patch.dict(sys.modules, {"tiktoken": fake_tiktoken}):
-            splitter = TokenTextSplitter(encoding_name="gpt2", chunk_size=4, chunk_overlap=1)
+            splitter = TokenTextSplitter(chunk_size=4, chunk_overlap=1)
+        assert splitter._tokenizer is fake_tiktoken.named_encoding
         assert splitter.split_text("abcdefgh") == ["abcd", "defg", "gh"]
 
     def test_model_name_selects_model_encoding(self) -> None:
-        model_encoding = _FakeEncoding()
-        fake_tiktoken = types.SimpleNamespace(
-            encoding_for_model=lambda model_name: model_encoding,
-            get_encoding=lambda name: _FakeEncoding(),
-        )
+        fake_tiktoken = _FakeTiktoken()
         with patch.dict(sys.modules, {"tiktoken": fake_tiktoken}):
             splitter = TokenTextSplitter(model_name="gpt-4", chunk_size=5, chunk_overlap=1)
-        assert splitter._tokenizer is model_encoding
+        assert splitter._tokenizer is fake_tiktoken.model_encoding
 
     def test_reports_missing_tiktoken(self) -> None:
         with patch.dict(sys.modules, {"tiktoken": None}):
