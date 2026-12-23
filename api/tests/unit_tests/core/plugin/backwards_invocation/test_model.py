@@ -308,7 +308,7 @@ def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
     ]
 
 
-@pytest.mark.parametrize(("score_threshold", "top_n"), [(None, None), (0.35, 2)], ids=["omitted", "given"])
+@pytest.mark.parametrize(("score_threshold", "top_n"), [(None, None), (0.35, 1)], ids=["omitted", "given"])
 def test_invoke_rerank_forwards_threshold_and_top_n(score_threshold: float | None, top_n: int | None) -> None:
     payload = RequestInvokeRerank(
         provider="langgenius/cohere/cohere",
