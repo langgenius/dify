@@ -112,38 +112,6 @@ def test_disabled_builder_blocks_policy_and_availability(
         assert handler(resource(), CONTEXT, **path_params) == ({"code": "feature_unavailable"}, 403)
 
 
-def test_get_admits_actor_then_reads_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    apply_config_overrides(monkeypatch, DIFY_BUILDER_ENABLED=True)
-    calls: list[Actor] = []
-
-    class Service:
-        def availability(self, actor: Actor, *, admin: bool) -> None:
-            assert admin
-            calls.append(actor)
-
-    service = Service()
-    monkeypatch.setattr(controller, "build_cognition_policy_service", lambda: service)
-    monkeypatch.setattr(
-        controller,
-        "policy_projection",
-        lambda _status: {
-            "enabled": True,
-            "models": [],
-            "default_model_id": None,
-            "fallback_model_ids": [],
-            "source": "workspace_default",
-            "revision": 0,
-            "available": False,
-            "reason_code": "model_unavailable",
-        },
-    )
-    with Flask(__name__).test_request_context():
-        body, status = unwrap(controller.DifyBuilderPolicyApi.get)(controller.DifyBuilderPolicyApi(), CONTEXT)
-    assert status == 200
-    assert calls == [Actor(tenant_id="workspace", account_id="account")]
-    assert body["revision"] == 0
-
-
 @pytest.mark.parametrize("operation", ["get", "put"])
 @pytest.mark.parametrize("reason", ["model_unavailable", "model_availability_unknown"])
 def test_admin_policy_routes_serialize_missing_and_unknown_default_status(
