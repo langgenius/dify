@@ -5,13 +5,15 @@ from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import override
+from types import ModuleType
+from typing import NoReturn, override
 from unittest.mock import MagicMock, call
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.human_input_v2.shared import AccountId
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import RateLimiter
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
@@ -502,15 +504,25 @@ def test_provisioning_persists_account_contact_and_workspace_atomically(
         assert contact.subject_type == ContactSubjectType.ACCOUNT
 
 
+def _fail_contact(_repository: SQLAlchemyContactRepository, _account_id: AccountId) -> NoReturn:
+    raise ContactError(ContactErrorCode.CONFLICT, "Contact creation failed")
+
+
+def _fail_key_pair(_tenant_id: str) -> NoReturn:
+    raise ValueError("Key generation failed")
+
+
 @pytest.mark.parametrize(
-    ("owner", "step", "error"),
+    ("owner", "step", "failure", "error", "message"),
     [
         (
             SQLAlchemyContactRepository,
             "provision_account_backed_contact",
-            ContactError(ContactErrorCode.CONFLICT, "Contact creation failed"),
+            _fail_contact,
+            ContactError,
+            "Contact creation failed",
         ),
-        (gateways, "generate_key_pair", ValueError("Key generation failed")),
+        (gateways, "generate_key_pair", _fail_key_pair, ValueError, "Key generation failed"),
     ],
     ids=["contact", "workspace"],
 )
@@ -518,16 +530,15 @@ def test_provisioning_rolls_back_every_row_when_a_step_fails(
     account_domain: AccountDomain,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    owner: object,
+    owner: type[SQLAlchemyContactRepository] | ModuleType,
     step: str,
-    error: Exception,
+    failure: Callable[..., NoReturn],
+    error: type[Exception],
+    message: str,
 ) -> None:
-    def fail(*_args: object, **_kwargs: object) -> None:
-        raise error
+    monkeypatch.setattr(owner, step, failure)
 
-    monkeypatch.setattr(owner, step, fail)
-
-    with pytest.raises(type(error), match=str(error)):
+    with pytest.raises(error, match=message):
         account_domain.provisioning.create_with_owner_workspace(
             email="user@example.com",
             name="User",
@@ -773,7 +784,7 @@ def _invited_world(
     *,
     password: bool,
     status: AccountStatus = AccountStatus.PENDING,
-) -> tuple[Dependencies, AccountActivationService, str]:
+) -> tuple[Dependencies, adapters.AccountActivationConsoleAuthInvitationGateway, AccountActivationService, str]:
     redis, commands = redis_transport
     commands.side_effect = RedisCommandEmulator()
     with sqlite_session_factory.begin() as session:
@@ -799,8 +810,7 @@ def _invited_world(
     dependencies.accounts = SQLAlchemyAccountRepository(sqlite_session_factory)  # type: ignore[assignment]
     dependencies.workspaces = WorkspaceRepository(sqlite_session_factory)  # type: ignore[assignment]
     gateway, activation = _invitation_gateway(sqlite_session_factory, tokens, _InvitationQuota())
-    dependencies.invitations = gateway  # type: ignore[assignment]
-    return dependencies, activation, token
+    return dependencies, gateway, activation, token
 
 
 def _memberships(sqlite_session_factory: sessionmaker[Session]) -> list[tuple[str, TenantAccountRole, bool]]:
@@ -812,13 +822,13 @@ def test_invitation_gateway_resolves_the_invited_email(
     sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> None:
-    dependencies, _, token = _invited_world(sqlite_session_factory, redis_transport, password=False)
+    _, gateway, _, token = _invited_world(sqlite_session_factory, redis_transport, password=False)
 
-    invitation = dependencies.invitations.resolve(email="Invitee@Example.com", token=token)
+    invitation = gateway.resolve(email="Invitee@Example.com", token=token)
 
     assert invitation is not None
     assert invitation.email == "invitee@example.com"
-    assert dependencies.invitations.resolve(email="invitee@example.com", token="missing") is None
+    assert gateway.resolve(email="invitee@example.com", token="missing") is None
 
 
 @pytest.mark.parametrize("method", ["password", "email-code"])
@@ -829,11 +839,11 @@ def test_sign_in_with_invitation_issues_a_session_and_joins_only_on_acceptance(
     method: str,
     status: AccountStatus,
 ) -> None:
-    dependencies, activation, token = _invited_world(
+    dependencies, gateway, activation, token = _invited_world(
         sqlite_session_factory, redis_transport, password=method == "password", status=status
     )
     dependencies.policies.workspace_creation_allowed = False
-    service = dependencies.service(defer_workspace_creation=True)
+    service = dependencies.service(defer_workspace_creation=True, invitations=gateway)
 
     if method == "password":
         result = service.login_with_password(

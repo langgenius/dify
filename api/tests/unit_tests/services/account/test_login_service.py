@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 
 from services import account_errors
-from services.account.login_service import ConsoleAuthenticationService
+from services.account.login_service import ConsoleAuthenticationService, ConsoleAuthInvitationGateway
 from services.entities.account_entities import AccountPasswordDigest, AccountSessionTokens, AccountSnapshot
 from services.entities.account_login_entities import (
     AccountSessionPreparation,
@@ -342,11 +342,12 @@ class Dependencies:
         turnstile_enabled: bool = False,
         turnstile_verify_required: bool = False,
         defer_workspace_creation: bool = False,
+        invitations: ConsoleAuthInvitationGateway | None = None,
     ) -> ConsoleAuthenticationService:
         return ConsoleAuthenticationService(
             accounts=self.accounts,
             workspaces=self.workspaces,
-            invitations=self.invitations,
+            invitations=self.invitations if invitations is None else invitations,
             policies=self.policies,
             security=self.security,
             passwords=self.passwords,

@@ -286,6 +286,18 @@ def test_member_removal_after_membership_completion_still_rejects_the_token(
     assert store.find(lookup) is None
 
 
+def test_reinvitation_does_not_reactivate_an_older_subject_token(
+    invitation_redis: tuple[RedisInvitationTokenStore, _InvitationRedis],
+) -> None:
+    store, _fake = invitation_redis
+
+    first = _issued_invitation(store)
+    second = _issued_invitation(store)
+
+    assert store.find(first) is None
+    assert store.find(second) == _INVITATION
+
+
 def test_reinvitation_after_membership_completion_still_rejects_the_earlier_token(
     invitation_redis: tuple[RedisInvitationTokenStore, _InvitationRedis],
 ) -> None:
@@ -355,6 +367,7 @@ def test_activation_completion_succeeds_when_cleanup_after_revocation_fails(
     claim_id = _claimed(store, lookup, membership=False)
     claim_key = f"member_invite:token:{lookup.token}:acceptance_claim"
     assert fake.values[claim_key] == claim_id
+    assert claim_id.startswith("claim:")
     assert UUID(claim_id.removeprefix("claim:")).version == 4
     assert UUID(lookup.token).version == 4
     fake.failing = {("DEL", f"member_invite:token:{lookup.token}"), ("EVALSHA", claim_key)}
