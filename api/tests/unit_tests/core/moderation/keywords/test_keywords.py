@@ -9,6 +9,9 @@ INPUTS_ON: dict[str, object] = {"enabled": True, "preset_response": "Input block
 OUTPUTS_ON: dict[str, object] = {"enabled": True, "preset_response": "Output blocked"}
 OFF: dict[str, object] = {"enabled": False}
 
+# Integers, floats and booleans are accepted where complex is expected.
+type InputValue = complex | bytes | list[str] | tuple[str, ...] | set[str] | dict[str, dict[str, str]] | None
+
 
 def _config(
     keywords: str = "badword",
@@ -23,15 +26,15 @@ def _moderation(config: dict[str, object] | None) -> KeywordsModeration:
     return KeywordsModeration(app_id="app", tenant_id="tenant", config=config)
 
 
-def _inputs_result(flagged: bool) -> ModerationInputsResult:
+def _inputs_result(flagged: bool, preset_response: str = "Input blocked") -> ModerationInputsResult:
     return ModerationInputsResult(
-        flagged=flagged, action=ModerationAction.DIRECT_OUTPUT, preset_response="Input blocked", inputs={}, query=""
+        flagged=flagged, action=ModerationAction.DIRECT_OUTPUT, preset_response=preset_response, inputs={}, query=""
     )
 
 
-def _outputs_result(flagged: bool) -> ModerationOutputsResult:
+def _outputs_result(flagged: bool, preset_response: str = "Output blocked") -> ModerationOutputsResult:
     return ModerationOutputsResult(
-        flagged=flagged, action=ModerationAction.DIRECT_OUTPUT, preset_response="Output blocked", text=""
+        flagged=flagged, action=ModerationAction.DIRECT_OUTPUT, preset_response=preset_response, text=""
     )
 
 
@@ -150,29 +153,15 @@ class TestValidateConfig:
         pytest.param("🚫", "This is 🚫 prohibited", True, id="emoji"),
         pytest.param("prohibited", "This is 🚫 prohibited", True, id="word-after-emoji"),
         pytest.param("bad\n坏\nплохо\nmal", "这很坏", True, id="mixed-languages"),
-        # Pattern characters are literal.
-        pytest.param("bad.*word", "a bad.*word here", True, id="regex-literal"),
-        pytest.param("bad.*word", "a bad other word", False, id="regex-not-a-pattern"),
-        pytest.param("bad.word", "a bad.word here", True, id="dot-literal"),
-        pytest.param("bad.word", "a badXword here", False, id="dot-not-a-wildcard"),
-        pytest.param("bad*word", "a bad*word here", True, id="asterisk-literal"),
-        pytest.param("bad*word", "a badXword here", False, id="asterisk-not-a-wildcard"),
-        pytest.param("bad?word", "a bad?word here", True, id="question-mark-literal"),
-        pytest.param("bad?word", "a badXword here", False, id="question-mark-not-a-wildcard"),
+        # Pattern characters are literal. See also the pairs in the next test.
         pytest.param("(bad", "an unbalanced (bad here", True, id="invalid-regex"),
         pytest.param("http://\nwww.", "Visit http://example.com", True, id="url"),
         pytest.param("<script>\n<?php", "<script>alert('xss')</script>", True, id="markup"),
         # Whitespace inside a row is part of the keyword.
-        pytest.param("bad word", "a bad word here", True, id="inner-space"),
-        pytest.param("bad word", "a bad and a word", False, id="inner-space-does-not-split"),
         pytest.param("bad\tword", "a bad\tword here", True, id="inner-tab"),
-        pytest.param("bad\rword", "a bad\rword here", True, id="inner-carriage-return"),
-        pytest.param("bad\rword", "a bad and a word", False, id="inner-carriage-return-does-not-split"),
-        # Regression: whitespace around a row is ignored, and blank rows match nothing.
+        # Regression: whitespace around a row is ignored.
         pytest.param("spam\r\nfree money", "this is spam", True, id="crlf-rows"),
         pytest.param(" \tbadword  ", "a:badword.", True, id="surrounding-whitespace"),
-        pytest.param("badword\n\n   \n\t\r\nworse", "some   clean\t\r\ntext", False, id="blank-rows-match-nothing"),
-        pytest.param("badword\n\n   \n\t\r\nworse", "even worse", True, id="row-after-blank-rows"),
         pytest.param("\n\n   \n", "some   clean text", False, id="only-blank-rows"),
     ],
 )
@@ -182,6 +171,45 @@ def test_keyword_matching(keywords: str, text: str, flagged: bool) -> None:
     assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
     assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
     assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+
+
+@pytest.mark.parametrize(
+    ("keywords", "matching", "clean"),
+    [
+        pytest.param("bad.*word", "a bad.*word here", "a bad other word", id="regex"),
+        pytest.param("bad.word", "a bad.word here", "a badXword here", id="dot"),
+        pytest.param("bad*word", "a bad*word here", "a badXword here", id="asterisk"),
+        pytest.param("bad?word", "a bad?word here", "a badXword here", id="question-mark"),
+        pytest.param("bad word", "a bad word here", "a bad and a word", id="inner-space"),
+        pytest.param("bad\rword", "a bad\rword here", "a bad and a word", id="inner-carriage-return"),
+        # Regression: blank rows match nothing, and the rows after them still count.
+        pytest.param("badword\n\n   \n\t\r\nworse", "even worse", "some   clean\t\r\ntext", id="blank-rows"),
+    ],
+)
+def test_one_instance_checks_each_text_anew(keywords: str, matching: str, clean: str) -> None:
+    moderation = _moderation(_config(keywords))
+
+    for text, flagged in ((matching, True), (clean, False), (matching, True)):
+        assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
+        assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
+        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+
+
+@pytest.mark.parametrize(
+    ("inputs_response", "outputs_response"),
+    [("Input contains sensitive words", "Output contains sensitive words"), ("Blocked", "Blocked")],
+)
+def test_configured_preset_responses_are_returned(inputs_response: str, outputs_response: str) -> None:
+    moderation = _moderation(
+        _config(
+            inputs_config={"enabled": True, "preset_response": inputs_response},
+            outputs_config={"enabled": True, "preset_response": outputs_response},
+        )
+    )
+
+    for text, flagged in (("a badword here", True), ("clean", False)):
+        assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged, inputs_response)
+        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged, outputs_response)
 
 
 @pytest.mark.parametrize(
@@ -226,7 +254,7 @@ def test_inputs_check_every_field_and_the_query(inputs: dict[str, object], query
         pytest.param("badword", {}, False, id="empty-dict"),
     ],
 )
-def test_non_string_input_values_are_checked_as_text(keyword: str, value: object, flagged: bool) -> None:
+def test_non_string_input_values_are_checked_as_text(keyword: str, value: InputValue, flagged: bool) -> None:
     assert _moderation(_config(keyword)).moderation_for_inputs({"value": value}) == _inputs_result(flagged)
 
 
