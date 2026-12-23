@@ -7,6 +7,20 @@ description: 'Operate a Dify server, through the dify_* MCP tools when they are 
 
 Talk to the user in the language of their latest request, from the first reply to the last, even though this file and the command output are in English.
 
+## Contents
+
+- [Pick one way in](#pick-one-way-in): the `dify_*` tools or difyctl.
+- [Finding what the CLI can do](#finding-what-the-cli-can-do): `difyctl help`.
+- [`references/setup.md`](references/setup.md): check the login, log in or out, switch server or workspace, work in a sandbox or CI.
+- [`references/operations.md`](references/operations.md): read before you run any operation: flags, files, results, errors.
+- [`references/build-workflow.md`](references/build-workflow.md): create, change, test or publish a Workflow, Chatflow or Agent.
+- [`references/plugins.md`](references/plugins.md): find tools and models, install or remove a plugin, set up a credential.
+- [`references/app-mcp.md`](references/app-mcp.md): let an agent call a published app as an MCP tool.
+- [`references/workspace-skills.md`](references/workspace-skills.md): list, read, create, change, roll back or publish a workspace skill.
+- [`references/mcp.md`](references/mcp.md): work through the `dify_*` tools.
+
+Every page opens with such a list. Read only the pages your task needs.
+
 ## Pick one way in
 
 1. When you have tools named `dify_find`, `dify_read` and `dify_write`, read [`references/mcp.md`](references/mcp.md) first. To build or change a Workflow, Chatflow or Agent, then read [`references/build-workflow.md`](references/build-workflow.md). Skip the rest of this file.
@@ -34,12 +48,3 @@ Four views under `help`, covering local commands and server operations as one tr
 `--all` adds operations the server marks internal or retired; do not build with those. `--full` on the bare `help` prints every descriptor; rarely needed.
 
 Not logged in, or the server unreachable, gives the local commands plus one line on stderr.
-
-## Where to read next
-
-- Read [`references/setup.md`](references/setup.md) to check login, log in or log out, switching server or workspace, or running in a sandbox or CI.
-- Read [`references/operations.md`](references/operations.md) before running any operation: flags, inputs, files, results, hints, errors and exit codes.
-- Read [`references/build-workflow.md`](references/build-workflow.md) when asked to create, change, test or publish a Workflow, Chatflow or Agent.
-- Read [`references/plugins.md`](references/plugins.md) to find tools, models and knowledge bases before building, when a plugin, model, tool or credential is missing, or when the human asks to install or remove a plugin.
-- Read [`references/app-mcp.md`](references/app-mcp.md) when the human wants an agent to call one of their published apps as an MCP tool.
-- Read [`references/workspace-skills.md`](references/workspace-skills.md) to list, read, create, change, roll back or publish a workspace skill.
