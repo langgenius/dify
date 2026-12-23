@@ -153,7 +153,7 @@ export function inspectSource(
   if (select !== undefined && (typeof select !== 'string' || !select))
     throw new Error('select must be a non-empty property name')
   const allowOutdated = config.allowOutdated ?? false
-  if (typeof allowOutdated !== 'boolean') throw new Error('allowOutdated must be a boolean')
+  if (typeof allowOutdated !== 'boolean') throw new TypeError('allowOutdated must be a boolean')
   const timeout = config.timeoutMs ?? 60000
   if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0)
     throw new Error('timeoutMs must be a positive integer')
