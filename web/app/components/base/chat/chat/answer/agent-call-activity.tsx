@@ -198,7 +198,7 @@ export function AgentCallExchange({
     <div className="flex flex-col gap-1">
       {!!input?.trim() && (
         <ExchangeText
-          className={isFollowUp || recorded ? undefined : 'text-text-tertiary'}
+          className={isFollowUp ? undefined : 'text-text-tertiary'}
           label={
             isFollowUp
               ? t(($) => $['agentDetail.configure.answer.call.followUp'])
