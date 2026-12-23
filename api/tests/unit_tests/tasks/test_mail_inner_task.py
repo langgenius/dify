@@ -90,6 +90,20 @@ class TestEmailTemplateRendering:
         with pytest.raises(ValueError, match="Unsupported mail templating mode"):
             _render_template_with_strategy(body, substitutions)
 
+    def test_render_template_with_special_characters(self, config_overrides: Callable[..., None]) -> None:
+        """Test template rendering with special characters and HTML."""
+        # Arrange
+        body = "<h1>Hello {{ name }}</h1><p>Code: {{ code }}</p>"
+        substitutions = {"name": "Test<User>", "code": "ABC&123"}
+
+        # Act
+        config_overrides(MAIL_TEMPLATING_MODE=TemplateMode.SANDBOX)
+        result = _render_template_with_strategy(body, substitutions)
+
+        # Assert
+        assert "Test<User>" in result
+        assert "ABC&123" in result
+
     def test_render_template_missing_variable_sandbox(self, config_overrides: Callable[..., None]) -> None:
         """Test sandbox mode handles missing variables gracefully."""
         # Arrange
@@ -338,6 +352,28 @@ class TestMailExtension:
 
 class TestEmailI18nService:
     """Test email internationalization service."""
+
+    @patch("libs.email_i18n.FlaskMailSender")
+    def test_email_service_send_raw_email_single_recipient(self, mock_sender_class: MagicMock) -> None:
+        """Test email service sends raw email to single recipient."""
+        # Arrange
+        mock_sender = MagicMock()
+        mock_sender_class.return_value = mock_sender
+
+        service = EmailI18nService(
+            config={},
+            renderer=MagicMock(),
+            branding_service=MagicMock(),
+            sender=mock_sender,
+        )
+
+        # Act
+        service.send_raw_email(to="test@example.com", subject="Test", html_content="<p>Content</p>")
+
+        # Assert
+        mock_sender.send_email.assert_called_once_with(
+            to="test@example.com", subject="Test", html_content="<p>Content</p>"
+        )
 
     @patch("libs.email_i18n.FlaskMailSender")
     def test_email_service_send_raw_email_multiple_recipients(self, mock_sender_class: MagicMock) -> None:

@@ -289,6 +289,34 @@ def test_skips_summary_when_indexing_fails_or_is_paused(
     delay.assert_not_called()
 
 
+def test_skips_summary_when_dataset_is_removed_after_indexing(
+    sqlite_session: Session,
+    task_harness: tuple[MagicMock, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, _processor = task_harness
+    dataset, document = _persist_rows(sqlite_session, summary_index_setting={"enable": True})
+
+    def complete_and_remove(
+        refs: list[DocumentRef],
+        *,
+        owned_leases: Mapping[str, KnowledgeIndexingLease],
+    ) -> None:
+        _complete_indexing(refs, bind=sqlite_session.get_bind(), owned_leases=owned_leases)
+        with Session(sqlite_session.get_bind()) as writer, writer.begin():
+            persisted_dataset = writer.get(Dataset, dataset.id)
+            assert persisted_dataset is not None
+            writer.delete(persisted_dataset)
+
+    runner.run.side_effect = complete_and_remove
+    delay = MagicMock()
+    monkeypatch.setattr(task_module.generate_summary_index_task, "delay", delay)
+
+    document_indexing_update_task(dataset.id, document.id)
+
+    delay.assert_not_called()
+
+
 def test_skips_summary_when_runner_leaves_document_incomplete(
     sqlite_session: Session,
     task_harness: tuple[MagicMock, MagicMock],
