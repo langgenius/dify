@@ -70,8 +70,14 @@ class TestTraceContextFilter:
         """Test that trace_id and req_id are set from ContextVar when initialized."""
         init_request_context()
 
-        assert TraceContextFilter().filter(log_record) is True
+        # An empty OTel context, so that a span left by another test cannot supply the trace ID.
+        token = attach(Context())
+        try:
+            result = TraceContextFilter().filter(log_record)
+        finally:
+            detach(token)
 
+        assert result is True
         assert len(log_record.trace_id) == 32
         assert log_record.trace_id == get_trace_id()
         assert len(log_record.req_id) == 10
