@@ -41,6 +41,44 @@ def _install_chunk_by_title(monkeypatch: pytest.MonkeyPatch, chunks: list[Text])
     _register_module(monkeypatch, "unstructured.chunking.title", chunk_by_title=chunk_by_title)
 
 
+@pytest.mark.parametrize(
+    ("extractor_type", "extension"),
+    [
+        (UnstructuredMarkdownExtractor, "md"),
+        (UnstructuredMsgExtractor, "msg"),
+        (UnstructuredXmlExtractor, "xml"),
+        (UnstructuredEmailExtractor, "eml"),
+        (UnstructuredEpubExtractor, "epub"),
+    ],
+)
+def test_extractor_with_api(
+    monkeypatch: pytest.MonkeyPatch,
+    extractor_type: type[
+        UnstructuredMarkdownExtractor
+        | UnstructuredMsgExtractor
+        | UnstructuredXmlExtractor
+        | UnstructuredEmailExtractor
+        | UnstructuredEpubExtractor
+    ],
+    extension: str,
+) -> None:
+    """A configured API URL sends the file and its credentials to the API instead of partitioning locally."""
+    _install_chunk_by_title(monkeypatch, [Text(text=" via-api ")])
+    calls: list[dict[str, str]] = []
+
+    def partition_via_api(filename: str, api_url: str, api_key: str) -> list[Text]:
+        calls.append({"filename": filename, "api_url": api_url, "api_key": api_key})
+        return [Text(text="ignored")]
+
+    _register_module(monkeypatch, "unstructured.partition.api", partition_via_api=partition_via_api)
+    filename, api_url, api_key = f"/tmp/file.{extension}", f"https://{extension}.example", f"{extension}-key"
+
+    docs = extractor_type(filename, api_url=api_url, api_key=api_key).extract()
+
+    assert [doc.page_content for doc in docs] == ["via-api"]
+    assert calls == [{"filename": filename, "api_url": api_url, "api_key": api_key}]
+
+
 class TestUnstructuredMarkdownMsgXml:
     def test_markdown_extractor_without_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _install_chunk_by_title(monkeypatch, [Text(text=" chunk-1 "), Text(text=" chunk-2 ")])
@@ -50,44 +88,13 @@ class TestUnstructuredMarkdownMsgXml:
 
         assert [doc.page_content for doc in docs] == ["chunk-1", "chunk-2"]
 
-    def test_markdown_extractor_with_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _install_chunk_by_title(monkeypatch, [Text(text=" via-api ")])
-        calls: dict[str, str] = {}
-
-        def partition_via_api(filename: str, api_url: str, api_key: str) -> list[Text]:
-            calls.update({"filename": filename, "api_url": api_url, "api_key": api_key})
-            return [Text(text="ignored")]
-
-        _register_module(monkeypatch, "unstructured.partition.api", partition_via_api=partition_via_api)
-
-        docs = UnstructuredMarkdownExtractor("/tmp/file.md", api_url="https://u", api_key="k").extract()
-
-        assert docs[0].page_content == "via-api"
-        assert calls == {"filename": "/tmp/file.md", "api_url": "https://u", "api_key": "k"}
-
     def test_msg_extractor_local(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _install_chunk_by_title(monkeypatch, [Text(text="msg-doc")])
         _register_module(monkeypatch, "unstructured.partition.msg", partition_msg=lambda filename: [Text(text="x")])
 
         assert UnstructuredMsgExtractor("/tmp/file.msg").extract()[0].page_content == "msg-doc"
 
-    def test_msg_extractor_with_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _install_chunk_by_title(monkeypatch, [Text(text="msg-doc")])
-        calls: dict[str, str] = {}
-
-        def partition_via_api(filename: str, api_url: str, api_key: str) -> list[Text]:
-            calls.update({"filename": filename, "api_url": api_url, "api_key": api_key})
-            return [Text(text="x")]
-
-        _register_module(monkeypatch, "unstructured.partition.api", partition_via_api=partition_via_api)
-
-        assert (
-            UnstructuredMsgExtractor("/tmp/file.msg", api_url="https://u", api_key="k").extract()[0].page_content
-            == "msg-doc"
-        )
-        assert calls["filename"] == "/tmp/file.msg"
-
-    def test_xml_extractor_local_and_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_xml_extractor_local(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _install_chunk_by_title(monkeypatch, [Text(text="xml-doc")])
 
         xml_calls: dict[str, str | bool] = {}
@@ -100,20 +107,6 @@ class TestUnstructuredMarkdownMsgXml:
 
         assert UnstructuredXmlExtractor("/tmp/file.xml").extract()[0].page_content == "xml-doc"
         assert xml_calls == {"filename": "/tmp/file.xml", "xml_keep_tags": True}
-
-        api_calls: dict[str, str] = {}
-
-        def partition_via_api(filename: str, api_url: str, api_key: str) -> list[Text]:
-            api_calls.update({"filename": filename, "api_url": api_url, "api_key": api_key})
-            return [Text(text="x")]
-
-        _register_module(monkeypatch, "unstructured.partition.api", partition_via_api=partition_via_api)
-
-        assert (
-            UnstructuredXmlExtractor("/tmp/file.xml", api_url="https://u", api_key="k").extract()[0].page_content
-            == "xml-doc"
-        )
-        assert api_calls["filename"] == "/tmp/file.xml"
 
 
 class TestUnstructuredEmailAndEpub:
@@ -141,19 +134,7 @@ class TestUnstructuredEmailAndEpub:
         assert chunk_elements[0].text == encoded_html
         assert chunk_elements[1].text == bad_base64
 
-    def test_email_extractor_with_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _install_chunk_by_title(monkeypatch, [Text(text="api-email")])
-        _register_module(
-            monkeypatch,
-            "unstructured.partition.api",
-            partition_via_api=lambda filename, api_url, api_key: [Text(text="abc")],
-        )
-
-        docs = UnstructuredEmailExtractor("/tmp/file.eml", api_url="https://u", api_key="k").extract()
-
-        assert docs[0].page_content == "api-email"
-
-    def test_epub_extractor_local_and_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_epub_extractor_local(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _install_chunk_by_title(monkeypatch, [Text(text="epub-doc")])
 
         calls = {"partition": 0}
@@ -167,16 +148,6 @@ class TestUnstructuredEmailAndEpub:
 
         docs = UnstructuredEpubExtractor("/tmp/file.epub").extract()
 
-        assert docs[0].page_content == "epub-doc"
-        assert calls == {"partition": 1}
-
-        _register_module(
-            monkeypatch,
-            "unstructured.partition.api",
-            partition_via_api=lambda filename, api_url, api_key: [Text(text="x")],
-        )
-
-        docs = UnstructuredEpubExtractor("/tmp/file.epub", api_url="https://u", api_key="k").extract()
         assert docs[0].page_content == "epub-doc"
         assert calls == {"partition": 1}
 
