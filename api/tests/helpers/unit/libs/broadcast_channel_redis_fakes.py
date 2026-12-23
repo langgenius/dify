@@ -20,7 +20,8 @@ from redis.cluster import ClusterNode
 from redis.typing import ChannelT, EncodableT
 
 type PubSubMessage = dict[str, object]
-type StreamEntry = tuple[bytes, object]
+type StreamFields = dict[bytes, bytes | bytearray | str | int] | list[tuple[bytes, bytes]]
+type StreamEntry = tuple[bytes, StreamFields]
 
 # Upper bound for waits that end immediately unless the code under test is broken.
 GUARD_SECONDS = 5.0
@@ -105,7 +106,7 @@ class FakePubSub(PubSub):
         self._inbox: deque[PubSubMessage | Exception | None] = deque()
         self._reading = False
 
-    def deliver(self, message_type: str, channel: object, data: object) -> None:
+    def deliver(self, message_type: str, channel: ChannelT | None, data: EncodableT) -> None:
         self._put({"type": message_type, "pattern": None, "channel": channel, "data": data})
 
     def time_out_read(self) -> None:
@@ -292,7 +293,7 @@ class FakeStreamsRedis:
 
     def __init__(self) -> None:
         self.entries: dict[str, list[StreamEntry]] = {}
-        self.added: list[tuple[str, object, int | None]] = []
+        self.added: list[tuple[str, StreamFields, int | None]] = []
         self.expirations: list[tuple[str, int]] = []
         self.reads: list[StreamRead] = []
         self.boundary_reads: list[tuple[str, int | None]] = []
@@ -301,7 +302,7 @@ class FakeStreamsRedis:
         self._read_results: deque[Exception | None] = deque()
         self._blocked_reads: list[Callable[[], bool]] = []
 
-    def xadd(self, key: str, fields: object, *, maxlen: int | None = None) -> bytes:
+    def xadd(self, key: str, fields: StreamFields, *, maxlen: int | None = None) -> bytes:
         self.added.append((key, fields, maxlen))
         if "xadd" in self.command_errors:
             # Redis is unreachable: the blocked read ends without an entry.

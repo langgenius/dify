@@ -2,6 +2,7 @@ import abc
 import itertools
 import logging
 import threading
+import time
 from collections.abc import Callable
 
 import pytest
@@ -265,8 +266,12 @@ class TestClose:
             redis.wait_until_idle()
             listener = find_thread(LISTENER_NAME)
 
+            started = time.monotonic()
             subscription.close()
+            elapsed = time.monotonic() - started
 
+            # The close signal wakes the listener, so closing does not wait for its poll window.
+            assert elapsed < 0.5
             assert not listener.is_alive()
             subscription.close()
         assert [fields for _, fields in redis.entries[KEY]] == [{b"data": SIG_CLOSE}]
@@ -345,17 +350,19 @@ class TestClose:
             (logging.ERROR, "failed to publish close event")
         ]
 
-    @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
     def test_read_error_closes_subscription(
         self, redis: FakeStreamsRedis, topic: StreamsTopic, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        unhandled: list[tuple[threading.Thread | None, BaseException | None]] = []
+        monkeypatch.setattr(threading, "excepthook", lambda args: unhandled.append((args.thread, args.exc_value)))
+        error = RedisConnectionError("connection lost")
         subscription = _prepare(topic)
         messages = _watch_queue(subscription, monkeypatch)
         with subscription:
             listener = find_thread(LISTENER_NAME)
             received = run_in_thread(lambda: subscription.receive(timeout=None))
             assert messages.consumer_waiting.wait(GUARD_SECONDS)
-            redis.fail_read(RedisConnectionError("connection lost"))
+            redis.fail_read(error)
 
             with pytest.raises(SubscriptionClosedError, match=CLOSED_MESSAGE):
                 received.result(GUARD_SECONDS)
@@ -363,5 +370,6 @@ class TestClose:
             with pytest.raises(SubscriptionClosedError, match=CLOSED_MESSAGE):
                 subscription.receive()
 
+        assert unhandled == [(listener, error)]
         # The listener is already gone, so closing must not add a signal to the stream.
         assert redis.added == []
