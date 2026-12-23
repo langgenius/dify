@@ -335,6 +335,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "Conectar también {{count}} nodos más sin conexión",
   "roster.nodeSelector.createInlineFailed": "Error al crear el agente inline. Actualiza y vuelve a intentarlo.",
   "roster.nodeSelector.dialogLabel": "Selecciona un agente",
+  "roster.nodeSelector.emptySearch": "No se encontraron agentes.",
   "roster.nodeSelector.manageInAgentConsole": "Gestionar en Agents",
   "roster.nodeSelector.previouslyUsedAgent": "Antes usaba {{name}} · Este flujo de trabajo",
   "roster.nodeSelector.searchPlaceholder": "Buscar agentes…",

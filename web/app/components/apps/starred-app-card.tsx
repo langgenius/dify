@@ -74,14 +74,13 @@ export const StarredAppCard = memo(
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
     const intentHandlers = usePrefetchOnIntent({
+      href,
       enabled: !isPreviewOnly && Boolean(app.id),
-      onPrefetch: (prefetch) => {
-        prefetch(
-          consoleQuery.apps.byAppId.get.queryOptions({
-            input: { params: { app_id: app.id } },
-          }),
-        )
-      },
+      getQueries: () => [
+        consoleQuery.apps.byAppId.get.queryOptions({
+          input: { params: { app_id: app.id } },
+        }),
+      ],
     })
     const appNameId = useId()
     const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined

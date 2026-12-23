@@ -339,6 +339,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "Підключити ще {{count}} непідключеного вузла",
   "roster.nodeSelector.createInlineFailed": "Не вдалося створити вбудованого агента. Оновіть і спробуйте ще раз.",
   "roster.nodeSelector.dialogLabel": "Виберіть агента",
+  "roster.nodeSelector.emptySearch": "Агентів не знайдено.",
   "roster.nodeSelector.manageInAgentConsole": "Керувати в Agents",
   "roster.nodeSelector.previouslyUsedAgent": "Раніше використовувався агент {{name}} · Цей робочий процес",
   "roster.nodeSelector.searchPlaceholder": "Пошук агентів…",

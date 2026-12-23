@@ -314,7 +314,10 @@ function RunSession({
                 appId && runDetail ? { appId, workflowRunId: runDetail.id } : undefined
               }
               workflowLogRun={
-                subagentCalls === 'published' && runOwner.kind === 'app' && runDetail
+                subagentCalls === 'published' &&
+                runOwner.kind === 'app' &&
+                runDetail &&
+                runDetail.id === runId
                   ? { appId: runOwner.appId, workflowRunId: runDetail.id }
                   : undefined
               }

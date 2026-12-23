@@ -218,7 +218,8 @@ it('updates an expanded delegated Agent call while the turn runs and keeps an un
   const screen = await renderChatOwner(renderAnswer(item))
   const trigger = page.getByRole('button', { name: /Delivery analyst/ })
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
-  await expect.element(trigger.getByText('Running', { exact: true })).toBeVisible()
+  await expect.element(trigger.getByText('Queued')).toBeVisible()
+  await expect.element(trigger.getByText('Running')).not.toBeInTheDocument()
   await expect.element(page.getByText('External', { exact: true })).toBeVisible()
   await trigger.click()
   await expect.element(page.getByText('Verify the six-week delivery commitment.')).toBeVisible()
@@ -265,6 +266,7 @@ it('updates an expanded delegated Agent call while the turn runs and keeps an un
   message.agentCalls.get.mockReturnValue({ detail: completedCall })
   const streamedCall = {
     ...completedCall,
+    status_message: 'A stop was requested, but no confirmation was received.',
     files: completedCall.files?.map((file) => ({ ...file, download_url: undefined })),
   }
   await screen.rerender(renderAnswer({ ...item, agent_calls: [streamedCall] }))
@@ -275,7 +277,14 @@ it('updates an expanded delegated Agent call while the turn runs and keeps an un
   await expect.element(page.getByText('Also check air freight.')).toBeVisible()
   await expect.element(page.getByText('The remaining units arrive in week 8.')).toBeVisible()
   await expect.element(page.getByText('array[file]', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Download delivery-evidence.csv' }).click()
+  const file = page.getByRole('button', { name: 'Download delivery-evidence.csv' })
+  const note = page.getByRole('note')
+  await expect.element(file).toBeVisible()
+  await expect.element(note).toHaveTextContent(streamedCall.status_message)
+  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+    file.element().getBoundingClientRect().bottom,
+  )
+  await file.click()
   await expect
     .poll(() => downloadBlob)
     .toHaveBeenCalledExactlyOnceWith({
@@ -360,5 +369,9 @@ it('shows failed native calls during the turn and leaves successful calls unlabe
   await expect.element(page.getByRole('button', { name: /inventory-agent Failed/ })).toBeVisible()
   await expect.element(page.getByRole('button', { name: /ordering-agent$/ })).toBeVisible()
   await page.getByRole('button', { name: /inventory-agent Failed/ }).click()
-  await expect.element(page.getByText('The model provider rate limit was reached.')).toBeVisible()
+  const note = page.getByRole('note')
+  await expect.element(note).toHaveTextContent('The model provider rate limit was reached.')
+  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+    page.getByText('Check inventory levels.').element().getBoundingClientRect().bottom,
+  )
 })

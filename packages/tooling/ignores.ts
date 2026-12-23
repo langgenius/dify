@@ -26,14 +26,11 @@ export const nonFrontendIgnores = [
 
 /** Build outputs and generated artifacts shared across formatting and linting. */
 export const generatedBuildIgnores = [
-  '**/.next/**',
-  '**/.vinext/**',
   '**/coverage/**',
   '**/dist/**',
   'e2e/.auth/**',
   'e2e/cucumber-report/**',
   'web/next/**',
-  'web/next-env.d.ts',
 ]
 
 /** Generated TypeScript modules that are excluded from linting and formatting alike. */

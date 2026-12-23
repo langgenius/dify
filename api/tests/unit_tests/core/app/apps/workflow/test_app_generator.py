@@ -637,7 +637,7 @@ class TestWorkflowAppGeneratorCases:
             root_node_id: str | None,
             graph_engine_layers: Sequence[Layer],
             pause_state_config: PauseStateLayerConfig | None,
-            restore_file_access: Callable[[], None] | None = None,
+            restore_file_access: Callable[[], None],
         ) -> WorkflowAppBlockingResponse:
             nonlocal captured_entity, captured_workflow_repository, captured_node_repository
             _ = (

@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
-import { guardAgentV2Route } from '../agents/feature-guard'
+import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
+import ConsoleNotFound from '../not-found'
 
 export default function Layout({ children }: { children: ReactNode }) {
-  guardAgentV2Route()
+  if (!isAgentV2Enabled()) return <ConsoleNotFound />
 
   return children
 }

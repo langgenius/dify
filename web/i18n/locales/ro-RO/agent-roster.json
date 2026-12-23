@@ -335,6 +335,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "Conectează și alte {{count}} de noduri neconectate",
   "roster.nodeSelector.createInlineFailed": "Crearea agentului inline a eșuat. Reîmprospătați și încercați din nou.",
   "roster.nodeSelector.dialogLabel": "Selectați un agent",
+  "roster.nodeSelector.emptySearch": "Nu s-a găsit niciun agent.",
   "roster.nodeSelector.manageInAgentConsole": "Gestionați în Agents",
   "roster.nodeSelector.previouslyUsedAgent": "A folosit anterior {{name}} · Acest flux de lucru",
   "roster.nodeSelector.searchPlaceholder": "Căutați agenți…",

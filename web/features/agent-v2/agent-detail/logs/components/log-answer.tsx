@@ -1,4 +1,5 @@
 import type { CallLogSummary } from '@dify/contracts/api/console/agent/types.gen'
+import type { RefObject } from 'react'
 import type { ChatItem } from '@/app/components/base/chat/types'
 import type { CallLogSource } from '@/app/components/workflow/run/subagent-calls/use-call-logs'
 import { Button } from '@langgenius/dify-ui/button'
@@ -16,23 +17,19 @@ import { RecordedCall } from '@/features/logs/recorded-call'
 import { useVisibleAnswer } from '@/features/logs/use-visible-answer'
 import { getHttpErrorStatus } from '@/service/http-error'
 
-function scrollToAnswer(element: HTMLDivElement | null) {
-  element?.scrollIntoView({ block: 'center' })
-}
-
 export function AgentLogAnswer({
   agentId,
   conversationId,
   item,
   delegated,
-  targeted,
+  targetRef,
   previewCalls,
 }: {
   agentId: string
   conversationId: string
   item: ChatItem
   delegated: boolean
-  targeted: boolean
+  targetRef?: RefObject<HTMLDivElement | null>
   previewCalls?: ReturnType<typeof useCallList>
 }) {
   const { t } = useTranslation(['agentRoster'])
@@ -43,7 +40,7 @@ export function AgentLogAnswer({
         kind: 'message',
         params: { agent_id: agentId, conversation_id: conversationId, message_id: item.id },
       }
-  const ownCalls = useCallList(!previewCalls && (visible || targeted) ? source : undefined)
+  const ownCalls = useCallList(!previewCalls && (visible || targetRef) ? source : undefined)
   const logs = previewCalls ?? ownCalls
   const byId = new Map<string, CallLogSummary>()
   if (!logs.isError) {
@@ -62,8 +59,8 @@ export function AgentLogAnswer({
 
   return (
     <div
-      ref={targeted ? scrollToAnswer : observe}
-      className={targeted ? 'rounded-lg bg-state-accent-hover p-1' : undefined}
+      ref={targetRef ?? observe}
+      className={targetRef ? 'rounded-lg bg-state-accent-hover p-1' : undefined}
     >
       {byId.size || item.agent_thoughts?.length ? (
         <AgentRosterResponseContent

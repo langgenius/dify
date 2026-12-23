@@ -45,17 +45,43 @@ const agentLogItemFromStream = (data: AgentLogStreamData): AgentLogItem => ({
   metadata: agentLogMetadata(data.metadata),
 })
 
+export function needsCallConfirmation(call: ConsoleCallLogDetail) {
+  const status = call.status_details.lifecycle_status
+  return (
+    status === 'queued' ||
+    status === 'dispatching' ||
+    status === 'running' ||
+    status === 'stop_unconfirmed'
+  )
+}
+
 function recordSubagentCall(trace: NodeTracing, snapshot: ConsoleCallLogDetail) {
   const calls = (trace.subagentCalls ??= [])
   const index = calls.findIndex((call) => call.call_id === snapshot.call_id)
   const current = calls[index]
 
-  // Each frame carries the current call state and the messages committed since its last cursor.
-  const messages = new Map(current?.messages?.map((message) => [message.sequence, message]))
-  for (const message of snapshot.messages ?? []) messages.set(message.sequence, message)
+  // Replay and the original stream can deliver the same call out of order.
+  // Merge missing exchanges, but never roll a confirmed outcome back to a pending one.
+  const keepCurrent =
+    current &&
+    needsCallConfirmation(snapshot) &&
+    (!needsCallConfirmation(current) ||
+      (current.status === 'stop_unconfirmed' && snapshot.status !== 'stop_unconfirmed'))
+  if (keepCurrent && !snapshot.messages?.length) return
 
+  // Each frame carries the messages committed since its last cursor.
+  const messages = new Map(current?.messages?.map((message) => [message.sequence, message]))
+  for (const message of snapshot.messages ?? []) {
+    if (!keepCurrent || !messages.has(message.sequence)) messages.set(message.sequence, message)
+  }
+  if (keepCurrent && messages.size === current.messages?.length) return
   const call = {
-    ...snapshot,
+    ...(keepCurrent ? current : snapshot),
+    task_name:
+      keepCurrent || snapshot.task_name === undefined ? current?.task_name : snapshot.task_name,
+    ...(current?.status === snapshot.status &&
+      'status_message' in current &&
+      !('status_message' in snapshot) && { status_message: current.status_message }),
     messages: [...messages.values()].sort((first, second) => first.sequence - second.sequence),
   }
   if (current) calls[index] = call
@@ -96,11 +122,10 @@ export const useWorkflowAgentLog = () => {
       const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
       if (!workflowRunningData) return
 
-      setWorkflowRunningData(
-        produce(workflowRunningData, (draft) => {
-          recordAgentTraceLog(draft.tracing, data)
-        }),
-      )
+      const next = produce(workflowRunningData, (draft) => {
+        recordAgentTraceLog(draft.tracing, data)
+      })
+      if (next !== workflowRunningData) setWorkflowRunningData(next)
     },
     [workflowStore],
   )

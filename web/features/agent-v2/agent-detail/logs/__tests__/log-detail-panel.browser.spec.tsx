@@ -172,6 +172,17 @@ async function renderDetailPanel(
   )
 }
 
+async function expectConversationHeader(title: string) {
+  const dialog = page.getByRole('dialog', { name: title })
+  await expect.element(dialog.getByText('Conversation ID')).toBeVisible()
+  await expect.element(dialog.getByText(CONVERSATION_ID)).toBeVisible()
+  await expect
+    .element(dialog.getByRole('button', { name: 'Copy', exact: true }).first())
+    .toBeVisible()
+  // The title names the sheet for assistive technology without a second, visible copy.
+  expect(dialog.getByText(title, { exact: true }).elements()).toHaveLength(1)
+}
+
 it('shows interleaved thinking paragraphs and tool limit records in position order', async () => {
   const executedActivity: AgentToolActivity = {
     id: 'run-1:call-1',
@@ -428,6 +439,7 @@ it('shows saved thinking-only content when opening and reopening a historical co
 
   await screen.getByText('Thinking log conversation').click()
   await expect.element(screen.getByText('Final explanation')).toBeVisible()
+  await expectConversationHeader(webappLog.title!)
   await screen.getByRole('button', { name: 'Thinking · 1.5s' }).click()
   await expect
     .element(screen.getByText('Saved reasoning visible even when chat Show thinking is off'))
@@ -490,6 +502,28 @@ it('shows original temporary task titles in recorded calls without expanding the
     .toBe(2)
   await expect.element(screen.getByRole('button', { name: 'First batch' })).toBeVisible()
   await expect.element(screen.getByRole('button', { name: 'Temporary agent' })).toBeVisible()
+})
+
+it('explains an unstarted call with the readable target name in Agent logs', async () => {
+  const call = {
+    ...firstCall,
+    status: 'not_executed',
+    status_details: { lifecycle_status: 'not_executed', reason: 'deleted' },
+  } as const
+  const screen = await renderDetailPanel(
+    createMessageList([createLogMessage({ id: MESSAGE_ID_1 })]),
+    ({ query }) =>
+      query?.call_id
+        ? { detail: { ...call, input: { task: 'Check delivery' } } }
+        : { page: { items: [call] } },
+  )
+  await screen.getByRole('button', { name: /Thinking/ }).click()
+  await screen.getByRole('button', { name: /Delivery analyst.*Not executed/ }).click()
+  const note = screen.getByRole('note')
+  await expect.element(note).toHaveTextContent('Delivery analyst was deleted.')
+  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+    screen.getByText('Check delivery').element().getBoundingClientRect().bottom,
+  )
 })
 
 // spec: agent-v2-conversation-runtime/inspect-calls-across-turns
@@ -578,6 +612,26 @@ it('orders recorded calls with thoughts and tools, isolates turns and pages exch
     .not.toBeInTheDocument()
 })
 
+it('renders the recorded task and reply as read-only Markdown', async () => {
+  const screen = await renderDetailPanel(
+    createMessageList([createLogMessage({ id: MESSAGE_ID_1 })]),
+    ({ query }) =>
+      query?.call_id
+        ? {
+            detail: {
+              ...firstCall,
+              input: { task: 'Check the **discount**.' },
+              output: { text: '- Apply `0.5%` to the order.' },
+            },
+          }
+        : { page: { items: [firstCall] } },
+  )
+  await screen.getByRole('button', { name: 'Thinking · 1s' }).click()
+  await screen.getByRole('button', { name: /Delivery analyst/ }).click()
+  await expect.element(screen.getByRole('strong')).toHaveTextContent('discount')
+  await expect.element(screen.getByRole('listitem').getByRole('code')).toHaveTextContent('0.5%')
+})
+
 // spec: agent-v2-conversation-runtime/locate-an-authorized-target-message
 it('opens a bookmarked conversation outside the list and scrolls to its delegated message on the next page', async () => {
   await page.viewport(1100, 720)
@@ -654,14 +708,11 @@ it('opens a bookmarked conversation outside the list and scrolls to its delegate
   )
   const screen = await render(bookmark(1))
   const answer = screen.getByText('Exact delegated answer')
-  await expect.element(answer).toBeVisible()
-  await expect
-    .poll(() => answer.element().getBoundingClientRect().bottom)
-    .toBeLessThan(window.innerHeight)
+  await expect.element(answer).toBeInViewport({ ratio: 1 })
   await screen.getByRole('button', { name: /Thinking/ }).click()
   await expect.element(screen.getByRole('button', { name: /Delivery analyst/ })).toBeVisible()
   await screen.rerender(bookmark(2))
-  await expect.element(answer).toBeVisible()
+  await expect.element(answer).toBeInViewport({ ratio: 1 })
   await expect
     .element(screen.getByRole('button', { name: /Thinking/ }))
     .toHaveAttribute('aria-expanded', 'false')
@@ -861,9 +912,7 @@ it.each(['short', 'long'] as const)(
     const answer = screen.getByText(target.answer)
     await expect.element(answer).toBeInViewport({ ratio: 1 })
     await expect.element(caller).toBeVisible()
-    await expect
-      .element(screen.getByRole('dialog', { name: 'Shipping availability' }))
-      .toBeVisible()
+    await expectConversationHeader(log.title)
     const link = caller.element()
     const bounds = link.getBoundingClientRect()
     const row = link.parentElement!.getBoundingClientRect()

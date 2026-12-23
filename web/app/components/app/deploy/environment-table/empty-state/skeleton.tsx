@@ -185,7 +185,7 @@ export function EmptyTableSkeleton() {
           ))}
         </tbody>
       </table>
-      <div className="pointer-events-none absolute inset-0 z-10 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg" />
+      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg" />
     </div>
   )
 }

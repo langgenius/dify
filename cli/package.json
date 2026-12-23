@@ -54,7 +54,6 @@
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "hono": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",

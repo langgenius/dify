@@ -331,6 +331,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "Ook {{count}} andere niet-verbonden knooppunten verbinden",
   "roster.nodeSelector.createInlineFailed": "Inline-agent aanmaken mislukt. Vernieuw en probeer het opnieuw.",
   "roster.nodeSelector.dialogLabel": "Selecteer een agent",
+  "roster.nodeSelector.emptySearch": "Geen agenten gevonden.",
   "roster.nodeSelector.manageInAgentConsole": "Beheren in Agents",
   "roster.nodeSelector.previouslyUsedAgent": "Eerder gebruikte agent {{name}} · Deze workflow",
   "roster.nodeSelector.searchPlaceholder": "Agents zoeken…",

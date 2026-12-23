@@ -331,6 +331,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "同時連線另外 {{count}} 個未連線的節點",
   "roster.nodeSelector.createInlineFailed": "Inline Agent 建立失敗。請重新整理後再試。",
   "roster.nodeSelector.dialogLabel": "選擇 Agent",
+  "roster.nodeSelector.emptySearch": "找不到 Agent。",
   "roster.nodeSelector.manageInAgentConsole": "在 Agents 中管理",
   "roster.nodeSelector.previouslyUsedAgent": "原先使用 {{name}} · 此工作流程",
   "roster.nodeSelector.searchPlaceholder": "搜尋 Agent…",

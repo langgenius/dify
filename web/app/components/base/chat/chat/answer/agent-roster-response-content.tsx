@@ -346,7 +346,7 @@ function AgentActivityDisclosure({
         />
       </CollapsibleTrigger>
       <CollapsiblePanel className="w-full max-w-full">
-        <div className="flex w-full max-w-full min-w-0 flex-col gap-1 overflow-hidden">
+        <div className="flex w-full max-w-full min-w-0 flex-col overflow-hidden [&>*+*]:mt-1 [&>[data-agent-call]+[data-agent-call]]:mt-0">
           {entries.map((entry) => {
             if (entry.type === 'agent_call') {
               return (

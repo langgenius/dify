@@ -2,12 +2,13 @@ import type {
   CallLogSummary,
   ConsoleCallLogDetail,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { ReactNode } from 'react'
 import type { CallLogSource } from './use-call-logs'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { useState } from 'react'
+import { use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { getHttpErrorStatus } from '@/service/http-error'
@@ -18,7 +19,9 @@ import {
   tracingItemTitleClassName,
 } from '../tracing-item'
 import { SubagentCallDetail } from './call-detail'
+import { CallPanelFallbackContext, CallPanelTargetContext } from './context'
 import { CallLogLoadError, CallLogLoading } from './load-state'
+import { CallPanelEntry } from './navigation'
 import { useCallAgent, useCallDetail, useCallList } from './use-call-logs'
 
 function CallStatus({ call, stopRequested }: { call: CallLogSummary; stopRequested?: boolean }) {
@@ -70,6 +73,40 @@ function CallStatus({ call, stopRequested }: { call: CallLogSummary; stopRequest
   )
 }
 
+// Only keep the address of a mounted child panel through a recheck. A fresh
+// opening, a denied request or a changed execution starts a new navigation path.
+function ChildCalls({
+  detail,
+  callId,
+  title,
+  icon,
+  checking,
+}: {
+  detail?: ConsoleCallLogDetail
+  callId: string
+  title: string
+  icon: ReactNode
+  checking: boolean
+}) {
+  const [previous, setPrevious] = useState(detail?.target_execution)
+  const target = checking ? previous : detail?.target_execution
+  if (target !== previous) setPrevious(target)
+  if (!target) return null
+
+  return (
+    <SubagentCallsSection
+      key={JSON.stringify([
+        target.agent_id,
+        target.conversation_id,
+        target.message_id,
+        target.execution_id,
+      ])}
+      caller={{ title, icon }}
+      source={{ kind: 'native', params: { agent_id: target.agent_id, source_call_id: callId } }}
+    />
+  )
+}
+
 function SubagentCallRow({
   call,
   liveDetail,
@@ -88,15 +125,43 @@ function SubagentCallRow({
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const kind = call.target_kind
   const agent = useCallAgent(call)
-  const { detailPages, detail: savedDetail } = useCallDetail(source, call.call_id, open)
+  const { detailPages, detail: response } = useCallDetail(source, call.call_id, open)
+  const savedDetail =
+    response?.call_id === call.call_id &&
+    response.target_kind === kind &&
+    response.target_id === call.target_id
+      ? response
+      : undefined
+  const parentFallback = use(CallPanelFallbackContext)
   const detail = savedDetail ?? liveDetail
   const loadingDetail = detailPages.isPending || detailPages.isRefetching
+  const checking = Boolean(source && loadingDetail && !detail)
+  const fallback = parentFallback ?? (checking ? <CallLogLoading /> : null)
+  const taskName =
+    savedDetail?.task_name?.trim() || call.task_name?.trim() || liveDetail?.task_name?.trim()
   const agentName =
     kind === 'temporary'
-      ? call.task_name?.trim() ||
-        call.task_title?.trim() ||
-        t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
+      ? taskName
+        ? t(($) => $['subagentCalls.temporaryAgentTask'], { taskName })
+        : call.task_title?.trim() || t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
       : agent?.name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
+
+  const icon =
+    kind === 'temporary' ? (
+      <span aria-hidden className="i-ri-robot-2-line size-5 shrink-0 text-text-tertiary" />
+    ) : (
+      <AppIcon
+        icon={agent}
+        shape="circle"
+        size="xs"
+        className="size-5 shrink-0 text-sm"
+        fallback={
+          kind === 'external'
+            ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
+            : { content: '🤖', background: 'var(--color-components-icon-bg-violet-soft)' }
+        }
+      />
+    )
 
   return (
     <Collapsible
@@ -113,22 +178,16 @@ function SubagentCallRow({
           className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary group-data-panel-open/subagent-call:rotate-90"
         />
         <span className="flex min-w-0 grow items-center gap-1.5">
-          {kind === 'temporary' ? (
-            <span aria-hidden className="i-ri-robot-2-line size-5 shrink-0 text-text-tertiary" />
-          ) : (
-            <AppIcon
-              icon={agent}
-              shape="circle"
-              size="xs"
-              className="size-5 shrink-0 text-sm"
-              fallback={
-                kind === 'external'
-                  ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
-                  : { content: '🤖', background: 'var(--color-components-icon-bg-violet-soft)' }
-              }
-            />
-          )}
-          <span className={cn(tracingItemTitleClassName, 'grow-0')}>{agentName}</span>
+          {icon}
+          <span
+            className={cn(
+              tracingItemTitleClassName,
+              'grow-0',
+              kind === 'temporary' && 'normal-case',
+            )}
+          >
+            {agentName}
+          </span>
           {kind === 'external' && (
             <Badge>
               <span className="uppercase">
@@ -140,24 +199,20 @@ function SubagentCallRow({
         <CallStatus call={savedDetail ?? call} stopRequested={stopRequested} />
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <div>
-          {source && loadingDetail && !detail && <CallLogLoading />}
-          {detail && (
+        <div className="flex flex-col gap-1 px-1 pb-1">
+          {checking && <CallLogLoading />}
+          <CallPanelFallbackContext value={fallback}>
+            <ChildCalls
+              callId={call.call_id}
+              detail={detail}
+              title={agentName}
+              icon={icon}
+              checking={checking}
+            />
+          </CallPanelFallbackContext>
+          {detail && !parentFallback && (
             <SubagentCallDetail
               detail={detail}
-              subagentCalls={
-                detail.target_execution && (
-                  <SubagentCallsSection
-                    source={{
-                      kind: 'native',
-                      params: {
-                        agent_id: detail.target_execution.agent_id,
-                        source_call_id: detail.call_id,
-                      },
-                    }}
-                  />
-                )
-              }
               onLoadMoreMessages={
                 detailPages.hasNextPage ? () => void detailPages.fetchNextPage() : undefined
               }
@@ -174,19 +229,22 @@ function SubagentCallRow({
 }
 
 export function SubagentCallsSection({
+  caller,
   source,
   liveCalls,
   stopRequested,
 }: {
+  caller?: { title: string; icon: ReactNode }
   source?: CallLogSource
   liveCalls?: ConsoleCallLogDetail[]
   stopRequested?: boolean
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const [expandedCallId, setExpandedCallId] = useState<string>()
+  const target = use(CallPanelTargetContext)
   const logs = useCallList(source)
   const nested = source?.kind === 'native'
-  if (nested && logs.isError) {
+  if ((nested || source?.kind === 'workflow') && logs.isError) {
     const status = getHttpErrorStatus(logs.error)
     if (status === 403 || status === 404 || status === 410) return null
   }
@@ -202,6 +260,54 @@ export function SubagentCallsSection({
   if (!callsById.size) return null
   const count = `${callsById.size}${logs.hasNextPage ? '+' : ''}`
 
+  const rows = (
+    <>
+      {[...callsById.values()].map((call) => (
+        <SubagentCallRow
+          key={JSON.stringify([call.call_id, call.target_kind, call.target_id])}
+          call={call}
+          source={source}
+          liveDetail={liveById.get(call.call_id)}
+          stopRequested={stopRequested}
+          open={expandedCallId === call.call_id}
+          onOpenChange={(open) => setExpandedCallId(open ? call.call_id : undefined)}
+        />
+      ))}
+      {logs.hasNextPage && (
+        <Button
+          variant="ghost"
+          size="sm"
+          loading={logs.isFetchingNextPage}
+          onClick={() => void logs.fetchNextPage()}
+        >
+          {t(($) => $['roster.loadMore'], { ns: 'agentRoster' })}
+        </Button>
+      )}
+    </>
+  )
+
+  const entryClassName =
+    'w-full justify-start ps-3 pe-2 text-start system-sm-medium text-text-secondary'
+  const entry = (
+    <>
+      <span aria-hidden className="me-0.5 i-ri-node-tree size-4 shrink-0" />
+      {t(($) => $['subagentCalls.title'])}
+      <Badge size="xs">{count}</Badge>
+      <span
+        aria-hidden
+        className="ms-auto i-ri-arrow-right-line size-4 shrink-0 text-text-tertiary group-data-panel-open/nested-calls:i-ri-arrow-down-s-line rtl:rotate-180"
+      />
+    </>
+  )
+
+  if (target && caller && (source?.kind === 'workflow' || nested)) {
+    return (
+      <CallPanelEntry target={target} {...caller} className={entryClassName} trigger={entry}>
+        {rows}
+      </CallPanelEntry>
+    )
+  }
+
   return (
     <Collapsible
       className={({ open }) =>
@@ -214,13 +320,11 @@ export function SubagentCallsSection({
       }
     >
       {nested ? (
-        <CollapsibleTrigger className="group/nested-calls flex w-full items-center gap-1 rounded-[10px] px-3 py-2 text-start system-xs-semibold-uppercase text-text-secondary hover:bg-state-base-hover focus-visible:-outline-offset-2">
-          {t(($) => $['subagentCalls.title'])}
-          <span className="system-xs-regular text-text-tertiary">{count}</span>
-          <span
-            aria-hidden
-            className="ms-auto i-ri-arrow-right-line size-4 shrink-0 text-text-quaternary group-data-panel-open/nested-calls:i-ri-arrow-down-s-line"
-          />
+        <CollapsibleTrigger
+          className="group/nested-calls"
+          render={<Button variant="tertiary" className={entryClassName} />}
+        >
+          {entry}
         </CollapsibleTrigger>
       ) : (
         <CollapsibleTrigger
@@ -255,29 +359,7 @@ export function SubagentCallsSection({
         </CollapsibleTrigger>
       )}
       <CollapsiblePanel>
-        <div className="flex flex-col gap-1 px-1 pb-1">
-          {[...callsById.values()].map((call) => (
-            <SubagentCallRow
-              key={call.call_id}
-              call={call}
-              source={source}
-              liveDetail={liveById.get(call.call_id)}
-              stopRequested={stopRequested}
-              open={expandedCallId === call.call_id}
-              onOpenChange={(open) => setExpandedCallId(open ? call.call_id : undefined)}
-            />
-          ))}
-          {logs.hasNextPage && (
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={logs.isFetchingNextPage}
-              onClick={() => void logs.fetchNextPage()}
-            >
-              {t(($) => $['roster.loadMore'], { ns: 'agentRoster' })}
-            </Button>
-          )}
-        </div>
+        <div className="flex flex-col gap-1 px-1 pb-1">{rows}</div>
       </CollapsiblePanel>
     </Collapsible>
   )

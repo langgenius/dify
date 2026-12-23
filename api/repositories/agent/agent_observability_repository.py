@@ -622,7 +622,12 @@ class AgentObservabilityQueries:
         if not sources:
             return [], 0
 
-        webapp = select(Message).where(Message.app_id == app.id, Message.conversation_id == conversation_id)
+        webapp = (
+            select(Message)
+            .select_from(Conversation)
+            .join(Message, Message.conversation_id == Conversation.id)
+            .where(Conversation.id == conversation_id, Conversation.app_id == app.id, Message.app_id == app.id)
+        )
         webapp = self._apply_message_filters(webapp, params=params)
         webapp_sources: list[sa.ColumnElement[bool]] = []
         workflow_sources: list[sa.ColumnElement[bool]] = []
@@ -634,12 +639,7 @@ class AgentObservabilityQueries:
                     match = and_(match, ~collision.exists())
                 workflow_sources.append(match)
             if source.kind in {"all", "webapp"}:
-                scoped_messages = (
-                    self._select_message_source(app=app, agent_id=agent_id, source_filter=source)
-                    .where(Conversation.id == conversation_id)
-                    .with_only_columns(Message.id)
-                )
-                webapp_sources.append(Message.id.in_(scoped_messages))
+                webapp_sources.append(self._message_source_condition(app, agent_id, source))
 
         execution = None
         if workflow_sources:
@@ -935,21 +935,31 @@ class AgentObservabilityQueries:
         )
         if source_filter.app_id is not None and source_filter.app_id != app.id:
             statement = statement.where(sa.false())
-        if source_filter.direct_only and agent_id is not None:
-            statement = statement.where(~cls._delegated(app, agent_id))
-        if source_filter.caller_ids is not None:
-            if not agent_id or not source_filter.caller_ids:
-                return statement.where(sa.false())
-            statement = statement.where(cls._delegated(app, agent_id, source_filter.caller_ids))
-        if source_filter.invoke_from is not None:
-            return statement.where(Message.invoke_from == source_filter.invoke_from)
-        visible = Message.invoke_from != InvokeFrom.DEBUGGER
-        if agent_id is not None:
-            incoming = (
-                cls._incoming_calls(app, agent_id).where(AgentCall.id == Message.id).correlate(Conversation, Message)
-            )
-            visible = or_(visible, and_(Message.invoke_from.is_(None), incoming.exists()))
-        return statement.where(visible)
+        return statement.where(cls._message_source_condition(app, agent_id, source_filter))
+
+    @classmethod
+    def _message_source_condition(
+        cls, app: App, agent_id: str | None, source: AgentSourceFilter
+    ) -> sa.ColumnElement[bool]:
+        """Restrict owned messages to the selected source and verified caller in both log views."""
+        if source.invoke_from is not None:
+            visible = Message.invoke_from == source.invoke_from
+        else:
+            visible = Message.invoke_from != InvokeFrom.DEBUGGER
+            if agent_id is not None:
+                incoming = (
+                    cls._incoming_calls(app, agent_id)
+                    .where(AgentCall.id == Message.id)
+                    .correlate(Conversation, Message)
+                )
+                visible = or_(visible, and_(Message.invoke_from.is_(None), incoming.exists()))
+        if source.direct_only and agent_id is not None:
+            visible = and_(visible, ~cls._delegated(app, agent_id))
+        if source.caller_ids is not None:
+            if not agent_id or not source.caller_ids:
+                return sa.false()
+            visible = and_(visible, cls._delegated(app, agent_id, source.caller_ids))
+        return visible
 
     def _select_webapp_log_rows(
         self, *, app: App, params: AgentLogQueryParams, source_filter: AgentSourceFilter, agent_id: str | None = None
@@ -1200,7 +1210,7 @@ class AgentObservabilityQueries:
 
     @classmethod
     def _apply_message_filters(cls, stmt, *, params: AgentLogQueryParams, include_keyword: bool = True):
-        """Constrain a source-scoped message query by time, optional text and status."""
+        """Apply the shared time, status and optional text filters to an already scoped message query."""
         if params.start:
             stmt = stmt.where(Message.created_at >= ensure_naive_utc(params.start))
         if params.end:
@@ -1287,13 +1297,6 @@ class AgentObservabilityQueries:
         if source_filter.node_id:
             conditions.append(WorkflowAgentNodeBinding.node_id == source_filter.node_id)
         return and_(sa.true(), *conditions)
-
-    @staticmethod
-    def _message_source_condition(source: InvokeFrom | None) -> sa.ColumnElement[bool]:
-        """Match one explicit invocation source, excluding debugger rows from the default selection."""
-        if source is None:
-            return Message.invoke_from != InvokeFrom.DEBUGGER
-        return Message.invoke_from == source
 
     @staticmethod
     def _apply_status_filter(stmt, statuses: tuple[str, ...]):

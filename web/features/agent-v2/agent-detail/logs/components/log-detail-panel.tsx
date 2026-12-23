@@ -9,6 +9,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation } from '@tanstack/react-query'
+import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { validate as isUuid } from 'uuid'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
@@ -67,6 +68,28 @@ export function AgentLogDetailPanel({
       meta: { errorToast: false },
     }),
   )
+  const targetRef = useRef<HTMLDivElement>(null)
+  const observeConversation = useCallback((content: HTMLDivElement | null) => {
+    const viewport = content?.parentElement
+    if (!content || !viewport) return
+
+    // Earlier turns can expand after the bookmarked answer mounts as Markdown loads.
+    // Follow that layout until the reader takes control of the conversation.
+    const observer = new ResizeObserver(() =>
+      targetRef.current?.scrollIntoView({ block: 'center' }),
+    )
+    observer.observe(content)
+    const stop = () => observer.disconnect()
+    viewport.addEventListener('wheel', stop, { passive: true })
+    viewport.addEventListener('pointerdown', stop)
+    viewport.addEventListener('keydown', stop)
+    return () => {
+      stop()
+      viewport.removeEventListener('wheel', stop)
+      viewport.removeEventListener('pointerdown', stop)
+      viewport.removeEventListener('keydown', stop)
+    }
+  }, [])
   const linked = targetMessageId !== undefined
   const invalid =
     linked &&
@@ -183,29 +206,17 @@ export function AgentLogDetailPanel({
     <>
       <SheetHeader>
         <SheetTitle className="sr-only">{panelTitle}</SheetTitle>
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="min-w-0 shrink-0">
-            <div className="mb-0.5 system-xs-semibold-uppercase text-text-primary">
-              {log.source?.type === 'workflow'
-                ? tAgentV2(($) => $['agentDetail.logs.executionId'])
-                : t(($) => $['detail.conversationId'], { ns: 'appLog' })}
-            </div>
-            <div className="flex min-w-0 items-center system-2xs-regular-uppercase text-text-secondary">
-              <Tooltip>
-                <TooltipTrigger render={<span className="truncate">{log.conversation_id}</span>} />
-                <TooltipContent>{log.conversation_id}</TooltipContent>
-              </Tooltip>
-              <CopyIcon content={log.conversation_id} />
-            </div>
-          </div>
-          <div
-            aria-hidden="true"
-            className="flex min-w-0 grow flex-wrap items-center justify-end gap-y-1"
-          >
-            <span className="min-w-0 truncate system-sm-medium text-text-secondary">
-              {panelTitle}
-            </span>
-          </div>
+        <div className="system-xs-semibold-uppercase text-text-primary">
+          {log.source?.type === 'workflow'
+            ? tAgentV2(($) => $['agentDetail.logs.executionId'])
+            : t(($) => $['detail.conversationId'], { ns: 'appLog' })}
+        </div>
+        <div className="flex min-w-0 items-center system-2xs-regular-uppercase text-text-secondary">
+          <Tooltip>
+            <TooltipTrigger render={<span className="truncate">{log.conversation_id}</span>} />
+            <TooltipContent>{log.conversation_id}</TooltipContent>
+          </Tooltip>
+          <CopyIcon content={log.conversation_id} />
         </div>
         <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </SheetHeader>
@@ -236,7 +247,7 @@ export function AgentLogDetailPanel({
           </div>
         )}
         {chatList.length > 0 && (
-          <div className="mb-4 pt-4">
+          <div ref={linked ? observeConversation : undefined} className="mb-4 pt-4">
             <Chat
               config={
                 {
@@ -270,7 +281,7 @@ export function AgentLogDetailPanel({
                         conversationId={log.conversation_id}
                         item={item}
                         delegated={log.is_sub_agent}
-                        targeted={item.id === targetMessageId}
+                        targetRef={item.id === targetMessageId ? targetRef : undefined}
                         previewCalls={checkPreview ? previewCalls : undefined}
                       />
                     )

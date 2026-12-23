@@ -12,11 +12,12 @@ import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Navigate } from 'react-router'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import Link from '@/next/link'
-import { redirect, useRouter } from '@/next/navigation'
+import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { EducationStatusCard } from '../status-card'
@@ -111,7 +112,7 @@ export function EducationVerifyFlow() {
 
   if (featuresQuery.isPending) return <EducationVerifyLoading />
 
-  if (!enableEducationPlan) return redirect('/')
+  if (!enableEducationPlan) return <Navigate to="/" replace />
 
   if (educationStatusQuery.isPending) return <EducationVerifyLoading />
 

@@ -56,14 +56,14 @@ export const freshnessPolicies: ConsolePolicies = {
   },
   apps: {
     byAppId: {
-      workflowAppLogs: {
-        byWorkflowRunId: {
-          nodeExecutions: { byNodeExecutionId: { agentCalls: { get: logPages } } },
-        },
-      },
       webappAccess: {
         subjects: {
           get: { queryOptions: { staleTime: 0, gcTime: 0 } },
+        },
+      },
+      workflowAppLogs: {
+        byWorkflowRunId: {
+          nodeExecutions: { byNodeExecutionId: { agentCalls: { get: logPages } } },
         },
       },
       workflows: {

@@ -222,15 +222,18 @@ const renderMainNav = (
     educationStatus?: NonNullable<Parameters<typeof renderWithoutPricing>[1]>['educationStatus']
     skipRecoveryVisible?: boolean
     plan?: CloudPlan
+    pending?: 'workspace' | 'permissions' | 'features'
   } = {},
 ) => {
   const queryClient = createConsoleQueryClient()
   const currentConsoleState = mockConsoleState.current ?? consoleState
   mockConsoleState.current = currentConsoleState
-  queryClient.setQueryData(
-    consoleQuery.workspaces.current.summary.get.queryKey(),
-    currentConsoleState.currentWorkspace as GetWorkspacesCurrentSummaryResponse,
-  )
+  if (options.pending !== 'workspace') {
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.summary.get.queryKey(),
+      currentConsoleState.currentWorkspace as GetWorkspacesCurrentSummaryResponse,
+    )
+  }
   queryClient.setQueryData(userProfileQueryOptions().queryKey, {
     profile: {
       ...mainNavUserProfile,
@@ -276,13 +279,18 @@ const renderMainNav = (
     </JotaiProvider>,
     {
       systemFeatures: resolvedSystemFeatures,
-      features: {
-        billing: { subscription: { plan: options.plan ?? 'sandbox' } },
-        enable_skill: skillEnabled,
-        education: { enabled: educationEnabled },
-      },
+      features:
+        options.pending === 'features'
+          ? null
+          : {
+              billing: { subscription: { plan: options.plan ?? 'sandbox' } },
+              enable_skill: skillEnabled,
+              education: { enabled: educationEnabled },
+            },
       educationStatus: options.educationStatus,
-      workspacePermissionKeys: currentConsoleState.workspacePermissionKeys,
+      currentWorkspace: options.pending === 'workspace' ? null : undefined,
+      workspacePermissionKeys:
+        options.pending === 'permissions' ? null : currentConsoleState.workspacePermissionKeys,
       queryClient,
     },
   )
@@ -385,6 +393,22 @@ describe('MainNav', () => {
       '/marketplace',
       '/published-apps',
     ])
+  })
+
+  it.each([
+    ['workspace' as const, ['/', '/apps', '/agents', '/datasets']],
+    ['permissions' as const, ['/', '/apps', '/agents', '/datasets']],
+    ['features' as const, ['/', '/apps', '/agents', '/datasets', '/contacts']],
+  ])('holds back the links that would move while the %s are loading', async (pending, hrefs) => {
+    const fetchMock = vi.fn(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', fetchMock)
+    renderMainNav(undefined, { pending })
+
+    const nav = screen.getByRole('navigation', { name: 'common.navigation.primary' })
+    const links = within(nav).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(hrefs)
+    // The request starts late; the next test must not see it.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
   })
 
   it('hides Contacts while keeping other navigation available when HITL IM is not released', () => {

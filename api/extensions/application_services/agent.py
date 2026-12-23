@@ -387,7 +387,7 @@ def build_agent_invite_options_service(
 def build_agent_observability(
     *, database_client: sessionmaker[Session], rbac_members: MemberService
 ) -> tuple[AgentObservability, AgentLogCommandService, AgentStatisticsService]:
-    """Share the workspace-scoped repository across log queries, read receipts and statistics."""
+    """Wire log, read receipt and statistics services with access-scoped caller names."""
     repository = SQLAlchemyAgentObservabilityRepository(
         session_factory=database_client, visible_agent_ids=AgentListVisibilityGateway(members=rbac_members).visible_ids
     )

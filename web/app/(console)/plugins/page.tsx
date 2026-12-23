@@ -1,4 +1,6 @@
 import type { LegacyPluginsSearchParams } from '@/app/components/plugins/plugin-routes'
+import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
+import { Navigate } from 'react-router'
 import {
   getFirstPackageIdFromSearchParams,
   getInstallRedirectPathByPluginCategory,
@@ -11,11 +13,8 @@ import {
   fetchMarketplacePluginByIdentifier,
   fetchMarketplacePluginDetail,
 } from '@/features/marketplace/lookups'
-import { redirect } from '@/next/navigation'
-
-type PluginListProps = {
-  searchParams?: Promise<LegacyPluginsSearchParams>
-}
+import { useSearchParams } from '@/next/navigation'
+import { searchParamsToRecord } from '@/utils/url-path'
 
 const fetchPluginCategoryFromMarketplace = async (packageId: string) => {
   try {
@@ -24,33 +23,41 @@ const fetchPluginCategoryFromMarketplace = async (packageId: string) => {
       ? await fetchMarketplacePluginDetail(pluginId)
       : await fetchMarketplacePluginByIdentifier(packageId)
 
-    return payload.data?.plugin?.category
+    return payload.data?.plugin?.category ?? null
   } catch {
-    return undefined
+    return null
   }
 }
 
-const PluginList = async ({ searchParams }: PluginListProps) => {
-  const resolvedSearchParams = (await searchParams) ?? {}
-  const installRedirectPathFromSearchParams =
-    getInstallRedirectPathFromSearchParams(resolvedSearchParams)
+const installCategoryQueryOptions = (packageId: string | null) =>
+  queryOptions({
+    queryKey: ['legacy-plugin-install-category', packageId],
+    queryFn: () => (packageId ? fetchPluginCategoryFromMarketplace(packageId) : null),
+  })
 
-  if (installRedirectPathFromSearchParams) redirect(installRedirectPathFromSearchParams)
+function InstallCategoryRedirect({ searchParams }: { searchParams: LegacyPluginsSearchParams }) {
+  const packageId = getFirstPackageIdFromSearchParams(searchParams)
+  const { data: category } = useSuspenseQuery(installCategoryQueryOptions(packageId))
 
-  if (shouldResolveInstallCategoryRedirect(resolvedSearchParams)) {
-    const packageId = getFirstPackageIdFromSearchParams(resolvedSearchParams)
-    const category = packageId ? await fetchPluginCategoryFromMarketplace(packageId) : undefined
-    const installRedirectPath = getInstallRedirectPathByPluginCategory(
-      category,
-      resolvedSearchParams,
-    )
-
-    if (installRedirectPath) redirect(installRedirectPath)
-  }
-
-  const redirectPath = getLegacyPluginRedirectPath(resolvedSearchParams)
-
-  redirect(redirectPath)
+  return (
+    <Navigate
+      to={
+        getInstallRedirectPathByPluginCategory(category ?? undefined, searchParams) ??
+        getLegacyPluginRedirectPath(searchParams)
+      }
+      replace
+    />
+  )
 }
 
-export default PluginList
+export default function PluginList() {
+  const searchParams = searchParamsToRecord(useSearchParams())
+  const installRedirectPath = getInstallRedirectPathFromSearchParams(searchParams)
+
+  if (installRedirectPath) return <Navigate to={installRedirectPath} replace />
+
+  if (shouldResolveInstallCategoryRedirect(searchParams))
+    return <InstallCategoryRedirect searchParams={searchParams} />
+
+  return <Navigate to={getLegacyPluginRedirectPath(searchParams)} replace />
+}

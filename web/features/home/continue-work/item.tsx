@@ -64,14 +64,13 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   }
 
   const intentHandlers = usePrefetchOnIntent({
+    href,
     enabled: !isPreviewOnly && Boolean(app.id),
-    onPrefetch: (prefetch) => {
-      prefetch(
-        consoleQuery.apps.byAppId.get.queryOptions({
-          input: { params: { app_id: app.id } },
-        }),
-      )
-    },
+    getQueries: () => [
+      consoleQuery.apps.byAppId.get.queryOptions({
+        input: { params: { app_id: app.id } },
+      }),
+    ],
   })
 
   const cardContent = (

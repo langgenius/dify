@@ -331,6 +331,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "Bağlı olmayan {{count}} düğümü daha bağla",
   "roster.nodeSelector.createInlineFailed": "Inline ajan oluşturulamadı. Yenileyip tekrar deneyin.",
   "roster.nodeSelector.dialogLabel": "Bir ajan seç",
+  "roster.nodeSelector.emptySearch": "Ajan bulunamadı.",
   "roster.nodeSelector.manageInAgentConsole": "Agents'da yönet",
   "roster.nodeSelector.previouslyUsedAgent": "Daha önce {{name}} kullanılıyordu · Bu iş akışı",
   "roster.nodeSelector.searchPlaceholder": "Ajanları ara…",

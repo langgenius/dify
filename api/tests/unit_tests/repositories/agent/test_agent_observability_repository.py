@@ -1874,11 +1874,10 @@ def _statistics_sql(sqlite_engine: Engine) -> Generator[None]:
 @pytest.fixture
 def statistics_service(_statistics_sql: None, sqlite_session_factory: sessionmaker[Session]) -> AgentStatisticsService:
     """Use the production store over the isolated UTC database."""
-    return AgentStatisticsService(
-        store=SQLAlchemyAgentObservabilityRepository(
-            session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
-        )
+    repository = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
     )
+    return AgentStatisticsService(store=repository)
 
 
 def test_statistics_combine_sources_by_local_day_before_rendering(

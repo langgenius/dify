@@ -331,6 +331,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_other": "ເຊື່ອມຕໍ່ອີກ {{count}} ໂນດທີ່ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່",
   "roster.nodeSelector.createInlineFailed": "ສ້າງຕົວແທນ inline ບໍ່ສຳເລັດ. ກະລຸນາໂຫຼດໜ້າຄືນໃໝ່ ແລະ ລອງອີກຄັ້ງ.",
   "roster.nodeSelector.dialogLabel": "ເລືອກຕົວແທນ",
+  "roster.nodeSelector.emptySearch": "ບໍ່ພົບຕົວແທນ.",
   "roster.nodeSelector.manageInAgentConsole": "ຈັດການໃນ Agents",
   "roster.nodeSelector.previouslyUsedAgent": "ກ່ອນໜ້ານີ້ໃຊ້ {{name}} · ຂັ້ນຕອນວຽກນີ້",
   "roster.nodeSelector.searchPlaceholder": "ຄົ້ນຫາຕົວແທນ...",

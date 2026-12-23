@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 import { runMigration, SUPPORTED_DIAGNOSTIC_CODES } from './migrate'
 
 const execFileAsync = promisify(execFile)
-// Use this package's tsrs so target projects do not need their own checker binary.
+// Use the workspace's tsrs, hoisted from Vite+, so target projects do not need their own checker binary.
 const TSRS_BIN = path.join(
   path.dirname(createRequire(import.meta.url).resolve('tsrs/package.json')),
   'bin',

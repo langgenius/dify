@@ -2,14 +2,22 @@ import type { ReactNode } from 'react'
 import type { WorkflowLogRun } from './context'
 import { useQuery } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
-import { WorkflowSubagentCallsContext } from './context'
+import { isTransientHttpError } from '@/service/http-error'
+import { CallPanelFallbackContext, WorkflowSubagentCallsContext } from './context'
+import { CallLogLoadError, CallLogLoading } from './load-state'
+import { CallPanelHost } from './navigation'
 
 export function WorkflowSubagentCallsProvider({
   appId,
   workflowRunId,
   children,
 }: WorkflowLogRun & { children: ReactNode }) {
-  const { data: nodeExecutionIds } = useQuery(
+  const {
+    data: nodeExecutionIds,
+    isRefetching,
+    error,
+    refetch,
+  } = useQuery(
     consoleQuery.apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get.queryOptions(
       {
         input: { params: { app_id: appId, workflow_run_id: workflowRunId } },
@@ -20,11 +28,28 @@ export function WorkflowSubagentCallsProvider({
     ),
   )
 
+  const retryable = error && isTransientHttpError(error)
+  const fallback =
+    isRefetching && nodeExecutionIds ? (
+      <CallLogLoading />
+    ) : retryable ? (
+      <CallLogLoadError onRetry={() => void refetch()} />
+    ) : null
+
   return (
     <WorkflowSubagentCallsContext
-      value={nodeExecutionIds ? { kind: 'workflow', appId, workflowRunId, nodeExecutionIds } : null}
+      value={
+        nodeExecutionIds && (!error || retryable)
+          ? { kind: 'workflow', appId, workflowRunId, nodeExecutionIds }
+          : null
+      }
     >
-      {children}
+      <CallPanelFallbackContext value={fallback}>
+        <CallPanelHost key={JSON.stringify([appId, workflowRunId])}>
+          {fallback}
+          {children}
+        </CallPanelHost>
+      </CallPanelFallbackContext>
     </WorkflowSubagentCallsContext>
   )
 }

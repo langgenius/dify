@@ -20,7 +20,7 @@ import {
 import { useOptionalInstalledAppConnections } from '@/app/components/explore/installed-app/connections/use-installed-app-connections'
 import ConnectionLoadState from '@/app/components/share/connections/connection-load-state'
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
-import WebAppConnectionDialog from '@/app/components/share/connections/webapp-connection-dialog'
+import { WebAppConnectionDialogContent } from '@/app/components/share/connections/webapp-connection-dialog-content'
 import WebAppConnectionSetup from '@/app/components/share/connections/webapp-connection-setup'
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { InputVarType } from '@/app/components/workflow/types'
@@ -609,13 +609,14 @@ const ChatWrapper = () => {
             finalFocus={focusAfterConnectionDialog}
           />
         </Dialog>
-      ) : (
-        <WebAppConnectionDialog
-          handle={connectionDialogHandle}
-          isResponding={respondingState}
-          finalFocus={focusAfterConnectionDialog}
-        />
-      )}
+      ) : webAppConnections && webAppConnections.status !== 'inactive' && !signInRequired ? (
+        <Dialog handle={connectionDialogHandle}>
+          <WebAppConnectionDialogContent
+            isResponding={respondingState}
+            finalFocus={focusAfterConnectionDialog}
+          />
+        </Dialog>
+      ) : null}
     </div>
   )
 }

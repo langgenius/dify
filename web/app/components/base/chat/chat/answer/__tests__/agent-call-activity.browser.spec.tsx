@@ -5,6 +5,7 @@ import type {
 import { page } from 'vite-plus/test/browser'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { chatItem, renderChatOwner } from '../../__tests__/chat-owner-preset'
+import { readHistoryAgentCalls } from '../../agent-call-history'
 import Chat from '../../index'
 import { AgentCallActivity } from '../agent-call-activity'
 import { AgentRosterResponseContent } from '../agent-roster-response-content'
@@ -26,6 +27,122 @@ const snapshot = {
   target_name: 'Stock checker',
   target_icon: { icon_type: 'emoji', icon: '📦', icon_background: '#FFEDD5' },
 } satisfies ConsoleCallLogDetail
+
+it('shows a queued WebApp call as running only after dispatch starts', async () => {
+  const answer = (status: 'queued' | 'dispatching') => {
+    const pending = {
+      ...snapshot,
+      status,
+      status_details: { lifecycle_status: status },
+      reply_state: 'pending' as const,
+    }
+    return <AgentRosterResponseContent item={chatItem({ agent_calls: [pending] })} responding />
+  }
+  const screen = await renderChatOwner(answer('queued'))
+  const trigger = page.getByRole('button', { name: /Stock checker/ })
+  await expect.element(trigger.getByText('Queued')).toBeVisible()
+  await screen.rerender(answer('dispatching'))
+  await expect.element(trigger.getByText('Running')).toBeVisible()
+  await expect.element(trigger.getByText('Queued')).not.toBeInTheDocument()
+})
+
+it('explains an unstarted preview call using the visible target and the latest reason', async () => {
+  const renderCall = (reason: string) => {
+    const stopped = {
+      ...call,
+      target_kind: 'external',
+      status: 'not_executed',
+      status_details: { lifecycle_status: 'not_executed', reason },
+      status_message: 'The Agent did not start.',
+    } as const
+    return <AgentCallActivity calls={[stopped]} name="Delivery analyst" />
+  }
+  const screen = await renderChatOwner(renderCall('disabled'))
+  await page.getByRole('button', { name: /Delivery analyst.*Not executed/ }).click()
+  await expect.element(page.getByText('Delivery analyst is disabled.')).toBeVisible()
+  await expect.element(page.getByText('The Agent did not start.')).not.toBeInTheDocument()
+  await screen.rerender(renderCall('not_connected'))
+  await expect.element(page.getByText('Delivery analyst is not connected.')).toBeVisible()
+  await screen.rerender(renderCall('forbidden'))
+  await expect.element(page.getByText('Access to the Agent was denied.')).toBeVisible()
+  await expect.element(page.getByText(/Delivery analyst/)).not.toBeInTheDocument()
+})
+
+// spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
+it('preserves the admitted WebApp snapshot when a follow-up is denied', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const calls = readHistoryAgentCalls({
+    agent_calls: [
+      { ...snapshot, output: '42 boxes in stock.' },
+      {
+        ...call,
+        call_id: 'call-2',
+        previous_call_id: call.call_id,
+        status: 'not_executed',
+        status_details: { lifecycle_status: 'not_executed', reason: 'forbidden' },
+        target_name: 'Private name',
+        target_icon: { icon_type: 'emoji', icon: '🔒' },
+      },
+    ],
+  })
+  await renderChatOwner(<AgentRosterResponseContent item={chatItem({ agent_calls: calls })} />)
+  await page.getByRole('button', { name: 'Thinking' }).click()
+  const trigger = page.getByRole('button', { name: /Not executed/ })
+  await expect.element(trigger.getByText('Stock checker')).toBeVisible()
+  await expect.element(trigger.getByText('📦')).toBeVisible()
+  await trigger.click()
+  await expect.element(page.getByText('42 boxes in stock.')).toBeVisible()
+  await expect.element(page.getByRole('note')).toHaveTextContent('Access to the Agent was denied.')
+  await expect.element(page.getByText(/Private name|🔒|child/)).not.toBeInTheDocument()
+})
+
+it('keeps an individually denied call anonymous even with a cached directory entry', async () => {
+  const denied = {
+    ...snapshot,
+    status: 'not_executed',
+    status_details: { lifecycle_status: 'not_executed', reason: 'forbidden' },
+  } as const
+  await renderChatOwner(
+    <AgentCallActivity
+      calls={[denied]}
+      name="Cached name"
+      icon={{ icon_type: 'emoji', icon: '🔒' }}
+    />,
+  )
+  const trigger = page.getByRole('button', { name: 'Agent Not executed' })
+  await trigger.click()
+  await expect.element(page.getByRole('note')).toHaveTextContent('Access to the Agent was denied.')
+  await expect
+    .element(page.getByText(/Stock checker|Cached name|child|📦|🔒/))
+    .not.toBeInTheDocument()
+})
+
+it.each([
+  ['deleted', 'The Agent did not start.', 'The Agent was deleted.'],
+  ['disabled', undefined, 'The Agent is disabled.'],
+  ['unknown_code', 'The request expired.', 'The request expired.'],
+  [null, undefined, 'The Agent did not start.'],
+])(
+  'explains %s in WebApp history without inferring a target name',
+  async (reason, message, text) => {
+    onTestFinished(guardUnexpectedFetch())
+    const calls = readHistoryAgentCalls({
+      agent_calls: [
+        {
+          ...snapshot,
+          status: 'not_executed',
+          status_details: { lifecycle_status: 'not_executed', reason },
+          status_message: message,
+        },
+      ],
+    })
+    await renderChatOwner(<AgentRosterResponseContent item={chatItem({ agent_calls: calls })} />)
+    await page.getByRole('button', { name: 'Thinking' }).click()
+    await page.getByRole('button', { name: /Not executed/ }).click()
+    await expect.element(page.getByText(text)).toBeVisible()
+    await expect.element(page.getByText(/Stock checker|unknown_code/)).not.toBeInTheDocument()
+  },
+)
 
 // spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
 it('keeps the called Agent across preview candidate changes and a confirmed stop', async () => {
@@ -57,8 +174,13 @@ it('keeps the called Agent across preview candidate changes and a confirmed stop
   await screen.rerender(<AgentCallActivity calls={[stopped]} />)
   await expect.element(trigger.getByText('Stopped')).toBeVisible()
   await expect.element(trigger.getByText('📦')).toBeVisible()
-  await expect.element(page.getByText(stopped.status_message)).toBeVisible()
-  await expect.element(page.getByText(stopped.output)).toBeVisible()
+  const note = page.getByRole('note')
+  await expect.element(note).toHaveTextContent(stopped.status_message)
+  const output = page.getByText(stopped.output)
+  await expect.element(output).toBeVisible()
+  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+    output.element().getBoundingClientRect().bottom,
+  )
 })
 
 // spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
@@ -73,8 +195,9 @@ it('reopens WebApp history with each direct call’s snapshot and gap, without a
   } satisfies CallInputGap
   const stock = {
     ...snapshot,
-    input: { task: 'Check stock for order PO-2048.' },
-    output: '42 boxes in stock.',
+    input: { task: 'Check stock for `PO-2048`.' },
+    output:
+      '- **42 boxes** in stock.\n- [redacted]\n\n[Approve](https://example.com)\n\n<button data-message="confirm">Confirm</button>',
   }
   const shipping = {
     ...call,
@@ -96,7 +219,12 @@ it('reopens WebApp history with each direct call’s snapshot and gap, without a
   await expect.element(stockTrigger.getByText('📦')).toBeVisible()
   await expect.element(shippingTrigger.getByText('🚚')).toBeVisible()
   await stockTrigger.click()
-  await expect.element(page.getByText(stock.output)).toBeVisible()
+  await expect.element(page.getByRole('code')).toHaveTextContent('PO-2048')
+  await expect.element(page.getByRole('listitem').getByRole('strong')).toHaveTextContent('42 boxes')
+  await expect.element(page.getByText('[redacted]')).toBeVisible()
+  await expect.element(page.getByText('Approve')).toBeVisible()
+  await expect.element(page.getByRole('link', { name: 'Approve' })).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
   await expect.element(page.getByText(/Missing information/)).not.toBeInTheDocument()
   await shippingTrigger.click()
   await expect.element(page.getByText('Missing information: Delivery address')).toBeVisible()
@@ -119,7 +247,8 @@ it.each<[CallInputGap['reason'], string]>([
     reason,
     missing_input: 'Which batch?',
     completed_work: 'Checked stock',
-    artifacts: reason === 'parent_input_timeout' ? [{ name: 'report.csv' }] : [],
+    artifacts:
+      reason === 'parent_input_timeout' ? [{ name: 'report.csv', description: '**draft**' }] : [],
   }
   const output = JSON.stringify(gap)
   const first = {
@@ -155,9 +284,14 @@ it.each<[CallInputGap['reason'], string]>([
   await renderChatOwner(<AgentRosterResponseContent item={item} />)
   await page.getByRole('button', { name: 'Thinking' }).click()
   await page.getByRole('button', { name: 'Batch check' }).click()
-  await expect.element(page.getByText(label)).toBeVisible()
-  await expect.element(page.getByText('Missing information: Which batch?')).toBeVisible()
-  await expect.element(page.getByText('Completed: Checked stock')).toBeVisible()
+  const note = page.getByRole('note')
+  await expect.element(note.getByText(label)).toBeVisible()
+  await expect.element(note.getByText('Missing information: Which batch?')).toBeVisible()
+  const completed = page.getByText('Completed: Checked stock')
+  await expect.element(completed).toBeVisible()
+  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+    completed.element().getBoundingClientRect().bottom,
+  )
   expect(page.getByText('Artifacts', { exact: true }).elements()).toHaveLength(gap.artifacts.length)
   expect(page.getByText(/name: report.csv/).elements()).toHaveLength(gap.artifacts.length)
   await expect.element(page.getByText(output, { exact: true })).toBeVisible()
@@ -210,4 +344,40 @@ it('keeps the provider reply and offers only confirmed authorization paths after
       .toBeVisible()
     await expect.element(link).not.toBeInTheDocument()
   }
+})
+
+it('keeps checked and unchecked tasks distinct without enabling embedded controls', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const output = [
+    '- [x] Ship',
+    '- [ ] Ship',
+    '- Plain <input type="checkbox" checked>',
+    '',
+    '<form><input type="text"><button>Submit</button></form>',
+    '',
+    '![Receipt](data:image/png;base64,AA==)',
+  ].join('\n')
+  await renderChatOwner(<AgentCallActivity calls={[{ ...snapshot, output }]} />)
+  await page.getByRole('button', { name: snapshot.target_name }).click()
+  const items = page.getByRole('listitem')
+  await expect.element(items.nth(0)).toHaveTextContent('☑ Ship')
+  await expect.element(items.nth(1)).toHaveTextContent('☐ Ship')
+  await expect.element(items.nth(2)).toMatchTextContent(/^Plain$/)
+  await expect.element(page.getByRole('checkbox')).not.toBeInTheDocument()
+  await expect.element(page.getByRole('textbox')).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'Submit' })).not.toBeInTheDocument()
+  await expect.element(page.getByRole('img', { name: 'Receipt' })).not.toBeInTheDocument()
+})
+
+it('shows a static reply table without copy, download or fullscreen controls', async () => {
+  const output = '| Stock |\n| --- |\n| 42 boxes |'
+  await renderChatOwner(<AgentCallActivity calls={[{ ...snapshot, output }]} />)
+  await page.getByRole('button', { name: snapshot.target_name }).click()
+  const table = page.getByRole('table')
+  await expect.element(table.getByRole('columnheader', { name: 'Stock' })).toBeVisible()
+  await expect.element(table.getByRole('cell', { name: '42 boxes' })).toBeVisible()
+  await table.hover()
+  await expect
+    .element(page.getByRole('button', { name: /Copy table|Download table|View fullscreen/ }))
+    .not.toBeInTheDocument()
 })

@@ -16,6 +16,8 @@ import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
 import workflowAgent from '@/i18n/locales/en-US/workflow-agent.json'
+import jaRoster from '@/i18n/locales/ja-JP/agent-roster.json'
+import zhRoster from '@/i18n/locales/zh-Hans/agent-roster.json'
 import {
   createExternalAgentAsset,
   createExternalAgentCapabilities,
@@ -23,7 +25,7 @@ import {
 } from '@/test/console/external-agents'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, networkError, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { AgentCallAgents } from '..'
 
 vi.unmock('react-i18next')
@@ -205,12 +207,19 @@ const fake = setupFakeApi({
   },
 })
 
-async function setup(savedCandidates: AgentCallCandidateRef[] = [], canReadReferences = true) {
+async function setup(
+  savedCandidates: AgentCallCandidateRef[] = [],
+  canReadReferences = true,
+  placement: 'top' | 'bottom' = 'bottom',
+) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
+    fallbackLng: 'en-US',
     resources: {
       'en-US': { agentRoster, agentV2, app, common, contacts, requestErrors, workflowAgent },
+      'ja-JP': { agentRoster: jaRoster },
+      'zh-Hans': { agentRoster: zhRoster },
     },
     keySeparator: false,
     interpolation: { escapeValue: false },
@@ -230,7 +239,7 @@ async function setup(savedCandidates: AgentCallCandidateRef[] = [], canReadRefer
   await render(
     <QueryProvider>
       <I18nextProvider i18n={i18n}>
-        <div className="w-120 p-8">
+        <div className="w-120 p-8" style={{ paddingTop: placement === 'top' ? '80vh' : undefined }}>
           <AgentCallAgents
             agentId={TEST_AGENT_ID}
             candidates={savedCandidates}
@@ -244,6 +253,7 @@ async function setup(savedCandidates: AgentCallCandidateRef[] = [], canReadRefer
     </QueryProvider>,
   )
   return {
+    i18n,
     add: page.getByRole('button', { name: 'Add agent', exact: true }),
     picker: page.getByRole('dialog', { name: 'Select an agent', exact: true }),
     onAdd,
@@ -251,6 +261,106 @@ async function setup(savedCandidates: AgentCallCandidateRef[] = [], canReadRefer
     onReplace,
   }
 }
+
+it.each(['bottom', 'top'] as const)(
+  'focuses search when Add agent opens on the %s',
+  async (side) => {
+    await page.viewport(1512, 861)
+    const { add, picker } = await setup([], true, side)
+    await add.click()
+    const search = picker.getByRole('searchbox', { name: 'Search agents' })
+    await expect.element(search).toHaveFocus()
+    await userEvent.keyboard('zzzz')
+    await expect.element(search).toHaveValue('zzzz')
+    await expect
+      .poll(
+        () =>
+          picker.element().getBoundingClientRect().top < add.element().getBoundingClientRect().top,
+      )
+      .toBe(side === 'top')
+    await expect
+      .poll(() => fake.console.agent.byAgentId.composer.callAgents.get)
+      .toHaveBeenCalledWith({
+        params: { agent_id: TEST_AGENT_ID },
+        query: { page: 1, limit: 10, keyword: 'zzzz' },
+      })
+    await userEvent.keyboard('{Escape}')
+    await expect.element(search).toHaveValue('')
+    await expect.element(search).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(picker).not.toBeInTheDocument()
+    await expect.element(add).toHaveFocus()
+  },
+)
+
+it('leaves Escape to the IME while composing a search opened from the keyboard', async () => {
+  const { add, picker } = await setup()
+  add.element().focus()
+  await userEvent.keyboard('{Enter}')
+  const search = picker.getByRole('searchbox', { name: 'Search agents' })
+  await expect.element(search).toHaveFocus()
+  const input = search.element()
+  input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  await userEvent.keyboard('ni')
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+  )
+  await expect.element(search).toHaveFocus()
+  await expect.element(search).toHaveValue('ni')
+  input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'ni' }))
+  await expect
+    .poll(() => fake.console.agent.byAgentId.composer.callAgents.get)
+    .toHaveBeenCalledWith({
+      params: { agent_id: TEST_AGENT_ID },
+      query: { page: 1, limit: 10, keyword: 'ni' },
+    })
+})
+
+it.each([
+  ['en-US', 'No agents found.'],
+  ['zh-Hans', '未找到 Agent。'],
+  ['ja-JP', 'エージェントが見つかりません。'],
+])('shows the localized empty search message in %s', async (language, message) => {
+  const { add, i18n } = await setup()
+  await i18n.changeLanguage(language)
+  await add.click()
+  const picker = page.getByRole('dialog')
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  fake.console.agent.byAgentId.composer.callAgents.get.mockReturnValueOnce({
+    items: [],
+    has_more: false,
+    can_connect_external: true,
+  })
+  await userEvent.keyboard('zzzz')
+  await expect.element(picker.getByRole('status')).toHaveTextContent(message)
+  await userEvent.keyboard('{Escape}')
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+})
+
+it('centers a name without a role and keeps the External badge below its name', async () => {
+  fake.console.agent.inviteOptions.get.mockReturnValueOnce({
+    data: [],
+    has_more: false,
+    page: 1,
+    limit: 20,
+    total: 0,
+  })
+  const { add, picker } = await setup()
+  await add.click()
+  const option = picker.getByRole('button', { name: new RegExp(publishedAgent.name) })
+  const name = option.getByText(publishedAgent.name)
+  const avatar = option.getByText('🤖')
+  const external = picker.getByRole('button', { name: new RegExp(externalAgent.name) })
+  const badge = external.getByText('External', { exact: true })
+  await expect.element(avatar).toBeVisible()
+  await expect.element(badge).toBeVisible()
+  const nameRect = name.element().getBoundingClientRect()
+  const avatarRect = avatar.element().getBoundingClientRect()
+  expect(nameRect.top + nameRect.height / 2).toBeCloseTo(avatarRect.top + avatarRect.height / 2)
+  expect(badge.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    external.getByText(externalAgent.name).element().getBoundingClientRect().bottom,
+  )
+})
 
 it('resolves saved targets independently and passes the selected callable identity to Composer', async () => {
   const { add, picker, onAdd } = await setup(candidates)
@@ -533,6 +643,55 @@ it('opens read-only details from a disabled row and keeps Remove a separate acti
     kind: disabledAgent.kind,
   })
   await expect.element(details).not.toBeInTheDocument()
+})
+
+it('keeps Connect visible while switching to External but hides it on Dify', async () => {
+  const { add, picker } = await setup()
+  const connect = picker.getByRole('button', { name: 'Connect external agent' })
+  await add.click()
+  await expect.element(connect).toBeEnabled()
+  await picker.getByRole('tab', { name: 'Dify' }).click()
+  await expect.element(connect).not.toBeInTheDocument()
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+
+  const next = hold(fake.console.agent.byAgentId.composer.callAgents.get)
+  await picker.getByRole('tab', { name: 'External' }).click()
+  await next.arrived
+  await expect.element(picker.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect.element(picker.getByText(publishedAgent.name)).not.toBeInTheDocument()
+  await expect.element(connect).toBeVisible()
+  await expect.element(connect).toBeDisabled()
+  next.resolve({ items: [externalAgent], has_more: false, can_connect_external: true })
+  await expect.element(picker.getByText(externalAgent.name)).toBeVisible()
+  await expect.element(connect).toBeEnabled()
+})
+
+it('keeps Connect visible during an All search until the server withdraws permission', async () => {
+  const { add, picker } = await setup()
+  const connect = picker.getByRole('button', { name: 'Connect external agent' })
+  await add.click()
+  await expect.element(connect).toBeEnabled()
+  const next = hold(fake.console.agent.byAgentId.composer.callAgents.get)
+  await userEvent.keyboard('research')
+  await next.arrived
+  await expect.element(picker.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect.element(connect).toBeVisible()
+  next.resolve({ items: [publishedAgent], has_more: false, can_connect_external: false })
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  await expect.element(connect).not.toBeInTheDocument()
+})
+
+it('does not infer permission to connect from the workspace capability', async () => {
+  const next = hold(fake.console.agent.byAgentId.composer.callAgents.get)
+  const { add, picker } = await setup()
+  const connect = picker.getByRole('button', { name: 'Connect external agent' })
+  await add.click()
+  await next.arrived
+  await expect.element(picker.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect.element(connect).not.toBeInTheDocument()
+  next.resolve({ items: [externalAgent], has_more: false, can_connect_external: false })
+  await expect.element(picker.getByText(externalAgent.name)).toBeVisible()
+  await expect.element(connect).not.toBeInTheDocument()
 })
 
 it('opens the connection dialog from the picker and restores its anchor when the dialog closes', async () => {

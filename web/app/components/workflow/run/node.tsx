@@ -273,17 +273,9 @@ const NodePanel = ({
             {!collapseState && (
               <div className="flex flex-col gap-1">
                 <div className={cn('empty:hidden', hideInfo && 'px-2! py-0.5!')}>
-                  {displayStatus === 'stop_unconfirmed' && (
+                  {stopRequested && (
                     <StatusContainer status="stopped">
-                      {statusLabels.stop_unconfirmed}
-                    </StatusContainer>
-                  )}
-                  {displayStatus === 'stopped' && (
-                    <StatusContainer status="stopped">
-                      {t(($) => $['tracing.stopBy'], {
-                        ns: 'workflow',
-                        user: nodeInfo.created_by ? nodeInfo.created_by.name : 'N/A',
-                      })}
+                      {statusLabels[displayStatus]}
                     </StatusContainer>
                   )}
                   {displayStatus === 'exception' && (
@@ -330,6 +322,10 @@ const NodePanel = ({
                 )}
                 {(subagentCallSource || !!liveSubagentCalls?.length) && (
                   <SubagentCallsSection
+                    caller={{
+                      title: nodeInfo.title,
+                      icon: <BlockIcon type={nodeInfo.node_type} className="shrink-0" />,
+                    }}
                     source={subagentCallSource}
                     liveCalls={liveSubagentCalls}
                     stopRequested={stopRequested}

@@ -12,7 +12,6 @@ Import OpenAPI documents as typed, tree-shakable API calls and TanStack Query he
 | Editor                | TypeScript 7 extension, workspace compiler and content mappers enabled |
 | Build/runtime tooling | Node.js 24+                                                            |
 | Vite                  | Official Vite 8.3.8; optional peer dependency                          |
-| Next.js               | Next.js 16.4.2, Turbopack and Webpack with the loader below            |
 | Browser runtime       | Modern Fetch, Headers, FormData, Blob and ReadableStream APIs          |
 | Specification         | OpenAPI 3.0/3.1, local JSON Pointer references                         |
 
@@ -173,8 +172,7 @@ types can resolve the SDK. Then import it normally:
 import { api, query } from './pets.openapi-source'
 ```
 
-Vite and Node recognize `.openapi-source` automatically. Add a matching loader rule
-for Next.js, as for an ordinary `.openapi` file. Existing document imports continue
+Vite and Node recognize `.openapi-source` automatically. Existing document imports continue
 to work alongside command sources. Configuration, queries and errors use the same
 adjacent sidecars, such as `pets.openapi-source.config.ts`.
 
@@ -509,8 +507,8 @@ chunk that fails to load leaves the original HTTP error undefined. Serve the emi
 chunks together with the entry bundle. Keep validators free of module-level side
 effects; schema construction must be removable when its map is unused. Named
 re-exports and `export *` are supported; sidecars are inspected without executing them.
-Vite and Next track sidecar changes; Node imports follow normal module caching.
-Sidecar star re-exports use the consuming bundler's resolver. Vite supports aliases and TypeScript extension resolution (such as `./defaults.js` resolving to `defaults.ts`); Next.js Webpack requires the same `experimental.extensionAlias` configuration as ordinary imports for that convention. For Turbopack, use explicit relative source paths such as `./defaults.ts`: its loader resolver does not support those aliases. Native Node execution retains Node's ESM resolution rules and requires executable import paths.
+Vite tracks sidecar changes; Node imports follow normal module caching.
+Sidecar star re-exports use the consuming bundler's resolver. Vite supports aliases and TypeScript extension resolution (such as `./defaults.js` resolving to `defaults.ts`). Native Node execution retains Node's ESM resolution rules and requires executable import paths.
 
 ### Query helpers and bundles
 
@@ -534,48 +532,7 @@ This package consumes OpenAPI directly and prunes statically used operations whi
 node --import @dify/openapi-content-mapper/register app.ts
 ```
 
-The hook loads YAML, `.openapi` and `.openapi-source` files; Node's native TypeScript support loads configuration sidecars. Native execution does not replace the separate type check.
-
-### Next.js
-
-For `pets.openapi` linked to `pets.json`, configure `next.config.mjs`:
-
-```js
-const loader = {
-  loader: '@dify/openapi-content-mapper/loader',
-  // Optional; relative to the resolved specification, not this config file.
-  options: {
-    runtime: './pets.openapi.config.ts',
-    sidecars: './pets.openapi',
-  },
-}
-
-export default {
-  turbopack: {
-    rules: {
-      '*pets.json': { loaders: [loader], as: '*.js' },
-      '*openapi-namespace.js': { loaders: ['@dify/openapi-content-mapper/loader'], as: '*.js' },
-    },
-  },
-  webpack(config) {
-    config.module.rules.push({
-      test: /pets\.json$/,
-      type: 'javascript/auto',
-      use: [loader],
-    })
-    config.module.rules.push({
-      test: /openapi-namespace\.js$/,
-      type: 'javascript/auto',
-      use: ['@dify/openapi-content-mapper/loader'],
-    })
-    return config
-  },
-}
-```
-
-Merge these rules into existing configuration. Match the resolved JSON filename for symlinks; match the actual `.openapi` or YAML filename for regular files. Apply the loader to `openapi-namespace.js` too, without document-specific options. Each document carries its own runtime and sidecar bindings into its child namespaces, so multiple documents can use different transports in one build. Omit `options.runtime` to discover `<resolved specification filename>.config.ts`. Set `options.sidecars` to the logical document path (relative to the resolved specification) when its `.queries.ts` and `.errors.ts` files live beside a symlink. Without this option they are discovered beside the resolved specification. Next.js runtime options do not change compiler context discovery, which uses the imported document's adjacent sidecar.
-
-The loader uses a tiny shared resource for child namespaces so the full specification is not copied into every bundler module. Adapters use internal subpaths (`runtime`, `query-runtime`, `namespace`, `mapper`); application code should use the root, `vite`, `loader` and `register` entry points.
+The hook loads YAML, `.openapi` and `.openapi-source` files; Node's native TypeScript support loads configuration sidecars. Native execution does not replace the separate type check. Adapters use internal subpaths (`runtime`, `query-runtime`, `mapper`); application code should use the root, `vite` and `register` entry points.
 
 ## Limitations
 
@@ -585,7 +542,7 @@ Existing oRPC Links and interceptors require explicit transport adapters; query 
 
 ## Repository setup
 
-The Dify workspace configures TypeScript 7.1, VS Code, Vite and Next.js to support
+The Dify workspace configures TypeScript 7.1, VS Code and Vite to support
 future OpenAPI imports. Production Console and Marketplace calls continue to use
 their existing oRPC clients. Application transports, query-policy migration and
 business call-site changes are deferred.
@@ -615,11 +572,11 @@ imports `Schemas`, `Inputs` and `Outputs` from the live Console source descripto
 its sample values do not send requests. Check all repository examples with:
 
 ```sh
-pnpm --filter @dify/openapi-content-mapper exec tsc --runExternalCode --noEmit -p examples/repository/tsconfig.json
+pnpm --filter @dify/openapi-content-mapper exec tsrs --runExternalCode --noEmit -p examples/repository/tsconfig.json
 ```
 
 The package uses `vp pack` and builds through `prepare` during workspace installation,
-like `@langgenius/dev-proxy`. Web's `prebuild` and `prebuild:vinext` hooks also build
+like `@langgenius/dev-proxy`. Web's `prebuild` and `prebuild:cloudflare` hooks also build
 the SDK so production builds work after an installation with `--ignore-scripts`,
 including the unchanged Docker build flow.
 
@@ -647,7 +604,7 @@ OPENAPI_PACKAGE_TARBALL=/tmp/dify-openapi-content-mapper.tgz \
   pnpm --filter @dify/openapi-content-mapper test:package
 ```
 
-The independent package check packs and installs the tarball outside the monorepo, then exercises its declarations, compiler mapper, Node runtime and official Vite adapter. It requires network access and performs no publication. Full application and Next.js builds run in CI.
+The independent package check packs and installs the tarball outside the monorepo, then exercises its declarations, compiler mapper, Node runtime and official Vite adapter. It requires network access and performs no publication. Full application builds run in CI.
 
 Update the package version and [CHANGELOG] together before release. Use pnpm to pack: it resolves workspace `catalog:` dependencies, while `prepack` cleans and rebuilds `dist`. The package contains compiled ESM/declarations, README, changelog and license; consumers do not build it during installation.
 
