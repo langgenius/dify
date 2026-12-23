@@ -287,7 +287,7 @@ function AgentRosterEditorContent({
     [rebaseComposerDraft],
   )
   const [currentModel, setConfigureModel] = useAtom(agentComposerModelAtom)
-  const { isPublishing, publishDraft, saveDraft } = useAgentConfigureSync({
+  const { isPublishing, publishDraft, saveDraft, preparePreview } = useAgentConfigureSync({
     agentId,
     agentName: agentQuery.data?.name,
     baseConfig: agentSoulConfig,
@@ -448,7 +448,7 @@ function AgentRosterEditorContent({
           return preparedBuildDraft
         }
       : async () => {
-          await saveDraft()
+          await preparePreview()
           trackAgentPreviewModeRun(AgentScope.Global)
         }
   const handleSendInterrupted = () => {

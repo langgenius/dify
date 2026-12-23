@@ -893,6 +893,35 @@ class TestWorkflowAgentDraftBindingSync:
         assert binding is not None
         return WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
 
+    # spec: agent-v2-workflow-execution/publish-an-agent-node-with-unavailable-tool-settings
+    def test_publish_requires_checked_effective_tool_snapshot(self, sqlite_session: Session) -> None:
+        workflow = self._agent_workflow()
+        soul = AgentSoulConfig.model_validate(
+            {
+                "model": {"model_provider": "openai", "model": "gpt-4o", "plugin_id": "langgenius/openai"},
+                "tools": {"dify_tools": [{"provider_type": "api", "provider_id": "absent", "tool_name": "old_action"}]},
+            }
+        )
+        sqlite_session.add_all([workflow, self._agent_binding(), self._publish_agent(), self._snapshot(soul)])
+        sqlite_session.commit()
+        checked = WorkflowAgentPublishService.prepare_tool_checks(
+            session=sqlite_session,
+            tenant_id=workflow.tenant_id,
+            app_id=workflow.app_id,
+        )
+        with pytest.raises(WorkflowAgentNodeValidationError, match="agent_tool_declaration_not_found"):
+            WorkflowAgentPublishService.validate_agent_nodes_for_publish(
+                session=sqlite_session,
+                draft_workflow=workflow,
+                tool_checks=checked,
+            )
+        with pytest.raises(WorkflowAgentNodeValidationError, match="changed during validation"):
+            WorkflowAgentPublishService.validate_agent_nodes_for_publish(
+                session=sqlite_session,
+                draft_workflow=workflow,
+                tool_checks={},
+            )
+
     def test_publish_validation_rejects_agent_soul_publish_only_errors(self, sqlite_session: Session) -> None:
         session = sqlite_session
         binding = self._agent_binding()

@@ -488,3 +488,44 @@ def test_mixed_bindings_cannot_share_identity(overrides: dict[str, str]) -> None
                 ],
             }
         )
+
+
+# spec: agent-v2-composer/select-a-tool-model-and-reopen-the-draft
+def test_selectors_round_trip_without_ui_markers_or_changes_to_environment_values() -> None:
+    model = {"provider": "p", "model": "m", "model_type": "llm", "completion_params": {"temperature": 0}}
+    app: dict[str, object] = {"app_id": "app", "inputs": {"count": 0}, "files": []}
+    tool = AgentSoulDifyToolConfig.model_validate(
+        _dify_tool_config(
+            tool_parameters={
+                "model": {**model, "type": "model-selector"},
+                "app": {**app, "type": "app-selector"},
+                "enabled": False,
+                "limit": 0,
+                "tags": ["a", "b"],
+            }
+        )
+    )
+    assert AgentSoulDifyToolConfig.model_validate_json(tool.model_dump_json()).runtime_parameters == {
+        "model": model,
+        "app": app,
+        "enabled": False,
+        "limit": 0,
+        "tags": ["a", "b"],
+    }
+    with pytest.raises(ValidationError):
+        AgentSoulConfig.model_validate({"env": {"variables": [{"name": "VAR", "value": app}]}})
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"resource": {"kind": "knowledge_fs", "control_space_id": "forged"}},
+        {"model": {"model": "m"}},
+        {"app": {"app_id": "id", "arbitrary": "key"}},
+        {"app": {"app_id": "id", "inputs": {"nested": [{"api_key": "plaintext"}]}}},
+        {"model": {"model": "m", "provider": "p", "model_type": "llm", "completion_params": {"token": "plaintext"}}},
+    ],
+)
+def test_reject_arbitrary_tool_objects_and_embedded_secrets(setting: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        AgentSoulDifyToolConfig.model_validate(_dify_tool_config(runtime_parameters=setting))
