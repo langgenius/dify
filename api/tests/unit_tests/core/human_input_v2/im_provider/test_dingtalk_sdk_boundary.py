@@ -373,9 +373,12 @@ def test_public_credential_test_requires_a_valid_root_baseline(
     )
 
     if expected_kind is CredentialTestFailureKind.TENANT_ID_UNAVAILABLE:
-        result = adapter.test_credentials()
-        assert isinstance(result, CredentialTestFailure)
-        assert result.kind is expected_kind
+        assert adapter.test_credentials() == CredentialTestFailure(
+            CredentialTestFailureKind.TENANT_ID_UNAVAILABLE,
+            "DingTalk could not verify the configured corporation directory boundary.",
+            provider_error_code="40035",
+            http_status=200,
+        )
     else:
         with pytest.raises((IMProviderError, ValidationError)):
             adapter.test_credentials()
