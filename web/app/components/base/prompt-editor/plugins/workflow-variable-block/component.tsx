@@ -111,15 +111,19 @@ const WorkflowVariableBlockComponent = ({
     const { clientWidth, clientHeight } = workflowContainer
 
     const { setViewport } = reactflow
-    const { transform } = store.getState()
+    const { transform, nodeInternals, getNodes } = store.getState()
     const zoom = transform[2]
-    const position = node.position
+    // `sys` is not a node ID: system variables belong to the only node of their type.
+    const canvasNode = isSystemVar(variables)
+      ? getNodes().find(({ data }) => data.type === node.type)
+      : nodeInternals.get(sourceNodeId!)
+    const position = canvasNode?.position ?? node.position
     setViewport({
       x: (clientWidth - 400 - (node.width ?? 0) * zoom) / 2 - position.x * zoom,
       y: (clientHeight - (node.height ?? 0) * zoom) / 2 - position.y * zoom,
       zoom: transform[2],
     })
-  }, [node, reactflow, store])
+  }, [node, reactflow, sourceNodeId, store, variables])
 
   const Item = (
     <VariableLabelInEditor

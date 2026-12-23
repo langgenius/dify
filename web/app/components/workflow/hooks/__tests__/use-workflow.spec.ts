@@ -438,7 +438,10 @@ describe('workflow performance regressions', () => {
 
 describe('useWorkflowGraph', () => {
   const setup = () => {
-    const nodes = [createNode({ id: 'a' }), createNode({ id: 'b' })]
+    const nodes = [
+      createNode({ id: 'a', position: { x: 0, y: 0 } }),
+      createNode({ id: 'b', position: { x: 300, y: 0 } }),
+    ]
     const { result } = renderWorkflowFlowHook(
       () => ({ graph: useWorkflowGraph(), store: useStoreApi() }),
       { nodes, edges: [] },
@@ -458,20 +461,46 @@ describe('useWorkflowGraph', () => {
     expect(after.getBeforeNodesInSameBranch('b').map((node) => node.id)).toEqual(['a'])
   })
 
-  it('stays unchanged while a node is dragged and publishes where it is dropped', () => {
+  it('stays unchanged while nodes are moved, hovered and selected', () => {
     const { nodes, result } = setup()
+    const { store } = result.current
+    act(() => store.getState().setEdges([createEdge({ source: 'a', target: 'b' })]))
     const before = result.current.graph
-    const moveTo = (x: number, dragging: boolean) =>
-      act(() =>
-        result.current.store
-          .getState()
-          .setNodes([{ ...nodes[0]!, position: { x, y: 0 }, dragging }, nodes[1]!]),
-      )
 
-    moveTo(700, true)
+    act(() => store.getState().setNodes([{ ...nodes[0]!, position: { x: 40, y: 900 } }, nodes[1]!]))
+    act(() =>
+      store
+        .getState()
+        .setNodes([
+          { ...nodes[0]!, data: { ...nodes[0]!.data, selected: true, _isEntering: true } },
+          nodes[1]!,
+        ]),
+    )
+    act(() =>
+      store
+        .getState()
+        .setEdges(
+          store
+            .getState()
+            .edges.map((edge) => ({ ...edge, data: { _connectedNodeIsHovering: true } })),
+        ),
+    )
+
     expect(result.current.graph).toBe(before)
+  })
 
-    moveTo(900, false)
+  it('publishes a node that moves past another one or whose configuration changes', () => {
+    const { nodes, result } = setup()
+    const { store } = result.current
+
+    act(() => store.getState().setNodes([{ ...nodes[0]!, position: { x: 900, y: 0 } }, nodes[1]!]))
     expect(result.current.graph.getNodeById('a')?.position.x).toBe(900)
+
+    act(() =>
+      store
+        .getState()
+        .setNodes([{ ...nodes[0]!, data: { ...nodes[0]!.data, title: 'Renamed' } }, nodes[1]!]),
+    )
+    expect(result.current.graph.getNodeById('a')?.data.title).toBe('Renamed')
   })
 })
