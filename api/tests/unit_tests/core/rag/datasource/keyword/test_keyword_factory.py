@@ -69,6 +69,7 @@ def test_keyword_methods_forward_to_processor(
     assert keyword.text_exists("node-1", session=sqlite_session) is True
     keyword.delete(session=sqlite_session)
     assert keyword.text_exists("node-1", session=sqlite_session) is False
+    assert list(tmp_path.rglob("*.txt")) == []
 
 
 def test_keyword_getattr_returns_callable_and_raises_for_invalid_attributes(monkeypatch: pytest.MonkeyPatch) -> None:

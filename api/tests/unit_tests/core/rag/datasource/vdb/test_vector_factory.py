@@ -365,9 +365,12 @@ def test_resolve_vector_type_raises_when_vector_store_missing(
         )
 
 
-@pytest.mark.parametrize("last_batch_size", [1, 500])
+@pytest.mark.parametrize(("last_batch_size", "extra"), [(1, {"trace_id": "trace-1"}), (500, {})])
 def test_create_batches_texts_logs_progress_and_skips_empty_input(
-    vector_factory_module: types.ModuleType, caplog: pytest.LogCaptureFixture, last_batch_size: int
+    vector_factory_module: types.ModuleType,
+    caplog: pytest.LogCaptureFixture,
+    last_batch_size: int,
+    extra: dict[str, str],
 ) -> None:
     """Progress logs must report the batch count, not a text count with the raw remainder."""
     vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
@@ -381,7 +384,7 @@ def test_create_batches_texts_logs_progress_and_skips_empty_input(
     ]
 
     with caplog.at_level(logging.INFO):
-        vector.create(texts=docs, trace_id="trace-1")
+        vector.create(texts=docs, **extra)
 
     progress = [record.getMessage() for record in caplog.records if "Processing batch" in record.getMessage()]
     assert progress == [
@@ -391,7 +394,8 @@ def test_create_batches_texts_logs_progress_and_skips_empty_input(
 
     assert vector._embeddings.embed_documents.call_count == 2
     assert vector._vector_processor.create.call_count == 2
-    assert vector._vector_processor.create.call_args_list[0].kwargs["trace_id"] == "trace-1"
+    for call in vector._vector_processor.create.call_args_list:
+        assert {name: value for name, value in call.kwargs.items() if name not in ("texts", "embeddings")} == extra
 
     vector._embeddings.embed_documents.reset_mock()
     vector._vector_processor.create.reset_mock()
