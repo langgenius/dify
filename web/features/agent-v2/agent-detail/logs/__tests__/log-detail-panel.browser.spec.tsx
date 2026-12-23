@@ -171,6 +171,17 @@ async function renderDetailPanel(
   )
 }
 
+async function expectConversationHeader(title: string) {
+  const dialog = page.getByRole('dialog', { name: title })
+  await expect.element(dialog.getByText('Conversation ID')).toBeVisible()
+  await expect.element(dialog.getByText(CONVERSATION_ID)).toBeVisible()
+  await expect
+    .element(dialog.getByRole('button', { name: 'Copy', exact: true }).first())
+    .toBeVisible()
+  // The title names the sheet for assistive technology without a second, visible copy.
+  expect(dialog.getByText(title, { exact: true }).elements()).toHaveLength(1)
+}
+
 it('shows interleaved thinking paragraphs and tool limit records in position order', async () => {
   const executedActivity: AgentToolActivity = {
     id: 'run-1:call-1',
@@ -427,6 +438,7 @@ it('shows saved thinking-only content when opening and reopening a historical co
 
   await screen.getByText('Thinking log conversation').click()
   await expect.element(screen.getByText('Final explanation')).toBeVisible()
+  await expectConversationHeader(webappLog.title!)
   await screen.getByRole('button', { name: 'Thinking · 1.5s' }).click()
   await expect
     .element(screen.getByText('Saved reasoning visible even when chat Show thinking is off'))
@@ -842,9 +854,7 @@ it.each(['short', 'long'] as const)(
     const answer = screen.getByText(target.answer)
     await expect.element(answer).toBeInViewport({ ratio: 1 })
     await expect.element(caller).toBeVisible()
-    await expect
-      .element(screen.getByRole('dialog', { name: 'Shipping availability' }))
-      .toBeVisible()
+    await expectConversationHeader(log.title)
     const link = caller.element()
     const bounds = link.getBoundingClientRect()
     const row = link.parentElement!.getBoundingClientRect()

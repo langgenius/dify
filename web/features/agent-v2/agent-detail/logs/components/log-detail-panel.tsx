@@ -205,29 +205,17 @@ export function AgentLogDetailPanel({
     <>
       <SheetHeader>
         <SheetTitle className="sr-only">{panelTitle}</SheetTitle>
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="min-w-0 shrink-0">
-            <div className="mb-0.5 system-xs-semibold-uppercase text-text-primary">
-              {log.source?.type === 'workflow'
-                ? tAgentV2(($) => $['agentDetail.logs.executionId'])
-                : t(($) => $['detail.conversationId'], { ns: 'appLog' })}
-            </div>
-            <div className="flex min-w-0 items-center system-2xs-regular-uppercase text-text-secondary">
-              <Tooltip>
-                <TooltipTrigger render={<span className="truncate">{log.conversation_id}</span>} />
-                <TooltipContent>{log.conversation_id}</TooltipContent>
-              </Tooltip>
-              <CopyIcon content={log.conversation_id} />
-            </div>
-          </div>
-          <div
-            aria-hidden="true"
-            className="flex min-w-0 grow flex-wrap items-center justify-end gap-y-1"
-          >
-            <span className="min-w-0 truncate system-sm-medium text-text-secondary">
-              {panelTitle}
-            </span>
-          </div>
+        <div className="system-xs-semibold-uppercase text-text-primary">
+          {log.source?.type === 'workflow'
+            ? tAgentV2(($) => $['agentDetail.logs.executionId'])
+            : t(($) => $['detail.conversationId'], { ns: 'appLog' })}
+        </div>
+        <div className="flex min-w-0 items-center system-2xs-regular-uppercase text-text-secondary">
+          <Tooltip>
+            <TooltipTrigger render={<span className="truncate">{log.conversation_id}</span>} />
+            <TooltipContent>{log.conversation_id}</TooltipContent>
+          </Tooltip>
+          <CopyIcon content={log.conversation_id} />
         </div>
         <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </SheetHeader>
