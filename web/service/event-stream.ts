@@ -236,10 +236,11 @@ const notify = (callbacks: StreamCallbacks, message: string, code?: string) => {
   else toast.error(message)
 }
 
+const isUnanswered = (error: unknown) => isNetworkError(error) || isTimeoutError(error)
+
 /** What the callbacks get for a failure in the browser. Every other error keeps its name in front. */
 const browserFailureText = (error: unknown) =>
-  (isNetworkError(error) || isTimeoutError(error) ? getErrorMessage(error) : undefined) ??
-  String(error)
+  (isUnanswered(error) ? getErrorMessage(error) : undefined) ?? String(error)
 
 /** A failure in the browser, whose own text is not for users. */
 const notifyBrowserFailure = (callbacks: StreamCallbacks, error: unknown, code?: string) => {
@@ -275,6 +276,11 @@ const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
     }
     onError?.(message, code)
     notify(callbacks, message, code)
+    return
+  }
+  if (isUnanswered(error)) {
+    notifyBrowserFailure(callbacks, error, CLIENT_STREAM_ERROR_CODES.connection)
+    onError?.(browserFailureText(error), CLIENT_STREAM_ERROR_CODES.connection)
     return
   }
   notifyBrowserFailure(callbacks, error)

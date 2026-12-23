@@ -1,5 +1,6 @@
 /** Codes `streamEvents` reports for failures that happen in the browser rather than on the server. */
 export const CLIENT_STREAM_ERROR_CODES = {
+  connection: 'connection_failed',
   invalidData: 'invalid_data',
   streamRead: 'stream_read_error',
 } as const
