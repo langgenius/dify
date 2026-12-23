@@ -34,7 +34,7 @@ const files = names.map((name) =>
     ? resolve(root, '../../api/knowledge-fs-contract/knowledge-fs.openapi.json')
     : join(specDir, `${name}-openapi.json`),
 )
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 function routes(node, path = []) {
   return [...node.methods]
@@ -177,7 +177,8 @@ const stream: Extract<Chat, ReadableStream<Uint8Array>> = new ReadableStream<Uin
       try {
         await rpc.request('initialize', {
           processId: process.pid,
-          rootUri: pathToFileURL(dir).href,
+          // TypeScript loads content mappers only from inside the editor's workspace folders.
+          rootUri: pathToFileURL(root).href,
           capabilities: {},
           initializationOptions: { runExternalCode: true },
         })

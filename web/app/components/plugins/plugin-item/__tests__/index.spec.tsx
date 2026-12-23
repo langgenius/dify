@@ -45,9 +45,6 @@ function PluginPageBoundary({ children }: { children: ReactNode }) {
         setSelectedItem,
         filters: { categories: [], tags: [], searchQuery: '' },
         setFilters: () => {},
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
       }}
     >
       <output aria-label="selected plugin">

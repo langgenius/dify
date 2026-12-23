@@ -41,7 +41,10 @@ const renderField = async (field: ReactElement, initialValue: unknown) => {
     <Wrapper>
       <Harness />
     </Wrapper>,
-    { wrapper: createTestNavigation({ params: { token: 'test-token' } }).NavigationProvider },
+    {
+      wrapper: createTestNavigation({ url: '/chat/test-token', params: { token: 'test-token' } })
+        .NavigationProvider,
+    },
   )
   await expect.element(page.getByRole('status', { name: 'Form values' })).toBeVisible()
   return screen

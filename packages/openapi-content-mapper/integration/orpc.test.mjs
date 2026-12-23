@@ -98,7 +98,7 @@ export const upgrade: [Ext<NewUpgrade, OldUpgrade>, Ext<OldUpgrade, NewUpgrade>]
     const result = spawnSync(
       process.execPath,
       [
-        join(root, 'node_modules/typescript/bin/tsc'),
+        join(root, '../../node_modules/tsrs/bin/tsrs'),
         '--runExternalCode',
         '--pretty',
         'false',

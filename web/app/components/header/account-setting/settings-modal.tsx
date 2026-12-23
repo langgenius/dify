@@ -3,9 +3,9 @@
 import type { AccountSettingTab } from './constants'
 import type { SettingsDestination } from './query-params'
 import type { IntegrationSection } from '@/app/components/integrations/routes'
-import dynamic from 'next/dynamic'
 import { useQueryState } from 'nuqs'
 import { startTransition, useState } from 'react'
+import dynamic from '@/next/dynamic'
 import {
   isAccountSettingDestination,
   isIntegrationSettingDestination,

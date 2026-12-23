@@ -10,7 +10,6 @@ import { useTranslation } from 'react-i18next'
 import EvaluationFrameworkLabel from './components/evaluation-framework-label'
 import MetricSectionEmptyState from './components/metric-section/metric-section-empty-state'
 import SectionHeader, { InlineSectionHeader } from './components/section-header'
-import { TAB_CLASS_NAME } from './utils'
 
 type EvaluationPreviewLayoutProps = {
   resourceType: EvaluationResourceType
@@ -158,8 +157,7 @@ const EvaluationPreviewLayout = ({
                 <div
                   key={key}
                   className={cn(
-                    TAB_CLASS_NAME,
-                    'flex-none rounded-none border-b-2 px-0 pt-2 pb-2.5 uppercase',
+                    'flex-none border-b-2 pt-2 pb-2.5 text-start system-sm-medium uppercase',
                     index === 0
                       ? 'border-text-accent-secondary text-text-primary'
                       : 'border-transparent text-text-tertiary',

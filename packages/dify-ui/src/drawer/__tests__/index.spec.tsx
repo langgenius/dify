@@ -387,18 +387,20 @@ describe('Drawer wrapper', () => {
       )
 
       const bottomPopup = screen.getByTestId('bottom-popup').element()
-      const bottomAfter = getComputedStyle(bottomPopup, '::after')
-      expect(Number.parseFloat(bottomAfter.height)).toBeGreaterThan(0)
-      expect(bottomAfter.pointerEvents).toBe('none')
-      expect(bottomAfter.backgroundColor).toBe(getComputedStyle(bottomPopup).backgroundColor)
+      const bottomBleed = getComputedStyle(bottomPopup, '::before')
+      expect(Number.parseFloat(bottomBleed.height)).toBeGreaterThan(0)
+      expect(Number.parseFloat(bottomBleed.top)).toBe(bottomPopup.clientHeight - 1)
+      expect(bottomBleed.pointerEvents).toBe('none')
+      expect(bottomBleed.backgroundColor).toBe(getComputedStyle(bottomPopup).backgroundColor)
 
       const sidePopup = screen.getByTestId('side-popup').element()
-      const sideAfter = getComputedStyle(sidePopup, '::after')
-      expect(Number.parseFloat(sideAfter.width)).toBeGreaterThan(0)
-      expect(sideAfter.backgroundColor).toBe(getComputedStyle(sidePopup).backgroundColor)
+      const sideBleed = getComputedStyle(sidePopup, '::before')
+      expect(Number.parseFloat(sideBleed.width)).toBeGreaterThan(0)
+      expect(Number.parseFloat(sideBleed.left)).toBe(sidePopup.clientWidth - 1)
+      expect(sideBleed.backgroundColor).toBe(getComputedStyle(sidePopup).backgroundColor)
 
       const floatingPopup = screen.getByTestId('floating-popup').element()
-      expect(Number.parseFloat(getComputedStyle(floatingPopup, '::after').width)).toBe(0)
+      expect(Number.parseFloat(getComputedStyle(floatingPopup, '::before').width)).toBe(0)
     })
 
     it('should clip children inside its rounded corners while keeping the overscroll bleed visible', async () => {
@@ -448,7 +450,7 @@ describe('Drawer wrapper', () => {
       const leftPopup = screen.getByTestId('left-popup').element()
       const leftPopupStyle = getComputedStyle(leftPopup)
       expect(leftPopupStyle.overflow).toBe('visible')
-      expect(Number.parseFloat(getComputedStyle(leftPopup, '::after').width)).toBeGreaterThan(0)
+      expect(Number.parseFloat(getComputedStyle(leftPopup, '::before').width)).toBeGreaterThan(0)
 
       const clipShell = asHTMLElement(leftPopup.firstElementChild as HTMLElement)
       const clipShellStyle = getComputedStyle(clipShell)

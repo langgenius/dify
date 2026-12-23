@@ -115,9 +115,9 @@ function EmptyAction({
         <div id={recommendedId}>
           <CornerLabel
             label={recommendedLabel}
-            className="absolute inset-e-0 top-0 z-5"
+            className="absolute inset-e-0 top-0"
             cornerClassName="text-util-colors-indigo-indigo-100"
-            labelClassName="-ml-px rounded-tr-xl bg-util-colors-indigo-indigo-100 pr-2"
+            labelClassName="-ms-px rounded-se-xl bg-util-colors-indigo-indigo-100 pe-2"
             textClassName="text-util-colors-indigo-indigo-700"
           />
         </div>
@@ -153,7 +153,7 @@ function ButtonOrLink({
 
 function EmptyGhostGrid() {
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
       <div
         className={cn('absolute inset-x-8 inset-y-2 gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
       >
@@ -179,9 +179,9 @@ export function NewKnowledgeEmptyState({
   const canStart = canCreate
 
   return (
-    <div className="relative isolate flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 text-center">
+    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 text-center">
       <EmptyGhostGrid />
-      <div className="relative z-10 flex w-full flex-col items-center gap-6">
+      <div className="relative flex w-full flex-col items-center gap-6">
         <div className="flex w-full flex-col items-center gap-3">
           <div className="flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-regular bg-components-card-bg p-1 backdrop-blur-[6px]">
             <span aria-hidden className="i-custom-public-new-rag-book-open size-6" />

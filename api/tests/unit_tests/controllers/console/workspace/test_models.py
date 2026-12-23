@@ -621,7 +621,7 @@ class TestModelConfigurationPermission:
             patch("controllers.console.wraps._is_setup_completed", return_value=True),
             patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
             patch("controllers.common.wraps.current_account_with_tenant", return_value=identity),
-            patch("controllers.common.rbac.checks.RBACService.CheckAccess.check", return_value=False) as access,
+            patch("services.rbac.resource_access.RBACService.CheckAccess.check", return_value=False) as access,
             patch("controllers.console.workspace.models.ModelProviderService") as service,
         ):
             g._login_user = account
@@ -676,7 +676,7 @@ class TestModelEnableDisableApis:
             patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
             patch("controllers.common.wraps.current_account_with_tenant", return_value=identity),
             patch("libs.login.current_user", SimpleNamespace(_get_current_object=lambda: account)),
-            patch("controllers.common.rbac.checks.RBACService.CheckAccess.check", return_value=allowed) as access,
+            patch("services.rbac.resource_access.RBACService.CheckAccess.check", return_value=allowed) as access,
             patch("controllers.console.workspace.models.ModelProviderService") as service,
         ):
             g._login_user = account

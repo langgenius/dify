@@ -1,16 +1,13 @@
 import EvaluationPlanGuard from '@/app/components/billing/evaluation-plan-guard'
-import { AgentDetailPage } from '@/features/agent-v2/agent-detail/page'
+import { AgentEvaluationPage } from '@/features/agent-v2/agent-detail/evaluation/page'
+import { useParams } from '@/next/navigation'
 
-type PageProps = {
-  params: Promise<{ agentId: string }>
-}
-
-export default async function Page({ params }: PageProps) {
-  const { agentId } = await params
+export default function Page() {
+  const { agentId = '' } = useParams<{ agentId: string }>()
 
   return (
     <EvaluationPlanGuard fallbackHref={`/agents/${agentId}/configure`} resourceType="agents">
-      <AgentDetailPage agentId={agentId} section="evaluation" />
+      <AgentEvaluationPage agentId={agentId} />
     </EvaluationPlanGuard>
   )
 }

@@ -14,7 +14,7 @@ const rule: TSESLint.RuleModule<'buttonTriggered', []> = {
     },
     messages: {
       buttonTriggered:
-        'A button that opens a list to pick a value is a filterable Select (`SelectFilterProvider`), not a Combobox with its input in the popup. A list that runs an action is a filterable Menu. See packages/dify-ui-docs/content/guides/selection. A remaining Combobox capability gap disables this rule with the missing capability as the reason.',
+        'A button that opens a list to pick a value is a filterable Select (`SelectFilterProvider`), not a Combobox with its input in the popup. A list that runs an action is a filterable Menu. See packages/dify-ui-docs/content/guides/selection.',
     },
     schema: [],
     defaultOptions: [],

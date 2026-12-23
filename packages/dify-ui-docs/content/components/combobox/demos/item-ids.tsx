@@ -4,7 +4,6 @@ import {
   ComboboxEmpty,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -12,6 +11,7 @@ import {
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
+  ComboboxTrigger,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
@@ -61,7 +61,7 @@ export function ComboboxItemIdsDemo() {
         <ComboboxInputGroup>
           <ComboboxInput placeholder="e.g. Tokyo Haneda" />
           <ComboboxClear aria-label="Clear home airport" />
-          <ComboboxInputTrigger />
+          <ComboboxTrigger />
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>

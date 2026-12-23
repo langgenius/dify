@@ -40,10 +40,10 @@ export function useWebAppAccessControl(
   const hasAccessControl = Boolean(webAppAuthEnabled && appId && accessMode)
   const accessPermission = useWebAppAccessPermission(agent)
   const { data: hasAccessSubjects } = useQuery(
-    consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
+    consoleQuery.apps.byAppId.webappAccess.subjects.get.queryOptions({
       input:
         appId && hasAccessControl && canManage && accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS
-          ? { query: { appId } }
+          ? { params: { app_id: appId } }
           : skipToken,
       select: hasWhitelistSubjects,
     }),

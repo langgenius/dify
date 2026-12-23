@@ -4,7 +4,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { parseAsStringLiteral, useQueryState } from 'nuqs'
+import { useQueryState } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 // Components
@@ -35,10 +35,9 @@ import { creatorIdsParser } from '../creator-filter-query'
 import Datasets from './datasets'
 import DatasetFirstEmptyState from './first-empty-state'
 import DatasetListHeader from './header'
+import { knowledgeViewParser } from './queries'
 import { KnowledgeListTitleBar } from './title-bar'
 import { useDatasetList } from './use-dataset-list'
-
-const knowledgeViewParser = parseAsStringLiteral(['classic', 'agent']).withDefault('classic')
 
 function LegacyList() {
   const { t } = useTranslation(['dataset'])

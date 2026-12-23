@@ -1,16 +1,10 @@
-import type { Locale } from '@/i18n/locale'
 import { Suspense } from 'react'
 import AppAccessConfigPage from '@/app/components/app/access-config'
 import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
+import { useParams } from '@/next/navigation'
 
-export type AccessConfigPageProps = {
-  params: Promise<{ locale: Locale; appId: string }>
-}
-
-const AccessConfig = async (props: AccessConfigPageProps) => {
-  const params = await props.params
-
-  const { appId } = params
+const AccessConfig = () => {
+  const { appId = '' } = useParams<{ appId: string }>()
 
   return (
     <Suspense

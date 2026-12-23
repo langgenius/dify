@@ -7,7 +7,6 @@ import {
   ComboboxGroupLabel,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -17,6 +16,7 @@ import {
   ComboboxPositioner,
   ComboboxSeparator,
   ComboboxStatus,
+  ComboboxTrigger,
   useComboboxFilteredItems,
 } from '@langgenius/dify-ui/combobox'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
@@ -109,7 +109,7 @@ export function ComboboxGroupsDemo() {
         <ComboboxInputGroup>
           <ComboboxInput placeholder="e.g. Hiking" />
           <ComboboxClear />
-          <ComboboxInputTrigger />
+          <ComboboxTrigger />
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>
