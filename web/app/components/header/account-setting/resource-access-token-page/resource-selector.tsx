@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { candidateKey } from './resource-key'
 
 type ResourceTab = 'all' | 'app' | 'knowledge'
@@ -67,6 +68,7 @@ export default function ResourceSelector({
       }),
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
       initialPageParam: 1,
+      placeholderData: keepPreviousDataForKey(consoleQuery.apps.get.key({ type: 'infinite' })),
     }),
   )
   const datasetsQuery = useInfiniteQuery(
@@ -81,6 +83,7 @@ export default function ResourceSelector({
       }),
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
       initialPageParam: 1,
+      placeholderData: keepPreviousDataForKey(consoleQuery.datasets.get.key({ type: 'infinite' })),
     }),
   )
   const appCandidates = useMemo<ResourceCandidate[]>(() => {
@@ -136,6 +139,17 @@ export default function ResourceSelector({
 
     return knowledgeCandidates.filter((candidate) => candidate.name.toLowerCase().includes(keyword))
   }, [knowledgeCandidates, resourceSearchText])
+  const showsApps = resourceTab !== 'knowledge'
+  const showsKnowledge = resourceTab !== 'app'
+  const hasVisibleCandidates =
+    (showsApps && filteredAppCandidates.length > 0) ||
+    (showsKnowledge && filteredKnowledgeCandidates.length > 0)
+  const isSearching =
+    resourceSearchText.trim() !== debouncedResourceSearch ||
+    (showsApps && appsQuery.isPlaceholderData) ||
+    (showsKnowledge && datasetsQuery.isPlaceholderData)
+  const isLoading =
+    appsQuery.isPending || datasetsQuery.isPending || (isSearching && !hasVisibleCandidates)
   const renderCandidate = (
     candidate: ResourceCandidate,
     index: number,
@@ -251,7 +265,7 @@ export default function ResourceSelector({
             </div>
           </div>
           <div className="max-h-[min(28rem,45dvh)] overflow-y-auto overscroll-contain rounded-lg border border-divider-subtle py-1">
-            {(appsQuery.isPending || datasetsQuery.isPending) && (
+            {isLoading && (
               <>
                 {resourceTab === 'all' && (
                   <SectionTitle>
@@ -261,7 +275,7 @@ export default function ResourceSelector({
                 <ResourceRowsSkeleton />
               </>
             )}
-            {!appsQuery.isPending && !datasetsQuery.isPending && (
+            {!isLoading && (
               <>
                 <TabsPanel value="all">
                   {renderCandidateSection(
@@ -301,23 +315,17 @@ export default function ResourceSelector({
                 </TabsPanel>
               </>
             )}
-            {!appsQuery.isPending &&
-              !datasetsQuery.isPending &&
-              ((resourceTab === 'all' &&
-                filteredAppCandidates.length === 0 &&
-                filteredKnowledgeCandidates.length === 0) ||
-                (resourceTab === 'app' && filteredAppCandidates.length === 0) ||
-                (resourceTab === 'knowledge' && filteredKnowledgeCandidates.length === 0)) && (
-                <div className="p-6 text-center system-sm-regular text-text-tertiary">
-                  {resourceCandidates.length === 0
-                    ? t(($) => $['resourceAccessToken.noResources'], {
-                        ns: 'accountSettings',
-                      })
-                    : t(($) => $['resourceAccessToken.noResourceSearchResults'], {
-                        ns: 'accountSettings',
-                      })}
-                </div>
-              )}
+            {!isLoading && !hasVisibleCandidates && (
+              <div className="p-6 text-center system-sm-regular text-text-tertiary">
+                {resourceCandidates.length === 0
+                  ? t(($) => $['resourceAccessToken.noResources'], {
+                      ns: 'accountSettings',
+                    })
+                  : t(($) => $['resourceAccessToken.noResourceSearchResults'], {
+                      ns: 'accountSettings',
+                    })}
+              </div>
+            )}
           </div>
         </Tabs>
       </div>

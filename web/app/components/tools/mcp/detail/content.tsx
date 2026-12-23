@@ -57,7 +57,7 @@ const MCPDetailContent = ({
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteMCPDialogPayload>())
   const [isShowUpdateConfirm, setIsShowUpdateConfirm] = useState(false)
 
-  const { data, isFetching: isGettingTools } = useQuery(
+  const { data, isLoading: isGettingTools } = useQuery(
     consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryOptions({
       input: { params: { provider_id: detail.id } },
       enabled: !!detail.is_team_authorization && !!detail.id,
