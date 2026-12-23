@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from uuid import uuid4
 
 import pytest
@@ -22,7 +22,7 @@ from graphon.model_runtime.entities import (
     AssistantPromptMessage,
     ImagePromptMessageContent,
     PromptMessage,
-    PromptMessageRole,
+    SystemPromptMessage,
     TextPromptMessageContent,
     UserPromptMessage,
 )
@@ -454,30 +454,48 @@ class TestGetHistoryPromptMessages:
         ]
 
     @pytest.mark.parametrize(
-        ("token_values", "max_token_limit", "expected_length"),
+        ("turns", "token_values", "max_token_limit", "expected_contents"),
         [
-            ([3000, 1500], 2000, 1),
-            ([99999, 99999], 1, 1),
-            ([50], 2000, 2),
+            pytest.param(1, [3000, 1500], 2000, ["a1"], id="one-turn-drops-oldest-prompt"),
+            pytest.param(1, [99999, 99999], 1, ["a1"], id="one-turn-keeps-newest-prompt-over-limit"),
+            pytest.param(1, [50], 2000, ["q1", "a1"], id="one-turn-under-limit"),
+            pytest.param(2, [3000, 1500], 2000, ["a1", "q2", "a2"], id="drops-oldest-prompt"),
+            pytest.param(2, [1500, 1200, 800], 1000, ["q2", "a2"], id="drops-until-under-limit"),
+            pytest.param(2, [99999, 99999, 99999, 99999], 1, ["a2"], id="keeps-newest-prompt-over-limit"),
+            pytest.param(2, [50], 2000, ["q1", "a1", "q2", "a2"], id="under-limit"),
+            pytest.param(2, [2000], 2000, ["q1", "a1", "q2", "a2"], id="exactly-at-limit"),
         ],
     )
     @pytest.mark.usefixtures("bind_wrapper_session")
     def test_token_pruning_uses_persisted_history(
         self,
         database: Database,
+        turns: int,
         token_values: list[int],
         max_token_limit: int,
-        expected_length: int,
+        expected_contents: list[str],
     ) -> None:
+        """Each recount consumes one token value, so an extra or missing recount also fails."""
         mem = self._make_memory(database)
         model_instance = mem.model_instance
         assert isinstance(model_instance, MagicMock)
         model_instance.get_llm_num_tokens.side_effect = token_values
-        _persist_message(database, mem.conversation.id)
+        base_time = datetime.now(UTC).replace(tzinfo=None)
+        parent_message_id: str | None = None
+        for turn in range(1, turns + 1):
+            parent_message_id = _persist_message(
+                database,
+                mem.conversation.id,
+                query=f"q{turn}",
+                answer=f"a{turn}",
+                created_at=base_time + timedelta(seconds=turn),
+                parent_message_id=parent_message_id,
+            ).id
 
         result = mem.get_history_prompt_messages(max_token_limit=max_token_limit)
 
-        assert len(result) == expected_length
+        assert [prompt.content for prompt in result] == expected_contents
+        assert model_instance.get_llm_num_tokens.call_count == len(token_values)
 
 
 # ===========================================================================
@@ -492,127 +510,86 @@ class TestGetHistoryPromptText:
         conv = _make_conversation()
         return TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
 
-    def test_empty_messages_returns_empty_string(self) -> None:
-        mem = self._make_memory()
-        with patch.object(mem, "get_history_prompt_messages", return_value=[]):
-            result = mem.get_history_prompt_text()
-        assert result == ""
-
-    def test_user_and_assistant_messages_formatted(self) -> None:
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(content="Hello"),
-            AssistantPromptMessage(content="World"),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text(human_prefix="H", ai_prefix="A")
-        assert result == "H: Hello\nA: World"
-
-    def test_custom_prefixes_applied(self) -> None:
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(content="Hi"),
-            AssistantPromptMessage(content="Bye"),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text(human_prefix="Human", ai_prefix="Bot")
-        assert "Human: Hi" in result
-        assert "Bot: Bye" in result
-
-    def test_list_content_with_text_and_image(self) -> None:
-        """List content: TextPromptMessageContent → text; ImagePromptMessageContent → [image]."""
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(
-                content=[
-                    TextPromptMessageContent(data="caption"),
-                    ImagePromptMessageContent(url="http://img", format="png", mime_type="image/png"),
-                ]
+    @pytest.mark.parametrize(
+        ("messages", "expected"),
+        [
+            pytest.param([], "", id="empty"),
+            pytest.param(
+                [
+                    UserPromptMessage(content="Q1"),
+                    AssistantPromptMessage(content="A1"),
+                    UserPromptMessage(content="Q2"),
+                    AssistantPromptMessage(content="A2"),
+                ],
+                "Human: Q1\nAssistant: A1\nHuman: Q2\nAssistant: A2",
+                id="multiple-turns",
             ),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        assert "caption" in result
-        assert "[image]" in result
-
-    def test_list_content_text_only(self) -> None:
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(content=[TextPromptMessageContent(data="just text")]),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        assert "just text" in result
-
-    def test_list_content_image_only(self) -> None:
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(
-                content=[
-                    ImagePromptMessageContent(url="http://img", format="jpg", mime_type="image/jpeg"),
-                ]
+            pytest.param(
+                [
+                    UserPromptMessage(
+                        content=[
+                            TextPromptMessageContent(data="caption"),
+                            ImagePromptMessageContent(url="http://img", format="png", mime_type="image/png"),
+                        ]
+                    )
+                ],
+                "Human: caption\n[image]",
+                id="user-text-and-image",
             ),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        assert "[image]" in result
-
-    def test_unknown_role_skipped(self) -> None:
-        """Messages with a role that is not USER or ASSISTANT are skipped."""
+            pytest.param(
+                [UserPromptMessage(content=[TextPromptMessageContent(data="just text")])],
+                "Human: just text",
+                id="user-text-list",
+            ),
+            pytest.param(
+                [
+                    UserPromptMessage(
+                        content=[ImagePromptMessageContent(url="http://img", format="jpg", mime_type="image/jpeg")]
+                    )
+                ],
+                "Human: [image]",
+                id="user-image-only",
+            ),
+            pytest.param(
+                [
+                    AssistantPromptMessage(
+                        content=[
+                            TextPromptMessageContent(data="response text"),
+                            ImagePromptMessageContent(url="http://img2", format="png", mime_type="image/png"),
+                        ]
+                    )
+                ],
+                "Assistant: response text\n[image]",
+                id="assistant-text-and-image",
+            ),
+            pytest.param(
+                [SystemPromptMessage(content="system instruction"), UserPromptMessage(content="hi")],
+                "Human: hi",
+                id="other-roles-skipped",
+            ),
+        ],
+    )
+    def test_history_is_rendered_with_default_prefixes(self, messages: list[PromptMessage], expected: str) -> None:
         mem = self._make_memory()
+        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
+            assert mem.get_history_prompt_text() == expected
 
-        # Create a mock message with a SYSTEM role
-        system_msg = MagicMock()
-        system_msg.role = PromptMessageRole.SYSTEM
-        system_msg.content = "system instruction"
+    def test_custom_prefixes_apply_per_call(self) -> None:
+        mem = self._make_memory()
+        messages = [UserPromptMessage(content="Hello"), AssistantPromptMessage(content="World")]
+        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
+            assert mem.get_history_prompt_text(human_prefix="H", ai_prefix="A") == "H: Hello\nA: World"
+            assert mem.get_history_prompt_text(human_prefix="Human", ai_prefix="Bot") == "Human: Hello\nBot: World"
 
-        user_msg = UserPromptMessage(content="hi")
-
-        with patch.object(mem, "get_history_prompt_messages", return_value=[system_msg, user_msg]):
-            result = mem.get_history_prompt_text()
-
-        assert "system instruction" not in result
-        assert "Human: hi" in result
-
-    def test_passes_max_token_limit_and_message_limit(self) -> None:
-        """Parameters are forwarded to get_history_prompt_messages."""
+    def test_forwards_max_token_limit_and_message_limit(self) -> None:
         mem = self._make_memory()
         with patch.object(mem, "get_history_prompt_messages", return_value=[]) as mock_get:
             mem.get_history_prompt_text(max_token_limit=500, message_limit=10)
-        mock_get.assert_called_once_with(max_token_limit=500, message_limit=10)
-
-    def test_multiple_messages_joined_by_newline(self) -> None:
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(content="Q1"),
-            AssistantPromptMessage(content="A1"),
-            UserPromptMessage(content="Q2"),
-            AssistantPromptMessage(content="A2"),
+            mem.get_history_prompt_text()
+        assert mock_get.call_args_list == [
+            call(max_token_limit=500, message_limit=10),
+            call(max_token_limit=2000, message_limit=None),
         ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        lines = result.split("\n")
-        assert len(lines) == 4
-        assert lines[0] == "Human: Q1"
-        assert lines[1] == "Assistant: A1"
-        assert lines[2] == "Human: Q2"
-        assert lines[3] == "Assistant: A2"
-
-    def test_assistant_list_content_formatted(self) -> None:
-        """AssistantPromptMessage with list content is also handled."""
-        mem = self._make_memory()
-        messages = [
-            AssistantPromptMessage(
-                content=[
-                    TextPromptMessageContent(data="response text"),
-                    ImagePromptMessageContent(url="http://img2", format="png", mime_type="image/png"),
-                ]
-            ),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        assert "response text" in result
-        assert "[image]" in result
 
 
 class TestPreparedHistory:
