@@ -20,7 +20,7 @@ difyctl create console_app <mode> --name "<name>" --json
 difyctl export console_app package --app-id <app_id> --into difyctl/<app-slug>/app --json
 ```
 
-Build this one app; never make copies.
+Build this one app; never make copies. Make any knowledge base the plan names now, as [`create dataset`](../operations/create-dataset.md) says.
 
 ## Each slice
 

@@ -4492,6 +4492,30 @@
       "method": "GET",
       "path": "/openapi/v1/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
       "summary": "List saved subscriptions for a trigger provider (secrets masked)"
+    },
+    "describe.default_model": {
+      "bind": {
+        "model_type": "path",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "model_type": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": ["model_type", "workspace_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/default-models/{model_type}",
+      "summary": "The default model of one model type"
     }
   }
 }
