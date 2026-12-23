@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -462,17 +463,28 @@ def _node_started_event() -> QueueNodeStartedEvent:
     )
 
 
-def _node_succeeded_event(**values) -> QueueNodeSucceededEvent:
+def _node_succeeded_event(
+    *,
+    inputs: Mapping[str, object] | None = None,
+    process_data: Mapping[str, object] | None = None,
+    outputs: Mapping[str, object] | None = None,
+    execution_metadata: Mapping[WorkflowNodeExecutionMetadataKey, object] | None = None,
+) -> QueueNodeSucceededEvent:
     return QueueNodeSucceededEvent(
         node_execution_id="node-exec-1",
         node_id="test-node-id",
         node_type=BuiltinNodeTypes.CODE,
         start_at=naive_utc_now(),
-        **values,
+        inputs=inputs or {},
+        process_data=process_data or {},
+        outputs=outputs or {},
+        execution_metadata=execution_metadata,
     )
 
 
-def _node_retry_event(**values) -> QueueNodeRetryEvent:
+def _node_retry_event(
+    *, inputs: Mapping[str, object], process_data: Mapping[str, object], outputs: Mapping[str, object]
+) -> QueueNodeRetryEvent:
     return QueueNodeRetryEvent(
         node_execution_id="node-exec-1",
         node_id="test-node-id",
@@ -483,7 +495,9 @@ def _node_retry_event(**values) -> QueueNodeRetryEvent:
         provider_id="code",
         error="oops",
         retry_index=1,
-        **values,
+        inputs=inputs,
+        process_data=process_data,
+        outputs=outputs,
     )
 
 
@@ -498,7 +512,7 @@ class TestWorkflowResponseConverterTruncation:
             "process_data": {"small": "process data"},
             "outputs": {"small": "outputs"},
         }
-        expected = dict(values)
+        expected = {field: dict(value) for field, value in values.items()}
         if large_field is not None:
             values[large_field] = {"large_field": ["x"] * 2000, "metadata": "info"}
             expected[large_field] = {"large_field": ["x"] * 1000, "metadata": "info"}
@@ -507,11 +521,17 @@ class TestWorkflowResponseConverterTruncation:
 
         if is_retry:
             response = converter.workflow_node_retry_to_stream_response(
-                event=_node_retry_event(**values), task_id="test-task-id"
+                event=_node_retry_event(
+                    inputs=values["inputs"], process_data=values["process_data"], outputs=values["outputs"]
+                ),
+                task_id="test-task-id",
             )
         else:
             response = converter.workflow_node_finish_to_stream_response(
-                event=_node_succeeded_event(**values), task_id="test-task-id"
+                event=_node_succeeded_event(
+                    inputs=values["inputs"], process_data=values["process_data"], outputs=values["outputs"]
+                ),
+                task_id="test-task-id",
             )
 
         assert response is not None
@@ -546,12 +566,11 @@ class TestWorkflowResponseConverterTruncation:
         assert response.data.outputs == {}
         assert response.data.outputs_truncated is False
 
-    def test_workflow_node_finish_response_prefers_event_finished_at(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_workflow_node_finish_response_prefers_event_finished_at(self) -> None:
         """Finished timestamps should come from the event, not delayed queue processing time."""
+        # Both times are long past, so using the current time instead would give a far larger duration.
         start_at = datetime(2024, 1, 1, 0, 0, 0)
         finished_at = datetime(2024, 1, 1, 0, 0, 2)
-        delayed_processing_time = datetime(2024, 1, 1, 0, 0, 10)
-        monkeypatch.setattr(workflow_response_converter, "naive_utc_now", lambda: delayed_processing_time)
         converter = _build_started_truncation_converter(InvokeFrom.WEB_APP)
 
         response = converter.workflow_node_finish_to_stream_response(
