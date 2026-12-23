@@ -10,7 +10,7 @@ type Parameter = {
 }
 export type OperationDescriptor = {
   method: string
-  /** Optional public member path; used only while constructing the module graph. */
+  /** Declared `x-client-path`, also available to an application transport. */
   clientPath?: string[]
   path: string
   parameters?: Parameter[]
@@ -21,6 +21,26 @@ export type OperationDescriptor = {
   bodyRequired?: boolean
   /** Only retained when wildcard response media need declaration-aware decoding. */
   responseContentTypes?: Record<string, string[]>
+  /** Text media whose schema is binary, by status; decoded as files instead of text. */
+  binaryTextResponses?: Record<string, string[]>
+}
+
+/** Whether `InferSchema` resolves a response schema to Blob, so runtime decoding agrees with it. */
+function isBinary(value: unknown, spec: OpenApiDocument, parents: unknown[] = []): boolean {
+  const schema = resolveRef(value, spec)
+  if (parents.includes(schema) || schema.nullable === true) return false
+  const matches = (item: unknown) => isBinary(item, spec, [...parents, schema])
+  const { allOf, anyOf, oneOf } = schema
+  const types = [schema.type].flat()
+  return (
+    (types.length > 0 &&
+      types.every((type) => type === 'string') &&
+      schema.format === 'binary' &&
+      !('const' in schema) &&
+      !('enum' in schema)) ||
+    (Array.isArray(allOf) && allOf.some(matches)) ||
+    [anyOf, oneOf].some((items) => Array.isArray(items) && items.length > 0 && items.every(matches))
+  )
 }
 
 /** Build-time only: strip descriptions, examples, schemas, and unused response metadata. */
@@ -115,6 +135,27 @@ export function describeOperations(spec: OpenApiDocument): Map<string, Operation
             Object.keys(record(resolveRef(response, spec).content)),
           ]),
       )
+      const binaryTextTypes = Object.entries(responseContentTypes).map(
+        ([status, types]): [string, string[]] => {
+          const responseContent = record(
+            resolveRef(record(operation.responses)[status], spec).content,
+          )
+          const binary = types.filter(
+            (type) =>
+              type.startsWith('text/') &&
+              type !== 'text/event-stream' &&
+              isBinary(record(responseContent[type]).schema, spec),
+          )
+          return [status, binary]
+        },
+      )
+      // An explicit status without binary text must not fall back to a binary `2XX` declaration.
+      const hasBinaryRange = binaryTextTypes.some(
+        ([status, types]) => status === '2XX' && types.length,
+      )
+      const binaryTextResponses = Object.fromEntries(
+        binaryTextTypes.filter(([, types]) => types.length || hasBinaryRange),
+      )
       const wildcardResponse = Object.values(responseContentTypes).some((types) =>
         types.some((type) => type.endsWith('/*')),
       )
@@ -141,6 +182,7 @@ export function describeOperations(spec: OpenApiDocument): Map<string, Operation
         ...(contentTypes.length > 1 ? { contentTypes } : {}),
         ...(multipartJson.length ? { multipartJson } : {}),
         ...(wildcardResponse ? { responseContentTypes } : {}),
+        ...(Object.keys(binaryTextResponses).length ? { binaryTextResponses } : {}),
       })
     }
   }

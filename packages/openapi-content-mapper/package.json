@@ -61,6 +61,10 @@
       "types": "./dist/errors.d.ts",
       "default": "./dist/errors.js"
     },
+    "./single-module": {
+      "types": "./dist/single-module.d.ts",
+      "default": "./dist/single-module.js"
+    },
     "./console/*": {
       "types": "./contracts/console/*.d.ts"
     },
@@ -110,6 +114,10 @@
       "./errors": {
         "types": "./dist/errors.d.ts",
         "default": "./dist/errors.js"
+      },
+      "./single-module": {
+        "types": "./dist/single-module.d.ts",
+        "default": "./dist/single-module.js"
       }
     },
     "access": "public",

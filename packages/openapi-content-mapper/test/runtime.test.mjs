@@ -392,6 +392,32 @@ test('request media defaults agree with types and JSON responses preserve wire v
   })
 })
 
+test('binary text responses are files even without Content-Disposition', async () => {
+  const operations = [...describeOperations(mediaSpec).values()]
+  const operation = (path) => operations.find((item) => item.path === path)
+  let status = 200
+  const client = createClient({
+    baseUrl: 'https://example.test',
+    fetch: async () =>
+      new Response('id,name', { status, headers: { 'content-type': 'text/csv; charset=utf-8' } }),
+  })
+  for (const path of ['/csv', '/csv-file', '/csv-composed', '/csv-type-array']) {
+    const file = await client.request(operation(path))
+    assert(file instanceof Blob, path)
+    assert.equal(await file.text(), 'id,name')
+  }
+  for (const path of ['/csv-range', '/csv-optional', '/csv-nullable'])
+    assert.equal(await client.request(operation(path)), 'id,name', path)
+  status = 201
+  assert.equal(await client.request(operation('/csv')), 'id,name')
+  assert((await client.request(operation('/csv-range'))) instanceof Blob)
+  status = 400
+  await assert.rejects(client.request(operation('/csv')), (error) => {
+    assert.equal(error.data, 'id,name')
+    return true
+  })
+})
+
 test('downloads preserve filenames, encoded names, media type and bytes', async () => {
   const bytes = new Uint8Array([0x50, 0x4b, 0x00, 0xff])
   for (const [disposition, name] of [

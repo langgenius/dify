@@ -8,7 +8,7 @@ import { isMap, isScalar, isSeq, parseDocument, visit } from 'yaml'
 import { assertDocument, pointer, record, resolveRef } from '../document.js'
 import { describeOperations } from '../operation.js'
 import { operationConfig } from './operation-config.js'
-import { createRouter, routerModule, routerModuleId } from './router.js'
+import { createRouter, routerModule, routerModuleId, singleModule } from './router.js'
 import { operationConfigFile, runtimeConfigFile } from './runtime-config.js'
 import { schemaTypes } from './schema-types.js'
 import { isSource, isTypeSource, resolveDocument } from './source.js'
@@ -248,33 +248,21 @@ export function compileRuntime(
   content: string,
   fileName: string,
   runtimeModule = runtimeConfigFile(fileName),
-  namespaceFileName = fileName,
-  resolveModule: (file: string) => string = (file) => file,
-  sidecarFileName = fileName,
   configs: OperationConfigs = {
-    queries: operationConfig(sidecarFileName, 'queries'),
-    errors: operationConfig(sidecarFileName, 'errors'),
+    queries: operationConfig(fileName, 'queries'),
+    errors: operationConfig(fileName, 'errors'),
   },
 ) {
   const source = resolveDocument(content, fileName)
   const { router } = parseSpec(source.content, fileName)
   const text =
-    `export * as api from ${JSON.stringify(routerModuleId(namespaceFileName, []))};\n` +
-    `export * as query from ${JSON.stringify(routerModuleId(namespaceFileName, [], true))};\n`
+    `export * as api from ${JSON.stringify(routerModuleId(fileName, []))};\n` +
+    `export * as query from ${JSON.stringify(routerModuleId(fileName, [], true))};\n`
   return Object.assign(
     (routerPath?: string[], query?: boolean | 'errors') =>
-      routerPath
-        ? routerModule(
-            router,
-            namespaceFileName,
-            routerPath,
-            query,
-            runtimeModule,
-            configs,
-            resolveModule,
-          )
-        : text,
+      routerPath ? routerModule(router, fileName, routerPath, query, runtimeModule, configs) : text,
     {
+      singleModule: () => singleModule(router, runtimeModule, configs),
       dependencies: [
         ...source.dependencies,
         ...configs.queries.dependencies,

@@ -89,7 +89,10 @@ export function routerModuleId(
   return `${fileName}${fileName.includes('?') ? marker.replace('?', '&') : marker}${encodeURIComponent(JSON.stringify(path))}`
 }
 
-/** Every namespace is a separate ESM module, enabling static property tree-shaking. */
+/**
+ * Namespaces only re-export. Each operation and `key` helper has its own ESM module, so using one
+ * member links to that module alone, not to its siblings or child namespaces.
+ */
 export function routerModule(
   root: RouterNode,
   fileName: string,
@@ -100,56 +103,103 @@ export function routerModule(
     queries: ReturnType<typeof operationConfig>
     errors: ReturnType<typeof operationConfig>
   },
-  resolveModule: (file: string) => string = (file) => file,
 ): string {
   let node = root
-  for (const key of query === 'errors' ? path.slice(0, -1) : path) {
+  let member: string | undefined
+  for (const [index, key] of path.entries()) {
     const child = node.children.get(key)
-    if (!child) throw new Error(`Unknown virtual router path: ${path.join('.')}`)
-    node = child
+    if (child) node = child
+    else if (index === path.length - 1 && (node.methods.has(key) || (query && key === 'key')))
+      member = key
+    else throw new Error(`Unknown virtual router path: ${path.join('.')}`)
   }
+  if (member === undefined) {
+    if (query === 'errors') throw new Error('Unknown operation error module')
+    const members = [...(query ? ['key'] : []), ...node.methods.keys()].map(
+      (name) =>
+        `export { member as ${JSON.stringify(name)} } from ${JSON.stringify(routerModuleId(fileName, [...path, name], query))};\n`,
+    )
+    const namespaces = [...node.children.keys()].map(
+      (name) =>
+        `export * as ${JSON.stringify(name)} from ${JSON.stringify(routerModuleId(fileName, [...path, name], query))};\n`,
+    )
+    return [...members, ...namespaces].join('')
+  }
+  const importRuntime = runtimeModule
+    ? `import runtime from ${JSON.stringify(runtimeModule)};\n`
+    : ''
+  const runtime = runtimeModule ? 'runtime' : 'undefined'
+  const operation = node.methods.get(member)
+  if (!operation)
+    return `import { createQueryKey } from "@dify/openapi-content-mapper/query-runtime";\n${importRuntime}export const member = /* @__PURE__ */ createQueryKey(${JSON.stringify(path.slice(0, -1))}, ${runtime});\n`
+  const key = `${operation.method.toUpperCase()} ${operation.path}`
+  const errors = configs?.errors
+  const queries = configs?.queries
   if (query === 'errors') {
-    const method = path.at(-1)!
-    const operation = node.methods.get(method)
-    if (!operation || !configs?.errors.file) throw new Error('Unknown operation error module')
-    const key = `${operation.method.toUpperCase()} ${operation.path}`
-    return `export { ${JSON.stringify(key)} as errors } from ${JSON.stringify(resolveModule(configs.errors.file))};\n`
+    if (!errors?.file) throw new Error('Unknown operation error module')
+    return `export { ${JSON.stringify(key)} as errors } from ${JSON.stringify(errors.file)};\n`
   }
   let text = query
-    ? 'import { createQueryOperation, createQueryKey } from "@dify/openapi-content-mapper/query-runtime";\n'
+    ? 'import { createQueryOperation } from "@dify/openapi-content-mapper/query-runtime";\n'
     : 'import { invokeRpcOperation } from "@dify/openapi-content-mapper/runtime";\n'
-  if (runtimeModule) text += `import runtime from ${JSON.stringify(runtimeModule)};\n`
-  const runtime = runtimeModule ? ', runtime' : ''
-  if (query)
-    text += `export const key = /* @__PURE__ */ createQueryKey(${JSON.stringify(path)}${runtime});\n`
-  let index = 0
-  for (const [method, op] of node.methods) {
-    const binding = `operation${index++}`
-    const key = `${op.method.toUpperCase()} ${op.path}`
-    const errors = configs?.errors
-    const queries = configs?.queries
-    let errorHandler = 'undefined'
-    let defaults = 'undefined'
-    if (errors?.file && errors.names.has(key)) {
-      text += `import { createErrorHandler as ${binding}Handler } from "@dify/openapi-content-mapper/errors";\n`
-      errorHandler = `${binding}ErrorHandler`
-      text += `const ${errorHandler} = /* @__PURE__ */ ${binding}Handler(async () => { const { errors } = await import(${JSON.stringify(routerModuleId(fileName, [...path, method], 'errors'))}); return errors; });\n`
-    }
-    if (query && queries?.file && queries.names.has(key)) {
-      defaults = `${binding}Defaults`
-      text += `import { ${JSON.stringify(key)} as ${defaults} } from ${JSON.stringify(resolveModule(queries.file))};\n`
-    }
-    const { clientPath: _clientPath, ...descriptor } = op
-    const configured = `${runtimeModule ? 'runtime' : 'undefined'}`
-    text += `const ${binding} = ${
-      query
-        ? `/* @__PURE__ */ createQueryOperation(${JSON.stringify(descriptor)}, ${JSON.stringify([...path, method])}, ${configured}, ${defaults}, ${errorHandler})`
-        : `(input, options) => invokeRpcOperation(${JSON.stringify(descriptor)}, input, options, ${configured}, ${errorHandler})`
-    };\nexport { ${binding} as ${JSON.stringify(method)} };\n`
+  text += importRuntime
+  let errorHandler = 'undefined'
+  let defaults = 'undefined'
+  if (errors?.file && errors.names.has(key)) {
+    errorHandler = 'errorHandler'
+    text += `import { createErrorHandler } from "@dify/openapi-content-mapper/errors";\n`
+    text += `const errorHandler = /* @__PURE__ */ createErrorHandler(async () => { const { errors } = await import(${JSON.stringify(routerModuleId(fileName, path, 'errors'))}); return errors; });\n`
   }
-  for (const key of node.children.keys()) {
-    const id = routerModuleId(fileName, [...path, key], query)
-    text += `export * as ${JSON.stringify(key)} from ${JSON.stringify(id)};\n`
+  if (query && queries?.file && queries.names.has(key)) {
+    defaults = 'defaults'
+    text += `import { ${JSON.stringify(key)} as defaults } from ${JSON.stringify(queries.file)};\n`
   }
-  return text
+  const descriptor = JSON.stringify(operation)
+  return `${text}export const member = ${
+    query
+      ? `/* @__PURE__ */ createQueryOperation(${descriptor}, ${JSON.stringify(path)}, ${runtime}, ${defaults}, ${errorHandler})`
+      : `(input, options) => invokeRpcOperation(${descriptor}, input, options, ${runtime}, ${errorHandler})`
+  };\n`
+}
+
+/**
+ * One module for the whole document. Development servers and test runners do not tree-shake, so
+ * per-namespace modules would only add thousands of requests or module evaluations.
+ */
+export function singleModule(
+  root: RouterNode,
+  runtimeModule: string | undefined,
+  configs: {
+    queries: ReturnType<typeof operationConfig>
+    errors: ReturnType<typeof operationConfig>
+  },
+): string {
+  type Tree = { [member: string]: Tree | OperationDescriptor[] }
+  const serialize = (node: RouterNode): Tree =>
+    Object.fromEntries<Tree | OperationDescriptor[]>([
+      ...[...node.methods].map(([name, operation]): [string, Tree | OperationDescriptor[]] => [
+        name,
+        [operation],
+      ]),
+      ...[...node.children].map(([name, child]): [string, Tree] => [name, serialize(child)]),
+    ])
+  const { queries, errors } = configs
+  return [
+    'import { createApiNamespace, createQueryNamespace } from "@dify/openapi-content-mapper/single-module";',
+    runtimeModule
+      ? `import runtime from ${JSON.stringify(runtimeModule)};`
+      : 'const runtime = undefined;',
+    queries.file
+      ? `import * as defaults from ${JSON.stringify(queries.file)};`
+      : 'const defaults = {};',
+    `const errors = ${
+      errors.file
+        ? `{ names: new Set(${JSON.stringify([...errors.names])}), load: () => import(${JSON.stringify(errors.file)}) }`
+        : 'undefined'
+    };`,
+    `const tree = ${JSON.stringify(serialize(root))};`,
+    'export const api = createApiNamespace(tree, { runtime, errors });',
+    'export const query = createQueryNamespace(tree, { runtime, defaults, errors });',
+    '',
+  ].join('\n')
 }

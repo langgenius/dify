@@ -1,4 +1,4 @@
-import type { Plugin, ViteDevServer } from 'vite'
+import type { Plugin, Rolldown, ViteDevServer } from 'vite'
 import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { readFile, realpath } from 'node:fs/promises'
@@ -12,6 +12,8 @@ export function openapi(
     include?: RegExp
     /** Absolute path or import specifier of a module exporting a default RuntimeConfig. */
     runtime?: (fileName: string) => string | undefined
+    /** Serve each document as one module in development and tests. Builds always split it. */
+    singleModuleInDev?: boolean
   } = {},
 ): Plugin {
   const include = options.include ?? /\.(openapi-source|openapi|ya?ml)$/
@@ -20,22 +22,56 @@ export function openapi(
   let root = process.cwd()
   let server: ViteDevServer | undefined
   let groupErrors = false
+  let single = false
   const dependencies = new Map<string, string[]>()
   const watchedDirectories = new Set<string>()
-  function watchDirectory(directory: string) {
-    if (
-      !server ||
-      [...watchedDirectories].some(
-        (watched) => directory === watched || directory.startsWith(`${watched}${sep}`),
-      )
+  function isWatched(path: string) {
+    return [...watchedDirectories].some(
+      (watched) => path === watched || path.startsWith(`${watched}${sep}`),
     )
-      return
+  }
+  function watchDirectory(directory: string) {
+    if (!server || isWatched(directory)) return
     watchedDirectories.add(directory)
     server.watcher.add(directory)
+  }
+  async function compile(fileName: string, context: Pick<Rolldown.PluginContext, 'resolve'>) {
+    return compileRuntime(
+      await readFile(fileName, 'utf8'),
+      fileName,
+      options.runtime?.(fileName),
+      await loadOperationConfigs(fileName, async (specifier, importer) => {
+        const resolved = await context.resolve(specifier, importer, { skipSelf: true })
+        if (!resolved || resolved.external)
+          throw new Error(`Cannot inspect sidecar re-export ${specifier} from ${importer}`)
+        return resolved.id
+      }),
+    )
   }
   return {
     name: 'openapi-content-mapper',
     enforce: 'pre',
+    // Vite scans and optimizes dependencies with its own loader. Give it the complete runtime of a
+    // document, so the scan finds the dependencies of sidecars and transports, and a document from
+    // an npm package still works after optimization.
+    config: () => ({
+      optimizeDeps: {
+        extensions: ['.openapi-source', '.openapi', '.yaml', '.yml'],
+        rolldownOptions: {
+          plugins: [
+            {
+              name: 'openapi-content-mapper-dependencies',
+              async load(id) {
+                include.lastIndex = 0
+                if (id.includes('?') || !include.test(id)) return
+                const render = await compile(id, this)
+                return { code: render.singleModule(), moduleType: 'js' }
+              },
+            },
+          ],
+        },
+      },
+    }),
     configureServer(value) {
       server = value
       // Vite already watches its root recursively. Re-adding directories starts
@@ -45,6 +81,7 @@ export function openapi(
     },
     configResolved(config) {
       root = config.root
+      single = options.singleModuleInDev === true && config.command === 'serve'
     },
     async resolveId(source, importer) {
       const marker = moduleQuery(source)
@@ -84,43 +121,39 @@ export function openapi(
       this.addWatchFile(fileName)
       let render = cache.get(fileName)
       if (!render) {
-        render = compileRuntime(
-          await readFile(fileName, 'utf8'),
-          fileName,
-          options.runtime?.(fileName),
-          fileName,
-          undefined,
-          fileName,
-          await loadOperationConfigs(fileName, async (specifier, importer) => {
-            const resolved = await this.resolve(specifier, importer, { skipSelf: true })
-            if (!resolved || resolved.external)
-              throw new Error(`Cannot inspect sidecar re-export ${specifier} from ${importer}`)
-            return resolved.id
-          }),
-        )
+        render = await compile(fileName, this)
         cache.set(fileName, render)
         const physical = await realpath(fileName)
         realPaths.set(fileName, physical)
         this.addWatchFile(physical)
       }
       dependencies.set(fileName, render.dependencies)
-      for (const dependency of render.dependencies) {
+      // One-off builds never re-read inputs; registering them for every module is quadratic.
+      for (const dependency of server || this.meta.watchMode ? render.dependencies : []) {
         const stat = statSync(dependency, { throwIfNoEntry: false })
         // Vite treats addWatchFile as an implicit import. Missing optional
         // inputs and directories belong to the watcher, not its module graph.
         if (server && (!stat || stat.isDirectory()))
           watchDirectory(stat?.isDirectory() ? dependency : dirname(dependency))
-        else this.addWatchFile(dependency)
+        // Registering a file that was just created makes Chokidar treat it as known, so its
+        // watched directory never reports the addition and other modules stay stale.
+        else if (!server || !isWatched(dependency)) this.addWatchFile(dependency)
       }
       watchDirectory(dirname(fileName))
       return {
-        code: render(
-          encoded === undefined ? undefined : JSON.parse(decodeURIComponent(encoded)),
-          isQuery,
-        ),
+        code:
+          single && encoded === undefined
+            ? render.singleModule()
+            : render(
+                encoded === undefined ? undefined : JSON.parse(decodeURIComponent(encoded)),
+                isQuery,
+              ),
         // Generated namespaces have no source positions in the specification.
         // Stop downstream transforms from embedding the full document in every module's map.
         map: { mappings: '' },
+        // Namespaces only construct operations. Without this, a runtime sidecar with side effects
+        // ties every page to all namespaces and moves all used operations into one shared chunk.
+        moduleSideEffects: false,
       }
     },
     options(input) {
@@ -162,7 +195,8 @@ export function openapi(
       }
     },
     watchChange() {
-      cache.clear()
+      // A development server drops only what `hotUpdate` finds affected.
+      if (!server) cache.clear()
     },
     hotUpdate(context) {
       const affected = [...realPaths].filter(

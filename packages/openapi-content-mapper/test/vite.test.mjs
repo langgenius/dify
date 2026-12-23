@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { createServer } from 'vite'
 import { parse, stringify } from 'yaml'
 import { openapi } from '../dist/tooling/vite.js'
@@ -54,7 +55,7 @@ test('Vite watches new sidecars beside a symlink outside its root', async (t) =>
   await server.transformRequest('/entry.ts')
   const url = `/@fs${file}`
   await server.transformRequest(url)
-  const query = `${url}?openapi-query=%5B%22pets%22%5D`
+  const query = `${url}?openapi-query=%5B%22pets%22%2C%22get%22%5D`
   assert.doesNotMatch((await server.transformRequest(query)).code, /api\.openapi\.queries\.ts/)
   for (const [kind, source] of [
     ['queries', "const policy = {queryOptions: {staleTime: 42}}; export {policy as 'GET /pets'};"],
@@ -78,7 +79,7 @@ test('Vite watches new sidecars beside a symlink outside its root', async (t) =>
     await Promise.race([directoryReady, refreshed])
     writeFileSync(sidecar, source)
     await refreshed
-    const path = kind === 'queries' ? ['pets'] : ['pets', 'get']
+    const path = ['pets', 'get']
     const transformed = await server.transformRequest(
       `${url}?openapi-${kind === 'queries' ? 'query' : 'errors'}=${encodeURIComponent(JSON.stringify(path))}`,
     )
@@ -124,7 +125,7 @@ for (const extension of ['yaml', 'openapi']) {
       assert.match(main.code, /openapi-router/)
       const urls = ['router', 'query'].map(
         (kind) =>
-          `/api.${extension}?openapi-${kind}=${encodeURIComponent(JSON.stringify(['pets', 'byPetId']))}`,
+          `/api.${extension}?openapi-${kind}=${encodeURIComponent(JSON.stringify(['pets', 'byPetId', 'get']))}`,
       )
       for (const url of urls) {
         const transformed = await server.transformRequest(url)
@@ -163,3 +164,65 @@ for (const extension of ['yaml', 'openapi']) {
     }
   })
 }
+
+test('the dependency scan follows documents to their sidecar and runtime dependencies', async (t) => {
+  const dir = mkdtempSync(join(root, 'test/.scan-'))
+  writeFileSync(join(dir, 'api.openapi'), JSON.stringify(fixture))
+  writeFileSync(join(dir, 'api.openapi.config.ts'), "import '@orpc/client'; export default {}")
+  writeFileSync(join(dir, 'entry.ts'), "import { api } from './api.openapi'; api")
+  const server = await createServer({
+    configFile: false,
+    root: dir,
+    cacheDir: join(dir, 'cache'),
+    logLevel: 'silent',
+    optimizeDeps: { entries: ['entry.ts'] },
+    plugins: [openapi()],
+    server: { port: 0, ws: false, watch: null },
+  })
+  t.after(async () => {
+    await server.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await server.listen()
+  const { depsOptimizer } = server.environments.client
+  await depsOptimizer.scanProcessing
+  const { discovered, optimized } = depsOptimizer.metadata
+  const dependencies = Object.keys({ ...discovered, ...optimized })
+  // One comes from the sidecar, the other from the client runtime.
+  for (const name of ['@orpc/client', '@orpc/standard-server'])
+    assert(dependencies.includes(name), `${name} missing from ${dependencies}`)
+})
+
+test('documents from npm packages keep working after dependency optimization', async (t) => {
+  const dir = mkdtempSync(join(root, 'test/.optimized-'))
+  const dependency = join(dir, 'node_modules/pets-api')
+  mkdirSync(dependency, { recursive: true })
+  writeFileSync(join(dependency, 'package.json'), '{"name":"pets-api","version":"1.0.0"}')
+  mkdirSync(join(dir, 'node_modules/@dify'))
+  symlinkSync(root, join(dir, 'node_modules/@dify/openapi-content-mapper'))
+  writeFileSync(join(dependency, 'api.openapi'), JSON.stringify(fixture))
+  writeFileSync(join(dir, 'entry.ts'), "import { api } from 'pets-api/api.openapi'; api")
+  const cacheDir = join(dir, 'cache')
+  const server = await createServer({
+    configFile: false,
+    root: dir,
+    cacheDir,
+    logLevel: 'silent',
+    optimizeDeps: { entries: ['entry.ts'] },
+    plugins: [openapi()],
+    server: { port: 0, ws: false, watch: null },
+  })
+  t.after(async () => {
+    await server.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await server.listen()
+  const { depsOptimizer } = server.environments.client
+  await depsOptimizer.scanProcessing
+  const { discovered, optimized } = depsOptimizer.metadata
+  const document = { ...discovered, ...optimized }['pets-api/api.openapi']
+  assert(document, 'The scan must find the document')
+  await document.processing
+  const { api } = await import(pathToFileURL(document.file).href)
+  await assert.rejects(api.pets.byPetId.get({}), /Missing required path parameter: petId/)
+})
