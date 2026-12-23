@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "Wymagane dane wejściowe",
   "agentDetail.configure.answer.call.inputUnavailable": "Dane wejściowe niedostępne",
   "agentDetail.configure.answer.call.missingInput": "Brakujące informacje: {{value}}",
+  "agentDetail.configure.answer.call.queued": "W kolejce",
   "agentDetail.configure.answer.call.retryAfterAccess": "Spróbuj ponownie po uzyskaniu dostępu",
   "agentDetail.configure.answer.call.stopUnconfirmed": "Zatrzymanie niepotwierdzone",
   "agentDetail.configure.answer.call.temporaryAgent": "Agent tymczasowy",

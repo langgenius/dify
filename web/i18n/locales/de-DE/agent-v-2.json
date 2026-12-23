@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "Eingabe erforderlich",
   "agentDetail.configure.answer.call.inputUnavailable": "Eingabe nicht verfügbar",
   "agentDetail.configure.answer.call.missingInput": "Fehlende Informationen: {{value}}",
+  "agentDetail.configure.answer.call.queued": "In der Warteschlange",
   "agentDetail.configure.answer.call.retryAfterAccess": "Versuchen Sie es erneut, sobald der Zugriff gewährt wurde",
   "agentDetail.configure.answer.call.stopUnconfirmed": "Abbruch nicht bestätigt",
   "agentDetail.configure.answer.call.temporaryAgent": "Temporärer Agent",

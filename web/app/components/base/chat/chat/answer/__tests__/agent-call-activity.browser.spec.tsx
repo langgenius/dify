@@ -24,6 +24,24 @@ const snapshot = {
   target_icon: { icon_type: 'emoji', icon: '📦', icon_background: '#FFEDD5' },
 }
 
+it('shows a queued WebApp call as running only after dispatch starts', async () => {
+  const answer = (status: 'queued' | 'dispatching') => {
+    const pending = {
+      ...snapshot,
+      status,
+      status_details: { lifecycle_status: status },
+      reply_state: 'pending' as const,
+    }
+    return <AgentRosterResponseContent item={chatItem({ agent_calls: [pending] })} responding />
+  }
+  const screen = await renderChatOwner(answer('queued'))
+  const trigger = page.getByRole('button', { name: /Stock checker/ })
+  await expect.element(trigger.getByText('Queued')).toBeVisible()
+  await screen.rerender(answer('dispatching'))
+  await expect.element(trigger.getByText('Running')).toBeVisible()
+  await expect.element(trigger.getByText('Queued')).not.toBeInTheDocument()
+})
+
 // spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
 it('keeps the called Agent across preview candidate changes and a confirmed stop', async () => {
   const running = {

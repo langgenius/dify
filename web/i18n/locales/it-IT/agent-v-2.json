@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "Input richiesto",
   "agentDetail.configure.answer.call.inputUnavailable": "Input non disponibile",
   "agentDetail.configure.answer.call.missingInput": "Informazioni mancanti: {{value}}",
+  "agentDetail.configure.answer.call.queued": "In coda",
   "agentDetail.configure.answer.call.retryAfterAccess": "Riprova quando avrai ottenuto l’accesso",
   "agentDetail.configure.answer.call.stopUnconfirmed": "Arresto non confermato",
   "agentDetail.configure.answer.call.temporaryAgent": "Agente temporaneo",

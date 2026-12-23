@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "Cần dữ liệu đầu vào",
   "agentDetail.configure.answer.call.inputUnavailable": "Không có dữ liệu đầu vào",
   "agentDetail.configure.answer.call.missingInput": "Thông tin còn thiếu: {{value}}",
+  "agentDetail.configure.answer.call.queued": "Đang xếp hàng",
   "agentDetail.configure.answer.call.retryAfterAccess": "Thử lại sau khi được cấp quyền truy cập",
   "agentDetail.configure.answer.call.stopUnconfirmed": "Chưa xác nhận dừng",
   "agentDetail.configure.answer.call.temporaryAgent": "Tác nhân tạm thời",

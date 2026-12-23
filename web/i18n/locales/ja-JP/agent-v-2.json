@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "入力が必要",
   "agentDetail.configure.answer.call.inputUnavailable": "入力を取得できません",
   "agentDetail.configure.answer.call.missingInput": "不足している情報：{{value}}",
+  "agentDetail.configure.answer.call.queued": "キュー待ち",
   "agentDetail.configure.answer.call.retryAfterAccess": "アクセスが許可されたら再試行してください",
   "agentDetail.configure.answer.call.stopUnconfirmed": "停止未確認",
   "agentDetail.configure.answer.call.temporaryAgent": "一時エージェント",

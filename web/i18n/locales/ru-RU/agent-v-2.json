@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "Требуются входные данные",
   "agentDetail.configure.answer.call.inputUnavailable": "Входные данные недоступны",
   "agentDetail.configure.answer.call.missingInput": "Недостающая информация: {{value}}",
+  "agentDetail.configure.answer.call.queued": "В очереди",
   "agentDetail.configure.answer.call.retryAfterAccess": "Повторите попытку после получения доступа",
   "agentDetail.configure.answer.call.stopUnconfirmed": "Остановка не подтверждена",
   "agentDetail.configure.answer.call.temporaryAgent": "Временный агент",

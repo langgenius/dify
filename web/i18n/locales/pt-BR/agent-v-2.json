@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "Entrada obrigatória",
   "agentDetail.configure.answer.call.inputUnavailable": "Entrada indisponível",
   "agentDetail.configure.answer.call.missingInput": "Informações ausentes: {{value}}",
+  "agentDetail.configure.answer.call.queued": "Na fila",
   "agentDetail.configure.answer.call.retryAfterAccess": "Tente novamente quando o acesso for concedido",
   "agentDetail.configure.answer.call.stopUnconfirmed": "Interrupção não confirmada",
   "agentDetail.configure.answer.call.temporaryAgent": "Agente temporário",

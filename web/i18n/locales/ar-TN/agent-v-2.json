@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "الإدخال مطلوب",
   "agentDetail.configure.answer.call.inputUnavailable": "الإدخال غير متاح",
   "agentDetail.configure.answer.call.missingInput": "المعلومات الناقصة: {{value}}",
+  "agentDetail.configure.answer.call.queued": "في قائمة الانتظار",
   "agentDetail.configure.answer.call.retryAfterAccess": "أعد المحاولة بعد منح إذن الوصول",
   "agentDetail.configure.answer.call.stopUnconfirmed": "لم يتأكد الإيقاف",
   "agentDetail.configure.answer.call.temporaryAgent": "وكيل مؤقت",

@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "需要输入",
   "agentDetail.configure.answer.call.inputUnavailable": "输入不可用",
   "agentDetail.configure.answer.call.missingInput": "缺少的信息：{{value}}",
+  "agentDetail.configure.answer.call.queued": "排队中",
   "agentDetail.configure.answer.call.retryAfterAccess": "获得访问权限后请重试",
   "agentDetail.configure.answer.call.stopUnconfirmed": "停止未确认",
   "agentDetail.configure.answer.call.temporaryAgent": "临时 Agent",

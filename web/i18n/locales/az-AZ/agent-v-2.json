@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "Giriş tələb olunur",
   "agentDetail.configure.answer.call.inputUnavailable": "Giriş mövcud deyil",
   "agentDetail.configure.answer.call.missingInput": "Çatışmayan məlumat: {{value}}",
+  "agentDetail.configure.answer.call.queued": "Növbədə",
   "agentDetail.configure.answer.call.retryAfterAccess": "Giriş icazəsi verildikdən sonra yenidən cəhd edin",
   "agentDetail.configure.answer.call.stopUnconfirmed": "Dayandırma təsdiqlənməyib",
   "agentDetail.configure.answer.call.temporaryAgent": "Müvəqqəti agent",

@@ -258,7 +258,8 @@ export function AgentCallActivity({
     ? firstCall.task_name?.trim() || t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
     : targetName || name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
-  const isRunning = status === 'queued' || status === 'dispatching' || status === 'running'
+  const isRunning = status === 'dispatching' || status === 'running'
+  const isPending = status === 'queued' || isRunning
   const runningLabel = () => t(($) => $['common.running'], { ns: 'workflow' })
   const statusLabels = {
     authorization_required: () =>
@@ -270,11 +271,11 @@ export function AgentCallActivity({
     stop_unconfirmed: () => t(($) => $['agentDetail.configure.answer.call.stopUnconfirmed']),
     stopped: () => t(($) => $['tracing.status.stopped'], { ns: 'workflow' }),
     dispatching: runningLabel,
-    queued: runningLabel,
+    queued: () => t(($) => $['agentDetail.configure.answer.call.queued']),
     running: runningLabel,
     succeeded: undefined,
   } satisfies Record<ConsoleCallLogDetail['status'], (() => string) | undefined>
-  const statusLabel = !isRunning || responding ? statusLabels[status]?.() : undefined
+  const statusLabel = !isPending || responding ? statusLabels[status]?.() : undefined
 
   return (
     <Collapsible className="w-full items-start gap-1">

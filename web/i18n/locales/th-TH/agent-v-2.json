@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "ต้องระบุอินพุต",
   "agentDetail.configure.answer.call.inputUnavailable": "อินพุตไม่พร้อมใช้งาน",
   "agentDetail.configure.answer.call.missingInput": "ข้อมูลที่ขาด: {{value}}",
+  "agentDetail.configure.answer.call.queued": "อยู่ในคิว",
   "agentDetail.configure.answer.call.retryAfterAccess": "ลองอีกครั้งเมื่อได้รับสิทธิ์เข้าถึง",
   "agentDetail.configure.answer.call.stopUnconfirmed": "ยังไม่ยืนยันการหยุด",
   "agentDetail.configure.answer.call.temporaryAgent": "เอเจนต์ชั่วคราว",

@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "입력 필요",
   "agentDetail.configure.answer.call.inputUnavailable": "입력 사용 불가",
   "agentDetail.configure.answer.call.missingInput": "누락된 정보: {{value}}",
+  "agentDetail.configure.answer.call.queued": "대기 중",
   "agentDetail.configure.answer.call.retryAfterAccess": "접근 권한이 부여되면 다시 시도하세요",
   "agentDetail.configure.answer.call.stopUnconfirmed": "중지 미확인",
   "agentDetail.configure.answer.call.temporaryAgent": "임시 에이전트",

@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "Invoer vereist",
   "agentDetail.configure.answer.call.inputUnavailable": "Invoer niet beschikbaar",
   "agentDetail.configure.answer.call.missingInput": "Ontbrekende informatie: {{value}}",
+  "agentDetail.configure.answer.call.queued": "In wachtrij",
   "agentDetail.configure.answer.call.retryAfterAccess": "Probeer het opnieuw zodra toegang is verleend",
   "agentDetail.configure.answer.call.stopUnconfirmed": "Stop niet bevestigd",
   "agentDetail.configure.answer.call.temporaryAgent": "Tijdelijke agent",

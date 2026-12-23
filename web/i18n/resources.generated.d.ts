@@ -638,6 +638,7 @@ export default interface Resources {
     'agentDetail.configure.answer.call.inputRequired': 'Input required'
     'agentDetail.configure.answer.call.inputUnavailable': 'Input unavailable'
     'agentDetail.configure.answer.call.missingInput': 'Missing information: {{value}}'
+    'agentDetail.configure.answer.call.queued': 'Queued'
     'agentDetail.configure.answer.call.retryAfterAccess': 'Try again once access is granted'
     'agentDetail.configure.answer.call.stopUnconfirmed': 'Stop unconfirmed'
     'agentDetail.configure.answer.call.temporaryAgent': 'Temporary agent'

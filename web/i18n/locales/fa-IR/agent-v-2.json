@@ -79,6 +79,7 @@
   "agentDetail.configure.answer.call.inputRequired": "ورودی لازم است",
   "agentDetail.configure.answer.call.inputUnavailable": "ورودی در دسترس نیست",
   "agentDetail.configure.answer.call.missingInput": "اطلاعات ناقص: {{value}}",
+  "agentDetail.configure.answer.call.queued": "در صف",
   "agentDetail.configure.answer.call.retryAfterAccess": "پس از دریافت مجوز دسترسی دوباره تلاش کنید",
   "agentDetail.configure.answer.call.stopUnconfirmed": "توقف تأیید نشده است",
   "agentDetail.configure.answer.call.temporaryAgent": "عامل موقت",
