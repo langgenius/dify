@@ -28,11 +28,12 @@
 
 - `{{#$output.note#}}` puts the field in the form. Later steps read it as `[approve_booking, note]`.
 - Each action's `id` is a `sourceHandle`, and so is `__timeout`. Connect them all.
+- Always write `version: '2'`.
 - `timeout_unit` is `hour` or `day`, so a timeout can't be tested quickly. Tell the human that it was not tested.
 
 ## Who gets it
 
-The plan must say who; ask the human. Every type but `initiator` sends messages to real people, also from a published run.
+The plan must say who; ask the human. Every type can send messages to real people: `initiator` too, when the person who runs the app has a Dify account.
 
 | `type`                   | Who                                                            |
 | ------------------------ | -------------------------------------------------------------- |
