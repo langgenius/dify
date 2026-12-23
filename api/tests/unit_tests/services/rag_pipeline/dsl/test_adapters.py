@@ -98,6 +98,18 @@ class TestKnowledgeConfigurationSettingsReader:
         )
 
         assert (settings.embedding_model_provider, settings.embedding_model, settings.keyword_number) == ("", "", 10)
+        assert settings.retrieval_model["reranking_enable"] is False
+        assert settings.retrieval_model["reranking_model"] is None
+
+    def test_explicit_economy_reranking_model_is_preserved(self) -> None:
+        settings = KnowledgeConfigurationSettingsReader().read(
+            {**KNOWLEDGE_INDEX_NODE, "indexing_technique": "economy"}
+        )
+        assert settings.retrieval_model["reranking_enable"] is True
+        assert settings.retrieval_model["reranking_model"] == {
+            "reranking_provider_name": "langgenius/jina/jina",
+            "reranking_model_name": "rerank",
+        }
 
     def test_an_invalid_node_is_a_workflow_error_with_the_validation_text(self) -> None:
         with pytest.raises(PipelineDslWorkflowError) as error:
