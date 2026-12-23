@@ -2,11 +2,26 @@
 
 ## Contents
 
+- [Workflow or Chatflow](#workflow-or-chatflow): what only one of them has.
 - [Example](#example)
 - [Branches](#branches)
 - [`steps/fields.md`](steps/fields.md): the fields and outputs of a step type.
 - [`steps/logic.md`](steps/logic.md): which step does a job without code. Read it before you write a `code` step.
 - [`steps/tool.md`](steps/tool.md): add a tool step, or choose the account a step uses.
+
+## Workflow or Chatflow
+
+`app.mode` in `app.yaml` says which one the app is, and never changes. `difyctl get node_type` lists the types of both. All but these work in either:
+
+|                       | Workflow (`workflow`)                                                 | Chatflow (`advanced-chat`)                                   |
+| --------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Starts with           | `start`, or `trigger-webhook`, `trigger-schedule` or `trigger-plugin` | `start` only                                                 |
+| Ends with             | `end`, with named outputs                                             | `answer`, with the reply; each branch can have its own       |
+| The user's message    | none: use the variables of `start`                                    | `{{#sys.query#}}`, or `[sys, query]` in a selector           |
+| Kept between messages | nothing                                                               | conversation variables, an LLM step's `memory`               |
+| A new app             | empty                                                                 | `start` → `llm` (no model yet) → `answer` (`{{#llm.text#}}`) |
+
+The check refuses a step type of the other kind. It does not notice `sys.query`, `sys.conversation_id`, `sys.dialogue_count` or a conversation variable in a Workflow, so look for those yourself.
 
 ## Example
 
@@ -64,8 +79,6 @@ edges:
   - { source: fixed, target: joined }
   - { source: joined, target: end }
 ```
-
-A new Workflow is empty. A new Chatflow is `start` → `llm` (no model yet) → `answer` (`{{#llm.text#}}`). In a Chatflow the user's message is `{{#sys.query#}}`, or `[sys, query]` in a selector, and each branch can end in its own `answer` step.
 
 ## Branches
 
