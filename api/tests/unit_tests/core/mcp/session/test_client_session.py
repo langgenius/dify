@@ -45,6 +45,14 @@ def _written(streams: Streams) -> list[dict[str, Any] | None]:
     return [None if message is None else message.message.root.model_dump() for message in streams[1].queue]
 
 
+def _responses(streams: Streams) -> list[dict[str, Any]]:
+    """Return the messages written so far, without the end-of-stream marker.
+
+    Leaving the session writes the marker while the receive loop may still be answering, so its position varies.
+    """
+    return [message for message in _written(streams) if message is not None]
+
+
 def _answer(streams: Streams, result: dict[str, Any]) -> dict[str, Any]:
     """Answer the next request as the server would and return the request."""
     read_stream, write_stream = streams
@@ -96,9 +104,8 @@ class TestInitialize:
             serverInfo=types.Implementation(name="mock-server", version="0.1.0"),
             instructions="The server instructions.",
         )
-        assert _written(streams) == [
+        assert _responses(streams) == [
             {"jsonrpc": "2.0", "method": "notifications/initialized", "params": None},
-            None,
         ]
 
     @staticmethod
@@ -181,11 +188,10 @@ class TestInitialize:
             "clientInfo": {"name": "Custom", "version": "1.0"},
         }
         error = {"code": -32600, "message": "not supported", "data": None}
-        assert _written(streams) == [
+        assert _responses(streams) == [
             {"jsonrpc": "2.0", "method": "notifications/initialized", "params": None},
             {"jsonrpc": "2.0", "id": 1, "error": error},
             {"jsonrpc": "2.0", "id": 2, "error": error},
-            None,
         ]
         assert logged == [types.LoggingMessageNotificationParams(level="info", data="x")]
         assert len(handled) == 1
@@ -496,7 +502,7 @@ class TestServerRequests:
         assert context.session is session
         assert context.lifespan_context is None
         assert received == types.CreateMessageRequestParams.model_validate(params)
-        assert _written(streams) == [
+        assert _responses(streams) == [
             {
                 "jsonrpc": "2.0",
                 "id": 5,
@@ -506,7 +512,6 @@ class TestServerRequests:
                     "model": "gpt-4",
                 },
             },
-            None,
         ]
 
     @staticmethod
@@ -532,7 +537,7 @@ class TestServerRequests:
             )
         ]
         result = {"role": "user", "content": {"type": "text", "text": "short"}, "model": "small"}
-        assert _written(streams) == [{"jsonrpc": "2.0", "id": 1, "result": result}, None]
+        assert _responses(streams) == [{"jsonrpc": "2.0", "id": 1, "result": result}]
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -559,7 +564,7 @@ class TestServerRequests:
         assert contexts == [
             RequestContext(request_id="roots-1", meta=None, session=session, lifespan_context=None),
         ]
-        assert _written(streams) == [{"jsonrpc": "2.0", "id": "roots-1", "result": {"roots": expected}}, None]
+        assert _responses(streams) == [{"jsonrpc": "2.0", "id": "roots-1", "result": {"roots": expected}}]
 
     @staticmethod
     def test_default_callbacks(streams: Streams) -> None:
@@ -575,7 +580,7 @@ class TestServerRequests:
             streams[0].put(_message({"id": 2, "method": "roots/list"}))
             streams[0].put(_message({"id": "ping-3", "method": "ping"}))
 
-        assert _written(streams) == [
+        assert _responses(streams) == [
             {
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -587,7 +592,6 @@ class TestServerRequests:
                 "error": {"code": -32600, "message": "List roots not supported", "data": None},
             },
             {"jsonrpc": "2.0", "id": "ping-3", "result": {}},
-            None,
         ]
         assert handled == []
         assert session._in_flight == {}
