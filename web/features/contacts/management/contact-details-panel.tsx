@@ -40,6 +40,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { ORPCError } from '@orpc/client'
 import {
@@ -51,7 +52,6 @@ import {
 } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ContactChannelIcon } from './channel-icon'
@@ -734,10 +734,7 @@ function ContactProfile({
   const { t } = useTranslation(['contacts'])
 
   return (
-    <div
-      aria-busy={!contact || undefined}
-      className="relative flex flex-col items-center gap-2 px-4 pt-10 pb-4 text-center"
-    >
+    <div className="relative flex flex-col items-center gap-2 px-4 pt-10 pb-4 text-center">
       <div
         aria-hidden="true"
         className={cn(
@@ -767,10 +764,7 @@ function ContactProfile({
             size="3xl"
           />
         ) : (
-          <div
-            aria-hidden
-            className="size-full rounded-full bg-text-quaternary/40 motion-safe:animate-pulse"
-          />
+          <Skeleton className="size-full rounded-full" />
         )}
       </div>
       {contact ? (
@@ -796,17 +790,11 @@ function ContactProfile({
         </>
       ) : (
         <>
-          <div
-            aria-hidden
-            className="relative flex w-full flex-col items-center gap-0.5 motion-safe:animate-pulse"
-          >
-            <SkeletonRectangle className="h-4 w-24 rounded-full opacity-35" />
-            <SkeletonRectangle className="w-36 max-w-full rounded-full opacity-30" />
+          <div className="relative flex w-full flex-col items-center gap-0.5">
+            <SkeletonText className="w-24 system-xl-medium" />
+            <SkeletonText className="w-36 system-xs-regular" />
           </div>
-          <div
-            aria-hidden
-            className="relative h-4 w-16 rounded-[5px] bg-text-quaternary/30 motion-safe:animate-pulse"
-          />
+          <Skeleton className="relative h-4 w-16 rounded-[5px]" />
         </>
       )}
     </div>

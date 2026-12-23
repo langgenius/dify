@@ -11,10 +11,11 @@ import type {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import {
@@ -40,7 +41,7 @@ import {
   skillBuilderMaxAttachments,
   skillBuilderMaxImageAttachmentBytes,
 } from './attachments'
-import { SkillBuilderGridTexture } from './grid-texture'
+import { SkillBuilderPanelFrame } from './panel-frame'
 
 type SkillBuilderModel = DefaultModel & {
   model_settings?: FormValue
@@ -89,6 +90,20 @@ function SkillBuilderProgressStageLabel({ stage }: { stage: SkillBuilderProgress
   return <>{t(($) => $['skillManagement.detail.builder.progress.updatingEditor'])}</>
 }
 
+export function BuilderModelSelectorSkeleton() {
+  return (
+    <>
+      <span className="flex min-w-0 items-center gap-1.5 px-1">
+        <Skeleton className="size-5 rounded-md" />
+        <SkeletonText className="w-24 system-sm-regular" />
+      </span>
+      <span className="flex size-8 shrink-0 items-center justify-center">
+        <Skeleton className="size-4" />
+      </span>
+    </>
+  )
+}
+
 function BuilderModelSelector({
   isLoading,
   modelList,
@@ -100,68 +115,74 @@ function BuilderModelSelector({
   selectedModel: SkillBuilderModel | undefined
   onSelect: (model: SkillBuilderModel) => void
 }) {
-  const { t } = useTranslation(['modelProvider'])
+  const { t } = useTranslation(['modelProvider', 'common'])
+
+  if (isLoading) {
+    return (
+      <div
+        role="status"
+        aria-label={t(($) => $.loading, { ns: 'common' })}
+        className="flex w-fit max-w-full min-w-0 items-center gap-px"
+      >
+        <BuilderModelSelectorSkeleton />
+      </div>
+    )
+  }
 
   return (
     <div className="flex w-fit max-w-full min-w-0 items-center gap-px">
-      {isLoading ? (
-        <div className="h-6 w-20 rounded-md bg-state-base-hover" />
-      ) : (
-        <ModelSelector
-          value={
-            selectedModel
-              ? { provider: selectedModel.provider, model: selectedModel.model }
-              : undefined
-          }
-          models={modelList}
-          popupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
-          showModelMeta={false}
-          className="h-8! w-fit! max-w-full bg-transparent! p-1! hover:bg-state-base-hover! [&>div:first-child]:hidden [&>div:nth-child(2)]:px-0"
-          onValueChange={({ model, provider }) => {
-            onSelect({
-              ...selectedModel,
-              provider,
-              model,
-            })
-          }}
-        />
-      )}
-      {!isLoading && (
-        <ModelParameterModal
-          isAdvancedMode
-          hideDebugWithMultipleModel
-          modelId={selectedModel?.model ?? ''}
-          provider={selectedModel?.provider ?? ''}
-          completionParams={selectedModel?.model_settings ?? { temperature: 0.7 }}
-          modelList={modelList}
-          modelSelectorPopupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
-          showModelMeta={false}
-          align="start"
-          trigger={
-            <button
-              type="button"
-              aria-label={t(($) => $['modelProvider.modelSettings'], { ns: 'modelProvider' })}
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
-            >
-              <span aria-hidden className="i-ri-equalizer-2-line size-4" />
-            </button>
-          }
-          setModel={({ modelId, provider }) => {
-            onSelect({
-              ...selectedModel,
-              provider,
-              model: modelId,
-            })
-          }}
-          onCompletionParamsChange={(modelSettings) => {
-            if (!selectedModel) return
-            onSelect({
-              ...selectedModel,
-              model_settings: modelSettings,
-            })
-          }}
-        />
-      )}
+      <ModelSelector
+        value={
+          selectedModel
+            ? { provider: selectedModel.provider, model: selectedModel.model }
+            : undefined
+        }
+        models={modelList}
+        popupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
+        showModelMeta={false}
+        className="h-8! w-fit! max-w-full bg-transparent! p-1! hover:bg-state-base-hover! [&>div:first-child]:hidden [&>div:nth-child(2)]:px-0"
+        onValueChange={({ model, provider }) => {
+          onSelect({
+            ...selectedModel,
+            provider,
+            model,
+          })
+        }}
+      />
+      <ModelParameterModal
+        isAdvancedMode
+        hideDebugWithMultipleModel
+        modelId={selectedModel?.model ?? ''}
+        provider={selectedModel?.provider ?? ''}
+        completionParams={selectedModel?.model_settings ?? { temperature: 0.7 }}
+        modelList={modelList}
+        modelSelectorPopupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
+        showModelMeta={false}
+        align="start"
+        trigger={
+          <button
+            type="button"
+            aria-label={t(($) => $['modelProvider.modelSettings'], { ns: 'modelProvider' })}
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
+          >
+            <span aria-hidden className="i-ri-equalizer-2-line size-4" />
+          </button>
+        }
+        setModel={({ modelId, provider }) => {
+          onSelect({
+            ...selectedModel,
+            provider,
+            model: modelId,
+          })
+        }}
+        onCompletionParamsChange={(modelSettings) => {
+          if (!selectedModel) return
+          onSelect({
+            ...selectedModel,
+            model_settings: modelSettings,
+          })
+        }}
+      />
     </div>
   )
 }
@@ -347,7 +368,6 @@ function SkillBuilderSession({
 }: SkillBuilderPanelProps) {
   const { t } = useTranslation(['skill'])
   const queryClient = useQueryClient()
-  const titleId = useId()
   const [prompt, setPrompt] = useState('')
   const [isEditMode] = useState(() => !isDefaultSkillBuilderDraft(detail))
   const initialMessages = useMemo<BuilderChatMessage[]>(
@@ -834,26 +854,8 @@ function SkillBuilderSession({
   }
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className="relative my-1 me-1 flex w-99 shrink-0 flex-col overflow-hidden rounded-lg inset-ring-[0.5px] inset-ring-divider-subtle"
-    >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-linear-to-b from-background-gradient-bg-fill-chat-bg-1 to-background-gradient-bg-fill-chat-bg-2"
-      />
-      <SkillBuilderGridTexture
-        aria-hidden
-        className="pointer-events-none absolute inset-s-0 bottom-0 origin-center scale-y-[-1]"
-      />
-      <SkillBuilderGridTexture
-        aria-hidden
-        className="pointer-events-none absolute inset-s-0 top-0"
-      />
-      <div className="relative flex h-12 shrink-0 items-center justify-between gap-2 ps-4 pe-3">
-        <h2 id={titleId} className="system-xs-semibold-uppercase text-text-secondary">
-          {t(($) => $['skillManagement.detail.builder.title'])}
-        </h2>
+    <SkillBuilderPanelFrame
+      actions={
         <div className="flex h-8 items-center gap-1">
           <button
             type="button"
@@ -875,7 +877,8 @@ function SkillBuilderSession({
             <span aria-hidden className="i-ri-close-line size-4" />
           </button>
         </div>
-      </div>
+      }
+    >
       <div
         className={cn(
           'relative flex min-h-0 flex-1 flex-col',
@@ -1154,6 +1157,6 @@ function SkillBuilderSession({
           </div>
         </div>
       </div>
-    </section>
+    </SkillBuilderPanelFrame>
   )
 }

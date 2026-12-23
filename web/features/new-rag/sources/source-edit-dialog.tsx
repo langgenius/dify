@@ -773,17 +773,9 @@ function WebsiteSourceEditDialogContent({
                 additionalPrimaryField={sourceNameField}
                 disabled={pending}
                 parameters={displayedParameters}
+                loading={providerLoading}
                 primaryFallback={
-                  providerConfigurationReady ? undefined : providerLoading ? (
-                    <div
-                      role="status"
-                      aria-label={tCommon(($) => $.loading)}
-                      className="space-y-2 pt-0.5"
-                    >
-                      <span className="block h-4 w-24 animate-pulse rounded bg-util-colors-gray-gray-200 motion-reduce:animate-none" />
-                      <span className="block h-8 w-full animate-pulse rounded-lg bg-util-colors-gray-gray-200 motion-reduce:animate-none" />
-                    </div>
-                  ) : (
+                  providerConfigurationReady || providerLoading ? undefined : (
                     <p role="alert" className="pt-7 system-sm-regular text-text-destructive">
                       {providerLoadFailed
                         ? t(($) => $.providerLoadFailed)
@@ -820,7 +812,7 @@ function WebsiteSourceEditDialogContent({
               </Button>
             </div>
           )}
-          {initialSource.type === 'web' && providerConfigurationReady && (
+          {initialSource.type === 'web' && (providerConfigurationReady || providerLoading) && (
             <div className="mt-4">
               {!previewPages.length && (
                 <Button

@@ -43,6 +43,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { ORPCError } from '@orpc/client'
@@ -140,6 +141,28 @@ function SkillSidebarAccountFooter({ compact = false }: { compact?: boolean }) {
   )
 }
 
+function SkillFileListSkeleton() {
+  return (
+    <div className="space-y-px">
+      {Array.from({ length: 3 }, (_, index) => (
+        <div key={index} className="flex h-6 items-center gap-2 px-2">
+          <Skeleton className="size-4" />
+          <SkeletonText className="w-24 system-xs-regular" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function SkillSidebarMetaSkeleton({ iconClassName }: { iconClassName: string }) {
+  return (
+    <div className="-mx-2 flex h-6 w-[calc(100%+16px)] items-center gap-2 px-2.5 text-text-tertiary">
+      <span aria-hidden className={cn(iconClassName, 'size-4 shrink-0')} />
+      <SkeletonText className="w-28 system-xs-regular" />
+    </div>
+  )
+}
+
 const clampSkillSidebarWidth = (width: number) =>
   Math.min(skillSidebarMaxWidth, Math.max(skillSidebarMinWidth, width))
 
@@ -208,7 +231,8 @@ export function SkillFileTree({
         },
       },
     }),
-    refetchOnMount: 'always',
+    enabled: !!detail,
+    staleTime: 0,
   })
   const referenceCount = referencesQuery.data?.data?.length ?? detail?.reference_count ?? 0
   const referenceCountLabel = t(($) => $['skillManagement.detail.referencedBy'], {
@@ -1030,7 +1054,7 @@ export function SkillFileTree({
 
   useEffect(() => {
     const handlePasteEvent = (event: ClipboardEvent) => {
-      if (readonly || !clipboard || fileMutation.isPending) return
+      if (readonly || !detail || !clipboard || fileMutation.isPending) return
       if (!isInSidebar(event.target)) return
       if (isEditableKeyboardTarget(event.target)) return
 
@@ -1045,7 +1069,7 @@ export function SkillFileTree({
   })
 
   const handleRootDragOver = (event: DragEvent<HTMLElement>) => {
-    if (readonly) return
+    if (readonly || !detail) return
 
     event.preventDefault()
     const operation: SkillDropOperation = Array.from(event.dataTransfer.types).includes('Files')
@@ -1056,7 +1080,7 @@ export function SkillFileTree({
   }
 
   const handleRootDrop = (event: DragEvent<HTMLElement>) => {
-    if (readonly) return
+    if (readonly || !detail) return
 
     event.preventDefault()
     setDropTarget(undefined)
@@ -1086,7 +1110,6 @@ export function SkillFileTree({
     setSelectionAnchorPath(undefined)
   }
 
-  const creatorName = detail?.created_by_name ?? detail?.created_by ?? '-'
   if (collapsed && !sidebarFloating) {
     return (
       <div
@@ -1132,7 +1155,7 @@ export function SkillFileTree({
     <>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The sidebar delegates paste shortcuts from its portalled menus after child handlers. */}
       <section
-        aria-labelledby={filesTitleId}
+        aria-labelledby={detail ? filesTitleId : undefined}
         ref={sidebarRef}
         onKeyDown={handleOpenMenuPaste}
         data-testid="skill-detail-sidebar-shell"
@@ -1222,23 +1245,31 @@ export function SkillFileTree({
               </div>
               <div className="min-w-0 flex-1">
                 {detail ? (
-                  <SkillDisplayNameEditor
-                    detail={detail}
-                    editing={skillRenameEditing}
-                    draftMutationCoordinator={draftMutationCoordinator}
-                    onEditingChange={setSkillRenameEditing}
-                    readonly={readonly}
-                    skillId={skillId}
-                  />
+                  <>
+                    <SkillDisplayNameEditor
+                      detail={detail}
+                      editing={skillRenameEditing}
+                      draftMutationCoordinator={draftMutationCoordinator}
+                      onEditingChange={setSkillRenameEditing}
+                      readonly={readonly}
+                      skillId={skillId}
+                    />
+                    <p className="truncate px-1 system-xs-regular text-text-tertiary">
+                      {detail.name}
+                    </p>
+                  </>
                 ) : (
-                  <div className="w-full truncate rounded-md px-1 py-0.5 system-md-semibold text-text-secondary">
-                    {skillId}
-                  </div>
+                  <>
+                    <div className="px-1 py-0.5">
+                      <SkeletonText className="w-32 system-md-semibold" />
+                    </div>
+                    <div className="px-1">
+                      <SkeletonText className="w-24 system-xs-regular" />
+                    </div>
+                  </>
                 )}
-                <p className="truncate px-1 system-xs-regular text-text-tertiary">
-                  {detail?.name ?? skillId}
-                </p>
               </div>
+              {!readonly && !detail && <Skeleton className="mt-px size-6 rounded-md" />}
               {!readonly &&
                 detail &&
                 (canEdit || canDelete || !!detail.latest_published_version_id) && (
@@ -1250,23 +1281,33 @@ export function SkillFileTree({
                   />
                 )}
             </div>
-            <SkillTagsEditor
-              detail={detail}
-              draftMutationCoordinator={draftMutationCoordinator}
-              readonly={readonly}
-              skillId={skillId}
-            />
+            {detail ? (
+              <SkillTagsEditor
+                detail={detail}
+                draftMutationCoordinator={draftMutationCoordinator}
+                readonly={readonly}
+                skillId={skillId}
+              />
+            ) : (
+              <Skeleton className="mt-3 h-5 w-16 rounded-[5px]" />
+            )}
           </div>
           <div className="flex h-4.25 shrink-0 items-center px-3">
             <div className="h-px w-full bg-linear-to-r from-divider-subtle to-transparent" />
           </div>
           <div className="flex h-8 shrink-0 items-center gap-1 px-3">
-            <h2
-              id={filesTitleId}
-              className="min-w-0 flex-1 system-xs-medium-uppercase text-text-tertiary"
-            >
-              {t(($) => $['skillManagement.detail.fileCount'], { count: fileCount })}
-            </h2>
+            {detail ? (
+              <h2
+                id={filesTitleId}
+                className="min-w-0 flex-1 system-xs-medium-uppercase text-text-tertiary"
+              >
+                {t(($) => $['skillManagement.detail.fileCount'], { count: fileCount })}
+              </h2>
+            ) : (
+              <div className="min-w-0 flex-1">
+                <SkeletonText className="w-16 system-xs-medium-uppercase" />
+              </div>
+            )}
             {!readonly && (
               <Menu modal={false}>
                 <MenuTrigger
@@ -1345,7 +1386,9 @@ export function SkillFileTree({
                       }
                     }}
                   >
-                    {tree.length === 0 && inlineAction?.kind !== 'create' ? (
+                    {!detail ? (
+                      <SkillFileListSkeleton />
+                    ) : tree.length === 0 && inlineAction?.kind !== 'create' ? (
                       <p className="px-2 py-3 system-xs-regular text-text-tertiary">
                         {t(($) => $['skillManagement.detail.noFiles'])}
                       </p>
@@ -1536,7 +1579,9 @@ export function SkillFileTree({
             )}
           </AlertDialog>
           <div className="mx-3 border-t border-divider-subtle pt-2 pb-3">
-            {referenceCount > 0 ? (
+            {!detail ? (
+              <SkillSidebarMetaSkeleton iconClassName="i-ri-apps-2-line" />
+            ) : referenceCount > 0 ? (
               <Popover>
                 <PopoverTrigger
                   render={
@@ -1567,6 +1612,7 @@ export function SkillFileTree({
                     compact
                     embedded
                     maxHeight="max-h-[240px]"
+                    referenceCount={referenceCount}
                     skillId={skillId}
                   />
                 </PopoverContent>
@@ -1577,14 +1623,18 @@ export function SkillFileTree({
                 <span className="min-w-0 flex-1 truncate">{referenceCountLabel}</span>
               </div>
             )}
-            <div className="-mx-2 flex h-6 w-[calc(100%+16px)] items-center gap-2 px-2.5 system-xs-regular text-text-tertiary">
-              <span aria-hidden className="i-ri-account-circle-line size-4 shrink-0" />
-              <span className="min-w-0 truncate">
-                {t(($) => $['skillManagement.detail.createdBy'], {
-                  name: creatorName,
-                })}
-              </span>
-            </div>
+            {detail ? (
+              <div className="-mx-2 flex h-6 w-[calc(100%+16px)] items-center gap-2 px-2.5 system-xs-regular text-text-tertiary">
+                <span aria-hidden className="i-ri-account-circle-line size-4 shrink-0" />
+                <span className="min-w-0 truncate">
+                  {t(($) => $['skillManagement.detail.createdBy'], {
+                    name: detail.created_by_name ?? detail.created_by ?? '-',
+                  })}
+                </span>
+              </div>
+            ) : (
+              <SkillSidebarMetaSkeleton iconClassName="i-ri-account-circle-line" />
+            )}
           </div>
           <SkillSidebarAccountFooter />
         </div>

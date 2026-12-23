@@ -2,9 +2,9 @@
 
 import type { ComponentProps, Dispatch, ReactElement, SetStateAction } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useRender } from '@langgenius/dify-ui/use-render'
 import { createContext, use, useId, useLayoutEffect, useMemo, useState } from 'react'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from './grid'
 
 export function ResourceCardGrid({ className, ...props }: ComponentProps<'ul'>) {
@@ -412,35 +412,29 @@ export function ResourceCardSkeleton({
     <div
       key={index}
       className={cn(
-        'flex flex-col rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3',
+        'relative flex flex-col rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3',
         mediaClassNames[media],
       )}
     >
       <ResourceCardHeader>
-        <SkeletonRectangle
-          className={cn(
-            'my-0 shrink-0 opacity-20',
-            media === 'avatar' ? 'size-12 rounded-full' : 'size-10 rounded-[10px]',
-          )}
+        <Skeleton
+          className={media === 'avatar' ? 'size-12 rounded-full' : 'size-10 rounded-[10px]'}
         />
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <SkeletonRectangle className="my-0 h-3 w-36 max-w-full rounded-md opacity-20" />
-          {subtitle && (
-            <SkeletonRectangle className="my-0 h-2 w-24 max-w-full rounded-md opacity-12" />
-          )}
-        </div>
+        <ResourceCardHeading>
+          <SkeletonText className="w-36 system-md-semibold" />
+          {subtitle && <SkeletonText className="w-24 system-xs-regular" />}
+        </ResourceCardHeading>
       </ResourceCardHeader>
-      <div className="flex min-h-10 flex-col gap-2 px-4 py-2">
-        <SkeletonRectangle className="my-0 h-2 w-full rounded-md opacity-12" />
-        <SkeletonRectangle className="my-0 h-2 w-3/4 rounded-md opacity-10" />
+      <div className="px-4 py-1">
+        <SkeletonText className="w-full system-xs-regular" />
+        <SkeletonText className="w-3/4 system-xs-regular" />
       </div>
-      <div className="flex h-6.5 items-start px-4">
-        <SkeletonRectangle className="my-0 h-5 w-16 rounded-md opacity-12" />
-      </div>
-      <div className="mt-auto flex items-center gap-3 px-4 pt-2 pb-3">
-        <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
-        <SkeletonRectangle className="my-0 h-3 w-28 rounded-md opacity-10" />
-      </div>
+      <ResourceCardTags className="p-1">
+        <Skeleton className="h-5 w-16 rounded-[5px]" />
+      </ResourceCardTags>
+      <ResourceCardFooter>
+        <SkeletonText className="w-40 system-xs-regular" />
+      </ResourceCardFooter>
     </div>
   ))
 }

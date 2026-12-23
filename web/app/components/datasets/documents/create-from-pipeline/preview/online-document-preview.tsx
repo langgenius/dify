@@ -92,11 +92,7 @@ const OnlineDocumentPreview = ({
           <span aria-hidden="true" className="i-ri-close-line size-4.5" />
         </button>
       </div>
-      {isPending && (
-        <div className="grow">
-          <Loading />
-        </div>
-      )}
+      {isPending && <Loading isMarkdown />}
       {!isPending && content && (
         <div className="grow overflow-hidden px-6 py-5 body-md-regular text-text-secondary">
           <Markdown content={content} />

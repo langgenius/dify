@@ -1,6 +1,7 @@
 'use client'
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
+import type { ComponentProps } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogContent,
@@ -13,16 +14,19 @@ import { QueryErrorResetBoundary } from '@tanstack/react-query'
 import { Suspense, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ErrorBoundary from '@/app/components/base/error-boundary'
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
+import { ApiKeyTable } from './api-key-table'
 
-type ApiKeyDialogContentProps = Pick<DialogContentProps, 'children' | 'finalFocus'> & {
-  limitDescription?: string
-  closeDisabled?: boolean
-}
+type ApiKeyDialogContentProps = Pick<DialogContentProps, 'children' | 'finalFocus'> &
+  Pick<ComponentProps<typeof ApiKeyTable>, 'showScope' | 'allowCopy'> & {
+    limitDescription?: string
+    closeDisabled?: boolean
+  }
 
 export function ApiKeyDialogContent({
   limitDescription,
   closeDisabled,
+  showScope,
+  allowCopy,
   children,
   finalFocus,
 }: ApiKeyDialogContentProps) {
@@ -55,18 +59,10 @@ export function ApiKeyDialogContent({
           >
             <Suspense
               fallback={
-                <div role="status" className="border-y border-divider-subtle px-6 py-4">
-                  <span className="sr-only">{t(($) => $.loading, { ns: 'common' })}</span>
-                  <SkeletonContainer aria-hidden>
-                    {[0, 1, 2].map((row) => (
-                      <SkeletonRow key={row} className="gap-6 py-2">
-                        <SkeletonRectangle className="w-1/3" />
-                        <SkeletonRectangle className="w-1/4" />
-                        <SkeletonRectangle className="w-1/4" />
-                      </SkeletonRow>
-                    ))}
-                  </SkeletonContainer>
-                </div>
+                <>
+                  <ApiKeyTable canManage={false} showScope={showScope} allowCopy={allowCopy} />
+                  <ApiKeyCreateAction disabled />
+                </>
               }
             >
               {children}

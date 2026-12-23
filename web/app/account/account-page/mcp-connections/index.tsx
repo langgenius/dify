@@ -5,6 +5,7 @@ import { zGrantScope } from '@dify/contracts/api/console/mcp/zod.gen'
 import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { AlertDialogTrigger, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -64,10 +65,11 @@ export default function McpConnections() {
           errorMessage={loadErrorMessage}
           emptyMessage={query.data && count === 0 ? t(($) => $['mcpServer.noAgents']) : undefined}
         />
-        {query.data && count > 0 && (
+        {(query.isPending || count > 0) && (
           <AccountTable
             caption={t(($) => $['mcpServer.agentsTitle'])}
             minWidthClassName="min-w-160"
+            busy={query.isPending}
             columns={
               <>
                 <th className="px-3">{t(($) => $['mcpServer.agent'])}</th>
@@ -81,7 +83,27 @@ export default function McpConnections() {
             }
           >
             <tbody>
-              {query.data.data.map((connection) => (
+              {query.isPending && (
+                <tr className="border-t border-divider-regular">
+                  <td className="px-3 py-2.5">
+                    <SkeletonText className="w-28 system-xs-medium" />
+                    <SkeletonText className="w-40 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-24 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-14 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-16 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <Skeleton className="ms-auto h-6 w-20 rounded-md" />
+                  </td>
+                </tr>
+              )}
+              {query.data?.data.map((connection) => (
                 <tr key={connection.id} className="border-t border-divider-regular">
                   <td className="px-3 py-2.5">
                     <div className="truncate system-xs-medium text-text-primary">

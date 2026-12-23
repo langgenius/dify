@@ -32,6 +32,7 @@ export function DatasetApiKeyDialogContent({
         ns: 'appApi',
         limit: API_KEY_LIMIT,
       })}
+      showScope
       closeDisabled={pending}
       finalFocus={finalFocus}
     >

@@ -55,6 +55,7 @@ export function ApiSecretKeyButton({
         </Badge>
       </DialogTrigger>
       <ApiKeyDialogContent
+        allowCopy
         closeDisabled={pending}
         limitDescription={t(($) => $['apiKeyModal.keyLimit'], { limit: API_KEY_LIMIT })}
       >

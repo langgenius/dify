@@ -11,6 +11,8 @@ import { useFileScanPolicyController } from '@/features/file-scan/use-file-scan-
 import { BasicInformationSection } from './basic-information'
 import { DeleteKnowledgeAction } from './delete-knowledge'
 import { ExternalAccessSection } from './external-access'
+import { KnowledgeSettingsFormActions } from './form-actions'
+import { settingsAccess } from './model'
 import { RetrievalSettingsSection } from './retrieval-settings'
 import { knowledgeSettingsHasConflictAtom, knowledgeSettingsHasDraftAtom } from './state/draft'
 import { knowledgeSettingsSpaceAtom } from './state/queries'
@@ -21,6 +23,7 @@ import {
   resetKnowledgeSettingsDraftAtom,
   saveKnowledgeSettingsAtom,
 } from './state/workflow'
+import { KnowledgeSettingsViewOnlyNotice } from './view-only-notice'
 
 export function KnowledgeSettingsForm() {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSettings', 'knowledgeErrors'])
@@ -42,14 +45,7 @@ export function KnowledgeSettingsForm() {
   })
 
   if (!space) return null
-  const canModify = space.permission_keys.some((permission) =>
-    ['knowledge_space_access_config', 'knowledge_space_delete', 'knowledge_space_edit'].includes(
-      permission,
-    ),
-  )
-  const canSaveSettings = space.permission_keys.some((permission) =>
-    ['knowledge_space_access_config', 'knowledge_space_edit'].includes(permission),
-  )
+  const access = settingsAccess(space.permission_keys)
 
   const submit = async () => {
     // The scan policy has its own endpoint; it goes first so a rejected policy stops the save.
@@ -94,15 +90,7 @@ export function KnowledgeSettingsForm() {
 
   return (
     <>
-      {!canModify && (
-        <div
-          className="mb-3 flex items-center gap-2 rounded-lg border border-components-panel-border bg-background-section px-3 py-2 system-xs-regular text-text-tertiary"
-          role="status"
-        >
-          <span aria-hidden className="i-ri-lock-2-line size-4 shrink-0" />
-          {t(($) => $['settings.viewOnly'], { ns: 'knowledgeSpace' })}
-        </div>
-      )}
+      {access.viewOnly && <KnowledgeSettingsViewOnlyNotice role="status" />}
 
       <Form
         className="flex flex-col gap-4 pb-7"
@@ -140,26 +128,15 @@ export function KnowledgeSettingsForm() {
               : t(($) => $[saveError], { ns: 'knowledgeErrors' })}
           </p>
         )}
-        {canSaveSettings && (
-          <div className="flex justify-end gap-2 border-t border-divider-subtle pt-4">
-            <Button
-              type="button"
-              disabled={
-                (!hasDraft && !saveError && !fileScan.dirty) || isSaving || fileScan.isSaving
-              }
-              onClick={() => void cancel()}
-            >
-              {tCommon(($) => $['operation.cancel'])}
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={!canSave && !fileScan.dirty && !isSaving && !fileScan.isSaving}
-              loading={isSaving || fileScan.isSaving}
-            >
-              {t(($) => $['settings.saveChanges'], { ns: 'knowledgeSettings' })}
-            </Button>
-          </div>
+        {access.canSave && (
+          <KnowledgeSettingsFormActions
+            cancelDisabled={
+              (!hasDraft && !saveError && !fileScan.dirty) || isSaving || fileScan.isSaving
+            }
+            submitDisabled={!canSave && !fileScan.dirty && !isSaving && !fileScan.isSaving}
+            submitting={isSaving || fileScan.isSaving}
+            onCancel={() => void cancel()}
+          />
         )}
       </Form>
     </>

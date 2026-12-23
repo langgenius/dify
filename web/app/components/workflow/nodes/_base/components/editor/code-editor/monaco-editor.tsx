@@ -9,7 +9,7 @@ if (typeof window !== 'undefined')
   loader.config({ paths: { vs: `${window.location.origin}${basePath}/vs` } })
 
 function MonacoEditor({ loading, ...props }: EditorProps) {
-  return <Editor loading={loading ?? <MonacoEditorSkeleton />} {...props} />
+  return <Editor loading={loading ?? <MonacoEditorSkeleton isEmpty={!props.value} />} {...props} />
 }
 
 export default MonacoEditor

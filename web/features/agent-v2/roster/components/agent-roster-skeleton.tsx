@@ -7,10 +7,11 @@ export function AgentRosterSkeleton({ className }: { className?: string }) {
   const { t } = useTranslation(['common'])
 
   return (
-    <div className={cn('gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME, className)}>
-      <span role="status" className="sr-only col-span-full">
-        {t(($) => $.loading)}
-      </span>
+    <div
+      role="status"
+      aria-label={t(($) => $.loading)}
+      className={cn('gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME, className)}
+    >
       <ResourceCardSkeleton media="avatar" subtitle />
     </div>
   )

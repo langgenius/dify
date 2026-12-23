@@ -42,10 +42,9 @@ import {
 import DeleteConfirmModal from './delete-confirm-modal'
 import Empty from './empty'
 import Filter from './filter'
-import Loading from './loading'
 import RestoreConfirmModal from './restore-confirm-modal'
 import { useVersionMutations } from './use-version-mutations'
-import VersionHistoryItem from './version-history-item'
+import VersionHistoryItem, { VersionHistoryItemSkeleton } from './version-history-item'
 
 const HISTORY_PER_PAGE = 10
 
@@ -394,7 +393,20 @@ export const VersionHistoryPanel = ({ latestVersionId, onExportDSL }: VersionHis
       <div className="flex h-0 flex-1 flex-col">
         <div className="flex-1 overflow-y-auto px-3 py-2">
           {isFetching && !versionHistory?.pages?.length ? (
-            <Loading />
+            <div
+              role="status"
+              aria-label={t(($) => $.loading, { ns: 'common' })}
+              className="relative w-full overflow-y-hidden"
+            >
+              <div className="absolute inset-s-0 top-0 z-10 size-full bg-dataset-chunk-list-mask-bg" />
+              {Array.from({ length: 8 }, (_, index) => (
+                <VersionHistoryItemSkeleton
+                  key={index}
+                  isDraft={index === 0}
+                  isLast={index === 7}
+                />
+              ))}
+            </div>
           ) : (
             <>
               {versionHistory?.pages?.map((page, pageNumber) =>

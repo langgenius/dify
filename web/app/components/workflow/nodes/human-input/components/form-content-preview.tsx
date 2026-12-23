@@ -1,5 +1,5 @@
 'use client'
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { FormInputItem, UserAction } from '../types'
 import type { InputVar, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { zFormInputConfig, zUserActionConfig } from '@dify/contracts/api/console/apps/zod.gen'
@@ -7,13 +7,13 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getButtonStyle } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
-import { Markdown } from '@/app/components/base/markdown'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
+import { Markdown, MarkdownSkeleton } from '@/app/components/base/markdown'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import useInspectVarsCrud from '@/app/components/workflow/hooks/use-inspect-vars-crud'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
@@ -45,10 +45,33 @@ type FormContentPreviewProps = {
   readOnly?: boolean
 }
 
+function PreviewSurface({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const { t } = useTranslation(['common', 'workflowHumanInput'])
+  const panelWidth = useStore((state) => state.panelWidth)
+
+  return (
+    <div
+      className="fixed top-28 z-10 max-h-[calc(100vh-116px)] w-150 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl"
+      style={{
+        right: panelWidth + 8,
+      }}
+    >
+      <div className="flex h-6.5 items-center justify-between px-4">
+        <Badge tone="accent">
+          {t(($) => $[`${i18nPrefix}.formContent.preview`], { ns: 'workflowHumanInput' })}
+        </Badge>
+        <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} onClick={onClose}>
+          <span aria-hidden className="i-ri-close-line size-5 text-text-tertiary" />
+        </IconButton>
+      </div>
+      <div className="max-h-[calc(100vh-167px)] overflow-y-auto px-4">{children}</div>
+    </div>
+  )
+}
+
 const FormContentPreview = memo(
   ({ content, formInputs, userActions, onClose }: FormContentPreviewProps) => {
-    const { t } = useTranslation(['common', 'workflowHumanInput'])
-    const panelWidth = useStore((state) => state.panelWidth)
+    const { t } = useTranslation(['workflowHumanInput'])
     const nodes = useNodes()
 
     const nodeName = useCallback(
@@ -79,53 +102,35 @@ const FormContentPreview = memo(
     )
 
     return (
-      <div
-        className="fixed top-28 z-10 max-h-[calc(100vh-116px)] w-150 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl"
-        style={{
-          right: panelWidth + 8,
-        }}
-      >
-        <div className="flex h-6.5 items-center justify-between px-4">
-          <Badge tone="accent">
-            {t(($) => $[`${i18nPrefix}.formContent.preview`], { ns: 'workflowHumanInput' })}
-          </Badge>
-          <IconButton
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            onClick={onClose}
-          >
-            <span aria-hidden className="i-ri-close-line size-5 text-text-tertiary" />
-          </IconButton>
+      <PreviewSurface onClose={onClose}>
+        <Markdown
+          content={content}
+          rehypePlugins={[rehypeVariable, rehypeNotes]}
+          customComponents={{
+            variable: ({ node }) => {
+              const path = String(node?.properties?.dataPath ?? '')
+              let newPath = path
+              if (path) {
+                newPath = path.replace(NODE_ID_RE, (match, nodeId, sep) => {
+                  return `#${nodeName(nodeId)}${sep}`
+                })
+              }
+              return <Variable path={newPath} />
+            },
+            section: renderInputPreview,
+          }}
+        />
+        <div className="mt-3 flex flex-wrap gap-1 py-1">
+          {userActions.map((action: UserAction) => (
+            <Button key={action.id} variant={getButtonStyle(action.button_style)}>
+              {action.title}
+            </Button>
+          ))}
         </div>
-        <div className="max-h-[calc(100vh-167px)] overflow-y-auto px-4">
-          <Markdown
-            content={content}
-            rehypePlugins={[rehypeVariable, rehypeNotes]}
-            customComponents={{
-              variable: ({ node }) => {
-                const path = String(node?.properties?.dataPath ?? '')
-                let newPath = path
-                if (path) {
-                  newPath = path.replace(NODE_ID_RE, (match, nodeId, sep) => {
-                    return `#${nodeName(nodeId)}${sep}`
-                  })
-                }
-                return <Variable path={newPath} />
-              },
-              section: renderInputPreview,
-            }}
-          />
-          <div className="mt-3 flex flex-wrap gap-1 py-1">
-            {userActions.map((action: UserAction) => (
-              <Button key={action.id} variant={getButtonStyle(action.button_style)}>
-                {action.title}
-              </Button>
-            ))}
-          </div>
-          <div className="mt-1 system-xs-regular text-text-tertiary">
-            {t(($) => $['nodes.humanInput.editor.previewTip'], { ns: 'workflowHumanInput' })}
-          </div>
+        <div className="mt-1 system-xs-regular text-text-tertiary">
+          {t(($) => $['nodes.humanInput.editor.previewTip'], { ns: 'workflowHumanInput' })}
         </div>
-      </div>
+      </PreviewSurface>
     )
   },
 )
@@ -166,6 +171,7 @@ const ServerPreviewTrigger = ({
   nodeId,
   content,
   formInputs,
+  userActions,
   availableVars = [],
   availableNodes = [],
 }: PreviewTriggerProps & { nodeId: string }) => {
@@ -286,6 +292,22 @@ const ServerPreviewTrigger = ({
       {open &&
         (preview.data ? (
           <FormContentPreview {...preview.data} onClose={close} />
+        ) : !preview.isError && !inputVars.length ? (
+          <PreviewSurface onClose={close}>
+            <MarkdownSkeleton>
+              <SkeletonText className="w-1/3" />
+              <SkeletonText className="w-full" />
+              <SkeletonText className="w-2/3" />
+            </MarkdownSkeleton>
+            <div className="mt-3 flex flex-wrap gap-1 py-1">
+              {userActions.map((action) => (
+                <Skeleton key={action.id} className="h-8 w-20 rounded-lg" />
+              ))}
+            </div>
+            <div className="mt-1 system-xs-regular text-text-tertiary">
+              {t(($) => $['nodes.humanInput.editor.previewTip'], { ns: 'workflowHumanInput' })}
+            </div>
+          </PreviewSurface>
         ) : (
           <div
             className="fixed top-28 z-10 max-h-[calc(100vh-116px)] w-150 overflow-y-auto rounded-2xl border border-components-panel-border bg-components-panel-bg p-4 shadow-xl"
@@ -306,17 +328,12 @@ const ServerPreviewTrigger = ({
                         t(($) => $.error, { ns: 'common' }),
                       )}
                 </p>
-              ) : inputVars.length ? (
+              ) : (
                 <p className="system-sm-semibold text-text-secondary">
                   {t(($) => $['nodes.humanInput.formContent.preview'], {
                     ns: 'workflowHumanInput',
                   })}
                 </p>
-              ) : (
-                <SkeletonContainer aria-hidden className="grow">
-                  <SkeletonRectangle className="h-4 w-1/3" />
-                  <SkeletonRectangle className="h-16 w-full" />
-                </SkeletonContainer>
               )}
               <IconButton
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}

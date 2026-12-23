@@ -1,22 +1,30 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
+
+const fieldLabelKeys = [
+  'modelProvider.systemReasoningModel.key',
+  'modelProvider.embeddingModel.key',
+  'modelProvider.rerankModel.key',
+  'modelProvider.speechToTextModel.key',
+  'modelProvider.ttsModel.key',
+] as const
 
 export function SystemModelFieldsSkeleton() {
-  const { t } = useTranslation(['common'])
+  const { t } = useTranslation(['common', 'modelProvider'])
   return (
     <div
       role="status"
       aria-label={t(($) => $.loading, { ns: 'common' })}
       className="flex flex-col gap-4"
     >
-      {Array.from({ length: 5 }, (_, index) => (
-        <div key={index} className="flex flex-col gap-1">
-          <div className="flex h-6 items-center">
-            <SkeletonRectangle className="w-32" />
+      {fieldLabelKeys.map((labelKey) => (
+        <div key={labelKey} className="flex flex-col gap-1">
+          <div className="flex min-h-6 items-center text-[13px] font-medium text-text-secondary">
+            {t(($) => $[labelKey], { ns: 'modelProvider' })}
           </div>
-          <SkeletonRectangle className="my-0 h-8 rounded-lg" />
+          <Skeleton className="h-8 rounded-lg" />
         </div>
       ))}
     </div>

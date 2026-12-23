@@ -10,6 +10,7 @@ import noExtraKeys from './rules/no-extra-keys.ts'
 import noFileWideDisable from './rules/no-file-wide-disable.ts'
 import noFocusOutlineTransition from './rules/no-focus-outline-transition.ts'
 import noFocusRing from './rules/no-focus-ring.ts'
+import noHandwrittenSkeleton from './rules/no-handwritten-skeleton.ts'
 import noManualQueryKeyConcat from './rules/no-manual-query-key-concat.ts'
 import noModuleScopeClock from './rules/no-module-scope-clock.ts'
 import noMutationPolicyBypass from './rules/no-mutation-policy-bypass.ts'
@@ -47,6 +48,7 @@ const plugin: ESLint.Plugin = {
     'no-file-wide-disable': noFileWideDisable,
     'no-focus-outline-transition': noFocusOutlineTransition,
     'no-focus-ring': noFocusRing,
+    'no-handwritten-skeleton': noHandwrittenSkeleton,
     'no-manual-query-key-concat': noManualQueryKeyConcat,
     'no-module-scope-clock': noModuleScopeClock,
     'no-mutation-policy-bypass': noMutationPolicyBypass,

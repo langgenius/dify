@@ -356,6 +356,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
   )
   const appTitle = appDetail?.name ?? t(($) => $['menus.appDetail'], { ns: 'navigation' })
 
+  const isNavigationPending = !appACLCapabilities && !failedQuery
   const hasLogsNavigation = navigation.some(isLogsNavItem)
   const hasAnnotationsNavigation = navigation.some(isAnnotationsNavItem)
 
@@ -400,9 +401,10 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       )}
       <nav
         aria-label={appTitle}
+        aria-busy={isNavigationPending}
         className={cn('flex flex-col gap-y-0.5 py-1', expand ? 'px-1' : 'px-3')}
       >
-        {!appACLCapabilities && !failedQuery && <NavLinkSkeleton expand={expand} />}
+        {isNavigationPending && <NavLinkSkeleton expand={expand} />}
         {navigation.map((item) => {
           const shouldRenderDividerBefore =
             isLogsNavItem(item) || (!hasLogsNavigation && isAnnotationsNavItem(item))

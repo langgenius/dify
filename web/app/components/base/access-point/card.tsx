@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import type { AccessPointStatus } from './status'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -108,7 +109,7 @@ export function AccessPointCard({
               )}
             >
               {isLoading ? (
-                <StatusDotSkeleton className="animate-pulse motion-reduce:animate-none" />
+                <StatusDotSkeleton />
               ) : (
                 <StatusDot status={status === 'inService' ? 'success' : 'disabled'} />
               )}
@@ -165,7 +166,7 @@ export function AccessPointEndpoint({
         {unavailable && !loading && <Badge size="xs">{unavailableLabel}</Badge>}
         <div className="flex min-w-20 flex-1 items-center px-1">
           {loading ? (
-            <span className="h-2 w-[42%] animate-pulse rounded-full bg-text-quaternary opacity-20 motion-reduce:animate-none" />
+            <SkeletonText className="w-[42%] system-sm-regular" />
           ) : (
             <span
               className={cn(

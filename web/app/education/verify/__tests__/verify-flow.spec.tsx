@@ -1,10 +1,11 @@
 import { ORPCError } from '@orpc/client'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
+import { createDeferred } from '@/test/deferred'
 import { EducationVerifyFlow } from '../verify-flow'
 
 const mockReplace = vi.hoisted(() => vi.fn())
@@ -30,7 +31,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 vi.mock('@/app/education/user-info', () => ({
-  default: () => <div>Student account</div>,
+  default: () => <button type="button">Log out</button>,
 }))
 
 function renderFlow({
@@ -101,6 +102,23 @@ describe('EducationVerifyFlow', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('student@university.edu')).toBeInTheDocument()
     expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  it('keeps focus on the signed-in account when the result replaces the loading state', async () => {
+    const verification = createDeferred<{ status: 'not_eligible' }>()
+    mockRequestVerification.mockReturnValue(verification.promise)
+    renderFlow({})
+
+    const logout = screen.getByRole('button', { name: 'Log out' })
+    logout.focus()
+    await waitFor(() => expect(mockRequestVerification).toHaveBeenCalledOnce())
+    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+    await act(async () => verification.resolve({ status: 'not_eligible' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'education.rejectTitle' }),
+    ).toBeInTheDocument()
+    expect(logout).toHaveFocus()
   })
 
   it('retries a failed verification and navigates after recovery', async () => {

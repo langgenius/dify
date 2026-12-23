@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import {
   DialogClose,
   DialogContent,
@@ -10,6 +10,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -98,12 +99,16 @@ function PlatformContactPickerContent({ onClose }: { onClose: () => void }) {
           </p>
         )}
         {pending && (
-          <div className="space-y-2 p-3">
-            {[0, 1, 2].map((key) => (
-              <div
-                key={key}
-                className="h-12 animate-pulse rounded-lg bg-background-default-subtle"
-              />
+          <div aria-hidden="true">
+            {Array.from({ length: 6 }, (_, index) => (
+              <div key={index} className="flex min-h-8 items-center gap-2 py-1 ps-2 pe-3">
+                <CheckboxSkeleton />
+                <Skeleton className="size-6 rounded-full" />
+                <div className="min-w-0 flex-1">
+                  <SkeletonText className="w-24 system-sm-medium" />
+                </div>
+                <SkeletonText className="w-28 system-xs-regular" />
+              </div>
             ))}
           </div>
         )}

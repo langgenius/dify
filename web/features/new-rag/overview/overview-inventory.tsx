@@ -2,9 +2,10 @@
 
 import type { KnowledgeFsOverviewInventoryResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import { EmptyInline, OverviewErrorInline, Panel, Skeleton } from './overview-panel'
+import { EmptyInline, OverviewErrorInline, Panel } from './overview-panel'
 import {
   overviewInventoryDataAtom,
   overviewInventoryErrorAtom,
@@ -21,34 +22,32 @@ export function InventoryPanel() {
   const inventory: KnowledgeFsOverviewInventoryResponse | undefined =
     useAtomValueRawSync(overviewInventoryDataAtom)
   const loading = useAtomValueRawSync(overviewInventoryPendingAtom)
-  const categories = inventory
-    ? [
-        {
-          color: 'bg-util-colors-blue-blue-500',
-          segment: 'border-util-colors-blue-blue-500 bg-util-colors-blue-blue-100',
-          label: t(($) => $['overview.webCrawl'], { ns: 'knowledgeOverview' }),
-          value: inventory.source_categories.crawl,
-        },
-        {
-          color: 'bg-util-colors-green-green-500',
-          segment: 'border-util-colors-green-green-500 bg-util-colors-green-green-100',
-          label: t(($) => $['overview.onlineDocuments'], { ns: 'knowledgeOverview' }),
-          value: inventory.source_categories.online_documents,
-        },
-        {
-          color: 'bg-util-colors-purple-purple-500',
-          segment: 'border-util-colors-purple-purple-500 bg-util-colors-purple-purple-100',
-          label: t(($) => $['overview.onlineDrives'], { ns: 'knowledgeOverview' }),
-          value: inventory.source_categories.online_drives,
-        },
-        {
-          color: 'bg-util-colors-orange-orange-500',
-          segment: 'border-util-colors-orange-orange-500 bg-util-colors-orange-orange-50',
-          label: t(($) => $['overview.uploads'], { ns: 'knowledgeOverview' }),
-          value: inventory.source_categories.uploads,
-        },
-      ]
-    : []
+  const categories = [
+    {
+      color: 'bg-util-colors-blue-blue-500',
+      segment: 'border-util-colors-blue-blue-500 bg-util-colors-blue-blue-100',
+      label: t(($) => $['overview.webCrawl'], { ns: 'knowledgeOverview' }),
+      value: inventory?.source_categories.crawl ?? 0,
+    },
+    {
+      color: 'bg-util-colors-green-green-500',
+      segment: 'border-util-colors-green-green-500 bg-util-colors-green-green-100',
+      label: t(($) => $['overview.onlineDocuments'], { ns: 'knowledgeOverview' }),
+      value: inventory?.source_categories.online_documents ?? 0,
+    },
+    {
+      color: 'bg-util-colors-purple-purple-500',
+      segment: 'border-util-colors-purple-purple-500 bg-util-colors-purple-purple-100',
+      label: t(($) => $['overview.onlineDrives'], { ns: 'knowledgeOverview' }),
+      value: inventory?.source_categories.online_drives ?? 0,
+    },
+    {
+      color: 'bg-util-colors-orange-orange-500',
+      segment: 'border-util-colors-orange-orange-500 bg-util-colors-orange-orange-50',
+      label: t(($) => $['overview.uploads'], { ns: 'knowledgeOverview' }),
+      value: inventory?.source_categories.uploads ?? 0,
+    },
+  ]
   const categoryTotal = categories.reduce((total, category) => total + category.value, 0)
   const visibleCategories = categories.filter((category) => category.value > 0)
 
@@ -100,50 +99,39 @@ export function InventoryPanel() {
       </h2>
       <Panel className="overflow-hidden border border-divider-subtle p-4 shadow-none">
         {loading ? (
-          <>
-            <Skeleton className="h-6 w-full" />
-            <div className="mt-2.5 h-3.75">
-              <Skeleton className="h-3.5 w-80" />
-            </div>
-            <div className="mt-4 grid grid-cols-3 gap-3">
-              {[0, 1, 2].map((index) => (
-                <div key={index} className="h-20 rounded-lg bg-background-section p-3">
-                  <Skeleton className="h-2.5 w-20" />
-                  <Skeleton className="mt-2 h-5 w-24" />
-                </div>
-              ))}
-            </div>
-          </>
+          <Skeleton className="h-6" />
         ) : (
-          <>
-            <div
-              className="flex h-6 gap-0.5 overflow-hidden"
-              aria-label={t(($) => $['overview.sources'], { ns: 'knowledgeOverview' })}
-            >
-              {visibleCategories.map((category) => (
-                <span
-                  key={category.label}
-                  className={cn('border-s-4', category.segment)}
-                  style={{
-                    width: categoryTotal ? `${(category.value / categoryTotal) * 100}%` : '0%',
-                  }}
-                />
-              ))}
-            </div>
-            <ul className="mt-2.5 flex min-h-3.75 flex-wrap gap-x-4 gap-y-1">
-              {categories.map((category) => (
-                <li
-                  key={category.label}
-                  className="flex items-center gap-1.5 text-[12px] leading-3.75 font-normal text-text-tertiary"
-                >
-                  <span aria-hidden className={cn('size-2 rounded-full', category.color)} />
-                  {category.label}
-                  <span className="font-semibold text-text-secondary">{category.value}</span>
-                </li>
-              ))}
-            </ul>
-          </>
+          <div
+            className="flex h-6 gap-0.5 overflow-hidden"
+            aria-label={t(($) => $['overview.sources'], { ns: 'knowledgeOverview' })}
+          >
+            {visibleCategories.map((category) => (
+              <span
+                key={category.label}
+                className={cn('border-s-4', category.segment)}
+                style={{
+                  width: categoryTotal ? `${(category.value / categoryTotal) * 100}%` : '0%',
+                }}
+              />
+            ))}
+          </div>
         )}
+        <ul className="mt-2.5 flex min-h-3.75 flex-wrap gap-x-4 gap-y-1">
+          {categories.map((category) => (
+            <li
+              key={category.label}
+              className="flex items-center gap-1.5 text-[12px] leading-3.75 font-normal text-text-tertiary"
+            >
+              <span aria-hidden className={cn('size-2 rounded-full', category.color)} />
+              {category.label}
+              {loading ? (
+                <SkeletonText className="w-2" />
+              ) : (
+                <span className="font-semibold text-text-secondary">{category.value}</span>
+              )}
+            </li>
+          ))}
+        </ul>
       </Panel>
     </section>
   )

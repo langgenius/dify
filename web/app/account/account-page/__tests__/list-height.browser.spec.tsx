@@ -52,7 +52,7 @@ async function renderList(ui: ReactElement, console: NonNullable<FakeApi['consol
     </QueryClientTestProvider>,
   )
   const table = screen.getByRole('table')
-  await expect.element(table).toBeVisible()
+  await expect.element(table).toHaveAttribute('aria-busy', 'false')
   return { screen, frame: table.element().parentElement! }
 }
 

@@ -36,6 +36,14 @@ const PluginListItem = ({
   )
 }
 
+export function PluginListGrid({ children }: { children: ReactNode }) {
+  return (
+    <div className="pb-3">
+      <div className="grid w-full grid-cols-1 gap-3 lg:grid-cols-2">{children}</div>
+    </div>
+  )
+}
+
 type IPluginListProps = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
@@ -54,21 +62,19 @@ const PluginList = ({
   pluginList,
 }: IPluginListProps) => {
   return (
-    <div className="pb-3">
-      <div className="grid w-full grid-cols-1 gap-3 lg:grid-cols-2">
-        {pluginList.map((plugin, index) => (
-          <PluginListItem
-            key={plugin.plugin_id}
-            plugin={plugin}
-            canDeletePlugin={canDeletePlugin}
-            canUpdatePlugin={canUpdatePlugin}
-            onDeletePlugin={onDeletePlugin}
-            stepByStepTourTarget={index === 0 ? firstPluginTarget : undefined}
-          />
-        ))}
-        {children}
-      </div>
-    </div>
+    <PluginListGrid>
+      {pluginList.map((plugin, index) => (
+        <PluginListItem
+          key={plugin.plugin_id}
+          plugin={plugin}
+          canDeletePlugin={canDeletePlugin}
+          canUpdatePlugin={canUpdatePlugin}
+          onDeletePlugin={onDeletePlugin}
+          stepByStepTourTarget={index === 0 ? firstPluginTarget : undefined}
+        />
+      ))}
+      {children}
+    </PluginListGrid>
   )
 }
 export default PluginList

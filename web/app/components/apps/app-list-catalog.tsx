@@ -90,7 +90,7 @@ function CatalogSkeleton() {
 
   return (
     <div className="relative grow" role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      <div aria-hidden className={APP_LIST_GRID_CLASS_NAME}>
+      <div className={APP_LIST_GRID_CLASS_NAME}>
         <ResourceCardSkeleton subtitle />
       </div>
     </div>
