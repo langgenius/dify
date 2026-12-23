@@ -219,6 +219,16 @@ class TestGlobalEncrypter:
             assert decrypt_system_params(encrypted) == params, f"Failed for case: {name}"
 
 
+@pytest.mark.parametrize("raw_params", ["null", '"not_a_dict"'], ids=["none", "string"])
+def test_encrypt_wraps_invalid_params(raw_params: str) -> None:
+    params = json.loads(raw_params)
+
+    with pytest.raises(EncryptionError, match="^Encryption failed: "):
+        SystemEncrypter("test_secret").encrypt_params(params)
+    with pytest.raises(EncryptionError, match="^Encryption failed: "):
+        encrypt_system_params(params)
+
+
 @pytest.mark.parametrize(
     ("raw_value", "message"),
     [
