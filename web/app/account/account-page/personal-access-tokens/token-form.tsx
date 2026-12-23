@@ -2,9 +2,10 @@ import type {
   PersonalAccessTokenCreatePayload,
   PersonalAccessTokenDetailResponse,
   PersonalAccessTokenResourceResponse,
+  PersonalAccessTokenResponse,
   PersonalAccessTokenWorkspaceResponse,
 } from '@dify/contracts/api/console/account/types.gen'
-import type { SubmitEvent } from 'react'
+import type { ReactNode, SubmitEvent } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
@@ -23,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -32,17 +34,26 @@ import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { getErrorMessage } from '@/utils/error-message'
+import { PickerListFrame, PickerListLoading } from './picker-list'
 import ResourcePicker from './resource-picker'
 import { useTokenClipboard } from './use-token-clipboard'
 import WorkspacePicker from './workspace-picker'
 
+type ScopeMode = PersonalAccessTokenResponse['resource_scope_mode']
+
 export default function TokenForm({
+  listedToken,
   initial: initialData,
+  loadError,
   onReload,
   duplicate = false,
   onSaved,
 }: {
+  /** The saved token as its list shows it, displayed read-only until `initial` arrives. */
+  listedToken?: PersonalAccessTokenResponse
   initial?: PersonalAccessTokenDetailResponse
+  /** Shown in place of the form when `initial` could not load. */
+  loadError?: ReactNode
   duplicate?: boolean
   onSaved?: () => void
   onReload?: () => Promise<void>
@@ -50,9 +61,12 @@ export default function TokenForm({
   const { t, i18n } = useTranslation(['accountSettings', 'common'])
   const docLink = useDocLink()
   // The draft and its optimistic-lock version belong to the same editing session.
-  const [initial] = useState(initialData)
+  const [initial, setInitial] = useState(initialData)
+  if (!initial && initialData) setInitial(initialData)
+  const savedToken = initial?.token ?? listedToken
+  const loading = savedToken !== undefined && !initial
   const [reloading, setReloading] = useState(false)
-  const isEdit = initial !== undefined && !duplicate
+  const isEdit = savedToken !== undefined && !duplicate
   const editExpired = isEdit && initialData?.token.status === 'expired'
   const excludedResources = duplicate
     ? (initial?.resources.filter((resource) => !resource.available).length ?? 0)
@@ -70,17 +84,20 @@ export default function TokenForm({
   ]
     .flatMap((item) => (item === null ? [] : [item]))
     .join(' and ')
-  const [name, setName] = useState(initial?.token.name ?? '')
+  const [nameDraft, setNameDraft] = useState<string>()
+  const name = nameDraft ?? savedToken?.name ?? ''
   const [expiration, setExpiration] =
     useState<NonNullable<PersonalAccessTokenCreatePayload['expiration']>>('90_days')
-  const [resourceMode, setResourceMode] = useState(initial?.token.resource_scope_mode ?? 'all')
-  const [workspaceMode, setWorkspaceMode] = useState(initial?.token.workspace_scope_mode ?? 'none')
-  const [resources, setResources] = useState<PersonalAccessTokenResourceResponse[]>(
-    initial?.resources.filter((item) => !duplicate || item.available) ?? [],
-  )
-  const [workspaces, setWorkspaces] = useState<PersonalAccessTokenWorkspaceResponse[]>(
-    initial?.workspaces.filter((item) => !duplicate || item.available) ?? [],
-  )
+  const [resourceModeDraft, setResourceModeDraft] = useState<ScopeMode>()
+  const resourceMode = resourceModeDraft ?? savedToken?.resource_scope_mode ?? 'all'
+  const [workspaceModeDraft, setWorkspaceModeDraft] = useState<ScopeMode>()
+  const workspaceMode = workspaceModeDraft ?? savedToken?.workspace_scope_mode ?? 'none'
+  const [resourcesDraft, setResourcesDraft] = useState<PersonalAccessTokenResourceResponse[]>()
+  const resources =
+    resourcesDraft ?? initial?.resources.filter((item) => !duplicate || item.available) ?? []
+  const [workspacesDraft, setWorkspacesDraft] = useState<PersonalAccessTokenWorkspaceResponse[]>()
+  const workspaces =
+    workspacesDraft ?? initial?.workspaces.filter((item) => !duplicate || item.available) ?? []
   const [expanded, setExpanded] = useState<'resources' | 'workspaces'>('resources')
   const { copied, failed: copyFailed, copySecret } = useTokenClipboard()
   const attemptRef = useRef<{ fingerprint: string; key: string } | null>(null)
@@ -106,12 +123,14 @@ export default function TokenForm({
     value: NonNullable<PersonalAccessTokenCreatePayload['expiration']>
     label: string
   }[]
+  const resourceCount = loading ? savedToken.resource_count : resources.length
+  const workspaceCount = loading ? savedToken.workspace_count : workspaces.length
   const validScope =
-    (resourceMode !== 'selected' || resources.length > 0) &&
-    (workspaceMode !== 'selected' || workspaces.length > 0)
+    (resourceMode !== 'selected' || resourceCount > 0) &&
+    (workspaceMode !== 'selected' || workspaceCount > 0)
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!name.trim() || !validScope || editExpired || pending) return
+    if (loading || !name.trim() || !validScope || editExpired || pending) return
     const body: PersonalAccessTokenCreatePayload = {
       name: name.trim(),
       expiration,
@@ -129,7 +148,7 @@ export default function TokenForm({
       },
     }
     const fingerprint = JSON.stringify(body)
-    if (isEdit) {
+    if (initial && !duplicate) {
       update.mutate(
         {
           params: { token_id: initial.token.id },
@@ -172,7 +191,7 @@ export default function TokenForm({
           }
         />
       </div>
-      {created ? (
+      {created && (
         <div data-pat-created className="px-6 pb-5">
           <p className="mb-6 system-sm-regular text-text-secondary">
             {created.name} · {t(($) => $['personalAccessToken.expires'])}{' '}
@@ -225,13 +244,18 @@ export default function TokenForm({
             <DialogClose render={<Button />}>{t(($) => $['resourceAccessToken.done'])}</DialogClose>
           </div>
         </div>
-      ) : (
-        <form onSubmit={submit}>
-          <Fieldset disabled={pending} className="flex flex-col gap-5 px-6 py-3">
+      )}
+      {!created && loadError}
+      {!created && !loadError && (
+        <form onSubmit={submit} aria-busy={loading || undefined}>
+          <Fieldset disabled={pending || loading} className="flex flex-col gap-5 px-6 py-3">
             {duplicate && (
               <p className="system-xs-regular text-text-tertiary">
                 {t(($) => $['personalAccessToken.duplicateDescription'])}
               </p>
+            )}
+            {duplicate && loading && savedToken.unavailable_count > 0 && (
+              <SkeletonText className="w-80 system-xs-regular" />
             )}
             {duplicate && excludedItems && (
               <p className="system-xs-regular text-text-warning">
@@ -245,7 +269,7 @@ export default function TokenForm({
                   required
                   maxLength={255}
                   value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => setNameDraft(event.target.value)}
                 />
               </Field>
               {!isEdit && (
@@ -285,7 +309,7 @@ export default function TokenForm({
                 aria-labelledby="pat-call-apps"
                 value={resourceMode}
                 onValueChange={(value) => {
-                  setResourceMode(value)
+                  setResourceModeDraft(value)
                   if (value === 'selected' || workspaceMode === 'selected') setExpanded('resources')
                 }}
               >
@@ -294,9 +318,9 @@ export default function TokenForm({
                 </SegmentedControlItem>
                 <SegmentedControlItem value="selected" className="data-checked:text-text-primary">
                   {t(($) => $['personalAccessToken.selected'])}
-                  {resourceMode === 'selected' && resources.length > 0 && (
+                  {resourceMode === 'selected' && resourceCount > 0 && (
                     <Badge aria-hidden size="xs" className="ms-1">
-                      {resources.length}
+                      {resourceCount}
                     </Badge>
                   )}
                 </SegmentedControlItem>
@@ -304,22 +328,32 @@ export default function TokenForm({
                   {t(($) => $['personalAccessToken.none'])}
                 </SegmentedControlItem>
               </SegmentedControl>
-              {resourceMode === 'selected' && expanded === 'resources' && (
+              {loading && resourceMode === 'selected' && (
+                <>
+                  <Skeleton className="mt-2 h-8 rounded-lg sm:mt-0" />
+                  <PickerListFrame>
+                    <PickerListLoading
+                      label={t(($) => $['resourceAccessToken.loadingResources'])}
+                    />
+                  </PickerListFrame>
+                </>
+              )}
+              {!loading && resourceMode === 'selected' && expanded === 'resources' && (
                 <ResourcePicker
                   selected={resources}
                   onToggle={(resource) =>
-                    setResources((current) =>
-                      current.some(
+                    setResourcesDraft(
+                      resources.some(
                         (item) =>
                           item.resource_type === resource.resource_type &&
                           item.resource_id === resource.resource_id,
                       )
-                        ? current.filter(
+                        ? resources.filter(
                             (item) =>
                               item.resource_type !== resource.resource_type ||
                               item.resource_id !== resource.resource_id,
                           )
-                        : [...current, resource],
+                        : [...resources, resource],
                     )
                   }
                 />
@@ -333,7 +367,7 @@ export default function TokenForm({
                   >
                     {t(($) => $['operation.selectCount'], {
                       ns: 'common',
-                      count: resources.length,
+                      count: resourceCount,
                     })}{' '}
                     · {t(($) => $['operation.edit'], { ns: 'common' })}
                   </Button>
@@ -360,7 +394,7 @@ export default function TokenForm({
                 aria-labelledby="pat-manage-workspaces"
                 value={workspaceMode}
                 onValueChange={(value) => {
-                  setWorkspaceMode(value)
+                  setWorkspaceModeDraft(value)
                   if (value === 'selected' || resourceMode === 'selected') setExpanded('workspaces')
                 }}
               >
@@ -369,9 +403,9 @@ export default function TokenForm({
                 </SegmentedControlItem>
                 <SegmentedControlItem value="selected" className="data-checked:text-text-primary">
                   {t(($) => $['personalAccessToken.selected'])}
-                  {workspaceMode === 'selected' && workspaces.length > 0 && (
+                  {workspaceMode === 'selected' && workspaceCount > 0 && (
                     <Badge aria-hidden size="xs" className="ms-1">
-                      {workspaces.length}
+                      {workspaceCount}
                     </Badge>
                   )}
                 </SegmentedControlItem>
@@ -383,10 +417,10 @@ export default function TokenForm({
                 <WorkspacePicker
                   selected={workspaces}
                   onToggle={(workspace) =>
-                    setWorkspaces((current) =>
-                      current.some((item) => item.workspace_id === workspace.workspace_id)
-                        ? current.filter((item) => item.workspace_id !== workspace.workspace_id)
-                        : [...current, workspace],
+                    setWorkspacesDraft(
+                      workspaces.some((item) => item.workspace_id === workspace.workspace_id)
+                        ? workspaces.filter((item) => item.workspace_id !== workspace.workspace_id)
+                        : [...workspaces, workspace],
                     )
                   }
                 />
@@ -400,7 +434,7 @@ export default function TokenForm({
                   >
                     {t(($) => $['operation.selectCount'], {
                       ns: 'common',
-                      count: workspaces.length,
+                      count: workspaceCount,
                     })}{' '}
                     · {t(($) => $['operation.edit'], { ns: 'common' })}
                   </Button>
@@ -461,7 +495,7 @@ export default function TokenForm({
               type="submit"
               variant="primary"
               loading={pending}
-              disabled={!name.trim() || !validScope || editExpired}
+              disabled={loading || !name.trim() || !validScope || editExpired}
             >
               {isEdit
                 ? t(($) => $['operation.save'], { ns: 'common' })

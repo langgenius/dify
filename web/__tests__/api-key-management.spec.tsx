@@ -113,6 +113,7 @@ async function renderDialog(
   await screen.findByRole('button', {
     name: /appApi.apiKeyModal.createNewSecretKey|common.operation.retry/,
   })
+  await waitFor(() => expect(screen.queryByRole('table', { busy: true })).not.toBeInTheDocument())
 }
 
 async function confirmKeyDeletion(accessibleName: string) {

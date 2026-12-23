@@ -19,6 +19,7 @@ import {
   SheetHeaderCloseButton,
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -43,12 +44,12 @@ import { consoleClient, consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import { CardSkelton } from '../documents/detail/completed/skeleton/general-list-skeleton'
 import EmptyRecords from './components/empty-records'
 import QueryInput from './components/query-input'
 import Records from './components/records'
 import { ResultItem } from './components/result-item'
 import { ResultItemExternal } from './components/result-item-external'
+import { ResultItemSkeleton } from './components/result-item-skeleton'
 import ModifyRetrievalModal from './modify-retrieval-modal'
 
 const limit = 10
@@ -82,6 +83,21 @@ const HitResults = ({ results, isExternal }: HitResultsProps) => {
             <ResultItem key={idx} payload={record as HitTestingRecord} />
           ),
         )}
+      </div>
+    </div>
+  )
+}
+
+const HitResultsSkeleton = ({ isExternal }: Pick<HitResultsProps, 'isExternal'>) => {
+  return (
+    <div className="flex h-full flex-col rounded-ss-2xl bg-background-body px-4 py-3">
+      <div className="mb-2 shrink-0 ps-2 leading-6">
+        <SkeletonText className="w-40" />
+      </div>
+      <div className="grow space-y-2 overflow-hidden">
+        {Array.from({ length: 4 }, (_, index) => (
+          <ResultItemSkeleton key={index} isExternal={isExternal} />
+        ))}
       </div>
     </div>
   )
@@ -215,9 +231,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
   }, [])
 
   const resultContent = isRetrievalLoading ? (
-    <div className="flex h-full flex-col rounded-ss-2xl bg-background-body px-4 py-3">
-      <CardSkelton />
-    </div>
+    <HitResultsSkeleton isExternal={isExternal} />
   ) : isRetrievalError ? (
     <div className="flex h-full items-center justify-center rounded-ss-2xl bg-background-body px-4 py-3 text-sm text-text-secondary">
       {retrievalErrorMessage}

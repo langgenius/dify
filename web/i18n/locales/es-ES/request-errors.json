@@ -190,6 +190,7 @@
   "generic.server": "El servidor tuvo un problema. Inténtalo de nuevo más tarde.",
   "generic.timeout": "Se agotó el tiempo de espera de la solicitud. Inténtalo de nuevo.",
   "generic.unknown": "Algo salió mal. Inténtalo de nuevo.",
+  "offline.paused": "No tienes conexión. La acción continuará cuando vuelvas a estar en línea.",
   "planLimit.annotation": "Se alcanzó la cuota de anotaciones de tu plan. Mejora tu plan para añadir más.",
   "planLimit.apps": "Se alcanzó el límite de aplicaciones de tu plan. Mejora tu plan para crear más.",
   "planLimit.documents": "Se alcanzó el límite de documentos de tu plan. Mejora tu plan para subir más.",

@@ -8,8 +8,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
 import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
@@ -21,10 +20,9 @@ import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { ToolBrowserSkeleton } from './tool-browser-skeleton'
 
-const ToolBrowser = dynamic(() => import('./tool-browser'), {
-  loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" />,
-})
+const ToolBrowser = lazy(() => import('./tool-browser'))
 
 type Props = Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'> & {
   disabled: boolean
@@ -124,6 +122,11 @@ export function ToolPickerContent({
     }
   }, [scope, buildInTools, customTools, workflowTools])
 
+  const showFeatured = scope === 'all' && enable_marketplace
+  const toolCount = [builtinToolList, customToolList, workflowToolList, mcpTools].flatMap(
+    (providers) => providers?.filter(({ tools }) => tools.length > 0) ?? [],
+  ).length
+
   const handleSelect = (_type: BlockEnum, tool?: ToolDefaultValue) => {
     onSelect(tool!)
   }
@@ -190,33 +193,42 @@ export function ToolPickerContent({
             </IconButton>
           )}
         </div>
-        <ToolBrowser
-          className="mt-1"
-          toolContentClassName="max-w-full"
-          tags={tags}
-          searchText={searchText}
-          onSelect={handleSelect}
-          onSelectMultiple={handleSelectMultiple}
-          buildInTools={builtinToolList || []}
-          installedPluginIds={installedPluginIds}
-          customTools={customToolList || []}
-          workflowTools={workflowToolList || []}
-          mcpTools={mcpTools || []}
-          selectedTools={selectedTools}
-          onTagsChange={setTags}
-          featuredPlugins={featuredPlugins}
-          featuredLoading={isFeaturedLoading}
-          showFeatured={scope === 'all' && enable_marketplace}
-          onFeaturedInstallSuccess={async () => {
-            const tools = consoleQuery.workspaces.current.tools
-            await invalidateQueryKeys(queryClient, [
-              tools.builtin.get.queryKey(),
-              tools.api.get.queryKey(),
-              tools.workflow.get.queryKey(),
-              tools.mcp.get.queryKey(),
-            ])
-          }}
-        />
+        <Suspense
+          fallback={
+            <ToolBrowserSkeleton
+              className="mt-1"
+              toolCount={showFeatured ? undefined : toolCount}
+            />
+          }
+        >
+          <ToolBrowser
+            className="mt-1"
+            toolContentClassName="max-w-full"
+            tags={tags}
+            searchText={searchText}
+            onSelect={handleSelect}
+            onSelectMultiple={handleSelectMultiple}
+            buildInTools={builtinToolList || []}
+            installedPluginIds={installedPluginIds}
+            customTools={customToolList || []}
+            workflowTools={workflowToolList || []}
+            mcpTools={mcpTools || []}
+            selectedTools={selectedTools}
+            onTagsChange={setTags}
+            featuredPlugins={featuredPlugins}
+            featuredLoading={isFeaturedLoading}
+            showFeatured={showFeatured}
+            onFeaturedInstallSuccess={async () => {
+              const tools = consoleQuery.workspaces.current.tools
+              await invalidateQueryKeys(queryClient, [
+                tools.builtin.get.queryKey(),
+                tools.api.get.queryKey(),
+                tools.workflow.get.queryKey(),
+                tools.mcp.get.queryKey(),
+              ])
+            }}
+          />
+        </Suspense>
       </div>
     </>
   )

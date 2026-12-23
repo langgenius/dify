@@ -309,23 +309,35 @@ describe('streamEvents', () => {
     expect(onNodeStarted).toHaveBeenCalled()
   })
 
-  it('reports a failed read as a stream read error', async () => {
+  it('reports a connection lost while reading the stream', async () => {
     async function* failing() {
-      yield { event: 'message', answer: 'a', id: 'm-1', conversation_id: 'c-1' }
+      yield {
+        event: 'message',
+        answer: 'a',
+        id: 'm-1',
+        message_id: 'm-1',
+        conversation_id: 'c-1',
+      }
       throw new TypeError('network error')
     }
     const onError = vi.fn()
     const onCompleted = run(() => Promise.resolve(failing()), { onError })
 
     await vi.waitFor(() =>
-      expect(onCompleted).toHaveBeenCalledWith(true, 'TypeError: network error'),
+      expect(onCompleted).toHaveBeenCalledWith(true, 'requestErrors.generic.network'),
     )
     expect(onError).toHaveBeenCalledWith(
-      'TypeError: network error',
-      'stream_read_error',
-      expect.anything(),
+      'requestErrors.generic.network',
+      'connection_failed',
+      expect.objectContaining({
+        conversationId: 'c-1',
+        messageId: 'm-1',
+        errorCode: 'connection_failed',
+      }),
     )
-    expect(toast.error).toHaveBeenCalledWith('TypeError: network error')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
+      id: 'connection-failed',
+    })
   })
 
   it('reports HTTP errors with the body message and code, then notifies', async () => {
@@ -410,11 +422,40 @@ describe('streamEvents', () => {
     expect(toast.error).toHaveBeenCalledWith('No')
   })
 
+  it('passes the text for a failed connection to an owner with its own toast', async () => {
+    const onNotifyError = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    void sendCompletionMessage(
+      'app-1',
+      {},
+      {
+        onData: vi.fn(),
+        onCompleted: vi.fn(),
+        onError: vi.fn(),
+        onMessageReplace: vi.fn(),
+        onNotifyError,
+      },
+    )
+
+    await vi.waitFor(() =>
+      expect(onNotifyError).toHaveBeenCalledExactlyOnceWith(
+        'requestErrors.generic.network',
+        'connection_failed',
+      ),
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('reports network errors and stays quiet about aborts', async () => {
     const onError = vi.fn()
     streamEvents(() => Promise.reject(new TypeError('Failed to fetch')), { onError })
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('TypeError: Failed to fetch'))
-    expect(toast.error).toHaveBeenCalledWith('TypeError: Failed to fetch')
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledWith('requestErrors.generic.network', 'connection_failed'),
+    )
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
+      id: 'connection-failed',
+    })
 
     vi.mocked(toast.error).mockClear()
     const onAbortError = vi.fn()
@@ -425,7 +466,10 @@ describe('streamEvents', () => {
       },
     )
     await vi.waitFor(() =>
-      expect(onAbortError).toHaveBeenCalledWith('AbortError: The operation was aborted.'),
+      expect(onAbortError).toHaveBeenCalledWith(
+        'AbortError: The operation was aborted.',
+        undefined,
+      ),
     )
     expect(toast.error).not.toHaveBeenCalled()
   })
@@ -470,6 +514,19 @@ describe('streamGeneratorEvents', () => {
     })
     await vi.waitFor(() => expect(onUnauthorized).toHaveBeenCalledWith('Unauthorized'))
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('translates a connection that drops after the plan', async () => {
+    async function* dropped() {
+      yield { event: 'plan' }
+      throw new TypeError('network error')
+    }
+    const onError = vi.fn()
+    streamGeneratorEvents(() => Promise.resolve(dropped()), { onError })
+
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network'),
+    )
   })
 
   it('never reports aborts', async () => {
@@ -817,7 +874,7 @@ describe('generated client streams', () => {
       vi.useRealTimers()
 
       await vi.waitFor(() =>
-        expect(onError).toHaveBeenCalledWith(expect.stringContaining('AbortError')),
+        expect(onError).toHaveBeenCalledWith(expect.stringContaining('AbortError'), undefined),
       )
       expect(onCompleted).not.toHaveBeenCalled()
       expect(toast.error).not.toHaveBeenCalled()

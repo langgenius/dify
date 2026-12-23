@@ -118,7 +118,7 @@ The non-code baseline and its repository-wide file scope live in `packages/tooli
 
 The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. All TypeScript files across the monorepo enforce `typescript/no-deprecated` and the core type-aware correctness suite (`no-floating-promises`, `no-misused-promises`, `no-unnecessary-type-assertion`, `switch-exhaustiveness-check`, etc.), while `packages/dify-ui` and `sdks/nodejs-client` also enforce the strict `no-unsafe-*`, `require-await`, and `unbound-method` rules; legacy `web/` counts remain baselined in `oxlint-suppressions.json`. These diagnostics cover only files inside Oxlint's scope (`packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped); run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
 
-Vite+ runs type-aware rules through the `tsrs-lint` executable from its bundled tsrs. The catalog pins the same tsrs version for the `type-check` scripts, so both paths use one checker build.
+Vite+ runs type-aware rules through the `tsrs-lint` executable from the tsrs version it depends on. `publicHoistPattern` in `pnpm-workspace.yaml` exposes that same tsrs to the `type-check` scripts, so both paths use one checker build and upgrading Vite+ upgrades both. The `fumadocs-typescript>typescript` override replaces its official TypeScript 7.1 dependency with tsrs; update that version together with Vite+ so only one tsrs is installed.
 
 Run tsrs for the root tooling configuration and all workspace packages with:
 
@@ -128,7 +128,7 @@ vp run -r type-check
 
 The TS Common CI job runs this command after the static check to cover the files outside Oxlint's scope.
 
-tsrs 7.1.0-beta.tsrs2 targets TypeScript 7.1 beta with upstream defaults; keep default mode rather than `--fast`, whose optimizations can change diagnostics. The OpenAPI content mapper package and editor setup continue to use the official TypeScript 7.1 beta compiler and language server.
+Type checks use upstream TypeScript defaults; keep default mode rather than `--fast`, whose optimizations can change diagnostics.
 
 The shared `packages/tsconfig/base.json` enforces erasable TypeScript syntax through
 `erasableSyntaxOnly`. Root tooling and TypeScript packages inherit this contract; enum

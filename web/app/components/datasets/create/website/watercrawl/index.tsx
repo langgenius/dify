@@ -12,6 +12,7 @@ import { DataSourceProvider } from '@/models/common'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
 import ErrorMessage from '../base/error-message'
@@ -144,7 +145,7 @@ const WaterCrawl = ({
         await sleep(2500)
         return await pollCrawlStatus(jobId)
       } catch (error: unknown) {
-        const errorMessage = error instanceof Error ? error.message : ''
+        const errorMessage = getErrorMessage(error) ?? ''
         return {
           isError: true,
           errorMessage,
@@ -209,7 +210,7 @@ const WaterCrawl = ({
           <div className="relative -inset-s-4 mt-3 w-[calc(100%+32px)] rounded-b-xl">
             {isRunning && (
               <Crawling
-                className="mt-2"
+                className="mb-2"
                 crawledNum={crawlResult?.current || 0}
                 totalNum={
                   crawlResult?.total || Number.parseFloat(crawlOptions.limit as string) || 0

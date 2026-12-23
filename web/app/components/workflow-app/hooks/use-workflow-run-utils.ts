@@ -18,6 +18,7 @@ import { toFeaturesData, toGraphNodes } from '@/app/components/workflow/utils/pu
 import { toast } from '@/app/notifications'
 import { consoleClient } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
+import { getErrorMessage } from '@/utils/error-message'
 
 export type HandleRunOptions = {
   mode?: TriggerType
@@ -374,8 +375,9 @@ export const runTriggerDebug = async ({
     if (signal.aborted) return
 
     if (error instanceof Error) {
-      toast.error(error.message)
-      setWorkflowRunningData(createFailedWorkflowState(error.message))
+      const errorMessage = getErrorMessage(error) ?? error.message
+      toast.error(errorMessage)
+      setWorkflowRunningData(createFailedWorkflowState(errorMessage))
     }
 
     clearListeningState()

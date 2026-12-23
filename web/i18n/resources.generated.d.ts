@@ -5691,10 +5691,12 @@ export default interface Resources {
     'modelProvider.auth.configLoadBalancing': 'Config Load Balancing'
     'modelProvider.auth.configModel': 'Config model'
     'modelProvider.auth.credentialRemoved': 'Credential removed'
+    'modelProvider.auth.credentialSaved': 'Credential saved'
     'modelProvider.auth.customModelCredentials': 'Custom Model Credentials'
     'modelProvider.auth.customModelCredentialsDeleteTip': 'Credential is in use and cannot be deleted'
     'modelProvider.auth.editModelCredential': 'Edit model credential'
     'modelProvider.auth.manageCredentials': 'Manage Credentials'
+    'modelProvider.auth.modelAdded': 'Model added'
     'modelProvider.auth.modelCredential': 'Model credential'
     'modelProvider.auth.modelCredentials': 'Model credentials'
     'modelProvider.auth.openAIResponsesAPITip': 'For GPT-5.6 and later models, we recommend using the Responses API.'
@@ -6822,6 +6824,7 @@ export default interface Resources {
     'generic.server': 'The server ran into a problem. Try again later.'
     'generic.timeout': 'The request timed out. Try again.'
     'generic.unknown': 'Something went wrong. Try again.'
+    'offline.paused': "You're offline. This will continue when you're back online."
     'planLimit.annotation': 'The annotation quota of your plan has been reached. Upgrade your plan to add more.'
     'planLimit.apps': "Your plan's app limit has been reached. Upgrade your plan to create more apps."
     'planLimit.documents': "Your plan's document limit has been reached. Upgrade your plan to upload more documents."

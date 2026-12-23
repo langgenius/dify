@@ -10,7 +10,11 @@ import { Suspense, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import StepByStepTourMount from '@/app/components/step-by-step-tour/mount'
-import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
+import { workspacePermissionKeysLoadingAtom } from '@/context/permission-state'
+import {
+  currentWorkspaceLoadingAtom,
+  isCurrentWorkspaceDatasetOperatorAtom,
+} from '@/context/workspace-state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { isContactsManagementEnabled } from '@/features/contacts/management/feature-flag'
 import { canViewContactsAtom } from '@/features/contacts/permissions'
@@ -24,7 +28,7 @@ import AccountSection from './components/account-section'
 import ContactSupport from './components/contact-support'
 import { EnvironmentBadge } from './components/environment-badge'
 import HelpMenu from './components/help-menu'
-import MainNavLink from './components/nav-link'
+import MainNavLink, { MainNavLinkSkeleton } from './components/nav-link'
 import { MainNavSearchButton } from './components/search-button'
 import WebAppsSection from './components/web-apps-section'
 import { WorkspaceCard } from './components/workspace-card'
@@ -62,45 +66,61 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
   const agentV2Enabled = isAgentV2Enabled()
   const contactsEnabled = isContactsManagementEnabled()
   const canViewSkills = useCanViewSkills()
-  const { data: enableSkill } = useQuery(
+  const isLoadingWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
+  const isLoadingPermissions = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const { data: enableSkill, isPending: isLoadingFeatures } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (features) => features.enable_skill,
     }),
   )
 
+  // Links from the first undecided one on would move when it appears, so they wait for it.
+  const isLoadingAccess = isLoadingWorkspace || isLoadingPermissions
+  const undecidedKey =
+    contactsEnabled && isLoadingAccess
+      ? 'contacts'
+      : isLoadingAccess || isLoadingFeatures
+        ? 'skills'
+        : undefined
+  const undecidedIndex = MAIN_NAV_ROUTES.findIndex((route) => route.key === undecidedKey)
+  const decidedCount = undecidedIndex === -1 ? MAIN_NAV_ROUTES.length : undecidedIndex
+
   const navItems = useMemo<MainNavItem[]>(
     () =>
-      MAIN_NAV_ROUTES.filter((route) =>
-        isMainNavRouteVisible(route, {
-          agentV2Enabled,
-          canViewContacts,
-          contactsEnabled,
-          canViewSkills,
-          isCurrentWorkspaceDatasetOperator,
-          marketplaceEnabled,
-          skillEnabled: enableSkill === true,
-        }),
-      ).map((route) => {
-        const label =
-          'label' in route
-            ? route.label
-            : 'ns' in route
-              ? t(($) => $[route.labelKey], { ns: route.ns })
-              : t(($) => $[route.labelKey], { ns: 'navigation' })
+      MAIN_NAV_ROUTES.slice(0, decidedCount)
+        .filter((route) =>
+          isMainNavRouteVisible(route, {
+            agentV2Enabled,
+            canViewContacts,
+            contactsEnabled,
+            canViewSkills,
+            isCurrentWorkspaceDatasetOperator,
+            marketplaceEnabled,
+            skillEnabled: enableSkill === true,
+          }),
+        )
+        .map((route) => {
+          const label =
+            'label' in route
+              ? route.label
+              : 'ns' in route
+                ? t(($) => $[route.labelKey], { ns: route.ns })
+                : t(($) => $[route.labelKey], { ns: 'navigation' })
 
-        return {
-          href: route.href,
-          label,
-          active: route.active,
-          icon: route.icon,
-          activeIcon: route.activeIcon,
-        }
-      }),
+          return {
+            href: route.href,
+            label,
+            active: route.active,
+            icon: route.icon,
+            activeIcon: route.activeIcon,
+          }
+        }),
     [
       agentV2Enabled,
       canViewContacts,
       contactsEnabled,
       canViewSkills,
+      decidedCount,
       enableSkill,
       isCurrentWorkspaceDatasetOperator,
       marketplaceEnabled,
@@ -119,12 +139,16 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
       </div>
       <nav
         aria-label={t(($) => $['navigation.primary'], { ns: 'common' })}
+        aria-busy={undecidedKey !== undefined}
         className="isolate flex flex-col gap-px p-2"
       >
         {navItems.map((item) => (
           <MainNavLink key={item.href} item={item} pathname={pathname} />
         ))}
-        {!isCurrentWorkspaceDatasetOperator && (
+        {MAIN_NAV_ROUTES.slice(decidedCount).map((route) => (
+          <MainNavLinkSkeleton key={route.key} />
+        ))}
+        {!undecidedKey && !isCurrentWorkspaceDatasetOperator && (
           <Suspense fallback={null}>
             <WebAppsSection />
           </Suspense>

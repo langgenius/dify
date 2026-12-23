@@ -22,7 +22,6 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { Suspense, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -44,6 +43,7 @@ import {
   policyActionsColClassName,
   policyIpEntriesColClassName,
   PolicyItem,
+  PolicyItemSkeleton,
   policyNameColClassName,
   policyRowClassName,
   policyUpdatedColClassName,
@@ -92,34 +92,6 @@ function EditPolicySession({
       onValidateEntries={onValidateEntries}
       onSubmit={(input) => onSubmit(group, input)}
     />
-  )
-}
-
-function IpPoliciesListSkeleton() {
-  const { t } = useTranslation(['common'])
-
-  return (
-    <div role="progressbar" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      {Array.from({ length: 2 }, (_, index) => (
-        <div key={index} className={`${policyRowClassName} border-b border-divider-subtle py-3`}>
-          <SkeletonContainer className="h-4 min-w-0 flex-1">
-            <SkeletonRow>
-              <SkeletonRectangle className="h-4 w-1/2 motion-safe:animate-pulse" />
-            </SkeletonRow>
-          </SkeletonContainer>
-          <SkeletonRectangle
-            className={`${policyIpEntriesColClassName} h-4 motion-safe:animate-pulse`}
-          />
-          <SkeletonRectangle
-            className={`${policyUsedByColClassName} h-4 motion-safe:animate-pulse`}
-          />
-          <SkeletonRectangle
-            className={`${policyUpdatedColClassName} h-4 motion-safe:animate-pulse`}
-          />
-          <div className={policyActionsColClassName} />
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -362,7 +334,6 @@ export default function IpPoliciesPage() {
           renderCreateButton('list_add_button')}
       </div>
 
-      {isPending && <IpPoliciesListSkeleton />}
       {!isPending && isError && (
         <p className="py-10 text-center system-sm-regular text-text-tertiary">
           <Suspense fallback={null}>
@@ -392,7 +363,7 @@ export default function IpPoliciesPage() {
         </div>
       )}
 
-      {!isPending && groups.length > 0 && (
+      {(isPending || groups.length > 0) && (
         <ScrollArea className="min-w-0">
           <ScrollAreaViewport
             role="region"
@@ -400,7 +371,12 @@ export default function IpPoliciesPage() {
             style={{ overflowY: 'hidden' }}
           >
             <ScrollAreaContent style={{ minWidth: 0 }}>
-              <div role="table" aria-labelledby={titleId} className="w-full min-w-160">
+              <div
+                role="table"
+                aria-labelledby={titleId}
+                aria-busy={isPending || undefined}
+                className="w-full min-w-160"
+              >
                 <div
                   role="row"
                   className={`${policyRowClassName} border-b border-divider-subtle py-2 system-xs-medium-uppercase text-text-tertiary`}
@@ -423,6 +399,10 @@ export default function IpPoliciesPage() {
                     </span>
                   </div>
                 </div>
+                {isPending &&
+                  Array.from({ length: 2 }, (_, index) => (
+                    <PolicyItemSkeleton key={index} canManage={canManagePolicies} />
+                  ))}
                 {groups.map((group) => (
                   <PolicyItem
                     key={group.id}

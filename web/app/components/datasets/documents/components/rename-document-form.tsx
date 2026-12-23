@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 export type DocumentToRename = Pick<DocumentWithSegmentsResponse, 'id' | 'name'>
 
@@ -57,8 +58,7 @@ export function RenameDocumentForm({
             },
             {
               onSuccess: onRenamed,
-              onError: (error) =>
-                toast.error(error instanceof Error ? error.message : String(error)),
+              onError: (error) => toast.error(getErrorMessage(error) ?? String(error)),
             },
           )
         }}

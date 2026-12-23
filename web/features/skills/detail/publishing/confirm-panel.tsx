@@ -49,6 +49,7 @@ export function SkillPublishConfirmPanel({
           compact
           enabled={open}
           maxHeight="max-h-[240px]"
+          referenceCount={referenceCount}
           skillId={skillId}
           testId="skill-publish-reference-list"
           visibleLimit={5}

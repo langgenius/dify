@@ -20,6 +20,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getEndUserAppHref } from '@/app/components/end-user/app-link'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
+import { getErrorMessage } from '@/utils/error-message'
 
 type Props = {
   connection: EndUserConnection
@@ -97,7 +98,7 @@ function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
       {apps.isError && (
         <div className="space-y-2">
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {apps.error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+            {getErrorMessage(apps.error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
           <Button onClick={() => apps.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}

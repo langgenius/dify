@@ -24,6 +24,7 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getRedirection } from '@/utils/app-redirection'
+import { getErrorMessage } from '@/utils/error-message'
 
 type ExportSecretsDialogPayload = {
   app: Pick<AppPartial, 'id' | 'name'>
@@ -91,7 +92,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                 onPreparingChange={(preparing) => {
                   editPreparingRef.current = preparing
                 }}
-                error={edit.error?.message}
+                error={getErrorMessage(edit.error)}
                 onSubmit={(body) => {
                   if (edit.isPending) return
                   edit.mutate(
@@ -129,7 +130,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                 onPreparingChange={(preparing) => {
                   duplicatePreparingRef.current = preparing
                 }}
-                error={copy.error?.message}
+                error={getErrorMessage(copy.error)}
                 onSubmit={({ name, icon_type, icon, icon_background }) => {
                   if (copy.isPending) return
                   copy.mutate(

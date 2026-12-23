@@ -5,18 +5,19 @@ import type { EducationStatusResponse } from '@dify/contracts/api/console/accoun
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import type { ErrorFromErrorMap, InferContractRouterErrorMap } from '@orpc/contract'
 import type { TFunction } from 'i18next'
-import type { ReactNode } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Navigate } from 'react-router'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import Link from '@/next/link'
-import { redirect, useRouter } from '@/next/navigation'
+import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { EducationStatusCard } from '../status-card'
@@ -54,6 +55,24 @@ export default function EducationVerifyPage() {
 }
 
 export function EducationVerifyFlow() {
+  const featuresQuery = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEducationPlanEnabled }),
+  )
+  const enableEducationPlan = featuresQuery.data === true
+
+  if (!featuresQuery.isPending && !enableEducationPlan) return <Navigate to="/" replace />
+
+  return (
+    <>
+      <div className="mb-7">
+        <UserInfo />
+      </div>
+      <EducationVerification enabled={featuresQuery.isSuccess && enableEducationPlan} />
+    </>
+  )
+}
+
+function EducationVerification({ enabled }: { enabled: boolean }) {
   const { t } = useTranslation(['billing', 'education'])
   const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
@@ -63,13 +82,9 @@ export function EducationVerifyFlow() {
   })
   const docLink = useDocLink()
   const verificationStartedRef = useRef(false)
-  const featuresQuery = useQuery(
-    consoleQuery.features.get.queryOptions({ select: selectEducationPlanEnabled }),
-  )
-  const enableEducationPlan = featuresQuery.data === true
   const educationStatusQuery = useQuery(
     consoleQuery.account.education.get.queryOptions({
-      enabled: featuresQuery.isSuccess && enableEducationPlan,
+      enabled,
       select: selectEducationStatus,
     }),
   )
@@ -109,10 +124,6 @@ export function EducationVerifyFlow() {
     if (canVerify) startVerification()
   }, [canVerify, startVerification])
 
-  if (featuresQuery.isPending) return <EducationVerifyLoading />
-
-  if (!enableEducationPlan) return redirect('/')
-
   if (educationStatusQuery.isPending) return <EducationVerifyLoading />
 
   if (educationStatusQuery.isError)
@@ -129,44 +140,42 @@ export function EducationVerifyFlow() {
 
   if (verification?.status === 'not_eligible') {
     return (
-      <EducationVerifyContent>
-        <EducationStatusCard
-          icon={
-            <span
-              className="i-ri-close-circle-fill size-6 text-text-destructive"
-              aria-hidden="true"
-            />
-          }
-          title={t(($) => $.rejectTitle, { ns: 'education' })}
-          actions={
-            <>
-              <Link className={buttonVariants({ variant: 'secondary' })} href="/">
-                <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
-                {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
-              </Link>
-              <a
-                className={buttonVariants({ variant: 'ghost-accent' })}
-                href={docLink('/use-dify/workspace/subscription-management#dify-for-education')}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {t(($) => $.learn, { ns: 'education' })}
-                <span className="i-ri-external-link-line size-3" aria-hidden="true" />
-              </a>
-            </>
-          }
-        >
-          <p>{t(($) => $.rejectContent, { ns: 'education' })}</p>
-          <div className="mt-4">
-            <div className="system-sm-semibold text-text-secondary">
-              {t(($) => $.emailLabel, { ns: 'education' })}
-            </div>
-            <div className="mt-1 rounded-lg bg-components-input-bg-disabled px-3 py-2 system-sm-regular text-components-input-text-filled-disabled">
-              {userEmail}
-            </div>
+      <EducationStatusCard
+        icon={
+          <span
+            className="i-ri-close-circle-fill size-6 text-text-destructive"
+            aria-hidden="true"
+          />
+        }
+        title={t(($) => $.rejectTitle, { ns: 'education' })}
+        actions={
+          <>
+            <Link className={buttonVariants({ variant: 'secondary' })} href="/">
+              <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
+              {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
+            </Link>
+            <a
+              className={buttonVariants({ variant: 'ghost-accent' })}
+              href={docLink('/use-dify/workspace/subscription-management#dify-for-education')}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t(($) => $.learn, { ns: 'education' })}
+              <span className="i-ri-external-link-line size-3" aria-hidden="true" />
+            </a>
+          </>
+        }
+      >
+        <p>{t(($) => $.rejectContent, { ns: 'education' })}</p>
+        <div className="mt-4">
+          <div className="system-sm-semibold text-text-secondary">
+            {t(($) => $.emailLabel, { ns: 'education' })}
           </div>
-        </EducationStatusCard>
-      </EducationVerifyContent>
+          <div className="mt-1 rounded-lg bg-components-input-bg-disabled px-3 py-2 system-sm-regular text-components-input-text-filled-disabled">
+            {userEmail}
+          </div>
+        </div>
+      </EducationStatusCard>
     )
   }
 
@@ -185,26 +194,16 @@ export function EducationVerifyFlow() {
   return <EducationVerifyLoading />
 }
 
-function EducationVerifyContent({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <div className="mb-7">
-        <UserInfo />
-      </div>
-      {children}
-    </>
-  )
-}
-
 function EducationVerifyLoading() {
   const { t } = useTranslation(['common'])
 
   return (
     <EducationStatusCard
       icon={<Spinner aria-label={t(($) => $.loading)} />}
-      title={<span className="block h-5 w-40 animate-pulse rounded bg-background-section-burn" />}
+      title={<SkeletonText className="w-40 title-xl-semi-bold" />}
+      actions={<Skeleton className="h-8 w-28 rounded-lg" />}
     >
-      <span className="block h-4 w-full max-w-100 animate-pulse rounded bg-background-section-burn" />
+      <SkeletonText className="w-100 system-md-regular" />
     </EducationStatusCard>
   )
 }
@@ -213,25 +212,23 @@ function EducationVerifiedContent() {
   const { t } = useTranslation(['education', 'navigation'])
 
   return (
-    <EducationVerifyContent>
-      <EducationStatusCard
-        icon={
-          <span className="i-ri-checkbox-circle-fill size-6 text-text-success" aria-hidden="true" />
-        }
-        title={t(($) => $['applied.step1.description'], { ns: 'education' })}
-        actions={
-          <>
-            <Link className={buttonVariants({ variant: 'primary' })} href="/?settings=billing">
-              {t(($) => $['settings.billing'], { ns: 'navigation' })}
-            </Link>
-            <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
-              <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
-              {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
-            </Link>
-          </>
-        }
-      />
-    </EducationVerifyContent>
+    <EducationStatusCard
+      icon={
+        <span className="i-ri-checkbox-circle-fill size-6 text-text-success" aria-hidden="true" />
+      }
+      title={t(($) => $['applied.step1.description'], { ns: 'education' })}
+      actions={
+        <>
+          <Link className={buttonVariants({ variant: 'primary' })} href="/?settings=billing">
+            {t(($) => $['settings.billing'], { ns: 'navigation' })}
+          </Link>
+          <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
+            <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
+            {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
+          </Link>
+        </>
+      }
+    />
   )
 }
 
@@ -239,29 +236,27 @@ function EducationVerifyError({ message, onRetry }: { message: string; onRetry: 
   const { t } = useTranslation(['common', 'education'])
 
   return (
-    <EducationVerifyContent>
-      <EducationStatusCard
-        icon={
-          <span
-            className="i-ri-error-warning-fill size-6 text-text-warning-secondary"
-            aria-hidden="true"
-          />
-        }
-        title={t(($) => $['errorBoundary.title'], { ns: 'common' })}
-        actions={
-          <>
-            <Button variant="primary" onClick={onRetry}>
-              {t(($) => $['errorBoundary.tryAgain'], { ns: 'common' })}
-            </Button>
-            <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
-              <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
-              {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
-            </Link>
-          </>
-        }
-      >
-        {message}
-      </EducationStatusCard>
-    </EducationVerifyContent>
+    <EducationStatusCard
+      icon={
+        <span
+          className="i-ri-error-warning-fill size-6 text-text-warning-secondary"
+          aria-hidden="true"
+        />
+      }
+      title={t(($) => $['errorBoundary.title'], { ns: 'common' })}
+      actions={
+        <>
+          <Button variant="primary" onClick={onRetry}>
+            {t(($) => $['errorBoundary.tryAgain'], { ns: 'common' })}
+          </Button>
+          <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
+            <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
+            {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
+          </Link>
+        </>
+      }
+    >
+      {message}
+    </EducationStatusCard>
   )
 }

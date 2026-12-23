@@ -1,5 +1,6 @@
 'use client'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
@@ -58,7 +59,7 @@ const StatusPanel = ({
     liveExternalWait,
   })
   const docLink = useDocLink()
-  const { data: pausedDetails } = useQuery(
+  const { data: pausedDetails, isLoading: isLoadingPausedDetails } = useQuery(
     consoleQuery.workflow.byWorkflowRunId.pauseDetails.get.queryOptions({
       input:
         status === 'paused' && workflowRunId && (!externalWait || humanInputWait)
@@ -205,9 +206,13 @@ const StatusPanel = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <div className="h-2 w-16 animate-pulse rounded-xs bg-text-quaternary" />
+              <SkeletonText className="w-16 system-sm-medium" />
             ) : (
-              <span>{time ? `${time.toFixed(3)}s` : '-'}</span>
+              <span>
+                {time && (displayStatus !== 'paused' || staticExternalWait)
+                  ? `${time.toFixed(3)}s`
+                  : '-'}
+              </span>
             )}
           </div>
         </div>
@@ -217,8 +222,8 @@ const StatusPanel = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <div className="h-2 w-20 animate-pulse rounded-xs bg-text-quaternary" />
-            ) : staticExternalWait ? (
+              <SkeletonText className="w-20 system-sm-medium" />
+            ) : displayStatus === 'paused' ? (
               <span>-</span>
             ) : (
               <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
@@ -268,14 +273,16 @@ const StatusPanel = ({
               <div className="system-2xs-medium-uppercase text-text-tertiary">
                 {t(($) => $['nodes.humanInput.log.reason'], { ns: 'workflowHumanInput' })}
               </div>
-              {pausedReasons.length > 0 ? (
+              {isLoadingPausedDetails ? (
+                <SkeletonText className="w-20 system-xs-medium" />
+              ) : pausedReasons.length > 0 ? (
                 pausedReasons.map((reason) => (
                   <div className="truncate system-xs-medium text-text-secondary" key={reason}>
                     {reason}
                   </div>
                 ))
               ) : (
-                <div className="h-2 w-20 animate-pulse rounded-xs bg-text-quaternary" />
+                <div className="system-xs-medium text-text-secondary">-</div>
               )}
             </div>
             {hasUnavailableV2Form && (

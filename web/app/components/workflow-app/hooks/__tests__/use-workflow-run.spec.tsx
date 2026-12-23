@@ -770,6 +770,24 @@ it('detaches the resumed stream even after the original trigger stream has ended
   expect(api.stop).not.toHaveBeenCalled()
 })
 
+it.each([
+  ['无法连接到服务器。', 'connection_failed', 'connection_failed'],
+  ['AbortError: Aborted', 'stream_read_error', 'AbortError: Aborted'],
+  ['Invalid input', 'invalid_param', 'Invalid input'],
+])('reports the failure "%s" (%s) to analytics as "%s"', async (message, code, reason) => {
+  const { result, store } = await setup()
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  const callbacks = streamCallbacks()
+  assert(callbacks?.onWorkflowStarted && callbacks.onError)
+  act(() => {
+    callbacks.onWorkflowStarted?.(started)
+    callbacks.onError?.(message, code)
+  })
+
+  expect(store.getState().workflowRunningData?.result.error).toBe(message)
+  expect(api.track.mock.lastCall?.[1]).toMatchObject({ reason })
+})
+
 it('marks the active node failed and reports the current trace in bounded analytics chunks', async () => {
   const { result, store } = await setup()
   await act(async () => result.current.run.handleRun({ inputs: {} }))

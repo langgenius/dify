@@ -16,6 +16,7 @@ import { stepByStepTourSessionAtom } from '@/app/components/step-by-step-tour/st
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -23,6 +24,7 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
+import { getStudioRouteQueries } from '../queries'
 
 const api = vi.hoisted(() => ({
   apps: vi.fn<typeof consoleClient.apps.get>(),
@@ -113,12 +115,12 @@ async function setup(
   searchParams = '',
   {
     waitForResults = true,
+    queryClient = createConsoleQueryClient(),
     ...options
   }: ConsoleQueryTestOptions & { waitForResults?: boolean } = {},
   tour?: StepByStepTourSessionState,
 ) {
   api.searchParams = new URLSearchParams(searchParams)
-  const queryClient = createConsoleQueryClient()
   queryClient.setQueryData(consoleQuery.workspaces.current.members.get.queryKey({ input: {} }), {
     accounts: [
       {
@@ -175,7 +177,7 @@ async function setup(
     queryClient,
     onCreateLearnDify,
     onTryLearnDify,
-    showDetail: () => navigate('/app/app-2/workflow', <AppDetailTop />),
+    showDetail: () => navigate('/app/app-2/workflow', <AppDetailTop expand onToggle={vi.fn()} />),
     showList: (href: string) => navigate(href, list),
   }
 }
@@ -204,6 +206,12 @@ it('renders real starred links before the workspace catalog', async () => {
   const lists = within(catalog()).getAllByRole('list')
   expect(lists[0]).toHaveAccessibleName('app.studio.starred')
   expect(lists[1]).toHaveAccessibleName('app.studio.allApps')
+  expect(
+    within(catalog())
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent),
+  ).toEqual(['app.studio.starred', 'app.studio.allApps'])
+  expect(within(catalog()).getByRole('heading', { name: 'Starred app', level: 3 })).toBeVisible()
   const starredLink = within(lists[0]!).getByRole('link', { name: 'Starred app' })
   expect(starredLink).toHaveAttribute('href', '/app/starred/workflow')
   expect(starredLink).toHaveAccessibleDescription('workflow.common.unpublished')
@@ -446,6 +454,54 @@ it('keeps previous main and starred cards while search resolves and announces em
   await waitFor(() => expect(emptyStatus()).toHaveTextContent('app.filterEmpty.noApps'))
   expect(screen.queryByRole('link', { name: 'Chat app' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Starred app' })).not.toBeInTheDocument()
+})
+
+it.each([
+  { name: 'the default view', searchParams: '' },
+  {
+    name: 'a filtered address',
+    searchParams:
+      '?category=workflow&keywords=chat&tagIDs=tag-1&creatorIDs=creator-1&sort_by=recently_created&published=unpublished',
+  },
+])('shows what the route requested for $name without asking again', async ({ searchParams }) => {
+  const queryClient = createConsoleQueryClient()
+  await Promise.all(
+    getStudioRouteQueries(new URLSearchParams(searchParams)).map((query) =>
+      prefetchQuery(queryClient, query, {}),
+    ),
+  )
+
+  await setup(searchParams, { queryClient, waitForResults: false })
+
+  expect(screen.getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
+  expect(api.apps).toHaveBeenCalledOnce()
+  expect(api.starred).toHaveBeenCalledOnce()
+})
+
+it('keeps the apps when only the starred apps fail to load', async () => {
+  api.starred.mockRejectedValue(new Error('Unavailable'))
+  await setup()
+
+  expect(screen.getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
+})
+
+it('shows the starred apps when their request fails once after the apps load', async () => {
+  let fail!: (error: Error) => void
+  api.starred
+    .mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject
+      }),
+    )
+    .mockResolvedValue(page([app({ id: 'starred', name: 'Starred app' })]))
+  const { queryClient } = await setup('', { waitForResults: false })
+  await waitFor(() =>
+    expect(queryClient.isFetching({ queryKey: consoleQuery.apps.get.key() })).toBe(0),
+  )
+
+  await act(async () => fail(new Error('Unavailable')))
+
+  expect(await screen.findByRole('list', { name: 'app.studio.starred' })).toBeInTheDocument()
 })
 
 it('keeps a settled empty announcement during background refresh', async () => {

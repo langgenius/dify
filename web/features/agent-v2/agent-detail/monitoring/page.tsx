@@ -96,7 +96,10 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
   const shouldShowError = statisticsQuery.isError && !statisticsQuery.data
 
   return (
-    <AgentDetailSectionSurface label={t(($) => $['agentDetail.sections.monitoring'])}>
+    <AgentDetailSectionSurface
+      label={t(($) => $['agentDetail.sections.monitoring'])}
+      busy={shouldShowInitialSkeleton}
+    >
       <ScrollArea className="min-h-0 flex-1 overflow-hidden">
         <ScrollAreaViewport>
           <ScrollAreaContent className="pb-3">
@@ -131,8 +134,7 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
               </div>
             </header>
             <div className="px-6 pt-2">
-              {shouldShowInitialSkeleton && <AgentMonitoringSkeletonGrid />}
-              {shouldShowError && (
+              {shouldShowError ? (
                 <AgentMonitoringState>
                   <div className="flex items-center justify-center gap-2">
                     <span role="alert">{t(($) => $['agentDetail.monitoring.loadFailed'])}</span>
@@ -147,12 +149,12 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
                     </Button>
                   </div>
                 </AgentMonitoringState>
-              )}
-              {!shouldShowInitialSkeleton && !shouldShowError && (
+              ) : (
                 <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
                   {metrics.map((metric) => (
                     <AgentMonitoringChart
                       key={metric.id}
+                      isLoading={shouldShowInitialSkeleton}
                       titleKey={metric.titleKey}
                       explanationKey={metric.explanationKey}
                       summaryValue={metric.summaryValue}
@@ -180,30 +182,6 @@ function AgentMonitoringState({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-79 items-center justify-center rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg px-6 py-8 text-center system-sm-regular text-text-tertiary">
       {children}
-    </div>
-  )
-}
-
-function AgentMonitoringSkeletonGrid() {
-  return (
-    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
-      {Array.from({ length: 6 }, (_, index) => (
-        <article
-          key={index}
-          aria-hidden="true"
-          className="flex h-79 w-full min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg"
-        >
-          <div className="flex h-11 items-end px-6 pb-1">
-            <div className="h-4 w-40 rounded-sm bg-text-quaternary opacity-20" />
-          </div>
-          <div className="flex h-8 items-start px-6 py-1">
-            <div className="h-6 w-24 rounded-sm bg-text-quaternary opacity-20" />
-          </div>
-          <div className="h-60 px-6 pb-4">
-            <div className="h-full rounded-md bg-text-quaternary opacity-10" />
-          </div>
-        </article>
-      ))}
     </div>
   )
 }

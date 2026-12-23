@@ -89,7 +89,9 @@ export default function ConsoleHumanInputForm({ formToken }: { formToken: string
           ? t(($) => $['humanInput.rateLimitExceeded'], { ns: 'share' })
           : errorKind === 'unavailable'
             ? t(($) => $['humanInputV2.unavailable'], { ns: 'share' })
-            : t(($) => $['humanInputV2.unknownError'], { ns: 'share' })
+            : errorKind === 'network'
+              ? t(($) => $['humanInputV2.networkError'], { ns: 'share' })
+              : t(($) => $['humanInputV2.unknownError'], { ns: 'share' })
 
   if (form.isPending) return <LoadingPlaceholder className="h-full" />
 

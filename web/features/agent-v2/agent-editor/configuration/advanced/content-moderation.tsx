@@ -3,7 +3,12 @@
 import type { Features } from '@/app/components/base/features/types'
 import type { ModerationConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
-import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
@@ -11,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
-import { ModerationDialogContent } from '@/app/components/base/features/new-feature-panel/moderation/dialog-content'
+import ModerationSettingModal from '@/app/components/base/features/new-feature-panel/moderation/moderation-setting-modal'
 import {
   useAppFeatures,
   useSetAppFeatures,
@@ -70,7 +75,7 @@ function AgentContentModerationSettingsContent() {
         }
 
         persistModeration({
-          ...(moderation as ModerationConfig),
+          ...moderation,
           enabled: true,
         })
         return
@@ -138,7 +143,7 @@ function AgentContentModerationSettingsContent() {
                 checked={!!moderation?.enabled}
                 onCheckedChange={handleEnabledChange}
                 size="sm"
-                aria-label={t(($) => $['feature.moderation.title'], { ns: 'appDebug' }) as string}
+                aria-label={t(($) => $['feature.moderation.title'], { ns: 'appDebug' })}
               />
             </div>
           ) : undefined
@@ -174,17 +179,19 @@ function AgentContentModerationSettingsContent() {
         )}
       </ConfigureSection>
       <Dialog handle={dialog} disablePointerDismissal>
-        {({ payload }) =>
-          payload && (
-            <ModerationDialogContent
-              data={payload}
-              onSave={(value) => {
-                persistModeration(value)
-                dialog.close()
-              }}
-            />
-          )
-        }
+        {({ payload }) => (
+          <DialogContent className="w-150">
+            {payload && (
+              <ModerationSettingModal
+                data={payload}
+                onSave={(value) => {
+                  persistModeration(value)
+                  dialog.close()
+                }}
+              />
+            )}
+          </DialogContent>
+        )}
       </Dialog>
     </>
   )

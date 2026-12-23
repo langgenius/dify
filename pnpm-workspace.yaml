@@ -50,7 +50,6 @@ catalog:
   '@orpc/openapi': 1.17.3
   '@orpc/openapi-client': 1.17.3
   '@orpc/server': 1.17.3
-  '@orpc/standard-server': 1.17.3
   '@orpc/tanstack-query': 1.17.3
   '@orpc/zod': 1.17.3
   '@pierre/highlights': 0.7.0
@@ -61,7 +60,6 @@ catalog:
   '@streamdown/math': 1.1.0
   '@svgdotjs/svg.js': 3.2.10
   '@t3-oss/env-core': 0.13.11
-  '@t3-oss/env-nextjs': 0.13.11
   '@tailwindcss/postcss': 4.3.5
   '@tailwindcss/vite': 4.3.5
   '@tanstack/eslint-plugin-query': 5.108.7
@@ -97,7 +95,6 @@ catalog:
   '@typescript-eslint/parser': 8.75.0
   '@typescript-eslint/utils': 8.75.0
   '@vitejs/plugin-react': 6.3.1
-  '@vitejs/plugin-rsc': 0.5.41
   '@vitest/browser-playwright': 5.1.2
   '@vitest/coverage-v8': 5.1.2
   '@xmldom/xmldom': 0.9.12
@@ -105,7 +102,6 @@ catalog:
   agentation: 3.1.2
   ajv: 8.20.0
   axe-core: 4.14.1
-  bowser: 2.15.1
   c12: 4.0.0-rc.4
   cf: 1.1.0
   chokidar: 6.0.1
@@ -124,7 +120,6 @@ catalog:
   embla-carousel-autoplay: 8.6.0
   embla-carousel-fade: 8.6.0
   embla-carousel-react: 8.6.0
-  es-module-lexer: 3.0.5
   es-toolkit: 1.54.0
   eslint: 10.17.0
   eslint-config-flat-gitignore: 2.4.0
@@ -155,7 +150,6 @@ catalog:
   i18next-resources-to-backend: 1.3.1
   iconify-import-svg: 0.2.0
   immer: 11.2.14
-  import-meta-resolve: 4.2.0
   jotai: 3.1.0
   jotai-scope: 0.12.3
   jotai-tanstack-query: 0.11.0
@@ -176,7 +170,6 @@ catalog:
   mitt: 3.0.1
   motion: 15.0.2
   negotiator: 1.1.0
-  next: 16.5.2
   next-themes: 0.4.6
   nuqs: 2.10.3
   open: 11.0.4
@@ -196,14 +189,13 @@ catalog:
   react-i18next: 18.0.3
   react-papaparse: 4.4.0
   react-pdf-highlighter: 8.0.0-rc.0
-  react-server-dom-webpack: 19.3.1
+  react-router: 8.5.5
   react-sortablejs: 6.1.4
   react-textarea-autosize: 8.5.9
   reactflow: 11.11.4
   remark-breaks: 4.0.0
   remark-directive: 4.0.0
   scheduler: 0.28.0
-  server-only: 0.0.1
   sharp: 0.35.6
   socket.io-client: 4.8.4
   sortablejs: 1.15.7
@@ -213,9 +205,7 @@ catalog:
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   tailwindcss: 4.3.5
   tldts: 7.6.8
-  tsrs: 7.1.0-beta.tsrs9
   # JavaScript Compiler API for codegen/lint/i18n tools; type checks still use tsrs.
-  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- Compiler API tools require TS 6; the mapper uses TS 7.1.
   typescript: npm:@typescript/typescript6@6.0.2
   uglify-js: 3.19.3
   undici: 8.14.1
@@ -224,17 +214,13 @@ catalog:
   uuid: 14.0.3
   verkit: 0.5.0
   vfile: 6.0.3
-  vinext: 1.4.8
-  # The workspace uses Vite Plus; the SDK's public peer targets official Vite.
-  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vite-plugin-inspect: 12.1.0
-  vite-plus: 1.10.0
+  vite-plus: 1.11.1
   vitest: 5.1.2
   vitest-browser-react: 2.3.0
   vitest-canvas-mock: 1.2.0
   wrangler: 4.173.1
-  yaml: 2.9.1
   zod: 4.6.7
   zundo: 2.3.0
   zustand: 5.1.0
@@ -252,10 +238,6 @@ catalogs:
     react: ^19.3.0
     react-dom: ^19.3.0
     tailwindcss: ^4.3.4
-  public-vite:
-    vite: ^8.3.8
-  ts71:
-    typescript: 7.1.0-beta
 dedupeDirectDeps: true
 engineStrict: true
 minimumReleaseAge: 0
@@ -280,6 +262,8 @@ overrides:
   '@tsslint/core>minimatch': 11.0.13
   css-select@6.0.0>css-what: 8.1.0
   fflate@>=0.7.0 <0.7.5: 0.7.5
+  # It pins the official TypeScript 7.1 beta; tsrs provides the same APIs. Match the tsrs version Vite+ uses.
+  fumadocs-typescript>typescript: npm:tsrs@7.1.0-rc.5
   # The ESM SVG importer uses the unchanged synchronous APIs; tools v5 removes extract-zip.
   iconify-import-svg>@iconify/tools: 5.0.14
   js-yaml@<=4.3.1: ^4.3.2
@@ -301,6 +285,9 @@ patchedDependencies:
   # re-enable a skipped query, and give skipped queries their own key (middleapi/orpc#2210).
   # Drop when an oRPC release ships both; see web/service/console/__tests__/skip-token.spec.ts.
   '@orpc/tanstack-query@1.17.3': patches/@orpc__tanstack-query@1.17.3.patch
+# Type checks run the tsrs that Vite+ ships, so they share one checker build with type-aware lint.
+publicHoistPattern:
+  - tsrs
 resolutionMode: time-based
 saveExact: true
 shellEmulator: true
@@ -310,7 +297,4 @@ trustPolicyExclude:
   - chokidar@4.0.3
   - reselect@5.1.1
   - semver@6.3.1
-  # tsrs is published by oxc-project GitHub Actions with npm provenance; pnpm
-  # reports a downgrade against the historical publisher of this package name.
-  - tsrs@7.1.0-beta.tsrs9
 verifyDepsBeforeRun: install

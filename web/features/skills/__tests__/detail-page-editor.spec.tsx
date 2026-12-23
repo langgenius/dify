@@ -36,7 +36,9 @@ describe('SkillDetailPage editor', () => {
     })
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('references/guide.md'))
 
     await waitFor(() => {
@@ -68,7 +70,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('references/guide.md'))
 
     expect(await screen.findByText('# Loaded guide')).toBeInTheDocument()
@@ -115,7 +119,9 @@ describe('SkillDetailPage editor', () => {
       })
       renderSkillDetailPage()
 
-      await screen.findByText('skill.skillManagement.detail.builder.title')
+      await screen.findByRole('button', {
+        name: 'skill.skillManagement.detail.builder.close',
+      })
       await user.click(getFileTreeButton('scripts/action.ts'))
 
       expect(
@@ -147,7 +153,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('references/refunds.csv'))
 
     expect(screen.getByRole('columnheader', { name: 'Policy' })).toBeInTheDocument()
@@ -178,7 +186,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('assets/archive.bin'))
 
     expect(screen.getByText('skill.skillManagement.detail.previewUnsupported')).toBeInTheDocument()
@@ -213,7 +223,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('assets/archive.bin'))
     await user.click(
       screen.getByRole('button', { name: /skill\.skillManagement\.detail\.downloadFile/ }),
@@ -251,7 +263,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('assets/archive.bin'))
     await user.click(
       screen.getByRole('button', { name: /skill\.skillManagement\.detail\.downloadFile/ }),
@@ -292,7 +306,9 @@ describe('SkillDetailPage editor', () => {
 
     const { unmount } = renderSkillDetailPage({ strict: true })
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(getFileTreeButton('assets/logo.png'))
 
     const preview = await screen.findByAltText('assets/logo.png')
@@ -335,7 +351,9 @@ describe('SkillDetailPage editor', () => {
 
       renderSkillDetailPage()
 
-      await screen.findByText('skill.skillManagement.detail.builder.title')
+      await screen.findByRole('button', {
+        name: 'skill.skillManagement.detail.builder.close',
+      })
       await user.click(getFileTreeButton('assets/logo.png'))
 
       expect(
@@ -413,7 +431,9 @@ describe('SkillDetailPage editor', () => {
 
     renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     await user.click(
       screen.getByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
     )

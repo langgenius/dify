@@ -9,6 +9,7 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EditAccountNameForm } from '@/app/components/account/edit-account-name-form'
 import { webAppQuery } from '@/service/webapp'
+import { getErrorMessage } from '@/utils/error-message'
 
 const nameConstraints = zAccountProfilePatchPayload.shape.name.unwrap()
 
@@ -53,7 +54,7 @@ export default function EditAccountNameDialog({
           name={name}
           isPending={updateProfile.isPending}
           onSave={save}
-          error={updateProfile.error?.message}
+          error={getErrorMessage(updateProfile.error)}
           validateName={(value) => {
             const length = Array.from(value).length
             if (

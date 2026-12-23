@@ -17,10 +17,10 @@ import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { AgentVersionRestore } from '../../version-restore'
-import { CurrentDraftItem } from './current-draft-item'
+import { CurrentDraftItem, CurrentDraftItemSkeleton } from './current-draft-item'
 import { VersionFilter } from './filter'
 import { VersionFilterEmpty } from './version-filter-empty'
-import { VersionItem } from './version-item'
+import { VersionItem, VersionItemSkeleton } from './version-item'
 
 type AgentPreviewVersionsPanelProps = {
   agentId: string
@@ -126,10 +126,15 @@ export function AgentPreviewVersionsPanel({
         {(restore) => (
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
             {versionsQuery.isPending && (
-              <div className="space-y-1">
-                <div className="h-10 animate-pulse rounded-lg bg-state-base-hover" />
-                <div className="h-18 animate-pulse rounded-lg bg-state-base-hover" />
-                <div className="h-10 animate-pulse rounded-lg bg-state-base-hover" />
+              <div
+                role="status"
+                aria-label={tCommon(($) => $.loading)}
+                className="flex flex-col gap-px"
+              >
+                <CurrentDraftItemSkeleton />
+                <VersionItemSkeleton isLatest isLast={false} />
+                <VersionItemSkeleton isLatest={false} isLast={false} />
+                <VersionItemSkeleton isLatest={false} isLast />
               </div>
             )}
             {!versionsQuery.isPending && versions.length === 0 && (
