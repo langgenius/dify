@@ -8,6 +8,7 @@
   "taskFailure.conflict": "任務執行期間內容已發生變更，請檢查最新狀態後重試。",
   "taskFailure.documentCountQuotaExceeded": "工作區文件數量已達上限。請刪除文件或升級方案後再新增。",
   "taskFailure.documentCountQuotaUnavailable": "暫時無法查詢工作區文件數量配額，請稍後重試。",
+  "taskFailure.documentDisabled": "文件已停用。",
   "taskFailure.documentProcessing": "文件處理過程中發生錯誤，未能產生可用版本。請重試；若仍失敗，請聯絡管理員。",
   "taskFailure.documentSourceMissing": "原始檔案已無法讀取，請重新上傳。",
   "taskFailure.embeddingDimension": "Embedding 模型的向量維度與目前 Agent 知識庫索引不一致。請恢復原本的 Embedding 模型，或為新模型重建索引。",

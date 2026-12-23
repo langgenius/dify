@@ -8,6 +8,7 @@
   "taskFailure.conflict": "Konten berubah saat tugas berjalan. Tinjau status terbaru lalu coba lagi.",
   "taskFailure.documentCountQuotaExceeded": "Batas jumlah dokumen ruang kerja telah tercapai. Hapus dokumen atau tingkatkan paket sebelum menambahkan dokumen lagi.",
   "taskFailure.documentCountQuotaUnavailable": "Kuota dokumen ruang kerja tidak dapat diverifikasi. Coba lagi nanti.",
+  "taskFailure.documentDisabled": "Dokumen dinonaktifkan.",
   "taskFailure.documentProcessing": "Pemrosesan dokumen gagal sebelum revisi yang dapat digunakan dibuat. Coba ulang tugas; jika masih gagal, hubungi administrator.",
   "taskFailure.documentSourceMissing": "File asli tidak lagi tersedia. Unggah dokumen lagi.",
   "taskFailure.embeddingDimension": "Ukuran vektor model embedding tidak lagi cocok dengan indeks basis pengetahuan Agent ini. Kembalikan model embedding sebelumnya, atau bangun ulang indeks untuk model baru.",

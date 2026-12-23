@@ -8,6 +8,7 @@
   "taskFailure.conflict": "Conținutul s-a modificat în timpul executării sarcinii. Verifică starea actuală și încearcă din nou.",
   "taskFailure.documentCountQuotaExceeded": "Limita de documente a spațiului de lucru a fost atinsă. Ștergeți documente sau treceți la un plan superior înainte de a adăuga altele.",
   "taskFailure.documentCountQuotaUnavailable": "Cota de documente a spațiului de lucru nu a putut fi verificată. Încercați din nou mai târziu.",
+  "taskFailure.documentDisabled": "Documentul este dezactivat.",
   "taskFailure.documentProcessing": "Procesarea documentului a eșuat înainte de crearea unei revizii utilizabile. Reîncearcă sarcina; dacă eșuează din nou, contactează un administrator.",
   "taskFailure.documentSourceMissing": "Fișierul original nu mai este disponibil. Încărcați din nou documentul.",
   "taskFailure.embeddingDimension": "Dimensiunea vectorului modelului de embedding nu mai corespunde indexului acestei baze de cunoștințe Agent. Restaurați modelul de embedding anterior sau reconstruiți indexul pentru noul model.",

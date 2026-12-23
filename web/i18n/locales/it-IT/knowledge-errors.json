@@ -8,6 +8,7 @@
   "taskFailure.conflict": "Il contenuto è cambiato durante l'esecuzione. Controlla lo stato più recente e riprova.",
   "taskFailure.documentCountQuotaExceeded": "È stato raggiunto il limite di documenti dello spazio di lavoro. Elimina dei documenti o passa a un piano superiore prima di aggiungerne altri.",
   "taskFailure.documentCountQuotaUnavailable": "Non è stato possibile verificare la quota di documenti dello spazio di lavoro. Riprova più tardi.",
+  "taskFailure.documentDisabled": "Il documento è disabilitato.",
   "taskFailure.documentProcessing": "L’elaborazione del documento non è riuscita prima della creazione di una revisione utilizzabile. Riprova l’attività; se il problema persiste, contatta un amministratore.",
   "taskFailure.documentSourceMissing": "Il file originale non è più disponibile. Carica nuovamente il documento.",
   "taskFailure.embeddingDimension": "La dimensione dei vettori del modello di embedding non corrisponde più all'indice di questa base di conoscenza Agent. Ripristina il modello di embedding precedente o ricostruisci l'indice per il nuovo modello.",

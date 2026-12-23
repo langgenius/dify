@@ -8,6 +8,7 @@
   "taskFailure.conflict": "Bu tapşırıq icra olunarkən məzmun dəyişdi. Ən son vəziyyəti nəzərdən keçirin və yenidən cəhd edin.",
   "taskFailure.documentCountQuotaExceeded": "İş sahəsində sənəd sayı limitinə çatılıb. Yeni sənədlər əlavə etməzdən əvvəl sənədləri silin və ya tarif planını yüksəldin.",
   "taskFailure.documentCountQuotaUnavailable": "İş sahəsinin sənəd kvotasını yoxlamaq mümkün olmadı. Daha sonra yenidən cəhd edin.",
+  "taskFailure.documentDisabled": "Sənəd deaktiv edilib.",
   "taskFailure.documentProcessing": "İstifadəyə yararlı versiya yaradılmazdan əvvəl sənədin emalı uğursuz oldu. Tapşırığı yenidən cəhd edin; xəta davam edərsə, administratorla əlaqə saxlayın.",
   "taskFailure.documentSourceMissing": "Orijinal fayl artıq əlçatan deyil. Sənədi yenidən yükləyin.",
   "taskFailure.embeddingDimension": "Embedding modelinin vektor ölçüsü artıq bu Agent bilik bazasının indeksinə uyğun gəlmir. Əvvəlki embedding modelini bərpa edin və ya yeni model üçün indeksi yenidən qurun.",

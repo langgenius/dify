@@ -11,6 +11,7 @@ export type KnowledgeFsTaskFailureMessageKey =
   | 'taskFailure.attemptsExhausted'
   | 'taskFailure.configuration'
   | 'taskFailure.conflict'
+  | 'taskFailure.documentDisabled'
   | 'taskFailure.documentProcessing'
   | 'taskFailure.documentCountQuotaExceeded'
   | 'taskFailure.documentCountQuotaUnavailable'
@@ -77,7 +78,7 @@ const failureMessageKeyByCode = {
   DOCUMENT_COMPILATION_RETRYABLE: 'taskFailure.storageTemporary',
   DOCUMENT_COUNT_QUOTA_EXCEEDED: 'taskFailure.documentCountQuotaExceeded',
   DOCUMENT_COUNT_QUOTA_UNAVAILABLE: 'taskFailure.documentCountQuotaUnavailable',
-  DOCUMENT_DISABLED: 'taskFailure.conflict',
+  DOCUMENT_DISABLED: 'taskFailure.documentDisabled',
   DOCUMENT_PARSER_INPUT_INVALID: 'taskFailure.parserInputInvalid',
   DOCUMENT_PARSER_NOT_CONFIGURED: 'taskFailure.parserNotConfigured',
   DOCUMENT_PARSER_RATE_LIMITED: 'taskFailure.parserRateLimited',
