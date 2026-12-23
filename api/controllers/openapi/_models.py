@@ -638,6 +638,22 @@ class PluginInstallPayload(BaseModel):
     )
 
 
+class PluginPackagePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: Annotated[
+        UploadPart, UploadLimits(max_files=lambda: 1, max_bytes=lambda: dify_config.PLUGIN_MAX_PACKAGE_SIZE)
+    ] = Field(description="The plugin's .difypkg file")
+
+
+class PluginGithubPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    repo: str = Field(description="A public repository, as owner/name")
+    version: str = Field(description="The release's tag, such as 0.1.0")
+    package: str = Field(description="The name of the .difypkg file attached to that release")
+
+
 class PluginTaskStartResponse(Hinted):
     task_id: str
     all_installed: bool
@@ -934,6 +950,110 @@ class PublishRosterAgentResponse(Hinted):
     )
 
 
+class RosterAgentVersionRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    version: int
+    version_note: str | None
+    created_by: str | None
+    created_at: int | None
+
+
+class RosterAgentVersionListResponse(PaginationEnvelope[RosterAgentVersionRow]):
+    """Newest first."""
+
+
+class RestoredRosterAgentResponse(BaseModel):
+    version_id: str = Field(description="The version the draft now is a copy of")
+
+
+class RosterAgentSkillsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skill_ids: list[str] = Field(
+        description="Every shared skill the Agent uses, by id from get.skill; one left out is taken away"
+    )
+
+
+class AppTriggerRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    type: str = Field(validation_alias="trigger_type")
+    title: str
+    node_id: str | None
+    provider: str | None = Field(validation_alias="provider_name")
+    status: str = Field(description="Only an `enabled` trigger starts the app")
+
+
+class AppTriggerListResponse(BaseModel):
+    data: list[AppTriggerRow]
+
+
+class AppTriggerPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class StepCredentialPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    credential_id: str | None = Field(
+        description="From describe.tool_provider, for the step's own provider; null for the workspace's default"
+    )
+
+
+class StepSubscriptionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subscription_id: str = Field(description="From get.trigger_provider.subscription, for the step's own provider")
+
+
+class StepAccountResponse(BaseModel):
+    node_id: str
+    account: str | None = Field(description="Its name; null when the step uses the workspace's default")
+
+
+class AppMcpServerResponse(BaseModel):
+    enabled: bool
+    description: str = Field("", description="What the tool does; an agent reads it to decide when to call it")
+    parameters: dict[str, Any] = Field(default_factory=dict, description="What each input means, by input name")
+
+
+class AppMcpServerPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    description: str | None = Field(None, description="What the tool does; the app's own description when never set")
+    parameters: dict[str, str] | None = Field(None, description="What each input means, by input name")
+
+
+class AppTracing(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    enabled: bool
+    tracing_provider: str | None
+    capture_content: bool = Field(description="Whether prompts, answers and tool content are sent too")
+    capture_agent: bool = Field(description="Whether an Agent's inner steps are sent too")
+
+
+class AppTracingPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    tracing_provider: str = Field("", description="A service whose keys are saved for this app, such as langfuse")
+    capture_content: bool = Field(False, description="Send prompts, answers and tool content too")
+    capture_agent: bool = Field(True, description="Send an Agent's inner steps too")
+
+
+class AppWebhookResponse(BaseModel):
+    node_id: str
+    url: str = Field(description="Starts the published app")
+    test_url: str = Field(description="Starts a test of the draft while someone listens on the canvas")
+
+
 class PublishResponse(BaseModel):
     version_id: str
     created_at: int
@@ -1207,16 +1327,49 @@ class WebAppToken(BaseModel):
     url: str | None = None
 
 
+class WebAppAccessMember(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    email: str
+
+
+class WebAppAccessGroup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    size: int
+
+
 class WebAppAccess(BaseModel):
+    access_mode: str
+    members: list[WebAppAccessMember] | None = Field(None, description="Who a private app lets in, one by one")
+    groups: list[WebAppAccessGroup] | None = Field(
+        None, description="Groups a private app lets in; a person picks them in Dify"
+    )
+
+
+class WebAppAccessResult(BaseModel):
     access_mode: str
 
 
 class WebAppAccessPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    access_mode: WebAppAccessMode = Field(
-        description="public, private_all or sso_verified. Choose specific members (private) in the Dify console"
+    access_mode: WebAppAccessMode = Field(description="private lets in only the people and groups picked for the app")
+    member_ids: list[str] | None = Field(
+        None,
+        description="Only with private: everyone let in one by one, by id from get.workspace.member. "
+        "Left out, the list stays. The groups always stay",
     )
+
+    @model_validator(mode="after")
+    def _members_only_when_private(self) -> Self:
+        if self.member_ids is not None and self.access_mode is not WebAppAccessMode.PRIVATE:
+            raise ValueError("member_ids goes with access_mode private")
+        return self
 
 
 class _FormOption(Protocol):
@@ -1590,6 +1743,10 @@ class SkillRow(BaseModel):
 
 class SkillListResponse(PaginationEnvelope[SkillRow]):
     pass
+
+
+class RosterAgentSkillsResponse(BaseModel):
+    data: list[SkillRow]
 
 
 class SkillVersionRow(BaseModel):

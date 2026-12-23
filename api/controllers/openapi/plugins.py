@@ -13,6 +13,7 @@ from werkzeug.exceptions import BadRequest
 
 from configs import dify_config
 from constants.personal_access_token import PersonalAccessTokenPolicy
+from controllers.common.errors import PaidPlanRequiredError
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint, op_of
@@ -30,9 +31,11 @@ from controllers.openapi._models import (
     MarketplacePluginQuery,
     MarketplacePluginRow,
     PluginDeleteResponse,
+    PluginGithubPayload,
     PluginInstallPayload,
     PluginListQuery,
     PluginListResponse,
+    PluginPackagePayload,
     PluginProvides,
     PluginRow,
     PluginTaskItem,
@@ -43,6 +46,7 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
     WORKSPACE_READ_GUARDS,
     CheckPluginInstallSetting,
+    CheckPluginPackagePlan,
     workspace_write_guards,
 )
 from controllers.openapi.model_providers import ModelProviderApi
@@ -53,15 +57,20 @@ from core.helper.marketplace import (
     search_plugins,
 )
 from core.plugin.entities.plugin import PluginEntity
-from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
+from core.plugin.entities.plugin_daemon import PluginInstallTaskStartResponse, PluginInstallTaskStatus
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginDaemonInternalError
 from core.plugin.plugin_service import PluginService
+from libs.external_api import error_responses
 from services.errors.plugin import PluginInstallationForbiddenError
 
 _IN_FLIGHT: Final = frozenset({PluginInstallTaskStatus.Pending, PluginInstallTaskStatus.Running})
 
 _AVAILABLE: Final = "active"
 _TASK_READ: Final = (*WORKSPACE_READ_GUARDS, CheckPluginInstallSetting())
+_INSTALL_GUARDS: Final = workspace_write_guards(
+    RBACPermission.PLUGIN_INSTALL, roles=None, extra=(CheckPluginInstallSetting(),)
+)
+_PACKAGE_GUARDS: Final = (*_INSTALL_GUARDS, CheckPluginPackagePlan())
 
 
 @contextmanager
@@ -282,9 +291,7 @@ class PluginInstallApi(Resource):
         kind=Kind.OBJECT,
         summary="Start installing marketplace plugins; finishes in the background, check describe.plugin.task",
         examples=(Example(title="Install one plugin", input={"identifiers": ["langgenius/openai:0.2.1@<sha256>"]}),),
-        requirements=workspace_write_guards(
-            RBACPermission.PLUGIN_INSTALL, roles=None, extra=(CheckPluginInstallSetting(),)
-        ),
+        requirements=_INSTALL_GUARDS,
         body=PluginInstallPayload,
         returns=(HTTPStatus.OK, PluginTaskStartResponse, "Install started"),
     )
@@ -294,6 +301,61 @@ class PluginInstallApi(Resource):
             started = PluginService.install_from_marketplace_pkg(ctx.workspace.id, body.identifiers)
         plugin_ids = [_plugin_id_of(identifier) for identifier in body.identifiers]
         return _start_response(ctx.workspace.id, started.task_id, started.all_installed, plugin_ids)
+
+
+def _installed_package(
+    workspace_id: str, identifier: str, started: PluginInstallTaskStartResponse
+) -> PluginTaskStartResponse:
+    return _start_response(workspace_id, started.task_id, started.all_installed, [_plugin_id_of(identifier)])
+
+
+@openapi_ns.route("/workspaces/<string:workspace_id>/plugins:install-package")
+class PluginPackageInstallApi(Resource):
+    @error_responses(PaidPlanRequiredError, PluginInstallForbidden)
+    @endpoint(
+        op="install.plugin.package",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.OBJECT,
+        summary="Start installing a plugin from a .difypkg file; check describe.plugin.task",
+        examples=(Example(title="Install a plugin file", input={"package": "./my_plugin.difypkg"}),),
+        requirements=_PACKAGE_GUARDS,
+        body=PluginPackagePayload,
+        returns=(HTTPStatus.OK, PluginTaskStartResponse, "Install started"),
+    )
+    def post(self, ctx: Context, workspace_id: str, *, body: PluginPackagePayload):
+        with _plugin_errors():
+            uploaded = PluginService.upload_pkg(ctx.workspace.id, body.package.stream.read())
+            identifier = uploaded.unique_identifier
+            started = PluginService.install_from_local_pkg(ctx.workspace.id, [identifier])
+        return _installed_package(ctx.workspace.id, identifier, started)
+
+
+@openapi_ns.route("/workspaces/<string:workspace_id>/plugins:install-github")
+class PluginGithubInstallApi(Resource):
+    @error_responses(PaidPlanRequiredError, PluginInstallForbidden)
+    @endpoint(
+        op="install.plugin.github",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.OBJECT,
+        summary="Start installing a plugin from a public GitHub release; check describe.plugin.task",
+        examples=(
+            Example(
+                title="Install a release",
+                input={"repo": "acme/dify-search", "version": "0.1.0", "package": "search.difypkg"},
+            ),
+        ),
+        requirements=_PACKAGE_GUARDS,
+        body=PluginGithubPayload,
+        returns=(HTTPStatus.OK, PluginTaskStartResponse, "Install started"),
+    )
+    def post(self, ctx: Context, workspace_id: str, *, body: PluginGithubPayload):
+        with _plugin_errors():
+            uploaded = PluginService.upload_pkg_from_github(ctx.workspace.id, body.repo, body.version, body.package)
+            identifier = uploaded.unique_identifier
+            started = PluginService.install_from_github(
+                ctx.workspace.id, identifier, body.repo, body.version, body.package
+            )
+        return _installed_package(ctx.workspace.id, identifier, started)
 
 
 @openapi_ns.route("/workspaces/<string:workspace_id>/plugin-tasks/<string:task_id>")

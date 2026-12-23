@@ -32,11 +32,13 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
      difyctl set service_api --app-id <app_id> --enabled --json
      ```
 
-   - Who may open the web app. `webapp_access_requires_ee` means this Dify is not Enterprise: skip this. On Enterprise, a new app starts `private`: only people picked in the Dify console can open it. Tell the human before you change it, because difyctl can't set it back to `private`. The other modes are `public`, `private_all` and `sso_verified`. `difyctl run` obeys this too, so the logged-in account must be allowed for the smoke test. `public` exits 4 with `webapp_public_access_disabled` when the server disables public web apps; offer the human `private_all` or `sso_verified`.
+   - Who may open the web app. `webapp_access_requires_ee` means this Dify is not Enterprise: skip this. On Enterprise, a new app starts `private`: only the people and groups picked for it can open it. `difyctl describe webapp_access --app-id <app_id>` shows them. To pick people, pass `--access-mode private --member-ids <id>,<id>` with everyone who should get in; ids come from `difyctl get workspace member`. Groups stay as they are: a person picks them in Dify. The other modes are `public`, `private_all` and `sso_verified`. `difyctl run` obeys this too, so the logged-in account must be allowed for the smoke test. `public` exits 4 with `webapp_public_access_disabled` when the server disables public web apps; offer the human `private_all` or `sso_verified`.
 
      ```bash
      difyctl set webapp_access --app-id <app_id> --access-mode <access_mode> --json
      ```
+
+   - Tracing, only when the human asks. `difyctl set tracing --app-id <app_id> --enabled --tracing-provider <name>` turns it on. `tracing_not_set_up` means a person must first enter that service's keys in Dify, on the app's **Monitoring** page.
 
 6. Smoke test the live app with one acceptance case per branch. Chatflow also takes `--query "<message>"`.
 
@@ -45,6 +47,8 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
    ```
 
    Then, if the human chose to turn the Service API off in step 5, turn it off now with `--enabled=false`.
+
+   A workflow that a trigger starts can't be run from here. Check that `difyctl get console_app trigger --app-id <app_id>` says `enabled` for each one. For a webhook step, give the human the `url` from `difyctl describe console_app webhook --app-id <app_id> --node-id <step id>`; whoever has it can start the app. To stop or start a trigger: `difyctl set console_app trigger --app-id <app_id> --trigger-id <id> --enabled=false`.
 
 7. Close. Mark `plan.md` as published with the `version_id`, the date and the url. Delete `tmp/`, and anything you wrote outside the workspace. Keep `spec.md`, `plan.md` and `app/` for the next change. Delete `before/` only when the human says the change is good: it is the way back. Give the human a short summary that lists every change from the spec and plan, and when the human approved it.
 
@@ -58,6 +62,6 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
   difyctl publish roster_agent --app-id <app_id> --version-note "<what changed>" --json
   ```
 
-- Step 4: there is no version list. The publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `draft_is_live: true`. An Agent's first publish is version 2.
-- Step 5: use `difyctl describe webapp agent`, `difyctl set webapp agent`, `difyctl set service_api agent` and `difyctl set webapp_access agent` with the same flags.
+- Step 4: the publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `draft_is_live: true`. An Agent's first publish is version 2. `difyctl get roster_agent version` lists the versions; `difyctl restore roster_agent version` copies one into the draft, and you publish again to make it live.
+- Step 5: use `difyctl describe webapp agent`, `difyctl set webapp agent`, `difyctl set service_api agent`, `difyctl set webapp_access agent` and `difyctl set tracing agent` with the same flags.
 - Step 6: `difyctl run roster_agent --app-id <app_id> --query "<message>" --json`. To continue the conversation, pass its `conversation_id`.

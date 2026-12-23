@@ -270,7 +270,7 @@ it('an unknown path refetches the catalog once, then is unknown_op (exit 6)', as
   const typo = await world(true, ['get', 'consol_app'])
   await expect((await typo.ctx.get(commands)).run()).rejects.toMatchObject({
     code: 'unknown_op',
-    hint: 'did you mean: get console_app, get console_app version',
+    hint: 'did you mean: get console_app, get console_app version, get console_app trigger, set console_app trigger, set console_app mcp_server, set console_app credential, set console_app subscription',
   })
 })
 

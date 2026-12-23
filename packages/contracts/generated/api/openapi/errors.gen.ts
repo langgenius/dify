@@ -61,6 +61,14 @@ const zPaidPlanRequiredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zPluginInstallForbiddenError = /* @__PURE__ */ (() =>
+  zErrorBody.and(
+    z.object({
+      code: z.literal('plugin_install_forbidden'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zWorkflowNotActiveError = /* @__PURE__ */ (() =>
   zErrorBody.and(
     z.object({
@@ -69,16 +77,28 @@ const zWorkflowNotActiveError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-export const post15Errors = {
+export const post4Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const post16Errors = {
   already_submitted: { status: 409, data: zAlreadySubmittedError },
   expired: { status: 410, data: zExpiredError },
   invalid_input: { status: 400, data: zInvalidInputError },
   workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
 }
 
-export const get18Errors = {
+export const get20Errors = {
   already_submitted: { status: 409, data: zAlreadySubmittedError },
   expired: { status: 410, data: zExpiredError },
 }
 
-export const post25Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+export const post26Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const post51Errors = {
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  plugin_install_forbidden: { status: 403, data: zPluginInstallForbiddenError },
+}
+
+export const post52Errors = {
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  plugin_install_forbidden: { status: 403, data: zPluginInstallForbiddenError },
+}

@@ -99,7 +99,8 @@ class World:
     host: str = "http://localhost"
 
     def ask(self, tool: CallTool, op: str, **input: object) -> TestResponse:
-        arguments = {"op": op, "input": {"app_id": self.caller.app_id, **input}}
+        address = {} if "workspace_id" in input else {"app_id": self.caller.app_id}
+        arguments = {"op": op, "input": {**address, **input}}
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
         return self.caller.client.post(
             "/openapi/v1/mcp",

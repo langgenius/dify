@@ -114,7 +114,7 @@ class OpenApiErrorCode(StrEnum):
     WEBAPP_ACCESS_UNAVAILABLE = "webapp_access_unavailable"
     NODE_TYPE_NOT_FOUND = "node_type_not_found"
     NODE_NOT_FOUND = "node_not_found"
-    WEBAPP_ACCESS_MODE_CONSOLE_ONLY = "webapp_access_mode_console_only"
+    TRACING_NOT_SET_UP = "tracing_not_set_up"
     WEBAPP_PUBLIC_ACCESS_DISABLED = "webapp_public_access_disabled"
     SECRET_MASK_NOT_SECRET = "secret_mask_not_secret"
     MARKETPLACE_DISABLED = "marketplace_disabled"
@@ -152,6 +152,8 @@ class OpenApiErrorCode(StrEnum):
     ONE_SHOT_CALL_UNFINISHED = "one_shot_call_unfinished"
     ONE_SHOT_CALL_OUTDATED = "one_shot_call_outdated"
     ONE_SHOT_CALL_FILES_DIFFER = "one_shot_call_files_differ"
+    APP_TRIGGER_NOT_FOUND = "app_trigger_not_found"
+    WEBHOOK_NOT_FOUND = "webhook_not_found"
     TRIGGER_SUBSCRIPTION_NOT_FOUND = "trigger_subscription_not_found"
     TRIGGER_SUBSCRIPTION_CONFLICT = "trigger_subscription_conflict"
     TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED = "trigger_subscription_limit_exceeded"
@@ -465,6 +467,20 @@ class AgentPreviewUnavailable(OpenApiError):  # noqa: N818
     hint = "Publish the draft with publish.roster_agent and run that version with run.roster_agent."
 
 
+class AppTriggerNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.APP_TRIGGER_NOT_FOUND
+    description = "No published trigger with this id in this app."
+    hint = "Publish the app first, then find the id with get.console_app.trigger."
+
+
+class WebhookNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.WEBHOOK_NOT_FOUND
+    description = "This step has no webhook address."
+    hint = "Check that the step id is a webhook step in the saved draft."
+
+
 class RunNotFound(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.RUN_NOT_FOUND
@@ -526,11 +542,11 @@ class NodeNotFound(OpenApiError):  # noqa: N818
     description = "The draft has no node with this id."
 
 
-class WebAppAccessModeConsoleOnly(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.WEBAPP_ACCESS_MODE_CONSOLE_ONLY
-    description = "Member lists for access_mode private must be chosen in the Dify console."
-    hint = "Use public, private_all or sso_verified here."
+class TracingNotSetUp(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.TRACING_NOT_SET_UP
+    description = "This app has no working keys for that tracing service."
+    hint = "A person enters them in Dify, on the app's Monitoring page. Then turn tracing on."
 
 
 class WebAppPublicAccessDisabled(OpenApiError):  # noqa: N818

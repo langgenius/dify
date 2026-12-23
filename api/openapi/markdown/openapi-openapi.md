@@ -243,6 +243,74 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /apps/{app_id}/agent/skills
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Skills | **application/json**: [RosterAgentSkillsResponse](#rosteragentskillsresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /apps/{app_id}/agent/skills
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [RosterAgentSkillsPayload](#rosteragentskillspayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Skills | **application/json**: [RosterAgentSkillsResponse](#rosteragentskillsresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/agent/versions
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Versions | **application/json**: [RosterAgentVersionListResponse](#rosteragentversionlistresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/agent/versions/{version_id}:restore
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| version_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Restored into the draft | **application/json**: [RestoredRosterAgentResponse](#restoredrosteragentresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [POST] /apps/{app_id}/agent:publish
 #### Parameters
 
@@ -933,6 +1001,85 @@ job is missing, expired or not the caller's for this app.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /apps/{app_id}/mcp-server
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | MCP server | **application/json**: [AppMcpServerResponse](#appmcpserverresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PATCH] /apps/{app_id}/mcp-server
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [AppMcpServerPatch](#appmcpserverpatch)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | MCP server | **application/json**: [AppMcpServerResponse](#appmcpserverresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /apps/{app_id}/nodes/{node_id}/credential
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [StepCredentialPayload](#stepcredentialpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The step's account | **application/json**: [StepAccountResponse](#stepaccountresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /apps/{app_id}/nodes/{node_id}/subscription
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [StepSubscriptionPayload](#stepsubscriptionpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The step's subscription | **application/json**: [StepAccountResponse](#stepaccountresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /apps/{app_id}/package
 #### Parameters
 
@@ -1170,6 +1317,112 @@ job is missing, expired or not the caller's for this app.
 | 200 | Task stopped | **application/json**: [TaskStopResponse](#taskstopresponse)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /apps/{app_id}/tracing
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Tracing | **application/json**: [AppTracing](#apptracing)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PATCH] /apps/{app_id}/tracing
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [AppTracingPatch](#apptracingpatch)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Tracing | **application/json**: [AppTracing](#apptracing)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/tracing/agent
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Tracing | **application/json**: [AppTracing](#apptracing)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PATCH] /apps/{app_id}/tracing/agent
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [AppTracingPatch](#apptracingpatch)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Tracing | **application/json**: [AppTracing](#apptracing)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/triggers
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Triggers | **application/json**: [AppTriggerListResponse](#apptriggerlistresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PATCH] /apps/{app_id}/triggers/{trigger_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| trigger_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [AppTriggerPatch](#apptriggerpatch)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Trigger | **application/json**: [AppTriggerRow](#apptriggerrow)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /apps/{app_id}/versions
 #### Parameters
 
@@ -1234,7 +1487,7 @@ job is missing, expired or not the caller's for this app.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Web-app access | **application/json**: [WebAppAccess](#webappaccess)<br> |
+| 200 | Web-app access | **application/json**: [WebAppAccessResult](#webappaccessresult)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1269,7 +1522,7 @@ job is missing, expired or not the caller's for this app.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Web-app access | **application/json**: [WebAppAccess](#webappaccess)<br> |
+| 200 | Web-app access | **application/json**: [WebAppAccessResult](#webappaccessresult)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1509,6 +1762,21 @@ job is missing, expired or not the caller's for this app.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | New URL token | **application/json**: [WebAppToken](#webapptoken)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/webhooks/{node_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Webhook | **application/json**: [AppWebhookResponse](#appwebhookresponse)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/workflow:run
@@ -3096,6 +3364,50 @@ accepted.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [POST] /workspaces/{workspace_id}/plugins:install-github
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PluginGithubPayload](#plugingithubpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Install started | **application/json**: [PluginTaskStartResponse](#plugintaskstartresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[PluginInstallForbiddenError](#plugininstallforbiddenerror)<br>[ErrorBody](#errorbody)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/plugins:install-package
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: [PluginPackagePayload](#pluginpackagepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Install started | **application/json**: [PluginTaskStartResponse](#plugintaskstartresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[PluginInstallForbiddenError](#plugininstallforbiddenerror)<br>[ErrorBody](#errorbody)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/skills
 #### Parameters
 
@@ -3976,6 +4288,22 @@ mode is a closed enum of listable app types.
 | workspace_id | string |  | No |
 | workspace_name | string |  | No |
 
+#### AppMcpServerPatch
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string | What the tool does; the app's own description when never set | No |
+| enabled | boolean |  | Yes |
+| parameters | object | What each input means, by input name | No |
+
+#### AppMcpServerResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string | What the tool does; an agent reads it to decide when to call it | No |
+| enabled | boolean |  | Yes |
+| parameters | object | What each input means, by input name | No |
+
 #### AppMode
 
 | Name | Type | Description | Required |
@@ -4013,6 +4341,55 @@ mode is a closed enum of listable app types.
 | icon_type | string |  | No |
 | max_active_requests | integer |  | No |
 | name | string |  | Yes |
+
+#### AppTracing
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| capture_agent | boolean | Whether an Agent's inner steps are sent too | Yes |
+| capture_content | boolean | Whether prompts, answers and tool content are sent too | Yes |
+| enabled | boolean |  | Yes |
+| tracing_provider | string |  | Yes |
+
+#### AppTracingPatch
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| capture_agent | boolean, <br>**Default:** true | Send an Agent's inner steps too | No |
+| capture_content | boolean | Send prompts, answers and tool content too | No |
+| enabled | boolean |  | Yes |
+| tracing_provider | string | A service whose keys are saved for this app, such as langfuse | No |
+
+#### AppTriggerListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [AppTriggerRow](#apptriggerrow) ] |  | Yes |
+
+#### AppTriggerPatch
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enabled | boolean |  | Yes |
+
+#### AppTriggerRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| node_id | string |  | Yes |
+| provider | string |  | Yes |
+| status | string | Only an `enabled` trigger starts the app | Yes |
+| title | string |  | Yes |
+| type | string |  | Yes |
+
+#### AppWebhookResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| node_id | string |  | Yes |
+| test_url | string | Starts a test of the draft while someone listens on the canvas | Yes |
+| url | string | Starts the published app | Yes |
 
 #### BinaryFileResponse
 
@@ -5548,7 +5925,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OpenApiErrorCode | string, <br>**Available values:** "agent_access_disabled", "agent_not_published", "agent_preview_unavailable", "app_deploy_unavailable", "app_folder_invalid", "app_folder_not_exportable", "app_in_use", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_base_agent_access_blocked", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "one_shot_call_files_differ", "one_shot_call_gone", "one_shot_call_outdated", "one_shot_call_unfinished", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "tool_not_found", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_archive_invalid", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
+| OpenApiErrorCode | string, <br>**Available values:** "agent_access_disabled", "agent_not_published", "agent_preview_unavailable", "app_deploy_unavailable", "app_folder_invalid", "app_folder_not_exportable", "app_in_use", "app_mode_mismatch", "app_not_published", "app_trigger_not_found", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_base_agent_access_blocked", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "one_shot_call_files_differ", "one_shot_call_gone", "one_shot_call_outdated", "one_shot_call_unfinished", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "tool_not_found", "tracing_not_set_up", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_archive_invalid", "version_not_found", "version_not_restorable", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled", "webhook_not_found" |  |  |
 
 #### OpenApiFormSubmitPayload
 
@@ -5628,6 +6005,22 @@ Form input definition.
 | ---- | ---- | ----------- | -------- |
 | PluginDependencyType | string, <br>**Available values:** "github", "marketplace", "package" |  |  |
 
+#### PluginGithubPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| package | string | The name of the .difypkg file attached to that release | Yes |
+| repo | string | A public repository, as owner/name | Yes |
+| version | string | The release's tag, such as 0.1.0 | Yes |
+
+#### PluginInstallForbiddenError
+
+Plugin install is not allowed here.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PluginInstallForbiddenError |  | Plugin install is not allowed here. |  |
+
 #### PluginInstallPayload
 
 | Name | Type | Description | Required |
@@ -5652,6 +6045,12 @@ Form input definition.
 | ---- | ---- | ----------- | -------- |
 | data | [ [PluginRow](#pluginrow) ] |  | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+
+#### PluginPackagePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| package | binary | The plugin's .difypkg file | Yes |
 
 #### PluginParameterAutoGenerate
 
@@ -5821,6 +6220,12 @@ configured value equals the given string literal.
 | draft_hash | string | Hash of the restored draft's graph, features, environment variables and conversation variables; pass it to a DSL import as draft_hash | Yes |
 | result | string |  | Yes |
 
+#### RestoredRosterAgentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| version_id | string | The version the draft now is a copy of | Yes |
+
 #### RevokeResponse
 
 | Name | Type | Description | Required |
@@ -5868,6 +6273,41 @@ configured value equals the given string literal.
 | role | string |  | Yes |
 | service_api_enabled | boolean | run.roster_agent needs it on; editing and testing do not | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### RosterAgentSkillsPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| skill_ids | [ string ] | Every shared skill the Agent uses, by id from get.skill; one left out is taken away | Yes |
+
+#### RosterAgentSkillsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [SkillRow](#skillrow) ] |  | Yes |
+
+#### RosterAgentVersionListResponse
+
+Newest first.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [RosterAgentVersionRow](#rosteragentversionrow) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### RosterAgentVersionRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | Yes |
+| created_by | string |  | Yes |
+| id | string |  | Yes |
+| version | integer |  | Yes |
+| version_note | string |  | Yes |
 
 #### RunListQuery
 
@@ -6094,6 +6534,25 @@ Pagination for GET /account/sessions. Strict (extra='forbid').
 | publish_note | string |  | Yes |
 | version_name | string |  | Yes |
 | version_number | integer |  | Yes |
+
+#### StepAccountResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account | string | Its name; null when the step uses the workspace's default | Yes |
+| node_id | string |  | Yes |
+
+#### StepCredentialPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| credential_id | string | From describe.tool_provider, for the step's own provider; null for the workspace's default | Yes |
+
+#### StepSubscriptionPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| subscription_id | string | From get.trigger_provider.subscription, for the step's own provider | Yes |
 
 #### StringListSource
 
@@ -6586,6 +7045,24 @@ Page of published versions, newest first; there is no total, `hints` carries the
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | access_mode | string |  | Yes |
+| groups | [ [WebAppAccessGroup](#webappaccessgroup) ] | Groups a private app lets in; a person picks them in Dify | No |
+| members | [ [WebAppAccessMember](#webappaccessmember) ] | Who a private app lets in, one by one | No |
+
+#### WebAppAccessGroup
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| name | string |  | Yes |
+| size | integer |  | Yes |
+
+#### WebAppAccessMember
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| email | string |  | Yes |
+| id | string |  | Yes |
+| name | string |  | Yes |
 
 #### WebAppAccessMode
 
@@ -6597,7 +7074,14 @@ Page of published versions, newest first; there is no total, `hints` carries the
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| access_mode | [WebAppAccessMode](#webappaccessmode) | public, private_all or sso_verified. Choose specific members (private) in the Dify console | Yes |
+| access_mode | [WebAppAccessMode](#webappaccessmode) | private lets in only the people and groups picked for the app | Yes |
+| member_ids | [ string ] | Only with private: everyone let in one by one, by id from get.workspace.member. Left out, the list stays. The groups always stay | No |
+
+#### WebAppAccessResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| access_mode | string |  | Yes |
 
 #### WebAppPatch
 

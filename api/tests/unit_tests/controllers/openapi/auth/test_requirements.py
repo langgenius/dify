@@ -63,6 +63,7 @@ from controllers.openapi.auth.requirements import (
     CheckKnowledgeBaseOpenToAgents,
     CheckKnowledgeRateLimit,
     CheckPluginInstallSetting,
+    CheckPluginPackagePlan,
     CheckRBACPermission,
     CheckRosterAgent,
     CheckScope,
@@ -721,6 +722,18 @@ ROUTES: tuple[Route, ...] = (
     Route("plugins.list", "GET", "/workspaces/{workspace_id}/plugins", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("plugins.install", "POST", "/workspaces/{workspace_id}/plugins:install", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route(
+        "plugins.install_package",
+        "POST",
+        "/workspaces/{workspace_id}/plugins:install-package",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "plugins.install_github",
+        "POST",
+        "/workspaces/{workspace_id}/plugins:install-github",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
         "plugins.task",
         "GET",
         "/workspaces/{workspace_id}/plugin-tasks/{task_id}",
@@ -1132,6 +1145,96 @@ ROUTES: tuple[Route, ...] = (
         "roster_agents.describe",
         "GET",
         "/apps/{app_id}/agent",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_mcp_server.describe",
+        "GET",
+        "/apps/{app_id}/mcp-server",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_mcp_server.set",
+        "PATCH",
+        "/apps/{app_id}/mcp-server",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_tracing.describe",
+        "GET",
+        "/apps/{app_id}/tracing",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_tracing.set",
+        "PATCH",
+        "/apps/{app_id}/tracing",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_tracing.describe.agent",
+        "GET",
+        "/apps/{app_id}/tracing/agent",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_tracing.set.agent",
+        "PATCH",
+        "/apps/{app_id}/tracing/agent",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_step_accounts.credential",
+        "PUT",
+        "/apps/{app_id}/nodes/{node_id}/credential",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_step_accounts.subscription",
+        "PUT",
+        "/apps/{app_id}/nodes/{node_id}/subscription",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_triggers.list",
+        "GET",
+        "/apps/{app_id}/triggers",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_triggers.set",
+        "PATCH",
+        "/apps/{app_id}/triggers/{trigger_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_triggers.webhook",
+        "GET",
+        "/apps/{app_id}/webhooks/{node_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "roster_agents.version.list",
+        "GET",
+        "/apps/{app_id}/agent/versions",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "roster_agents.version.restore",
+        "POST",
+        "/apps/{app_id}/agent/versions/{version_id}:restore",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "roster_agents.skill.list",
+        "GET",
+        "/apps/{app_id}/agent/skills",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "roster_agents.skill.set",
+        "PUT",
+        "/apps/{app_id}/agent/skills",
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
     Route(
@@ -1762,6 +1865,16 @@ MATRIX: dict[str, dict[Case, Expect]] = {
         Case.LOW_ROLE: DENY_PLUGIN_INSTALL,
         Case.RBAC_ON_DENIED: DENY_RBAC,
     },
+    "plugins.install_package": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        Case.LOW_ROLE: DENY_PLUGIN_INSTALL,
+        Case.RBAC_ON_DENIED: DENY_RBAC,
+    },
+    "plugins.install_github": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        Case.LOW_ROLE: DENY_PLUGIN_INSTALL,
+        Case.RBAC_ON_DENIED: DENY_RBAC,
+    },
     "skills.list": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "skills.publish": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "skills.import": dict(_ACCOUNT_MEMBER_WITH_ROLE),
@@ -1834,6 +1947,15 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "app_workflow.run.list": dict(_ACCOUNT_READER_APP),
     "app_workflow.run.describe": dict(_ACCOUNT_READER_APP),
     "app_workflow.run.nodes": dict(_ACCOUNT_READER_APP),
+    "app_mcp_server.describe": dict(_ACCOUNT_READER_APP),
+    "app_mcp_server.set": dict(_ACCOUNT_EDITOR_APP),
+    "app_tracing.describe": dict(_ACCOUNT_READER_APP),
+    "app_tracing.set": dict(_ACCOUNT_EDITOR_APP),
+    "app_step_accounts.credential": dict(_ACCOUNT_EDITOR_APP),
+    "app_step_accounts.subscription": dict(_ACCOUNT_EDITOR_APP),
+    "app_triggers.list": dict(_ACCOUNT_READER_APP),
+    "app_triggers.set": dict(_ACCOUNT_EDITOR_APP),
+    "app_triggers.webhook": dict(_ACCOUNT_READER_APP),
     "app_workflow.publish": dict(_ACCOUNT_EDITOR_APP),
     "app_workflow.version.list": dict(_ACCOUNT_EDITOR_APP),
     "app_workflow.version.restore": dict(_ACCOUNT_EDITOR_APP),
@@ -1974,6 +2096,21 @@ _REQ_RELEASE = (
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.WORKSPACE_WRITE),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_TRIGGER_READ = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckAppMode(_auth_matrix_AppMode.WORKFLOW),
+    CheckScope(Scope.APPS_READ),
+    CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
+)
+_REQ_TRIGGER_WRITE = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckAppMode(_auth_matrix_AppMode.WORKFLOW),
+    CheckScope(Scope.WORKSPACE_WRITE),
+    CheckRBACPermission(RBACCheck(RBACPermission.APP_EDIT, PlainApp())),
     CheckWorkspaceRole(_EDITOR_UP),
 )
 _REQ_VERSION_READ = (
@@ -2120,6 +2257,26 @@ def _settings_req(
     return (*base, CheckWorkspaceRole(roles)) if roles is not None else base
 
 
+_REQ_APP_LOOK = _settings_req(REGULAR_MODES, RBACPermission.APP_VIEW_LAYOUT, PlainApp(), Scope.APPS_READ, None)
+_REQ_STEP_CREDENTIAL = _settings_req(
+    (_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
+    RBACPermission.APP_VIEW_LAYOUT,
+    PlainApp(),
+    Scope.WORKSPACE_WRITE,
+    _EDITOR_UP,
+)
+_REQ_STEP_SUBSCRIPTION = (
+    *_settings_req(
+        (_auth_matrix_AppMode.WORKFLOW,),
+        RBACPermission.APP_VIEW_LAYOUT,
+        PlainApp(),
+        Scope.WORKSPACE_WRITE,
+        _EDITOR_UP,
+    ),
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())),
+)
+
+
 _REQ_AGENT_PACKAGE_READ = (
     CheckSubject(allowed=_ACCOUNT),
     CheckWorkspaceMember(),
@@ -2151,6 +2308,29 @@ _REQ_AGENT_PUBLISH = (
     CheckRBACPermission(RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentBehindApp())),
     CheckWorkspaceRole(_EDITOR_UP),
 )
+_REQ_AGENT_VERSION_READ = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.APPS_READ),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentBehindApp())),
+)
+_REQ_AGENT_TRACING_READ = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.APPS_READ),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_MONITOR, AgentBehindApp())),
+)
+_REQ_AGENT_EDIT = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.WORKSPACE_WRITE),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_EDIT, AgentBehindApp())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_AGENT_SKILLS_WRITE = (CheckSkillEnabled(), *_REQ_AGENT_EDIT)
 _REQ_AGENT_PACKAGE_WRITE = (
     CheckSubject(allowed=_ACCOUNT),
     CheckWorkspaceMember(),
@@ -2262,6 +2442,12 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "plugins.marketplace": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "plugins.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "plugins.install": _req_plugin_write(RBACPermission.PLUGIN_INSTALL),
+    "plugins.install_package": (
+        *_req_plugin_write(RBACPermission.PLUGIN_INSTALL),
+        CheckPluginPackagePlan(),
+        CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0),
+    ),
+    "plugins.install_github": (*_req_plugin_write(RBACPermission.PLUGIN_INSTALL), CheckPluginPackagePlan()),
     "plugins.task": _REQ_PLUGIN_TASK,
     "plugins.delete": _req_plugin_write(RBACPermission.PLUGIN_DELETE),
     "model_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
@@ -2357,6 +2543,29 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "roster_agents.list": _REQ_AGENT_LIST,
     "roster_agents.create": _REQ_AGENT_CREATE,
     "roster_agents.describe": _REQ_AGENT_DESCRIBE,
+    "app_mcp_server.describe": _settings_req(
+        REGULAR_MODES, RBACPermission.APP_VIEW_LAYOUT, PlainApp(), Scope.APPS_READ, None
+    ),
+    "app_mcp_server.set": _settings_req(
+        REGULAR_MODES, RBACPermission.APP_EDIT, PlainApp(), Scope.WORKSPACE_WRITE, _EDITOR_UP
+    ),
+    "app_tracing.describe": _settings_req(
+        REGULAR_MODES, RBACPermission.APP_VIEW_LAYOUT, PlainApp(), Scope.APPS_READ, None
+    ),
+    "app_tracing.set": _settings_req(
+        REGULAR_MODES, RBACPermission.APP_TRACING_CONFIG, PlainApp(), Scope.WORKSPACE_WRITE, _EDITOR_UP
+    ),
+    "app_tracing.describe.agent": _REQ_AGENT_TRACING_READ,
+    "app_tracing.set.agent": _REQ_AGENT_EDIT,
+    "app_step_accounts.credential": _REQ_STEP_CREDENTIAL,
+    "app_step_accounts.subscription": _REQ_STEP_SUBSCRIPTION,
+    "app_triggers.list": _REQ_TRIGGER_READ,
+    "app_triggers.set": _REQ_TRIGGER_WRITE,
+    "app_triggers.webhook": _REQ_TRIGGER_READ,
+    "roster_agents.version.list": _REQ_AGENT_VERSION_READ,
+    "roster_agents.version.restore": _REQ_AGENT_PUBLISH,
+    "roster_agents.skill.list": (CheckSkillEnabled(), *_REQ_AGENT_DESCRIBE),
+    "roster_agents.skill.set": _REQ_AGENT_SKILLS_WRITE,
     "roster_agents.publish": _REQ_AGENT_PUBLISH,
     "roster_agent_package.export": _REQ_AGENT_PACKAGE_READ,
     "roster_agent_package.check": (
@@ -2633,6 +2842,7 @@ def _url(route: Route, world: World, scenario: Scenario, bearer: Bearer | None) 
         "env_id": str(uuid.uuid4()),
         "node_type": "llm",
         "node_id": "node-1",
+        "trigger_id": str(uuid.uuid4()),
         "plugin_id": "langgenius/openai",
         "provider": "langgenius/openai/openai",
         "credential_id": str(uuid.uuid4()),
@@ -2844,6 +3054,8 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/workspaces/{workspace_id}/marketplace/plugins"): frozenset({"200", "422", "default"}),
     ("get", "/workspaces/{workspace_id}/plugins"): frozenset({"200", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/plugins:install"): frozenset({"200", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/plugins:install-package"): frozenset({"200", "403", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/plugins:install-github"): frozenset({"200", "403", "422", "default"}),
     ("get", "/workspaces/{workspace_id}/plugin-tasks/{task_id}"): frozenset({"200", "default"}),
     ("delete", "/workspaces/{workspace_id}/plugins/{plugin_id}"): frozenset({"200", "default"}),
     ("get", "/workspaces/{workspace_id}/tools"): frozenset({"200", "422", "default"}),
@@ -2985,6 +3197,21 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/workspaces/{workspace_id}/agents"): frozenset({"200", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/agents"): frozenset({"201", "422", "default"}),
     ("get", "/apps/{app_id}/agent"): frozenset({"200", "default"}),
+    ("get", "/apps/{app_id}/mcp-server"): frozenset({"200", "default"}),
+    ("patch", "/apps/{app_id}/mcp-server"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/tracing"): frozenset({"200", "default"}),
+    ("patch", "/apps/{app_id}/tracing"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/tracing/agent"): frozenset({"200", "default"}),
+    ("patch", "/apps/{app_id}/tracing/agent"): frozenset({"200", "422", "default"}),
+    ("put", "/apps/{app_id}/nodes/{node_id}/credential"): frozenset({"200", "422", "default"}),
+    ("put", "/apps/{app_id}/nodes/{node_id}/subscription"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/triggers"): frozenset({"200", "default"}),
+    ("patch", "/apps/{app_id}/triggers/{trigger_id}"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/webhooks/{node_id}"): frozenset({"200", "default"}),
+    ("get", "/apps/{app_id}/agent/versions"): frozenset({"200", "422", "default"}),
+    ("post", "/apps/{app_id}/agent/versions/{version_id}:restore"): frozenset({"200", "403", "default"}),
+    ("get", "/apps/{app_id}/agent/skills"): frozenset({"200", "default"}),
+    ("put", "/apps/{app_id}/agent/skills"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/agent:publish"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/agent/package"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/agent/package:check"): frozenset({"200", "422", "default"}),
@@ -3253,6 +3480,8 @@ class TestAuthMatrixCases:
             "plugins.marketplace",
             "plugins.list",
             "plugins.install",
+            "plugins.install_package",
+            "plugins.install_github",
             "plugins.task",
             "plugins.delete",
             "model_providers.describe",
@@ -3307,6 +3536,21 @@ class TestAuthMatrixCases:
             "app_package.check",
             "app_package.import",
             "roster_agents.create",
+            "app_mcp_server.describe",
+            "app_mcp_server.set",
+            "app_tracing.describe",
+            "app_tracing.set",
+            "app_tracing.describe.agent",
+            "app_tracing.set.agent",
+            "app_step_accounts.credential",
+            "app_step_accounts.subscription",
+            "app_triggers.list",
+            "app_triggers.set",
+            "app_triggers.webhook",
+            "roster_agents.version.list",
+            "roster_agents.version.restore",
+            "roster_agents.skill.list",
+            "roster_agents.skill.set",
             "roster_agents.publish",
             "roster_agent_package.export",
             "roster_agent_package.check",

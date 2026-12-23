@@ -8,21 +8,27 @@ from flask_restx import Resource
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
+from controllers.common.errors import PaidPlanRequiredError
 from controllers.common.fields import Parameters
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
+from controllers.openapi._errors import VersionNotFound, require_uuid
 from controllers.openapi._input_schema import build_input_schema
 from controllers.openapi._models import (
     CreatedRosterAgentResponse,
     CreateRosterAgentPayload,
     Hint,
+    PageQuery,
     PublishRosterAgentPayload,
     PublishRosterAgentResponse,
+    RestoredRosterAgentResponse,
     RosterAgentDescribeResponse,
     RosterAgentListQuery,
     RosterAgentListResponse,
     RosterAgentRow,
+    RosterAgentVersionListResponse,
+    RosterAgentVersionRow,
 )
 from controllers.openapi.app_info import AgentServiceApiApi
 from controllers.openapi.app_run import draft_test_hint, published_run_hint
@@ -37,6 +43,7 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.roster_agent_package import RosterAgentPackageExportApi
 from extensions.ext_application_services import application_services
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.model import AppMode
@@ -58,6 +65,11 @@ from services.agent.errors import (
     InvalidComposerConfigError,
 )
 from services.agent.roster_directory import RosterAgentQuery, RosterAgentSummary
+from services.agent.version_store import (
+    AgentVersionPlanRequiredError,
+    AgentVersionUnavailableError,
+    VersionAgentNotFoundError,
+)
 from services.entities.app_entities import CreateAppParams
 from services.feature_service import FeatureService
 
@@ -227,3 +239,58 @@ class RosterAgentPublishApi(Resource):
             first_publication=published.publication_kind is AgentPublicationKind.FIRST,
             hints=[_run_hint(agent.app_id)],
         )
+
+
+@openapi_ns.route("/apps/<string:app_id>/agent/versions")
+class RosterAgentVersionsApi(Resource):
+    @endpoint(
+        context="workspace",
+        op="get.roster_agent.version",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.LIST,
+        summary="Published versions of a standalone Agent, newest first",
+        examples=(Example(title="Latest versions", input={"app_id": "<app_id>"}),),
+        requirements=roster_agent_guards(RBACPermission.AGENT_RELEASE_AND_VERSION, scope=Scope.APPS_READ, roles=None),
+        query=PageQuery,
+        returns=(HTTPStatus.OK, RosterAgentVersionListResponse, "Versions"),
+    )
+    def get(self, ctx: RequestContext, app_id: str, *, query: PageQuery):
+        agent = _roster_agent(ctx, app_id)
+        try:
+            versions = application_services().agent_versions.list_versions(ctx, agent.agent_id)
+        except VersionAgentNotFoundError as exc:
+            raise AgentNotFoundError() from exc
+        rows = [RosterAgentVersionRow.model_validate(version) for version in versions]
+        return RosterAgentVersionListResponse.page_of(rows, query=query)
+
+
+@openapi_ns.route("/apps/<string:app_id>/agent/versions/<string:version_id>:restore")
+class RosterAgentVersionRestoreApi(Resource):
+    @error_responses(PaidPlanRequiredError)
+    @endpoint(
+        context="workspace",
+        op="restore.roster_agent.version",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.OBJECT,
+        effect=Effect.DESTRUCTIVE,
+        summary="Copy a published version of a standalone Agent into its draft; publish again to make it live",
+        examples=(
+            Example(title="Restore an older version", input={"app_id": "<app_id>", "version_id": "<version_id>"}),
+        ),
+        requirements=roster_agent_guards(
+            RBACPermission.AGENT_RELEASE_AND_VERSION, scope=Scope.WORKSPACE_WRITE, roles=EDITOR_ROLES
+        ),
+        returns=(HTTPStatus.OK, RestoredRosterAgentResponse, "Restored into the draft"),
+    )
+    def post(self, ctx: RequestContext, app_id: str, version_id: str):
+        version_id = require_uuid(version_id, not_found=VersionNotFound)
+        agent = _roster_agent(ctx, app_id)
+        try:
+            restored = application_services().agent_versions.restore_version(ctx, agent.agent_id, version_id)
+        except VersionAgentNotFoundError as exc:
+            raise AgentNotFoundError() from exc
+        except AgentVersionUnavailableError as exc:
+            raise VersionNotFound() from exc
+        except AgentVersionPlanRequiredError as exc:
+            raise PaidPlanRequiredError() from exc
+        return RestoredRosterAgentResponse(version_id=restored.restored_version_id)
