@@ -4,13 +4,16 @@ import logging
 from collections.abc import Generator
 from contextlib import contextmanager
 from threading import Event, Thread
-from typing import Literal
 
 from redis.exceptions import LockError, RedisError
 from redis.lock import Lock
 
 from extensions.ext_redis import RedisClientWrapper
-from services.credentials.refresh import CredentialRefreshLease, CredentialRefreshUnavailableError
+from services.credentials.refresh import (
+    CredentialRefreshLease,
+    CredentialRefreshType,
+    CredentialRefreshUnavailableError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +43,7 @@ class RedisCredentialRefreshLock:
 
     @contextmanager
     def acquire(
-        self, *, credential_type: Literal["tool", "datasource", "mcp"], workspace_id: str, credential_id: str
+        self, *, credential_type: CredentialRefreshType, workspace_id: str, credential_id: str
     ) -> Generator[CredentialRefreshLease]:
         name = f"oauth:credential-refresh:{credential_type}:{workspace_id}:{credential_id}"
         lock = self._client.lock(name, timeout=_LEASE_SECONDS, blocking_timeout=_WAIT_SECONDS, thread_local=False)

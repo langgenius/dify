@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import replace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -22,6 +22,31 @@ from services.credentials.mcp_runtime_adapters import MCPProviderCredentialRunti
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from tests.helpers.unit.core.mcp.fixtures import make_provider
 from tests.helpers.unit.credential_refresh import ThreadCredentialRefreshLock
+
+
+class _IdentityEncrypter:
+    def encrypt(self, values: dict[str, object]) -> dict[str, object]:
+        return values
+
+
+class _ListMCPCredentialStore:
+    def __init__(self, snapshots: list[MCPCredentialRecord]) -> None:
+        self._snapshots = snapshots
+
+    def get_mcp_credential(self, *, workspace_id: str, provider: str, credential_id: str) -> MCPCredentialRecord | None:
+        del workspace_id, provider, credential_id
+        return self._snapshots[0]
+
+    def update_mcp_credential_if_unchanged(
+        self, *, record: MCPCredentialRecord, encrypted_credentials: str | None, authed: bool
+    ) -> bool:
+        self._snapshots[0] = replace(
+            record,
+            encrypted_credentials=encrypted_credentials,
+            authed=authed,
+            data={**record.data, "credentials": json.loads(encrypted_credentials or "{}")},
+        )
+        return True
 
 
 @pytest.fixture
@@ -58,9 +83,7 @@ def test_refresh_retains_client_and_omitted_token_fields(record: MCPCredentialRe
         patch("services.credentials.mcp_runtime_adapters.create_provider_encrypter") as factory,
         patch("core.entities.mcp_provider.encrypter.decrypt_token", return_value="plaintext-secret"),
     ):
-        encrypter = MagicMock()
-        encrypter.encrypt.side_effect = lambda values: values
-        factory.return_value = (encrypter, None)
+        factory.return_value = (_IdentityEncrypter(), None)
         encrypted = MCPProviderCredentialRuntime().refresh(
             record, resource_metadata_url="https://metadata", scope_hint="read"
         )
@@ -201,9 +224,7 @@ def test_refresh_replaces_old_expiry(record: MCPCredentialRecord, lifetime: int 
         patch("services.credentials.mcp_runtime_adapters.time.time", return_value=1000),
         patch("services.credentials.mcp_runtime_adapters.create_provider_encrypter") as factory,
     ):
-        encrypter = MagicMock()
-        encrypter.encrypt.side_effect = lambda values: values
-        factory.return_value = (encrypter, None)
+        factory.return_value = (_IdentityEncrypter(), None)
         values = json.loads(MCPProviderCredentialRuntime().refresh(record))
     assert values["expires_at"] == (1120 if lifetime == 120 else 0)
     assert all(field.name not in ("expires_at", "expires_in") for field in factory.call_args.kwargs["config"])
@@ -212,19 +233,7 @@ def test_refresh_replaces_old_expiry(record: MCPCredentialRecord, lifetime: int 
 def test_short_token_resolve_refreshes_before_expiry_then_reuses_new_token(record: MCPCredentialRecord) -> None:
     record.data["credentials"].update(expires_in=120, expires_at=1059)
     snapshots = [record]
-    store = MagicMock()
-    store.get_mcp_credential.side_effect = lambda **_kwargs: snapshots[0]
-
-    def save(*, record: MCPCredentialRecord, encrypted_credentials: str, authed: bool) -> bool:
-        snapshots[0] = replace(
-            record,
-            encrypted_credentials=encrypted_credentials,
-            authed=authed,
-            data={**record.data, "credentials": json.loads(encrypted_credentials)},
-        )
-        return True
-
-    store.update_mcp_credential_if_unchanged.side_effect = save
+    store = _ListMCPCredentialStore(snapshots)
     result = AuthResult(
         actions=[AuthAction(action_type=AuthActionType.SAVE_TOKENS, data={"access_token": "new", "expires_in": 120})],
         response={},
@@ -237,9 +246,7 @@ def test_short_token_resolve_refreshes_before_expiry_then_reuses_new_token(recor
         patch("services.credentials.mcp_runtime_adapters.auth", return_value=result) as auth,
         patch("services.credentials.mcp_runtime_adapters.create_provider_encrypter") as factory,
     ):
-        encrypter = MagicMock()
-        encrypter.encrypt.side_effect = lambda values: values
-        factory.return_value = (encrypter, None)
+        factory.return_value = (_IdentityEncrypter(), None)
         first = service.resolve(workspace_id=record.workspace_id, provider=record.provider, credential_id=record.id)
         second = service.resolve(workspace_id=record.workspace_id, provider=record.provider, credential_id=record.id)
     assert (

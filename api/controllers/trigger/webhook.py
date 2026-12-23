@@ -13,6 +13,8 @@ from enums import QuotaType
 from extensions.ext_application_services import application_services
 from models.utils.trigger_endpoint import generate_webhook_trigger_endpoint
 from services.errors.app import (
+    APP_DEPLOYMENT_SUSPENDED_MESSAGE,
+    APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE,
     AppDeploymentSuspendedError,
     AppDeploymentSuspensionCheckError,
     QuotaExceededError,
@@ -74,7 +76,7 @@ def handle_webhook(webhook_id: str) -> Response | tuple[Response, int]:
         return jsonify(
             {
                 "code": error.error_code,
-                "message": str(error),
+                "message": APP_DEPLOYMENT_SUSPENDED_MESSAGE,
                 "status": HTTPStatus.FORBIDDEN,
             }
         ), HTTPStatus.FORBIDDEN
@@ -82,7 +84,7 @@ def handle_webhook(webhook_id: str) -> Response | tuple[Response, int]:
         return jsonify(
             {
                 "code": error.error_code,
-                "message": str(error),
+                "message": APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE,
                 "status": HTTPStatus.SERVICE_UNAVAILABLE,
             }
         ), HTTPStatus.SERVICE_UNAVAILABLE

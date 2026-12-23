@@ -18,13 +18,7 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
       }),
     ]
   }
-  const mcpServerKey = ({
-    app_id,
-    environment_id,
-  }: {
-    app_id: string
-    environment_id: string
-  }) =>
+  const mcpServerKey = ({ app_id, environment_id }: { app_id: string; environment_id: string }) =>
     consoleQuery.enterprise.appDeploy.accessService.getEnvironmentMcpServer.queryOptions({
       input: { params: { app_id, environment_id } },
     }).queryKey

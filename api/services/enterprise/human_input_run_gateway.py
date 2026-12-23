@@ -1,7 +1,7 @@
 """AppDeploy execution adapter; form and recipient state remains owned by Dify."""
 
 import logging
-from typing import Literal
+from enum import StrEnum
 from urllib.parse import quote
 
 from pydantic import BaseModel
@@ -15,8 +15,15 @@ from services.human_input_v2.run_gateway import HumanInputRunStoppedError
 logger = logging.getLogger(__name__)
 
 
+class RunState(StrEnum):
+    PAUSED = "paused"
+    RUNNING = "running"
+    STOPPED = "stopped"
+    FINISHED = "finished"
+
+
 class PauseState(BaseModel):
-    state: Literal["paused", "running", "stopped", "finished"]
+    state: RunState
     has_checkpoint: bool
 
 
@@ -36,9 +43,9 @@ class EnterpriseHumanInputRunGateway:
             state = PauseState.model_validate(EnterpriseRequest.send_request("GET", self._path(form) + "/pause-state"))
         except EnterpriseAPINotFoundError:
             return False
-        if state.state == "stopped":
+        if state.state == RunState.STOPPED:
             raise HumanInputRunStoppedError
-        return state.state == "paused" and state.has_checkpoint
+        return state.state == RunState.PAUSED and state.has_checkpoint
 
     def request_resume(self, form: Form) -> None:
         self._notify(form)

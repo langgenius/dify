@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.human_input_v2.shared.values import TenantId
+from core.human_input_v2.shared.values import RunGateway, RunGatewayValue, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from enums.creator import CreatorUserRole
 from graphon.file import helpers as file_helpers
@@ -51,7 +51,7 @@ class _WebAppGrant(BaseModel):
     tenant_id: str
     app_id: str
     end_user_id: str
-    run_gateway: Literal["dify", "enterprise"] = "dify"
+    run_gateway: RunGatewayValue = RunGateway.DIFY
 
 
 class _ServiceAPIGrant(BaseModel):
@@ -60,7 +60,7 @@ class _ServiceAPIGrant(BaseModel):
     form_token: str
     tenant_id: str
     app_id: str
-    run_gateway: Literal["dify", "enterprise"] = "dify"
+    run_gateway: RunGatewayValue = RunGateway.DIFY
 
 
 _Grant = _PublicGrant | _WebAppGrant | _ServiceAPIGrant
@@ -90,7 +90,7 @@ class HumanInputV2FileUploadService:
         *,
         actor: WebAppFormActor,
         form_token: str,
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> HumanInputUploadToken:
         """Require the read/submit passport actor; issue only an upload grant for its active delivery."""
         return self._issue_upload_token(
@@ -108,7 +108,7 @@ class HumanInputV2FileUploadService:
         *,
         actor: ServiceAPIFormActor,
         form_token: str,
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> HumanInputUploadToken:
         """Require the read/submit app actor; issue an upload grant preserving the original file owner."""
         return self._issue_upload_token(

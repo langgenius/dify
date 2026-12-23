@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Protocol
 
 from pydantic import JsonValue, NaiveDatetime
 
 from core.human_input_v2.resolved_form import ResolvedForm
-from core.human_input_v2.shared.values import RecipientId, TenantId
+from core.human_input_v2.shared.values import FormVersion, RecipientId, RunGateway, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from graphon.variables.segments import Segment
 
@@ -46,8 +46,8 @@ class Form:
     # The source of truth for form status. Deadlines govern transitions out of
     # WAITING, but never change an already persisted outcome.
     status: HumanInputFormStatus
-    run_gateway: Literal["dify", "enterprise"] = "dify"
-    form_version: Literal["1", "2"] = "2"
+    run_gateway: RunGateway = RunGateway.DIFY
+    form_version: FormVersion = FormVersion.V2
     owner_ref: Mapping[str, str] | None = None
 
 
@@ -65,8 +65,8 @@ class FormCreateParams:
     expiration_time: NaiveDatetime
     global_timeout_deadline: NaiveDatetime
     form_kind: HumanInputFormKind = HumanInputFormKind.RUNTIME
-    run_gateway: Literal["dify", "enterprise"] = "dify"
-    form_version: Literal["1", "2"] = "2"
+    run_gateway: RunGateway = RunGateway.DIFY
+    form_version: FormVersion = FormVersion.V2
     owner_ref: Mapping[str, str] | None = None
     created_at: NaiveDatetime | None = None
 

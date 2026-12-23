@@ -5,7 +5,7 @@ import os
 import re
 import urllib.parse
 from collections.abc import Callable
-from typing import IO, cast
+from typing import IO
 from uuid import uuid4
 
 import httpx
@@ -42,6 +42,13 @@ FILE_CONTENT_AUDIENCE = "dify-files-content"
 _ALGORITHM = "HS256"
 
 
+def _claims_dict(value: object) -> dict[str, object] | None:
+    """Return a JWT claim mapping with string keys, or None for non-object payloads."""
+    if not isinstance(value, dict):
+        return None
+    return {key: item for key, item in value.items() if isinstance(key, str)}
+
+
 class FileGrantTokenGateway:
     def __init__(
         self,
@@ -73,17 +80,17 @@ class FileGrantTokenGateway:
 
     def decode_upload_grant(self, token: str) -> FileGrantClaims | GatewayUploadGrantClaims | None:
         try:
-            payload = cast(
-                dict[str, object],
-                jwt.decode(
-                    token,
-                    self._secret_key,
-                    algorithms=[_ALGORITHM],
-                    audience=[FILE_GRANT_AUDIENCE, GATEWAY_UPLOAD_GRANT_AUDIENCE],
-                    options={"require": ["aud", "exp", "tenant_id", "app_id", "scopes"]},
-                ),
+            decoded = jwt.decode(
+                token,
+                self._secret_key,
+                algorithms=[_ALGORITHM],
+                audience=[FILE_GRANT_AUDIENCE, GATEWAY_UPLOAD_GRANT_AUDIENCE],
+                options={"require": ["aud", "exp", "tenant_id", "app_id", "scopes"]},
             )
         except jwt.PyJWTError:
+            return None
+        payload = _claims_dict(decoded)
+        if payload is None:
             return None
         aud = payload.get("aud")
         try:
@@ -137,18 +144,16 @@ class FileGrantTokenGateway:
 
     def _decode(self, token: str, *, audience: str, required: list[str]) -> dict[str, object] | None:
         try:
-            return cast(
-                dict[str, object],
-                jwt.decode(
-                    token,
-                    self._secret_key,
-                    algorithms=[_ALGORITHM],
-                    audience=audience,
-                    options={"require": ["aud", *required], "strict_aud": True},
-                ),
+            decoded = jwt.decode(
+                token,
+                self._secret_key,
+                algorithms=[_ALGORITHM],
+                audience=audience,
+                options={"require": ["aud", *required], "strict_aud": True},
             )
         except jwt.PyJWTError:
             return None
+        return _claims_dict(decoded)
 
 
 class FileGrantFileGateway:

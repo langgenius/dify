@@ -1,7 +1,7 @@
 """Enterprise admission preserves dispatch identity and isolates target/results."""
 
-from types import SimpleNamespace
-from unittest.mock import Mock
+from dataclasses import dataclass
+from typing import Protocol, override
 
 import httpx
 import pytest
@@ -10,15 +10,189 @@ from celery.exceptions import Retry
 from kombu.exceptions import OperationalError
 from pydantic import ValidationError
 
+from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.entities.request import TriggerInvokeEventResponse
+from core.trigger.entities.entities import Subscription
+from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError
 from services.trigger import app_deploy_dispatch as service
+from services.trigger.event_service import PreparedTriggerEvent, TriggerEventDefinition, TriggerEventService
+from services.trigger.subscription_query_service import TriggerSubscriptionQueryService, TriggerSubscriptionRuntime
 from services.workflow.entities import PluginTriggerDispatchData
 from tasks import app_deploy_trigger_tasks as tasks
 
 
+class _RunnableTask(Protocol):
+    def run(self, payload: dict[str, object]) -> object: ...
+
+
+class _RecordingEnterpriseRequest:
+    def __init__(
+        self,
+        *,
+        result: dict[str, object] | None = None,
+        error: Exception | None = None,
+        outcomes: list[dict[str, object] | Exception] | None = None,
+    ) -> None:
+        self.result = result
+        self.error = error
+        self.outcomes = list(outcomes) if outcomes is not None else None
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def __call__(self, endpoint: str, payload: dict[str, object]) -> dict[str, object] | None:
+        self.calls.append((endpoint, payload))
+        if self.error is not None:
+            raise self.error
+        if self.outcomes is not None:
+            outcome = self.outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        return self.result
+
+
+class _RaisingSendRequest:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def __call__(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        json: dict[str, object] | None = None,
+        timeout: float | None = None,
+        raise_for_status: bool = False,
+    ) -> dict[str, object]:
+        del method, endpoint, json, timeout, raise_for_status
+        raise self.error
+
+
+class _RecordingTargetEnqueue:
+    def __init__(self) -> None:
+        self.calls: list[tuple[dict[str, object], dict[str, object], int | None]] = []
+
+    def __call__(
+        self,
+        dispatch: dict[str, object],
+        target_payload: dict[str, object],
+        requery_attempt: int | None = None,
+    ) -> None:
+        self.calls.append((dispatch, target_payload, requery_attempt))
+
+
+class _RecordingResultEnqueue:
+    def __init__(self) -> None:
+        self.calls: list[tuple[dict[str, object], int | None]] = []
+
+    def __call__(self, result: dict[str, object], requery_attempt: int | None = None) -> None:
+        self.calls.append((result, requery_attempt))
+
+
+class _RecordingInvokeTarget:
+    def __init__(self, *, result: dict[str, object] | None = None, error: Exception | None = None) -> None:
+        self.result = result if result is not None else {}
+        self.error = error
+        self.calls: list[
+            tuple[
+                PluginTriggerDispatchData,
+                service.PluginTarget,
+                TriggerSubscriptionQueryService,
+                TriggerEventService,
+            ]
+        ] = []
+
+    def __call__(
+        self,
+        dispatch: PluginTriggerDispatchData,
+        target: service.PluginTarget,
+        *,
+        subscriptions: TriggerSubscriptionQueryService,
+        events: TriggerEventService,
+    ) -> dict[str, object]:
+        self.calls.append((dispatch, target, subscriptions, events))
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+class _RecordingRequeryEnqueue:
+    def __init__(self) -> None:
+        self.calls: list[tuple[tuple[dict[str, object], int], int]] = []
+
+    def __call__(self, *, args: tuple[dict[str, object], int], countdown: int) -> None:
+        self.calls.append((args, countdown))
+
+
+@dataclass(frozen=True, slots=True)
+class _TriggerServices:
+    subscriptions: TriggerSubscriptionQueryService
+    events: TriggerEventService
+
+
+@dataclass(frozen=True, slots=True)
+class _ApplicationServices:
+    triggers: _TriggerServices
+
+
+def _make_subscription(*, provider_id: str, user_id: str) -> TriggerSubscriptionRuntime:
+    return TriggerSubscriptionRuntime(
+        id="subscription",
+        tenant_id="tenant",
+        user_id=user_id,
+        provider_id=provider_id,
+        endpoint_id="endpoint",
+        credential_type=CredentialType.API_KEY,
+        credentials={},
+        subscription=Subscription(expires_at=0, endpoint="", parameters={}, properties={}),
+    )
+
+
+class _RecordingSubscriptionQuery(TriggerSubscriptionQueryService):
+    def __init__(self, result: TriggerSubscriptionRuntime | None) -> None:
+        self.result = result
+        self.calls: list[dict[str, str]] = []
+
+    @override
+    def get_for_execution(self, *, tenant_id: str, subscription_id: str) -> TriggerSubscriptionRuntime | None:
+        self.calls.append({"tenant_id": tenant_id, "subscription_id": subscription_id})
+        return self.result
+
+
+class _RecordingEventService(TriggerEventService):
+    def __init__(self) -> None:
+        self.prepare_calls: list[dict[str, object]] = []
+        self.invoke_calls: list[dict[str, object]] = []
+
+    @override
+    def prepare(
+        self, *, subscription: TriggerSubscriptionRuntime, event_name: str, request_id: str
+    ) -> PreparedTriggerEvent:
+        self.prepare_calls.append({"subscription": subscription, "event_name": event_name, "request_id": request_id})
+        return PreparedTriggerEvent(
+            subscription=subscription,
+            event_name=event_name,
+            definition=TriggerEventDefinition(
+                plugin_unique_identifier="plugin@current",
+                provider_name="provider",
+                icon="",
+                icon_dark="",
+                parameters={},
+            ),
+            raw_request=b"",
+            payload={},
+        )
+
+    @override
+    def invoke(
+        self, *, event: PreparedTriggerEvent, user_id: str, node_data: TriggerEventNodeData
+    ) -> TriggerInvokeEventResponse:
+        self.invoke_calls.append({"event": event, "user_id": user_id, "node_data": node_data})
+        return TriggerInvokeEventResponse(variables={"ok": True})
+
+
 @pytest.fixture
-def payload():
+def payload() -> dict[str, object]:
     return {
         "user_id": "untrusted-user",
         "tenant_id": "tenant",
@@ -32,53 +206,61 @@ def payload():
 
 
 @pytest.fixture
-def target():
+def node_payload() -> dict[str, object]:
+    return {
+        "type": "trigger-plugin",
+        "title": "hook",
+        "plugin_id": "plugin",
+        "provider_id": "provider",
+        "event_name": "push",
+        "subscription_id": "subscription",
+        "plugin_unique_identifier": "plugin@old",
+        "event_parameters": {"filter": {"type": "constant", "value": "deployed"}},
+        "future_dsl_field": {"preserved": True},
+    }
+
+
+@pytest.fixture
+def target(node_payload: dict[str, object]) -> dict[str, object]:
     return {
         "trigger_id": "trigger",
         "revision_id": "revision",
         "event_key": "event-key",
         "admission_epoch": "7",
-        "node": {
-            "type": "trigger-plugin",
-            "title": "hook",
-            "plugin_id": "plugin",
-            "provider_id": "provider",
-            "event_name": "push",
-            "subscription_id": "subscription",
-            "plugin_unique_identifier": "plugin@old",
-            "event_parameters": {"filter": {"type": "constant", "value": "deployed"}},
-            "future_dsl_field": {"preserved": True},
-        },
+        "node": node_payload,
     }
 
 
-def test_dispatch_fans_out_independent_targets(monkeypatch, payload, target):
-    request = Mock(return_value={"data": [target, target | {"trigger_id": "second", "admission_epoch": "42"}]})
-    enqueue = Mock()
+def test_dispatch_fans_out_independent_targets(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], target: dict[str, object]
+) -> None:
+    request = _RecordingEnterpriseRequest(
+        result={"data": [target, target | {"trigger_id": "second", "admission_epoch": "42"}]}
+    )
+    enqueue = _RecordingTargetEnqueue()
     monkeypatch.setattr(tasks, "enterprise_request", request)
     monkeypatch.setattr(tasks.invoke_deployed_trigger, "delay", enqueue)
     tasks.dispatch_deployed_triggers.run(payload)
-    request.assert_called_once_with("/app-deploy/triggers/plugin/targets", payload)
-    assert [call.args[1]["trigger_id"] for call in enqueue.call_args_list] == ["trigger", "second"]
-    assert [call.args[1]["admission_epoch"] for call in enqueue.call_args_list] == ["7", "42"]
-    assert enqueue.call_args_list[0].args[1]["node"] == target["node"]
+    assert request.calls == [("/app-deploy/triggers/plugin/targets", payload)]
+    assert [target_item["trigger_id"] for _, target_item, _ in enqueue.calls] == ["trigger", "second"]
+    assert [target_item["admission_epoch"] for _, target_item, _ in enqueue.calls] == ["7", "42"]
+    assert enqueue.calls[0][1]["node"] == target["node"]
 
 
 @pytest.mark.parametrize("failure", [False, True, "empty"])
-def test_target_submits_variables_or_error_independently(monkeypatch, payload, target, failure):
-    invoke = Mock(return_value={"variables": {"count": 17}, "cancelled": False})
-    if failure is True:
-        invoke.side_effect = ValueError("plugin failed")
-    elif failure == "empty":
-        invoke.side_effect = TimeoutError()
-    enqueue = Mock()
-    triggers = SimpleNamespace(subscriptions=Mock(), events=Mock())
-    monkeypatch.setattr(tasks, "application_services", lambda: SimpleNamespace(triggers=triggers))
+def test_target_submits_variables_or_error_independently(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], target: dict[str, object], failure: bool | str
+) -> None:
+    error = ValueError("plugin failed") if failure is True else TimeoutError() if failure == "empty" else None
+    invoke = _RecordingInvokeTarget(result={"variables": {"count": 17}, "cancelled": False}, error=error)
+    enqueue = _RecordingResultEnqueue()
+    triggers = _TriggerServices(subscriptions=_RecordingSubscriptionQuery(None), events=_RecordingEventService())
+    monkeypatch.setattr(tasks, "application_services", lambda: _ApplicationServices(triggers=triggers))
     monkeypatch.setattr(tasks, "invoke_target", invoke)
     monkeypatch.setattr(tasks.submit_deployed_trigger_result, "delay", enqueue)
     tasks.invoke_deployed_trigger.run(payload, target)
-    assert invoke.call_args.kwargs == {"subscriptions": triggers.subscriptions, "events": triggers.events}
-    result = enqueue.call_args.args[0]
+    assert invoke.calls[0][2:] == (triggers.subscriptions, triggers.events)
+    result, _ = enqueue.calls[0]
     assert result["trigger_id"] == "trigger"
     assert result["event_key"] == "event-key"
     assert result["admission_epoch"] == "7"
@@ -95,14 +277,14 @@ def test_target_submits_variables_or_error_independently(monkeypatch, payload, t
 
 
 @pytest.mark.parametrize("epoch", ["0", "1", "18446744073709551615"])
-def test_plugin_target_accepts_decimal_admission_epoch(target, epoch):
+def test_plugin_target_accepts_decimal_admission_epoch(target: dict[str, object], epoch: str) -> None:
     parsed = service.PluginTarget.model_validate(target | {"admission_epoch": epoch})
     assert parsed.admission_epoch == epoch
     assert parsed.model_dump(mode="json")["admission_epoch"] == epoch
 
 
 @pytest.mark.parametrize("invalid_epoch", [None, "", "abc", "-1", "1.5", " 7 ", 7])
-def test_plugin_target_rejects_invalid_admission_epoch(target, invalid_epoch):
+def test_plugin_target_rejects_invalid_admission_epoch(target: dict[str, object], invalid_epoch: object) -> None:
     candidate = dict(target)
     if invalid_epoch is None:
         candidate.pop("admission_epoch")
@@ -113,95 +295,113 @@ def test_plugin_target_rejects_invalid_admission_epoch(target, invalid_epoch):
 
 
 @pytest.mark.parametrize(("subscription_id", "owner"), [("subscription", "owner"), ("other", "second-owner")])
-def test_current_plugin_version_and_subscription_owner_are_used(payload, target, subscription_id, owner):
+def test_current_plugin_version_and_subscription_owner_are_used(
+    payload: dict[str, object],
+    target: dict[str, object],
+    node_payload: dict[str, object],
+    subscription_id: str,
+    owner: str,
+) -> None:
     """For each matching dispatch, prepare the selected subscription and invoke as its stored owner."""
-    payload["subscription_id"] = target["node"]["subscription_id"] = subscription_id
-    subscription = SimpleNamespace(provider_id="provider", user_id=owner)
-    triggers = SimpleNamespace(subscriptions=Mock(), events=Mock())
-    triggers.subscriptions.get_for_execution.return_value = subscription
-    triggers.events.prepare.return_value = SimpleNamespace(
-        definition=SimpleNamespace(plugin_unique_identifier="plugin@current")
-    )
-    triggers.events.invoke.return_value = TriggerInvokeEventResponse(variables={"ok": True})
+    payload["subscription_id"] = node_payload["subscription_id"] = subscription_id
+    subscription = _make_subscription(provider_id="provider", user_id=owner)
+    subscriptions = _RecordingSubscriptionQuery(subscription)
+    events = _RecordingEventService()
     result = service.invoke_target(
         PluginTriggerDispatchData.model_validate(payload),
-        service.PluginTarget(**target),
-        subscriptions=triggers.subscriptions,
-        events=triggers.events,
+        service.PluginTarget.model_validate(target),
+        subscriptions=subscriptions,
+        events=events,
     )
     assert result["variables"] == {"ok": True}
-    triggers.subscriptions.get_for_execution.assert_called_once_with(
-        tenant_id="tenant", subscription_id=subscription_id
-    )
-    assert triggers.events.prepare.call_args.kwargs["subscription"] is subscription
-    assert triggers.events.invoke.call_args.kwargs["user_id"] == owner
-    assert triggers.events.invoke.call_args.kwargs["node_data"].event_parameters["filter"].value == "deployed"
+    assert subscriptions.calls == [{"tenant_id": "tenant", "subscription_id": subscription_id}]
+    assert events.prepare_calls[0]["subscription"] is subscription
+    assert events.invoke_calls[0]["user_id"] == owner
+    node_data = events.invoke_calls[0]["node_data"]
+    assert isinstance(node_data, TriggerEventNodeData)
+    assert node_data.event_parameters["filter"].value == "deployed"
 
 
 @pytest.mark.parametrize("field", ["subscription_id", "provider_id", "event_name"])
-def test_mismatched_identity_never_loads_credentials(payload, target, field):
+def test_mismatched_identity_never_loads_credentials(
+    payload: dict[str, object], target: dict[str, object], node_payload: dict[str, object], field: str
+) -> None:
     """Reject a node outside the admitted dispatch before loading subscriptions."""
-    subscriptions = Mock()
-    target["node"][field] = "other"
+    subscriptions = _RecordingSubscriptionQuery(None)
+    events = _RecordingEventService()
+    node_payload[field] = "other"
     with pytest.raises(ValueError, match="does not match"):
         service.invoke_target(
             PluginTriggerDispatchData.model_validate(payload),
-            service.PluginTarget(**target),
+            service.PluginTarget.model_validate(target),
             subscriptions=subscriptions,
-            events=Mock(),
+            events=events,
         )
-    subscriptions.get_for_execution.assert_not_called()
+    assert subscriptions.calls == []
+    assert events.prepare_calls == []
 
 
-@pytest.mark.parametrize("subscription", [None, SimpleNamespace(provider_id="different")])
-def test_missing_or_changed_subscription_rejects_execution(payload, target, subscription):
+@pytest.mark.parametrize("subscription", [None, _make_subscription(provider_id="different", user_id="owner")])
+def test_missing_or_changed_subscription_rejects_execution(
+    payload: dict[str, object], target: dict[str, object], subscription: TriggerSubscriptionRuntime | None
+) -> None:
     """A matching node cannot execute after its subscription disappears or changes providers."""
-    triggers = SimpleNamespace(subscriptions=Mock(), events=Mock())
-    triggers.subscriptions.get_for_execution.return_value = subscription
+    subscriptions = _RecordingSubscriptionQuery(subscription)
+    events = _RecordingEventService()
     with pytest.raises(ValueError, match="Subscription not found"):
         service.invoke_target(
             PluginTriggerDispatchData.model_validate(payload),
-            service.PluginTarget(**target),
-            subscriptions=triggers.subscriptions,
-            events=triggers.events,
+            service.PluginTarget.model_validate(target),
+            subscriptions=subscriptions,
+            events=events,
         )
-    triggers.events.prepare.assert_not_called()
-    triggers.events.invoke.assert_not_called()
+    assert events.prepare_calls == []
+    assert events.invoke_calls == []
 
 
 @pytest.mark.parametrize("task", [tasks.dispatch_deployed_triggers, tasks.submit_deployed_trigger_result])
-def test_missing_completes(monkeypatch, payload, task):
-    monkeypatch.setattr(service.EnterpriseRequest, "send_request", Mock(side_effect=EnterpriseAPINotFoundError()))
+def test_missing_completes(monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], task: _RunnableTask) -> None:
+    monkeypatch.setattr(service.EnterpriseRequest, "send_request", _RaisingSendRequest(EnterpriseAPINotFoundError()))
     task.run(payload)
 
 
-def test_result_conflict_requeries_original_dispatch_with_bound(monkeypatch, payload):
-    monkeypatch.setattr(tasks, "enterprise_request", Mock(side_effect=EnterpriseAPIError(status_code=409)))
-    enqueue = Mock()
+def test_result_conflict_requeries_original_dispatch_with_bound(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]
+) -> None:
+    monkeypatch.setattr(
+        tasks, "enterprise_request", _RecordingEnterpriseRequest(error=EnterpriseAPIError(status_code=409))
+    )
+    enqueue = _RecordingRequeryEnqueue()
     monkeypatch.setattr(tasks.dispatch_deployed_triggers, "apply_async", enqueue)
     tasks.submit_deployed_trigger_result.run(
         payload | {"trigger_id": "trigger", "admission_epoch": "7", "variables": {}}
     )
-    enqueue.assert_called_once_with(args=(payload, 1), countdown=30)
+    assert enqueue.calls == [((payload, 1), 30)]
 
-    enqueue.reset_mock()
+    enqueue.calls.clear()
     tasks.submit_deployed_trigger_result.run(
         payload | {"trigger_id": "trigger", "admission_epoch": "7", "variables": {}},
         requery_attempt=tasks.MAX_CONFLICT_REQUERIES,
     )
-    enqueue.assert_not_called()
+    assert enqueue.calls == []
 
 
-def test_admission_conflict_retries(monkeypatch, payload):
-    monkeypatch.setattr(tasks, "enterprise_request", Mock(side_effect=EnterpriseAPIError(status_code=409)))
+def test_admission_conflict_retries(monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]) -> None:
+    monkeypatch.setattr(
+        tasks, "enterprise_request", _RecordingEnterpriseRequest(error=EnterpriseAPIError(status_code=409))
+    )
     with pytest.raises(service.RetryableDispatchError):
         tasks.dispatch_deployed_triggers.run(payload)
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 500, 502, 503])
-def test_server_errors_retry_and_client_errors_stop(monkeypatch, payload, status):
+def test_server_errors_retry_and_client_errors_stop(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], status: int
+) -> None:
     monkeypatch.setattr(
-        service.EnterpriseRequest, "send_request", Mock(side_effect=EnterpriseAPIError(status_code=status))
+        service.EnterpriseRequest,
+        "send_request",
+        _RaisingSendRequest(EnterpriseAPIError(status_code=status)),
     )
     expected = service.RetryableDispatchError if status >= 500 else EnterpriseAPIError
     with pytest.raises(expected):
@@ -210,10 +410,12 @@ def test_server_errors_retry_and_client_errors_stop(monkeypatch, payload, status
 
 @pytest.mark.parametrize("base", ["http://enterprise", "http://enterprise/inner/api"])
 @pytest.mark.parametrize("endpoint", ["targets", "results"])
-def test_relative_path_preserves_helm_base_and_explicit_timeout(monkeypatch, payload, base, endpoint):
-    requests = []
+def test_relative_path_preserves_helm_base_and_explicit_timeout(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], base: str, endpoint: str
+) -> None:
+    requests: list[httpx.Request] = []
 
-    def handle(request):
+    def handle(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         return httpx.Response(200, json={"data": []} if endpoint == "targets" else {})
 
@@ -229,10 +431,15 @@ def test_relative_path_preserves_helm_base_and_explicit_timeout(monkeypatch, pay
     assert requests[0].extensions["timeout"] == {"connect": 30.0, "read": 30.0, "write": 30.0, "pool": 30.0}
 
 
-def test_tasks_registered_with_late_ack_and_transport_retry():
-    app = Celery("enterprise-plugin-registration", broker="memory://", set_as_current=False)
+def test_tasks_registered_with_late_ack_and_transport_retry() -> None:
+    app = Celery(
+        "enterprise-plugin-registration",
+        broker="memory://",
+        include=["tasks.app_deploy_trigger_tasks"],
+        set_as_current=False,
+    )
     try:
-        app.loader.import_task_module("tasks.app_deploy_trigger_tasks")
+        app.loader.import_default_modules()
         for name in ("dispatch_deployed_triggers", "invoke_deployed_trigger", "submit_deployed_trigger_result"):
             task = app.tasks[f"tasks.app_deploy_trigger_tasks.{name}"]
             assert task.acks_late is True
@@ -244,10 +451,12 @@ def test_tasks_registered_with_late_ack_and_transport_retry():
         app.close()
 
 
-def test_result_delivery_retries_same_result_without_reinvoking_plugin(monkeypatch, payload):
+def test_result_delivery_retries_same_result_without_reinvoking_plugin(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]
+) -> None:
     result = payload | {"trigger_id": "trigger", "revision_id": "revision", "event_key": "event", "variables": {}}
-    send = Mock(side_effect=[service.RetryableDispatchError("unavailable"), {"success": True}])
-    invoke = Mock()
+    send = _RecordingEnterpriseRequest(outcomes=[service.RetryableDispatchError("unavailable"), {"success": True}])
+    invoke = _RecordingInvokeTarget()
     monkeypatch.setattr(tasks, "enterprise_request", send)
     monkeypatch.setattr(tasks, "invoke_target", invoke)
     previous = tasks.submit_deployed_trigger_result.app
@@ -260,8 +469,8 @@ def test_result_delivery_retries_same_result_without_reinvoking_plugin(monkeypat
         assert raised.value.when == 30
         assert raised.value.sig.args == (result,)
         assert raised.value.sig.apply(throw=True).successful()
-        assert send.call_count == 2
-        invoke.assert_not_called()
+        assert len(send.calls) == 2
+        assert invoke.calls == []
     finally:
         previous.set_current()
         app.close()

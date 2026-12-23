@@ -8,6 +8,7 @@ from typing import Protocol
 
 from services.credentials.refresh import (
     CredentialRefreshLock,
+    CredentialRefreshType,
     CredentialRefreshUnavailableError,
     credential_needs_refresh,
 )
@@ -97,7 +98,9 @@ class ToolCredentialService:
             return self._resolved(record)
 
         with self._refresh_lock.acquire(
-            credential_type="tool", workspace_id=workspace_id, credential_id=record.id
+            credential_type=CredentialRefreshType.TOOL,
+            workspace_id=workspace_id,
+            credential_id=record.id,
         ) as lease:
             record = self._load(workspace_id=workspace_id, credential_id=record.id)
             self._runtime.check_policy(record)

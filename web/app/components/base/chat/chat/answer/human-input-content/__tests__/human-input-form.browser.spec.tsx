@@ -71,19 +71,27 @@ it.each(['1', '2'] as const)(
     window.history.replaceState({}, '', '/environment/chat/approval-app')
     onTestFinished(() => window.history.replaceState({}, '', '/'))
     const grant = 'hitl_v2_upload_signed-ui-grant'
-    const tokenPath = version === '2'
-      ? '/environment/approval-app/form/human-input/v2/:token/upload-token'
-      : '/environment/approval-app/form/human_input/:token/upload-token'
+    const tokenPath =
+      version === '2'
+        ? '/environment/approval-app/form/human-input/v2/:token/upload-token'
+        : '/environment/approval-app/form/human_input/:token/upload-token'
     const filePath = '/human-input/v2/files'
-    fake.use({ routes: [
-      route('POST', 'public', tokenPath, () => ({
-        upload_token: grant,
-        expires_at: currentTimestamp + 3600,
-      })),
-      route('POST', 'public', filePath, ({ body }) => Response.json({
-        id: `uploaded-${uploadedFile(body).name}`,
-      }, { status: 201 })),
-    ] })
+    fake.use({
+      routes: [
+        route('POST', 'public', tokenPath, () => ({
+          upload_token: grant,
+          expires_at: currentTimestamp + 3600,
+        })),
+        route('POST', 'public', filePath, ({ body }) =>
+          Response.json(
+            {
+              id: `uploaded-${uploadedFile(body).name}`,
+            },
+            { status: 201 },
+          ),
+        ),
+      ],
+    })
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     for (const [surface, Form] of [
       ['chatflow', HumanInputForm],
@@ -118,7 +126,9 @@ it.each(['1', '2'] as const)(
       await expect.poll(() => fileRequest.mock.calls.length).toBe(surface === 'chatflow' ? 1 : 2)
       await expect.element(page.getByRole('button', { name: 'Approve' })).toBeEnabled()
       expect(tokenRequest.mock.lastCall?.[0].params).toEqual({ token })
-      expect(fileRequest.mock.lastCall?.[0].request.headers.get('authorization')).toBe(`bearer ${grant}`)
+      expect(fileRequest.mock.lastCall?.[0].request.headers.get('authorization')).toBe(
+        `bearer ${grant}`,
+      )
       await page.getByRole('button', { name: 'Approve' }).click()
       expect(onSubmit).toHaveBeenLastCalledWith(
         token,

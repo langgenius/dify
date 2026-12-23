@@ -1,6 +1,5 @@
 """Authenticated resolution of the creator for an Enterprise trigger occurrence."""
 
-from typing import Literal
 from uuid import UUID
 
 from flask_restx import Resource
@@ -15,18 +14,22 @@ from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from services.account_errors import AccountNotFoundError
-from services.enterprise.trigger_creator import TriggerCreatorService
+from services.enterprise.trigger_creator import (
+    TriggerCreatorRole,
+    TriggerCreatorService,
+    TriggerCreatorType,
+)
 
 
 class TriggerCreatorPayload(BaseModel):
     tenant_id: UUID
-    trigger_type: Literal["trigger-schedule", "trigger-webhook", "trigger-plugin"]
+    trigger_type: TriggerCreatorType
     subscription_id: UUID | None = None
 
 
 class TriggerCreatorResponse(ResponseModel):
     created_by: UUID
-    created_by_role: Literal["account", "end_user"]
+    created_by_role: TriggerCreatorRole
 
 
 register_schema_models(inner_api_ns, TriggerCreatorPayload)
@@ -45,7 +48,7 @@ class TriggerCreator(Resource):
             payload = TriggerCreatorPayload.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
             raise BadRequest(str(exc)) from exc
-        if payload.trigger_type == "trigger-plugin" and payload.subscription_id is None:
+        if payload.trigger_type == TriggerCreatorType.PLUGIN and payload.subscription_id is None:
             raise BadRequest("subscription_id is required for plugin triggers")
         service = TriggerCreatorService(
             sessions=session_factory.get_session_maker(), end_users=application_services().app_scoped_end_users.commands

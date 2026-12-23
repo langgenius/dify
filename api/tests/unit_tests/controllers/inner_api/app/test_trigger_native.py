@@ -1,7 +1,8 @@
 """Exact native-node reads keep unknown separate from false and scope subscriptions."""
 
 import inspect
-from types import SimpleNamespace
+from collections.abc import Callable
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,6 +21,21 @@ from models.model import App, AppMode
 from models.trigger import AppTrigger, TriggerSubscription
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from services.app.trigger_native import NativeTriggerNode, NativeTriggerState
+
+
+@dataclass(frozen=True, slots=True)
+class _EnterpriseApps:
+    native_trigger_states: Callable[..., dict[str, NativeTriggerState]]
+
+
+@dataclass(frozen=True, slots=True)
+class _TriggerApplicationApps:
+    enterprise: _EnterpriseApps
+
+
+@dataclass(frozen=True, slots=True)
+class _TriggerApplicationServices:
+    apps: AppServices | _TriggerApplicationApps
 
 
 def test_deployment_subscription_choices(
@@ -67,7 +83,8 @@ def test_deployment_subscription_choices(
     sqlite_session.add(grant)
     sqlite_session.commit()
     monkeypatch.setattr(
-        "controllers.inner_api.app.trigger_native.application_services", lambda: SimpleNamespace(apps=app_services)
+        "controllers.inner_api.app.trigger_native.application_services",
+        lambda: _TriggerApplicationServices(apps=app_services),
     )
     payload = {"tenant_id": tenant.id, "account_id": actor.id, "provider_ids": ["provider", "second", "provider"]}
     post = inspect.unwrap(DeploymentSubscriptions.post)
@@ -103,7 +120,9 @@ def test_native_endpoint_preserves_null_and_passes_exact_nodes(app: Flask, monke
 
     monkeypatch.setattr(
         "controllers.inner_api.app.trigger_native.application_services",
-        lambda: SimpleNamespace(apps=SimpleNamespace(enterprise=SimpleNamespace(native_trigger_states=states))),
+        lambda: _TriggerApplicationServices(
+            apps=_TriggerApplicationApps(enterprise=_EnterpriseApps(native_trigger_states=states))
+        ),
     )
     with app.test_request_context(
         json={
@@ -195,7 +214,9 @@ def test_native_endpoint_maps_missing_app_to_not_found(app: Flask, monkeypatch: 
 
     monkeypatch.setattr(
         "controllers.inner_api.app.trigger_native.application_services",
-        lambda: SimpleNamespace(apps=SimpleNamespace(enterprise=SimpleNamespace(native_trigger_states=missing))),
+        lambda: _TriggerApplicationServices(
+            apps=_TriggerApplicationApps(enterprise=_EnterpriseApps(native_trigger_states=missing))
+        ),
     )
     with app.test_request_context(json={"tenant_id": str(uuid4()), "nodes": []}):
         with pytest.raises(NotFound):

@@ -391,7 +391,7 @@ def test_worker_registers_schedule_executor_without_beat_poller() -> None:
         ),
     ):
         with init_app(DifyApp(__name__)) as celery_app:
-            assert "tasks.workflow_schedule_tasks" in celery_app.loader.default_modules
+            assert "tasks.workflow_schedule_tasks" in celery_app.conf["imports"]
             assert "workflow_schedule_task" not in celery_app.conf.beat_schedule
 
 

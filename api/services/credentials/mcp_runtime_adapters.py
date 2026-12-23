@@ -92,7 +92,7 @@ class MCPProviderCredentialRuntime:
         except (MCPRefreshTokenError, ValueError) as error:
             # Legacy discovery and OAuth wrap transport failures. Only an explicit
             # permanent OAuth rejection may disable an existing authorization.
-            if isinstance(error, MCPRefreshTokenError) and getattr(error, "permanent", False):
+            if isinstance(error, MCPRefreshTokenError) and error.permanent:
                 raise MCPCredentialUnavailableError("Authorize the MCP provider in the Dify console.") from error
             raise CredentialRefreshUnavailableError() from error
         tokens = next(

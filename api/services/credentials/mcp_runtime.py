@@ -11,7 +11,11 @@ import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from services.credentials.refresh import CredentialRefreshLock, CredentialRefreshUnavailableError
+from services.credentials.refresh import (
+    CredentialRefreshLock,
+    CredentialRefreshType,
+    CredentialRefreshUnavailableError,
+)
 
 
 class MCPCredentialUnavailableError(ValueError):
@@ -137,7 +141,9 @@ class MCPCredentialService:
         if not failed_credential_digest and not self._runtime.needs_refresh(record, now=time.time()):
             return self._runtime.resolve(record, deployed=deployed)
         with self._refresh_lock.acquire(
-            credential_type="mcp", workspace_id=workspace_id, credential_id=credential_id
+            credential_type=CredentialRefreshType.MCP,
+            workspace_id=workspace_id,
+            credential_id=credential_id,
         ) as lease:
             record = self._load(workspace_id, provider, credential_id, allow_initial_auth=allow_initial_auth)
             values = self._runtime.resolve(record, deployed=deployed)

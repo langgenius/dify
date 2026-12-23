@@ -7,6 +7,7 @@ from typing import Protocol
 
 from services.credentials.refresh import (
     CredentialRefreshLock,
+    CredentialRefreshType,
     CredentialRefreshUnavailableError,
     credential_needs_refresh,
 )
@@ -351,7 +352,9 @@ def resolve_credential_snapshot(
     if not credential_needs_refresh(record.expires_at, now=now()):
         return codec.decrypt(record)
     with refresh_lock.acquire(
-        credential_type="datasource", workspace_id=record.workspace_id, credential_id=record.id
+        credential_type=CredentialRefreshType.DATASOURCE,
+        workspace_id=record.workspace_id,
+        credential_id=record.id,
     ) as lease:
         latest = load_latest()
         if (latest.workspace_id, latest.id) != (record.workspace_id, record.id):

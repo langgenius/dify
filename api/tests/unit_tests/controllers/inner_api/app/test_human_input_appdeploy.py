@@ -1,8 +1,10 @@
 """Exercise the served AppDeploy contract over the existing v2 services."""
 
+from __future__ import annotations
+
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from types import SimpleNamespace
-from unittest.mock import Mock
+from typing import NoReturn
 from uuid import uuid4
 
 import pytest
@@ -34,6 +36,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.entities.file_grant_entities import FileGrantOwnerRequest
 from services.file_adapters import build_file_service
 from services.file_grant_service import FileGrantService
 from services.human_input_file_upload_service import InvalidUploadTokenError
@@ -48,6 +51,53 @@ from services.human_input_v2.submission_service import (
 from services.remote_file_service import RemoteFileService
 from services.workflow_run_service import WorkflowRunService
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
+
+
+@dataclass(frozen=True, slots=True)
+class _FileGrantApplicationServices:
+    file_grants: FileGrantService | _UnusedFileGrants
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkflowRunApplicationServices:
+    workflow_runs: WorkflowRunService
+
+
+class _UnusedFileGrants:
+    def ensure_owner(self, request: FileGrantOwnerRequest) -> NoReturn:
+        del request
+        raise AssertionError("unexpected file owner request")
+
+
+class _StatementCounter:
+    def __init__(self) -> None:
+        self.call_count = 0
+
+    def __call__(self, *args: object) -> None:
+        del args
+        self.call_count += 1
+
+
+class _RecordingGateway:
+    def __init__(self, response: dict[str, object]) -> None:
+        self.response = response
+        self.calls: list[tuple[str, str, dict[str, object]]] = []
+
+    def __call__(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        timeout: float | None = None,
+        raise_for_status: bool = False,
+    ) -> dict[str, object]:
+        kwargs: dict[str, object] = {}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        if raise_for_status:
+            kwargs["raise_for_status"] = raise_for_status
+        self.calls.append((method, endpoint, kwargs))
+        return self.response
 
 
 @pytest.mark.parametrize("version", ["1", "2"])
@@ -73,7 +123,8 @@ def test_prepare_replay_submit_and_expire(
         repository=repository, files=build_file_service(session_factory=sqlite_session_factory)
     )
     monkeypatch.setattr(
-        "controllers.inner_api.app.human_input.application_services", lambda: SimpleNamespace(file_grants=file_grants)
+        "controllers.inner_api.app.human_input.application_services",
+        lambda: _FileGrantApplicationServices(file_grants=file_grants),
     )
     monkeypatch.setattr(
         "services.enterprise.human_input_run_gateway.EnterpriseRequest.send_request",
@@ -91,7 +142,7 @@ def test_prepare_replay_submit_and_expire(
     headers = {"X-Inner-Api-Key": "hitl-contract-key"}
     run_id = str(uuid4())
     base = f"/inner/api/enterprise/apps/{app.id}/workflow-runs/{run_id}/human-input-forms"
-    node = {
+    node: dict[str, object] = {
         "title": "Approve",
         "form_content": "Review {{#start.reviewer#}} {{#$output.note#}}",
         "inputs": [{"type": "paragraph", "output_variable_name": "note"}],
@@ -105,7 +156,7 @@ def test_prepare_replay_submit_and_expire(
             message_template={"subject": "Review", "body": "Open {{#url#}}"},
             debug_mode={"enabled": False, "channels": []},
         )
-    payload = {
+    payload: dict[str, object] = {
         "owner_ref": {"environment_id": "env", "deployment_id": "deploy", "revision_id": "rev"},
         "node_execution_id": str(uuid4()),
         "node_id": "approval",
@@ -124,7 +175,7 @@ def test_prepare_replay_submit_and_expire(
     payload["file_owner_subject"] = subject
     payload["file_owner_is_anonymous"] = False
     response = client.post(base + ":prepare", json=payload, headers=headers)
-    assert response.status_code == 200, response.json
+    assert response.status_code == 200, response.get_json()
     assert (
         repository.get_subject(
             tenant_id=tenant.id, app_id=app.id, session_id=FileGrantService.session_id_for_subject(subject)
@@ -142,12 +193,14 @@ def test_prepare_replay_submit_and_expire(
         )
         is None
     )
-    prepared = response.json
+    prepared = response.get_json()
+    prepared_form_id = prepared["form_id"]
     with sqlite_session_factory() as session:
-        persisted = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(prepared["form_id"])
+        persisted = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(prepared_form_id)
     assert persisted is not None
+    assert persisted.owner_ref is not None
     assert persisted.owner_ref["file_owner_subject"] == subject
-    origin = datetime.fromisoformat(payload["run_created_at"])
+    origin = datetime.fromisoformat(str(payload["run_created_at"]))
     assert persisted.global_timeout_deadline == origin + timedelta(
         seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS
     )
@@ -157,20 +210,21 @@ def test_prepare_replay_submit_and_expire(
     assert client.post(batch_path, json={"forms": [ref]}).status_code == 401
     for field in ("tenant_id", "app_id", "workflow_run_id", "form_id"):
         unknown = {**ref, field: str(uuid4())}
-        assert client.post(batch_path, json={"forms": [unknown]}, headers=headers).json == {"statuses": {}}
+        assert client.post(batch_path, json={"forms": [unknown]}, headers=headers).get_json() == {"statuses": {}}
     batch = {"forms": [ref, {**ref, "form_id": str(uuid4())}]}
-    assert client.post(batch_path, json=batch, headers=headers).json == {"statuses": {persisted.id: "waiting"}}
-    assert prepared["event"]["node_id"] == "approval"
-    assert prepared["event"]["node_title"] == "Approve"
-    assert prepared["event"]["form_version"] == version
-    assert prepared["event"]["approval_channels"] == (["console"] if version == "1" else [])
+    assert client.post(batch_path, json=batch, headers=headers).get_json() == {"statuses": {persisted.id: "waiting"}}
+    prepared_event = prepared["event"]
+    assert prepared_event["node_id"] == "approval"
+    assert prepared_event["node_title"] == "Approve"
+    assert prepared_event["form_version"] == version
+    assert prepared_event["approval_channels"] == (["console"] if version == "1" else [])
     if version == "1":
-        assert prepared["event"]["inputs"][0]["default"] is None
-    assert "reviewer-42" in prepared["event"]["form_content"]
-    assert client.post(base + ":prepare", json=payload, headers=headers).json == prepared
+        assert prepared_event["inputs"][0]["default"] is None
+    assert "reviewer-42" in prepared_event["form_content"]
+    assert client.post(base + ":prepare", json=payload, headers=headers).get_json() == prepared
     replay = client.get(base, headers=headers)
     assert replay.status_code == 200
-    extra = replay.json["data"][0]["extra_content"]
+    extra = replay.get_json()["data"][0]["extra_content"]
     assert extra["workflow_run_id"] == run_id
     assert extra["submitted"] is False
     assert extra["form_definition"]["form_version"] == version
@@ -179,14 +233,15 @@ def test_prepare_replay_submit_and_expire(
     query = f"?caller={caller}&end_user_id={end_user.id if caller == 'web_app' else raw_user}"
     definition = client.get(form_base + query, headers=headers)
     assert definition.status_code == 200
+    definition_json = definition.get_json()
     if caller == "service_api":
-        assert "form_version" not in definition.json
-        assert definition.json["inputs"][0]["default"] is None
+        assert "form_version" not in definition_json
+        assert definition_json["inputs"][0]["default"] is None
     else:
-        assert definition.json["form_version"] == version
+        assert definition_json["form_version"] == version
         if version == "2":
             paragraph_parts = [
-                part for part in definition.json["resolved_form"]["parts"] if part["type"] == "paragraph_input"
+                part for part in definition_json["resolved_form"]["parts"] if part["type"] == "paragraph_input"
             ]
             assert len(paragraph_parts) == 1
             assert "default_value" in paragraph_parts[0]
@@ -226,7 +281,7 @@ def test_prepare_replay_submit_and_expire(
             == 404
         )
     upload_response = client.post(upload_path, json=upload_body, headers=headers)
-    assert upload_response.status_code == 200, upload_response.json
+    assert upload_response.status_code == 200, upload_response.get_json()
     with sqlite_session_factory() as session:
         views_after_upload_token = [
             ev
@@ -236,9 +291,10 @@ def test_prepare_replay_submit_and_expire(
             if ev.payload.type == AuditEventType.FORM_VIEW
         ]
     assert len(views_after_upload_token) == 1
-    grant = upload_response.json["upload_token"]
+    upload_json = upload_response.get_json()
+    grant = upload_json["upload_token"]
     assert grant.startswith(V2_UPLOAD_TOKEN_PREFIX)
-    assert upload_response.json["expires_at"] == int(
+    assert upload_json["expires_at"] == int(
         min(persisted.expiration_time, persisted.global_timeout_deadline).timestamp()
     )
     context = uploads.validate_upload_token(grant)
@@ -264,12 +320,13 @@ def test_prepare_replay_submit_and_expire(
     rejected = client.post(form_base + ":submit", json=submit, headers=headers)
     if caller == "service_api":
         assert rejected.status_code == 412
-        assert rejected.json["code"] == "human_input_form_expired"
-        assert persisted.id in rejected.json["message"]
+        rejected_json = rejected.get_json()
+        assert rejected_json["code"] == "human_input_form_expired"
+        assert persisted.id in rejected_json["message"]
     else:
         assert rejected.status_code == (400 if version == "1" else 409)
     with sqlite_session_factory() as session:
-        waiting = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(prepared["form_id"])
+        waiting = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(prepared_form_id)
     assert waiting is not None
     assert waiting.status.value == "waiting"
     monkeypatch.setattr(
@@ -277,28 +334,29 @@ def test_prepare_replay_submit_and_expire(
         lambda *_args, **_kwargs: {"state": "paused", "has_checkpoint": True},
     )
     response = client.post(form_base + ":submit", json=submit, headers=headers)
-    assert response.status_code == 200, response.json
-    assert response.json == {"workflow_run_id": run_id}
-    assert client.post(batch_path, json=batch, headers=headers).json == {"statuses": {persisted.id: "submitted"}}
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json() == {"workflow_run_id": run_id}
+    assert client.post(batch_path, json=batch, headers=headers).get_json() == {"statuses": {persisted.id: "submitted"}}
     assert client.post(upload_path, json=upload_body, headers=headers).status_code == (
         412 if version == "1" or caller == "service_api" else 409
     )
     with pytest.raises(HumanInputFormError):
         uploads.validate_upload_token(grant)
     result = client.post(base + ":prepare", json=payload, headers=headers)
-    assert result.json["outputs"]["note"] == "OK"
-    assert result.json["edge_source_handle"] == "approve"
-    waiting_events = {}
+    result_json = result.get_json()
+    assert result_json["outputs"]["note"] == "OK"
+    assert result_json["edge_source_handle"] == "approve"
+    waiting_events: dict[str, dict[str, object]] = {}
     for index in range(2):
         another = {**payload, "node_id": f"approval-{index}", "node_execution_id": str(uuid4())}
-        waiting_form = client.post(base + ":prepare", json=another, headers=headers).json
+        waiting_form = client.post(base + ":prepare", json=another, headers=headers).get_json()
         waiting_events[waiting_form["form_id"]] = waiting_form["event"]
     with sqlite_session_factory() as session:
         engine = session.get_bind()
-    statements = Mock()
+    statements = _StatementCounter()
     event.listen(engine, "before_cursor_execute", statements)
     try:
-        replayed = client.get(base, headers=headers).json["data"]
+        replayed = client.get(base, headers=headers).get_json()["data"]
     finally:
         event.remove(engine, "before_cursor_execute", statements)
     assert statements.call_count == 3  # app, run forms, deliveries for the entire run
@@ -318,9 +376,7 @@ def test_prepare_replay_submit_and_expire(
     assert client.post(base + ":expire", headers=headers).status_code == 200
     assert client.post(base + ":expire", headers=headers).status_code == 200
     with sqlite_session_factory() as session:
-        submitted_form = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(
-            prepared["form_id"]
-        )
+        submitted_form = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(prepared_form_id)
     assert submitted_form is not None
     assert submitted_form.submission is not None
 
@@ -330,19 +386,21 @@ def test_prepare_replay_submit_and_expire(
     # Cleanup before a form exists leaves no run state that blocks a later prepare.
     assert client.post(stopped_base + ":expire", headers=headers).status_code == 200
     stopped = client.post(stopped_base + ":prepare", json=stopped_payload, headers=headers)
-    assert stopped.status_code == 200, stopped.json
-    assert stopped.json["status"] == "waiting"
+    assert stopped.status_code == 200, stopped.get_json()
+    stopped_json = stopped.get_json()
+    assert stopped_json["status"] == "waiting"
     assert client.post(stopped_base + ":expire", headers=headers).status_code == 200
     assert client.post(stopped_base + ":expire", headers=headers).status_code == 200
     with sqlite_session_factory() as session:
-        expired = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(stopped.json["form_id"])
+        expired = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(stopped_json["form_id"])
     assert expired is not None
     assert expired.status.value == "expired"
     replayed_expired = client.post(stopped_base + ":prepare", json=stopped_payload, headers=headers)
-    assert replayed_expired.status_code == 200, replayed_expired.json
-    assert replayed_expired.json["form_id"] == expired.id
-    assert replayed_expired.json["status"] == "expired"
-    assert replayed_expired.json["form_token"] is None
+    assert replayed_expired.status_code == 200, replayed_expired.get_json()
+    replayed_expired_json = replayed_expired.get_json()
+    assert replayed_expired_json["form_id"] == expired.id
+    assert replayed_expired_json["status"] == "expired"
+    assert replayed_expired_json["form_token"] is None
 
     missing_base = base.replace(app.id, str(uuid4()))
     assert client.post(missing_base + ":expire", headers=headers).status_code == 404
@@ -375,7 +433,7 @@ def test_backstage_only_approval(
     monkeypatch.setattr(
         workflow_run,
         "application_services",
-        lambda: SimpleNamespace(workflow_runs=workflow_runs),
+        lambda: _WorkflowRunApplicationServices(workflow_runs=workflow_runs),
     )
     monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
     monkeypatch.setattr("libs.login.check_csrf_token", lambda _request, _user_id: None)
@@ -396,10 +454,16 @@ def test_backstage_only_approval(
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
     monkeypatch.setattr(dify_config, "INNER_API", True)
     monkeypatch.setattr(dify_config, "INNER_API_KEY", "hitl-contract-key")
-    monkeypatch.setattr("controllers.inner_api.app.human_input.application_services", Mock())
-    gateway = Mock(return_value={"state": "paused", "has_checkpoint": True})
+    monkeypatch.setattr(
+        "controllers.inner_api.app.human_input.application_services",
+        lambda: _FileGrantApplicationServices(file_grants=_UnusedFileGrants()),
+    )
+    gateway = _RecordingGateway({"state": "paused", "has_checkpoint": True})
     monkeypatch.setattr("services.enterprise.human_input_run_gateway.EnterpriseRequest.send_request", gateway)
-    monkeypatch.setattr("services.human_input_v2.im_card_service.HumanInputIMCardService.enqueue_updates", Mock())
+    monkeypatch.setattr(
+        "services.human_input_v2.im_card_service.HumanInputIMCardService.enqueue_updates",
+        lambda *_args, **_kwargs: None,
+    )
     cipher = Fernet(Fernet.generate_key())
     monkeypatch.setattr(encrypter, "encrypt_token", lambda _, token: cipher.encrypt(token.encode()).decode())
     monkeypatch.setattr(encrypter, "decrypt_token", lambda _, token: cipher.decrypt(token.encode()).decode())
@@ -432,13 +496,14 @@ def test_backstage_only_approval(
         "run_created_at": naive_utc_now().isoformat(),
     }
     response = client.post(base + ":prepare", json=payload, headers=headers)
-    assert response.status_code == 200, response.json
-    prepared = response.json
+    assert response.status_code == 200, response.get_json()
+    prepared = response.get_json()
+    prepared_event = prepared["event"]
     assert prepared["form_token"] is None
-    assert prepared["event"]["approval_channels"] == ["console"]
-    assert prepared["event"]["resolved_default_values"] == {"name": "Sam"}
-    assert prepared["event"]["inputs"][1]["default"]["selector"] == ["start", "name"]
-    assert client.post(base + ":prepare", json=payload, headers=headers).json == prepared
+    assert prepared_event["approval_channels"] == ["console"]
+    assert prepared_event["resolved_default_values"] == {"name": "Sam"}
+    assert prepared_event["inputs"][1]["default"]["selector"] == ["start", "name"]
+    assert client.post(base + ":prepare", json=payload, headers=headers).get_json() == prepared
     discovery = f"/console/api/workflow/{run_id}/pause-details"
     if historical:
         # A pre-backstage form has no persisted grant. Neither discovery nor replay may create one.
@@ -448,15 +513,15 @@ def test_backstage_only_approval(
             ).one()
             session.delete(delivery)
         assert studio.get(discovery).status_code == 404
-        replay = client.post(base + ":prepare", json=payload, headers=headers).json
+        replay = client.post(base + ":prepare", json=payload, headers=headers).get_json()
         assert replay["event"]["approval_channels"] == []
         assert replay["form_token"] is None
         assert studio.get(discovery).status_code == 404
-        gateway.assert_not_called()
+        assert gateway.calls == []
         return
     response = studio.get(discovery)
-    assert response.status_code == 200, response.json
-    pause = response.json["paused_nodes"][0]["pause_type"]
+    assert response.status_code == 200, response.get_json()
+    pause = response.get_json()["paused_nodes"][0]["pause_type"]
     assert pause["form_id"] == prepared["form_id"]
     assert pause["form_version"] == "2"
     token = pause["backstage_input_url"].removeprefix("https://app.example.com/form/")
@@ -472,17 +537,17 @@ def test_backstage_only_approval(
         service.get_console_form(account_id=AccountId(admin.id), active_tenant_id=str(uuid4()), form_token=token)
     with pytest.raises(HumanInputFormError):
         service.get_service_api_form(actor=ServiceAPIFormActor(tenant_id, app.id), form_token=token)
-    gateway.assert_not_called()
+    assert gateway.calls == []
     actor = admin
-    assert studio.get(path).json["resolved_form"]["title"] == "Approve"
+    assert studio.get(path).get_json()["resolved_form"]["title"] == "Approve"
     assert studio.post(path, json=submission).status_code == 200
     assert studio.post(path, json=submission).status_code == 409
     assert studio.get(discovery).status_code == 404
-    assert [call.args[0] for call in gateway.call_args_list] == ["GET", "POST"]
-    assert gateway.call_args.args[1] == f"/app-deploy/apps/{app.id}/workflow-runs/{run_id}:notifyFormChanged"
+    assert [method for method, _, _ in gateway.calls] == ["GET", "POST"]
+    assert gateway.calls[-1][1] == f"/app-deploy/apps/{app.id}/workflow-runs/{run_id}:notifyFormChanged"
     with sqlite_session_factory() as session:
         assert session.get(WorkflowRun, run_id) is None
-    extra = client.get(base, headers=headers).json["data"][0]["extra_content"]
+    extra = client.get(base, headers=headers).get_json()["data"][0]["extra_content"]
     assert extra["submitted"] is True
     assert extra["form_definition"]["display_in_ui"] is False
     assert extra["form_definition"]["form_token"] is None

@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from datetime import timedelta
-from unittest.mock import Mock
+from typing import NoReturn
 
 import pytest
 from pydantic import JsonValue, TypeAdapter
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.human_input import ButtonStyle
 from core.human_input_v2.resolved_form import MarkdownFragment, ResolvedForm, UserAction
-from core.human_input_v2.shared.values import RecipientId, TenantId
+from core.human_input_v2.shared.values import FormVersion, RecipientId, RunGateway, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from enums import DeploymentEdition
@@ -22,10 +22,38 @@ from models.human_input_v2 import HumanInputForm
 from repositories.human_input_v2.form_repository import FormCreateParams, FormSubmission
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from services.enterprise.human_input_run_gateway import EnterpriseHumanInputRunGateway
-from services.enterprise.human_input_service import PreparePayload, project_prepared
+from services.enterprise.human_input_service import PreparedFormProjection, PreparePayload, project_prepared
 from services.errors.enterprise import EnterpriseAPIError
 from services.human_input_v2.form_service import handle_form_timeouts
 from services.human_input_v2.run_gateway import DifyHumanInputRunGateway, build_run_gateway
+
+_PROJECTION_ADAPTER = TypeAdapter(PreparedFormProjection)
+_JSON_DICT_ADAPTER = TypeAdapter(dict[str, JsonValue])
+_SEGMENTS_ADAPTER = TypeAdapter(dict[str, SerializableSegment])
+
+
+def _unexpected_session() -> NoReturn:
+    raise AssertionError("unexpected global session")
+
+
+class _RecordingRequest:
+    def __init__(self, *, response: dict[str, object] | None = None, error: Exception | None = None) -> None:
+        self.response = response if response is not None else {}
+        self.error = error
+        self.calls: list[tuple[str, str, float | None, bool]] = []
+
+    def __call__(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        timeout: float | None = None,
+        raise_for_status: bool = False,
+    ) -> dict[str, object]:
+        self.calls.append((method, endpoint, timeout, raise_for_status))
+        if self.error is not None:
+            raise self.error
+        return self.response
 
 
 def test_trigger_prepare_without_initiator() -> None:
@@ -43,15 +71,15 @@ def test_trigger_prepare_without_initiator() -> None:
     assert payload.initiator is None
 
 
-@pytest.mark.parametrize("version", ["1", "2"])
+@pytest.mark.parametrize("version", [FormVersion.V1, FormVersion.V2])
 @pytest.mark.parametrize("state", list(HumanInputFormStatus))
 def test_versioned_outcome_projection(
     sqlite_session_factory: sessionmaker[Session],
-    version: str,
+    version: FormVersion,
     state: HumanInputFormStatus,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("core.db.session_factory.session_factory.create_session", Mock(side_effect=AssertionError))
+    monkeypatch.setattr("core.db.session_factory.session_factory.create_session", _unexpected_session)
     now = naive_utc_now()
     with sqlite_session_factory.begin() as session:
         form = SQLAlchemyFormRepository(session, TenantId("tenant"), "app").create_form(
@@ -66,7 +94,7 @@ def test_versioned_outcome_projection(
                 ),
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
-                run_gateway="enterprise",
+                run_gateway=RunGateway.ENTERPRISE,
                 form_version=version,
                 owner_ref={
                     "node_id": "review",
@@ -89,13 +117,15 @@ def test_versioned_outcome_projection(
         else None
     )
     projection = project_prepared(PreparedForm(replace(form, status=state, submission=submission), None), deliveries=())
-    assert projection["session_id"] == (form.id if version == "1" else f"hitlv2:{form.id}")
+    assert projection["session_id"] == (form.id if version == FormVersion.V1 else f"hitlv2:{form.id}")
     assert projection["status"] == state.value
     assert projection["form_token"] is None
     if state == HumanInputFormStatus.WAITING:
-        assert projection["event"]["form_version"] == version
-        assert projection["event"]["node_id"] == "review"
-        assert projection["event"]["approval_channels"] == []
+        event = projection["event"]
+        assert event is not None
+        assert event["form_version"] == version
+        assert event["node_id"] == "review"
+        assert event["approval_channels"] == []
     elif state == HumanInputFormStatus.TIMEOUT:
         assert projection["edge_source_handle"] == "__timeout"
         assert projection["outputs"]["__rendered_content"] == "Hello"
@@ -124,7 +154,7 @@ def test_file_outputs_round_trip_as_graphon_segments(sqlite_session_factory: ses
                 ),
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
-                run_gateway="enterprise",
+                run_gateway=RunGateway.ENTERPRISE,
                 owner_ref={"node_id": "review"},
             )
         )
@@ -145,9 +175,9 @@ def test_file_outputs_round_trip_as_graphon_segments(sqlite_session_factory: ses
     projection = project_prepared(
         PreparedForm(replace(form, status=HumanInputFormStatus.SUBMITTED, submission=submission), None), deliveries=()
     )
-    wire = TypeAdapter(dict[str, JsonValue]).dump_json(projection)
-    decoded = TypeAdapter(dict[str, JsonValue]).validate_json(wire)
-    segments = TypeAdapter(dict[str, SerializableSegment]).validate_python(decoded["output_segments"])
+    wire = _PROJECTION_ADAPTER.dump_json(projection)
+    decoded = _JSON_DICT_ADAPTER.validate_json(wire)
+    segments = _SEGMENTS_ADAPTER.validate_python(decoded["output_segments"])
     assert isinstance(segments["file"], FileSegment)
     assert isinstance(segments["files"], ArrayFileSegment)
     assert segments["file"].value.filename == "report.pdf"
@@ -166,11 +196,11 @@ def test_enterprise_timeout_does_not_require_a_local_workflow_run(
                 resolved_form=ResolvedForm(title="Review", parts=(), actions=(), legacy_form_content=""),
                 expiration_time=now - timedelta(minutes=1),
                 global_timeout_deadline=now + timedelta(days=-1 if global_timeout else 1),
-                run_gateway="enterprise",
+                run_gateway=RunGateway.ENTERPRISE,
                 owner_ref={"node_id": "review"},
             )
         )
-    requests = Mock(return_value={})
+    requests = _RecordingRequest()
     monkeypatch.setattr("services.enterprise.human_input_run_gateway.EnterpriseRequest.send_request", requests)
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
     handle_form_timeouts(
@@ -178,16 +208,18 @@ def test_enterprise_timeout_does_not_require_a_local_workflow_run(
     )
     with sqlite_session_factory() as session:
         settled = SQLAlchemyFormRepository(session, TenantId("tenant"), "app").get_form_by_id(form.id)
+    assert settled is not None
     assert settled.status == (HumanInputFormStatus.EXPIRED if global_timeout else HumanInputFormStatus.TIMEOUT)
     handle_form_timeouts(
         session_factory=sqlite_session_factory, tenant_id=TenantId("tenant"), app_id="app", workflow_run_id="run"
     )
-    requests.assert_called_once_with(
-        "POST", "/app-deploy/apps/app/workflow-runs/run:notifyFormChanged", timeout=1.0, raise_for_status=True
-    )
+    assert requests.calls == [
+        ("POST", "/app-deploy/apps/app/workflow-runs/run:notifyFormChanged", 1.0, True),
+    ]
     assert isinstance(build_run_gateway(settled, sqlite_session_factory), EnterpriseHumanInputRunGateway)
     assert isinstance(
-        build_run_gateway(replace(settled, run_gateway="dify"), sqlite_session_factory), DifyHumanInputRunGateway
+        build_run_gateway(replace(settled, run_gateway=RunGateway.DIFY), sqlite_session_factory),
+        DifyHumanInputRunGateway,
     )
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
     with pytest.raises(ValueError, match="unavailable"):
@@ -211,7 +243,7 @@ def test_form_status_remains_committed_if_enterprise_notification_fails(
                 resolved_form=ResolvedForm(title="Review", parts=(), actions=(), legacy_form_content=""),
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
-                run_gateway="enterprise",
+                run_gateway=RunGateway.ENTERPRISE,
                 owner_ref={"node_id": "review"},
             )
         )
@@ -228,10 +260,11 @@ def test_form_status_remains_committed_if_enterprise_notification_fails(
             repository.cancel_form(form.id)
         else:
             record = session.get(HumanInputForm, form.id)
+            assert record is not None
             record.expiration_time = now - timedelta(seconds=1)
             session.flush()
             repository.timeout_form(form.id)
-    requests = Mock(side_effect=EnterpriseAPIError("unavailable"))
+    requests = _RecordingRequest(error=EnterpriseAPIError("unavailable"))
     monkeypatch.setattr("services.enterprise.human_input_run_gateway.EnterpriseRequest.send_request", requests)
     with sqlite_session_factory() as session:
         settled = SQLAlchemyFormRepository(session, TenantId("tenant"), "app").get_form_by_id(form.id)
@@ -241,9 +274,9 @@ def test_form_status_remains_committed_if_enterprise_notification_fails(
         gateway.stop(settled, "Human input global timeout")
     else:
         gateway.request_resume(settled)
-    requests.assert_called_once_with(
-        "POST", "/app-deploy/apps/app/workflow-runs/run:notifyFormChanged", timeout=1.0, raise_for_status=True
-    )
+    assert requests.calls == [
+        ("POST", "/app-deploy/apps/app/workflow-runs/run:notifyFormChanged", 1.0, True),
+    ]
     with sqlite_session_factory() as session:
         assert session.get_one(HumanInputForm, form.id).status == status
 
@@ -271,7 +304,7 @@ def test_expire_only_expires_waiting_enterprise_forms(
                 resolved_form=ResolvedForm(title="Waiting", parts=(), actions=(), legacy_form_content=""),
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
-                run_gateway="enterprise",
+                run_gateway=RunGateway.ENTERPRISE,
                 owner_ref={"node_id": "n1"},
             )
         )
@@ -282,7 +315,7 @@ def test_expire_only_expires_waiting_enterprise_forms(
                 resolved_form=ResolvedForm(title="Submitted", parts=(), actions=(), legacy_form_content=""),
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
-                run_gateway="enterprise",
+                run_gateway=RunGateway.ENTERPRISE,
                 owner_ref={"node_id": "n2"},
             )
         )
@@ -301,7 +334,7 @@ def test_expire_only_expires_waiting_enterprise_forms(
                 resolved_form=ResolvedForm(title="Dify", parts=(), actions=(), legacy_form_content=""),
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
-                run_gateway="dify",
+                run_gateway=RunGateway.DIFY,
                 owner_ref={},
             )
         )
@@ -313,9 +346,15 @@ def test_expire_only_expires_waiting_enterprise_forms(
 
     with sqlite_session_factory() as session:
         repo = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id)
-        assert repo.get_form_by_id(waiting_ent.id).status == HumanInputFormStatus.EXPIRED
-        assert repo.get_form_by_id(submitted_ent.id).status == HumanInputFormStatus.SUBMITTED
-        assert repo.get_form_by_id(dify_form.id).status == HumanInputFormStatus.WAITING
+        waiting_form = repo.get_form_by_id(waiting_ent.id)
+        submitted_form = repo.get_form_by_id(submitted_ent.id)
+        dify_loaded_form = repo.get_form_by_id(dify_form.id)
+        assert waiting_form is not None
+        assert submitted_form is not None
+        assert dify_loaded_form is not None
+        assert waiting_form.status == HumanInputFormStatus.EXPIRED
+        assert submitted_form.status == HumanInputFormStatus.SUBMITTED
+        assert dify_loaded_form.status == HumanInputFormStatus.WAITING
 
     with pytest.raises(LookupError, match="App not found"):
         service.expire(str(uuid4()), run_id)
@@ -349,8 +388,8 @@ def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_deliverie
         resolved_form=ResolvedForm(title="Race", parts=(), actions=(), legacy_form_content=""),
         expiration_time=now + timedelta(hours=1),
         global_timeout_deadline=now + timedelta(days=1),
-        run_gateway="enterprise",
-        form_version="1",
+        run_gateway=RunGateway.ENTERPRISE,
+        form_version=FormVersion.V1,
         owner_ref={"node_id": "review"},
     )
     with sqlite_session_factory.begin() as session:
@@ -370,8 +409,8 @@ def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_deliverie
             global_timeout_deadline=now + timedelta(days=1),
             initiator=None,
             debugging_account_id=None,
-            run_gateway="enterprise",
-            form_version="1",
+            run_gateway=RunGateway.ENTERPRISE,
+            form_version=FormVersion.V1,
             owner_ref={"node_id": "review"},
         ),
     )

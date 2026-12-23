@@ -30,9 +30,9 @@ class ResourceAccessToken(Base):
     token: Mapped[str] = mapped_column(String(255), nullable=False)
     # None when no account created the token, as for AppDeploy-managed tokens.
     created_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
-    managed_by: Mapped[ResourceAccessTokenManagedBy] = mapped_column(
+    managed_by: Mapped[ResourceAccessTokenManagedBy | None] = mapped_column(
         EnumText(ResourceAccessTokenManagedBy, length=16),
-        nullable=False,
+        nullable=True,
         default=ResourceAccessTokenManagedBy.USER,
         server_default=sa.text("'user'"),
     )

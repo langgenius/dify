@@ -35,7 +35,7 @@ from core.plugin.entities.request import (
     RequestRequestUploadFile,
 )
 from core.tools.entities.tool_entities import ToolProviderType
-from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
+from core.tools.signature import PluginUploadUserKind, bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import (
     InvokeConnectionError,
@@ -590,7 +590,7 @@ class PluginUploadFileRequestApi(Resource):
             tenant_id=tenant_model.id,
             user_id=user_model.id,
             conversation_id=payload.conversation_id,
-            user_from="end_user" if is_appdeploy_owner else None,
+            user_from=PluginUploadUserKind.LEGACY_END_USER if is_appdeploy_owner else None,
         )
         url = bind_file_uri(uri, dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL)
         return BaseBackwardsInvocationResponse(data={"url": url}).model_dump()

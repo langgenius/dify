@@ -48,7 +48,7 @@ from core.plugin.entities.request import (
     RequestRequestDownloadFile,
     RequestRequestUploadFile,
 )
-from core.tools.signature import verify_plugin_file_signature
+from core.tools.signature import PluginUploadUserKind, verify_plugin_file_signature
 from core.workflow.file_reference import build_file_reference
 from graphon.model_runtime.entities.model_entities import ModelType
 from models import Account, Tenant
@@ -502,7 +502,9 @@ class TestPluginUploadFileRequestApi:
         )
         assert result["data"]["url"] == "http://api:5001/files/upload/for-plugin?sign=1"
 
-    def test_appdeploy_upload_url_signs_the_persisted_end_user(self, api_instance, monkeypatch: pytest.MonkeyPatch):
+    def test_appdeploy_upload_url_signs_the_persisted_end_user(
+        self, api_instance: PluginUploadFileRequestApi, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         apply_config_overrides(monkeypatch, INTERNAL_FILES_URL="http://api:5001", SECRET_KEY="test-signing-key")
         tenant = _tenant()
         user = EndUser(id="e01811bf-e0fb-4906-8043-9bba57d68d09", tenant_id=tenant.id, type=EndUserType.APP_DEPLOY)
@@ -521,7 +523,7 @@ class TestPluginUploadFileRequestApi:
             mimetype=payload.mimetype,
             tenant_id=tenant.id,
             user_id=user.id,
-            user_from="end_user",
+            user_from=PluginUploadUserKind.LEGACY_END_USER,
             timestamp=query["timestamp"][0],
             nonce=query["nonce"][0],
             sign=query["sign"][0],

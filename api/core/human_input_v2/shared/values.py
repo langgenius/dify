@@ -3,7 +3,42 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import NewType, override
+from enum import StrEnum
+from typing import Annotated, NewType, override
+
+from pydantic import BeforeValidator
+
+
+class RunGateway(StrEnum):
+    DIFY = "dify"
+    ENTERPRISE = "enterprise"
+
+
+class FormVersion(StrEnum):
+    V1 = "1"
+    V2 = "2"
+
+
+def _coerce_run_gateway(value: object) -> object:
+    if isinstance(value, RunGateway):
+        return value
+    if isinstance(value, str):
+        return RunGateway(value)
+    return value
+
+
+def _coerce_form_version(value: object) -> object:
+    if isinstance(value, FormVersion):
+        return value
+    if isinstance(value, str):
+        return FormVersion(value)
+    return value
+
+
+# Strict Pydantic models validate JSON and ORM strings, so coerce before their
+# strict enum check instead of relaxing the rest of the model.
+RunGatewayValue = Annotated[RunGateway, BeforeValidator(_coerce_run_gateway)]
+FormVersionValue = Annotated[FormVersion, BeforeValidator(_coerce_form_version)]
 
 AccountId = NewType("AccountId", str)
 ContactId = NewType("ContactId", str)

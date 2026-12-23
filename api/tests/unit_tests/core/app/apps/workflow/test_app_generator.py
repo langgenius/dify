@@ -1895,6 +1895,7 @@ class TestAppGeneratorExtraCases:
                     args={"inputs": {}},
                     invoke_from=source,
                     streaming=False,
+                    call_depth=0,
                     root_node_id=root_node_id,
                 )
             execute.assert_not_called()

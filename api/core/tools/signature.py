@@ -5,12 +5,19 @@ import json
 import os
 import time
 import urllib.parse
-from typing import Literal
+from enum import StrEnum
 from urllib.parse import urlsplit
 
 from configs import dify_config
 
-PluginUploadUserFrom = Literal["account", "end-user", "end_user"] | None
+
+class PluginUploadUserKind(StrEnum):
+    ACCOUNT = "account"
+    END_USER = "end-user"
+    LEGACY_END_USER = "end_user"
+
+
+PluginUploadUserFrom = PluginUploadUserKind | None
 
 
 def bind_file_uri(uri: str, base_url: str) -> str:

@@ -177,7 +177,7 @@ def test_approval_email_renders_without_web_context_processors(email_config: Ema
     app = _flask_app()
 
     @app.context_processor
-    def require_logged_in_user():
+    def require_logged_in_user() -> dict[str, object]:
         pytest.fail("An anonymous approval request must not load the web user context")
 
     service = EmailI18nService(

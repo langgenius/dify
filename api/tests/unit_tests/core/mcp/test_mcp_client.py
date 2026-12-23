@@ -1126,14 +1126,51 @@ def test_auth_retry_hashes_raw_headers_and_expands_templates_for_both_connection
 
     raw = {"Authorization": "Bearer old", "X-User": "{{request.headers.X-User}}"}
     refreshed = {**raw, "Authorization": "Bearer new"}
-    store, runtime = MagicMock(), MagicMock()
-    store.get_mcp_credential.return_value = MCPCredentialRecord("id", "tenant", "server", "old", {}, True)
-    store.update_mcp_credential_if_unchanged.return_value = True
-    runtime.resolve.side_effect = [
-        {"server_url": "https://example.com/mcp", "headers": raw},
-        {"server_url": "https://example.com/mcp", "headers": refreshed},
-    ]
-    runtime.refresh.return_value = "encrypted-new"
+    record = MCPCredentialRecord("id", "tenant", "server", "old", {}, True)
+
+    class _Store:
+        def get_mcp_credential(self, *, workspace_id: str, provider: str, credential_id: str) -> MCPCredentialRecord:
+            del workspace_id, provider, credential_id
+            return record
+
+        def update_mcp_credential_if_unchanged(
+            self, *, record: MCPCredentialRecord, encrypted_credentials: str | None, authed: bool
+        ) -> bool:
+            del record, encrypted_credentials, authed
+            return True
+
+    class _Runtime:
+        def __init__(self) -> None:
+            self._resolved = iter(
+                (
+                    {"server_url": "https://example.com/mcp", "headers": raw},
+                    {"server_url": "https://example.com/mcp", "headers": refreshed},
+                )
+            )
+            self.refresh_calls = 0
+
+        def needs_refresh(self, record: MCPCredentialRecord, *, now: float) -> bool:
+            del record, now
+            return False
+
+        def resolve(self, record: MCPCredentialRecord, *, deployed: bool = True) -> dict[str, object]:
+            del record, deployed
+            return dict(next(self._resolved))
+
+        def refresh(
+            self,
+            record: MCPCredentialRecord,
+            *,
+            authorization_code: str | None = None,
+            resource_metadata_url: str | None = None,
+            scope_hint: str | None = None,
+        ) -> str:
+            del record, authorization_code, resource_metadata_url, scope_hint
+            self.refresh_calls += 1
+            return "encrypted-new"
+
+    store = _Store()
+    runtime = _Runtime()
     service = MCPCredentialService(credentials=store, runtime=runtime, refresh_lock=ThreadCredentialRefreshLock())
     with (
         Flask(__name__).test_request_context(headers={"X-User": "request-user"}),
@@ -1141,7 +1178,7 @@ def test_auth_retry_hashes_raw_headers_and_expands_templates_for_both_connection
         patch("core.mcp.mcp_client.streamablehttp_client") as transport,
         patch("core.mcp.mcp_client.ClientSession") as sessions,
     ):
-        transport.return_value.__enter__.return_value = (Mock(), Mock(), Mock())
+        transport.return_value.__enter__.return_value = (object(), object(), object())
         sessions.return_value.__enter__.return_value.initialize.side_effect = [MCPAuthError("401"), None]
         client = MCPClientWithAuthRetry("https://example.com/mcp", headers=raw, provider_entity=make_provider({}))
         with client:
@@ -1151,5 +1188,5 @@ def test_auth_retry_hashes_raw_headers_and_expands_templates_for_both_connection
         {"Authorization": "Bearer old", "X-User": "request-user"},
         {"Authorization": "Bearer new", "X-User": "request-user"},
     ]
-    runtime.refresh.assert_called_once()
+    assert runtime.refresh_calls == 1
     assert raw["X-User"] == "{{request.headers.X-User}}"

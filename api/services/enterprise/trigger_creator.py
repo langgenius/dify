@@ -1,6 +1,6 @@
 """Resolve Enterprise trigger attribution from Dify's persisted ownership chain."""
 
-from typing import Literal
+from enum import StrEnum
 
 from sqlalchemy import case, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -14,6 +14,17 @@ from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.workflow.entities import TriggerActor
 
 
+class TriggerCreatorType(StrEnum):
+    SCHEDULE = "trigger-schedule"
+    WEBHOOK = "trigger-webhook"
+    PLUGIN = "trigger-plugin"
+
+
+class TriggerCreatorRole(StrEnum):
+    ACCOUNT = "account"
+    END_USER = "end_user"
+
+
 class TriggerCreatorService:
     def __init__(self, *, sessions: sessionmaker[Session], end_users: AppScopedEndUserService[EndUser]) -> None:
         self._sessions = sessions
@@ -24,7 +35,7 @@ class TriggerCreatorService:
         *,
         tenant_id: str,
         app_id: str,
-        trigger_type: Literal["trigger-schedule", "trigger-webhook", "trigger-plugin"],
+        trigger_type: TriggerCreatorType,
         subscription_id: str,
     ) -> TriggerActor:
         """Validate app ownership, then return an account or app-scoped TRIGGER actor.
@@ -37,7 +48,7 @@ class TriggerCreatorService:
             app = session.scalar(select(App.id).where(App.id == app_id, App.tenant_id == tenant_id))
             if app is None:
                 raise LookupError("App not found")
-            if trigger_type == "trigger-schedule":
+            if trigger_type == TriggerCreatorType.SCHEDULE:
                 account_id = session.scalar(
                     select(Account.id)
                     .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
@@ -52,7 +63,7 @@ class TriggerCreatorService:
                     raise AccountNotFoundError(f"Account not found for tenant: {tenant_id}")
                 return TriggerActor(id=account_id, role=CreatorUserRole.ACCOUNT)
             subscription_user_id = None
-            if trigger_type == "trigger-plugin":
+            if trigger_type == TriggerCreatorType.PLUGIN:
                 subscription_user_id = session.scalar(
                     select(TriggerSubscription.user_id).where(
                         TriggerSubscription.id == subscription_id, TriggerSubscription.tenant_id == tenant_id

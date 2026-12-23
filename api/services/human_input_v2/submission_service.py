@@ -5,7 +5,6 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum, StrEnum, auto
-from typing import Literal
 
 from kombu.exceptions import OperationalError
 from pydantic import JsonValue, TypeAdapter
@@ -15,7 +14,7 @@ from core.app.file_access import DatabaseFileAccessController
 from core.app.file_access.scope import get_current_file_access_scope, grant_upload_file_access
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.resolved_form import FileInput, FileListInput, MarkdownFragment, ParagraphInput, SelectInput
-from core.human_input_v2.shared.values import AccountId, TenantId, WorkspaceScope
+from core.human_input_v2.shared.values import AccountId, RunGateway, TenantId, WorkspaceScope
 from core.workflow.file_reference import resolve_file_record_id
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from factories.file_factory import build_from_mapping
@@ -241,7 +240,7 @@ class HumanInputSubmissionService:
         *,
         actor: ServiceAPIFormActor,
         form_token: str,
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> Form:
         """Authorize a waiting Service API form for its expected run gateway without recording a page view."""
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
@@ -258,7 +257,7 @@ class HumanInputSubmissionService:
         actor: ServiceAPIFormActor,
         form_token: str,
         ip_address: str | None = None,
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> Form:
         """Read an authorized waiting form unless its owning run has stopped.
 
@@ -289,7 +288,7 @@ class HumanInputSubmissionService:
         form_token: str,
         action: str,
         inputs: Mapping[str, JsonValue],
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> None:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
@@ -367,7 +366,7 @@ class HumanInputSubmissionService:
         *,
         actor: WebAppFormActor,
         form_token: str,
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> Form:
         """Authorize a waiting Web App form for its expected run gateway without recording a page view."""
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
@@ -385,7 +384,7 @@ class HumanInputSubmissionService:
         actor: WebAppFormActor,
         form_token: str,
         ip_address: str | None = None,
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> Form:
         form = self.authorize_web_app_form(
             actor=actor, form_token=form_token, expected_run_gateway=expected_run_gateway
@@ -453,7 +452,7 @@ class HumanInputSubmissionService:
         form_token: str,
         action: str,
         inputs: Mapping[str, JsonValue],
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> None:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
@@ -658,7 +657,7 @@ class HumanInputSubmissionService:
         *,
         actor: ServiceAPIFormActor,
         token_hash: str,
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> _AuthorizedForm:
         delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
         if (
@@ -735,7 +734,7 @@ class HumanInputSubmissionService:
         *,
         actor: WebAppFormActor,
         token_hash: str,
-        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+        expected_run_gateway: RunGateway = RunGateway.DIFY,
     ) -> _AuthorizedForm:
         delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
         if (

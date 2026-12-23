@@ -15,9 +15,9 @@ vi.mock('../base', () => ({
     const routePath = new URL(url).pathname.replace(/^\/api/, '')
     // The HITL upload contract: record the token header, multipart or JSON fields and progress hook.
     if (
-      routePath === '/human-input-forms/files'
-      || routePath === '/human-input/v2/files'
-      || routePath === '/human-input/v2/files/remote'
+      routePath === '/human-input-forms/files' ||
+      routePath === '/human-input/v2/files' ||
+      routePath === '/human-input/v2/files/remote'
     ) {
       const contentType = options.request.headers.get('content-type') ?? ''
       if (routePath === '/human-input/v2/files' && !contentType.startsWith('multipart/form-data'))
@@ -63,25 +63,37 @@ describe('human input form upload services', () => {
     vi.useRealTimers()
   })
 
-  it.each(['1', '2'] as const)('routes a v%s projected form upload by the returned storage grant', async (version) => {
-    const { uploadHumanInputFormRemoteFileInfo } = await import('@/service/share')
-    mockPublicRequest.mockResolvedValueOnce({
-      upload_token: 'hitl_v2_upload_signed',
-      expires_at: Math.floor(Date.now() / 1000) + 60,
-    })
-    mockUpload.mockResolvedValueOnce({ id: 'uploaded-file' })
+  it.each(['1', '2'] as const)(
+    'routes a v%s projected form upload by the returned storage grant',
+    async (version) => {
+      const { uploadHumanInputFormRemoteFileInfo } = await import('@/service/share')
+      mockPublicRequest.mockResolvedValueOnce({
+        upload_token: 'hitl_v2_upload_signed',
+        expires_at: Math.floor(Date.now() / 1000) + 60,
+      })
+      mockUpload.mockResolvedValueOnce({ id: 'uploaded-file' })
 
-    await uploadHumanInputFormRemoteFileInfo(`projected-form-${version}`, 'https://example.com/file.txt', version)
+      await uploadHumanInputFormRemoteFileInfo(
+        `projected-form-${version}`,
+        'https://example.com/file.txt',
+        version,
+      )
 
-    expect(mockPublicRequest).toHaveBeenCalledWith(version === '2'
-      ? '/form/human-input/v2/projected-form-2/upload-token'
-      : '/form/human_input/projected-form-1/upload-token', 'POST')
-    expect(mockUpload).toHaveBeenCalledWith(expect.objectContaining({
-      routePath: '/human-input/v2/files/remote',
-      authorization: 'bearer hitl_v2_upload_signed',
-      body: { url: 'https://example.com/file.txt' },
-    }))
-  })
+      expect(mockPublicRequest).toHaveBeenCalledWith(
+        version === '2'
+          ? '/form/human-input/v2/projected-form-2/upload-token'
+          : '/form/human_input/projected-form-1/upload-token',
+        'POST',
+      )
+      expect(mockUpload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          routePath: '/human-input/v2/files/remote',
+          authorization: 'bearer hitl_v2_upload_signed',
+          body: { url: 'https://example.com/file.txt' },
+        }),
+      )
+    },
+  )
 
   it('routes a v2-grant local file upload to multipart /human-input/v2/files', async () => {
     const { uploadHumanInputFormLocalFile } = await import('@/service/share')
@@ -103,11 +115,13 @@ describe('human input form upload services', () => {
       onErrorCallback,
     })
 
-    expect(mockUpload).toHaveBeenCalledWith(expect.objectContaining({
-      routePath: '/human-input/v2/files',
-      authorization: 'bearer hitl_v2_upload_local',
-      body: { file: expect.objectContaining({ name: 'v2.txt', size: 7 }) },
-    }))
+    expect(mockUpload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        routePath: '/human-input/v2/files',
+        authorization: 'bearer hitl_v2_upload_local',
+        body: { file: expect.objectContaining({ name: 'v2.txt', size: 7 }) },
+      }),
+    )
     expect(onSuccessCallback).toHaveBeenCalledWith({ id: 'uploaded-v2-local' })
     expect(onErrorCallback).not.toHaveBeenCalled()
   })

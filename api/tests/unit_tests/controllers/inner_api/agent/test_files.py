@@ -17,7 +17,7 @@ from controllers.console.wraps import _is_setup_completed
 from controllers.inner_api import bp
 from controllers.inner_api.agent.files import AgentFileUploadRequestPayload
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
-from core.tools.signature import verify_plugin_file_signature, verify_tool_file_signature
+from core.tools.signature import PluginUploadUserKind, verify_plugin_file_signature, verify_tool_file_signature
 from core.workflow.file_reference import build_file_reference
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
@@ -223,7 +223,7 @@ def _assert_upload_uri(uri: str, *, tenant_id: str, user_id: str, user_from: Plu
 def test_upload_request_returns_origin_free_uri(targets: _FileTargets, identity: str) -> None:
     """Use the tenant's canonical end-user identity even for session and legacy requests."""
     user_id = targets.end_user_id if identity == "id" else targets.end_user_session
-    user_from = None if identity == "legacy" else "end-user"
+    user_from = None if identity == "legacy" else PluginUploadUserKind.END_USER
     response = targets.client.post(
         _UPLOAD_ROUTE, headers=_HEADERS, json=targets.upload_payload(user_id=user_id, user_from=user_from)
     )
@@ -239,14 +239,14 @@ def test_upload_request_signs_member_account(targets: _FileTargets) -> None:
     response = targets.client.post(
         _UPLOAD_ROUTE,
         headers=_HEADERS,
-        json=targets.upload_payload(user_id=targets.account_id, user_from="account"),
+        json=targets.upload_payload(user_id=targets.account_id, user_from=PluginUploadUserKind.ACCOUNT),
     )
     assert response.status_code == HTTPStatus.OK
     _assert_upload_uri(
         response.get_json()["upload_uri"],
         tenant_id=targets.tenant_id,
         user_id=targets.account_id,
-        user_from="account",
+        user_from=PluginUploadUserKind.ACCOUNT,
     )
 
 
@@ -254,7 +254,7 @@ def test_upload_request_rejects_account_outside_workspace(targets: _FileTargets)
     response = targets.client.post(
         _UPLOAD_ROUTE,
         headers=_HEADERS,
-        json=targets.upload_payload(user_id=targets.foreign_account_id, user_from="account"),
+        json=targets.upload_payload(user_id=targets.foreign_account_id, user_from=PluginUploadUserKind.ACCOUNT),
     )
     assert response.status_code == HTTPStatus.NOT_FOUND
     assert response.get_json()["code"] == "user_not_found"
@@ -267,7 +267,7 @@ def test_upload_request_creates_and_reuses_tenant_end_user(
 ) -> None:
     """Create missing tenant-scoped users once without resolving another tenant's identity."""
     user_id = {"new": "new-execution-user", "foreign-id": targets.foreign_end_user_id, "anonymous": ""}[identity]
-    payload = targets.upload_payload(user_id=user_id, user_from="end-user")
+    payload = targets.upload_payload(user_id=user_id, user_from=PluginUploadUserKind.END_USER)
     response = targets.client.post(_UPLOAD_ROUTE, headers=_HEADERS, json=payload)
     assert response.status_code == HTTPStatus.OK
     session_id = user_id or DEFAULT_END_USER_SESSION_ID
@@ -283,7 +283,7 @@ def test_upload_request_creates_and_reuses_tenant_end_user(
         response.get_json()["upload_uri"],
         tenant_id=targets.tenant_id,
         user_id=canonical_user_id,
-        user_from="end-user",
+        user_from=PluginUploadUserKind.END_USER,
     )
     repeated = targets.client.post(_UPLOAD_ROUTE, headers=_HEADERS, json=payload)
     assert repeated.status_code == HTTPStatus.OK
@@ -291,7 +291,7 @@ def test_upload_request_creates_and_reuses_tenant_end_user(
         repeated.get_json()["upload_uri"],
         tenant_id=targets.tenant_id,
         user_id=canonical_user_id,
-        user_from="end-user",
+        user_from=PluginUploadUserKind.END_USER,
     )
     with sqlite_session_factory() as session:
         assert session.scalars(
@@ -315,7 +315,7 @@ def test_upload_request_returns_user_not_found_when_end_user_insert_fails(
 
     event.listen(sqlite_session_factory, "after_flush", reject_insert)
     try:
-        payload = targets.upload_payload(user_id=user_id, user_from="end-user")
+        payload = targets.upload_payload(user_id=user_id, user_from=PluginUploadUserKind.END_USER)
         response = targets.client.post(_UPLOAD_ROUTE, headers=_HEADERS, json=payload)
         assert response.status_code == HTTPStatus.NOT_FOUND
         assert response.get_json() == {
@@ -362,7 +362,7 @@ def test_upload_request_payload_requires_non_negative_max_size() -> None:
 
 
 def test_upload_request_reports_invalid_size(targets: _FileTargets) -> None:
-    payload = targets.upload_payload(user_id=targets.account_id, user_from="account")
+    payload = targets.upload_payload(user_id=targets.account_id, user_from=PluginUploadUserKind.ACCOUNT)
     response = targets.client.post(_UPLOAD_ROUTE, headers=_HEADERS, json={**payload, "max_size": -1})
     assert response.status_code == HTTPStatus.BAD_REQUEST
     assert response.get_json()["code"] == "invalid_request"
@@ -371,7 +371,7 @@ def test_upload_request_reports_invalid_size(targets: _FileTargets) -> None:
 @pytest.mark.parametrize("route", [_UPLOAD_ROUTE, _DOWNLOAD_ROUTE])
 def test_file_request_rejects_missing_tenant(targets: _FileTargets, route: str) -> None:
     payload = (
-        targets.upload_payload(user_id=targets.account_id, user_from="account")
+        targets.upload_payload(user_id=targets.account_id, user_from=PluginUploadUserKind.ACCOUNT)
         if route == _UPLOAD_ROUTE
         else targets.download_payload(record_id=targets.tool_file_id, transfer_method="tool_file")
     )
@@ -449,7 +449,9 @@ def test_download_request_resolves_owned_upload_for_end_user(targets: _FileTarge
 def test_download_request_rejects_inaccessible_file(targets: _FileTargets, file_case: str) -> None:
     if file_case == "other-owner":
         payload = targets.download_payload(record_id=targets.upload_file_id, transfer_method="local_file")
-        payload.update(user_id=targets.other_end_user_id, user_from="end-user", invoke_from="service-api")
+        payload.update(
+            user_id=targets.other_end_user_id, user_from=PluginUploadUserKind.END_USER, invoke_from="service-api"
+        )
         message = "Invalid upload file"
     else:
         file_id = targets.foreign_tool_file_id if file_case == "foreign" else str(uuid4())

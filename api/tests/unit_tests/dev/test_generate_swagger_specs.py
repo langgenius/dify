@@ -312,7 +312,10 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
     )
     credential = inner_payload["components"]["schemas"]["InnerRuntimeCredentialResponse"]
     identity = credential["properties"]["identity_mode"]
-    assert identity["anyOf"] == [{"enum": ["idp_token", "off"], "type": "string"}, {"type": "null"}]
+    assert identity["anyOf"] == [{"$ref": "#/components/schemas/IdentityMode"}, {"type": "null"}]
+    identity_mode_schema = inner_payload["components"]["schemas"]["IdentityMode"]
+    assert identity_mode_schema["type"] == "string"
+    assert identity_mode_schema["enum"] == ["idp_token", "off"]
     assert "identity_mode" not in credential["required"]
     assert "identity_mode" not in credential["properties"]["values"].get("properties", {})
 

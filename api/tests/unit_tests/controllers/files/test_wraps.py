@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from types import SimpleNamespace
+from dataclasses import dataclass
 from typing import cast
 
 import jwt
@@ -17,7 +17,11 @@ from controllers.files.wraps import (
 )
 from libs.passport import PassportService
 from services.entities.file_grant_entities import FileGrantClaims, FileGrantScope, GatewayUploadGrantClaims
-from services.file_grant_gateways import FILE_GRANT_AUDIENCE, GATEWAY_UPLOAD_GRANT_AUDIENCE
+from services.file_grant_gateways import (
+    FILE_GRANT_AUDIENCE,
+    GATEWAY_UPLOAD_GRANT_AUDIENCE,
+    FileGrantTokenGateway,
+)
 from tests.helpers.unit.file_grant_test_utils import issue_file_grant, issue_gateway_upload_grant, token_gateway
 
 SECRET_KEY = "file-grant-test-secret-long-enough-for-hs256"
@@ -32,14 +36,18 @@ def granted_config(config_overrides: Callable[..., None]) -> None:
     config_overrides(SECRET_KEY=SECRET_KEY)
 
 
+@dataclass(frozen=True, slots=True)
+class _FileGrantApplicationServices:
+    file_grants: FileGrantTokenGateway
+
+
 @pytest.fixture(autouse=True)
 def file_grant_service(granted_config: None, monkeypatch: pytest.MonkeyPatch) -> None:
     del granted_config
-    gw = token_gateway()
-    service = SimpleNamespace(decode_grant=gw.decode_grant, decode_upload_grant=gw.decode_upload_grant)
+    gateway = token_gateway()
     monkeypatch.setattr(
         "controllers.files.wraps.application_services",
-        lambda: SimpleNamespace(file_grants=service),
+        lambda: _FileGrantApplicationServices(file_grants=gateway),
     )
 
 
@@ -49,7 +57,10 @@ def _view(grant: FileGrantClaims) -> FileGrantClaims:
 
 
 @upload_grant_required()
-def _upload_view(grant: FileGrantClaims | GatewayUploadGrantClaims) -> FileGrantClaims | GatewayUploadGrantClaims:
+def _upload_view(
+    grant: FileGrantClaims | GatewayUploadGrantClaims | None = None,
+) -> FileGrantClaims | GatewayUploadGrantClaims:
+    assert grant is not None
     return grant
 
 
@@ -62,7 +73,7 @@ def _call(app: Flask, authorization: str | None) -> FileGrantClaims:
 def _call_upload(app: Flask, authorization: str | None) -> FileGrantClaims | GatewayUploadGrantClaims:
     headers: dict[str, str] = {"Authorization": authorization} if authorization is not None else {}
     with app.test_request_context("/", method="POST", headers=headers):
-        return cast(Callable[[], FileGrantClaims | GatewayUploadGrantClaims], _upload_view)()
+        return _upload_view()
 
 
 def _grant(*scopes: FileGrantScope, ttl_seconds: int = 600, is_anonymous: bool = False) -> str:

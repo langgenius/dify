@@ -8,7 +8,7 @@ import json
 import logging
 from collections.abc import Callable
 from json import JSONDecodeError
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from flask_restx import Api, Resource
@@ -25,6 +25,7 @@ from controllers.console.wraps import model_validate, setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
 from core.db.session_factory import session_factory
+from core.entities.mcp_provider import IdentityMode
 from core.entities.provider_configuration import ProviderConfigurations
 from core.entities.provider_entities import BasicProviderConfig
 from core.helper import encrypter
@@ -96,7 +97,7 @@ class InnerRuntimeCredentialResponse(ResponseModel):
     provider: str
     kind: str
     values: dict[str, Any]
-    identity_mode: Literal["off", "idp_token"] | None = Field(
+    identity_mode: IdentityMode | None = Field(
         default=None,
         description="MCP only: run owner expands raw header templates and issues run-scoped identity tokens.",
     )

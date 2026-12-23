@@ -1,6 +1,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.tools.signature import PluginUploadUserKind
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.enums import EndUserType
 from models.model import EndUser
@@ -43,8 +44,14 @@ def test_account_owner_must_belong_to_the_signed_tenant(
 
     repository = SQLAlchemyPluginFileUploadOwnerRepository(session_factory=sqlite_session_factory)
 
-    assert repository.owner_exists(tenant_id="tenant-id", user_id=member.id, user_from="account") is True
-    assert repository.owner_exists(tenant_id="tenant-id", user_id=other.id, user_from="account") is False
+    assert (
+        repository.owner_exists(tenant_id="tenant-id", user_id=member.id, user_from=PluginUploadUserKind.ACCOUNT)
+        is True
+    )
+    assert (
+        repository.owner_exists(tenant_id="tenant-id", user_id=other.id, user_from=PluginUploadUserKind.ACCOUNT)
+        is False
+    )
 
 
 def test_end_user_owner_must_match_id_and_tenant(
@@ -58,8 +65,14 @@ def test_end_user_owner_must_match_id_and_tenant(
     repository = SQLAlchemyPluginFileUploadOwnerRepository(session_factory=sqlite_session_factory)
 
     assert repository.owner_exists(tenant_id="tenant-id", user_id=owner.id, user_from=None) is True
-    assert repository.owner_exists(tenant_id="tenant-id", user_id=owner.id, user_from="end-user") is True
-    assert repository.owner_exists(tenant_id="tenant-id", user_id=other.id, user_from="end-user") is False
+    assert (
+        repository.owner_exists(tenant_id="tenant-id", user_id=owner.id, user_from=PluginUploadUserKind.END_USER)
+        is True
+    )
+    assert (
+        repository.owner_exists(tenant_id="tenant-id", user_id=other.id, user_from=PluginUploadUserKind.END_USER)
+        is False
+    )
     assert repository.owner_exists(tenant_id="tenant-id", user_id="shared-session", user_from=None) is False
 
 

@@ -38,14 +38,23 @@ class Runtime:
     def needs_refresh(self, record: MCPCredentialRecord, *, now: float) -> bool:
         return bool(record.data.get("expired")) and record.encrypted_credentials == "old" and now > 0
 
-    def resolve(self, record: MCPCredentialRecord, **_kwargs: object) -> dict[str, object]:
+    def resolve(self, record: MCPCredentialRecord, *, deployed: bool = True) -> dict[str, object]:
+        del deployed
         return {
             "server_url": "https://mcp.example/秘密",
             "headers": {"Authorization": record.encrypted_credentials},
             "provider_oauth": record.data.get("provider_oauth", True),
         }
 
-    def refresh(self, _record: MCPCredentialRecord, **_kwargs: object) -> str:
+    def refresh(
+        self,
+        record: MCPCredentialRecord,
+        *,
+        authorization_code: str | None = None,
+        resource_metadata_url: str | None = None,
+        scope_hint: str | None = None,
+    ) -> str:
+        del record, authorization_code, resource_metadata_url, scope_hint
         self.refreshes += 1
         if self.revoked:
             raise MCPCredentialUnavailableError("Authorize again")

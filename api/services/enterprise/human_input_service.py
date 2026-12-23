@@ -3,7 +3,8 @@
 import json
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
-from typing import Literal
+from enum import StrEnum
+from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 from sqlalchemy import select
@@ -11,7 +12,7 @@ from sqlalchemy import select
 from configs import dify_config
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.db.session_factory import session_factory
-from core.human_input_v2.shared.values import AccountId, TenantId
+from core.human_input_v2.shared.values import AccountId, FormVersion, RunGateway, TenantId
 from core.workflow.human_input_policy import HumanInputSurface, disposition_for_surface
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
@@ -50,6 +51,9 @@ from services.human_input_v2.form_service import (
 from services.human_input_v2.node_data_migration import MigrationNode, NodeDataMigrationFailure
 from services.human_input_v2.runtime import DifyHumanInputRuntime
 
+_SUBMISSION_JSON_ADAPTER = TypeAdapter(dict[str, JsonValue])
+_SUBMISSION_OBJECT_ADAPTER = TypeAdapter(dict[str, object])
+
 
 class OwnerRef(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -58,9 +62,14 @@ class OwnerRef(BaseModel):
     revision_id: str
 
 
+class InitiatorType(StrEnum):
+    END_USER = "end_user"
+    ACCOUNT = "account"
+
+
 class InitiatorPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    type: Literal["end_user", "account"]
+    type: InitiatorType
     id: str
     source: Literal["service_api"] | None = None
 
@@ -70,7 +79,7 @@ class PreparePayload(BaseModel):
     owner_ref: OwnerRef
     node_execution_id: str
     node_id: str
-    form_version: Literal["1", "2"]
+    form_version: FormVersion
     node_data: dict[str, JsonValue]
     variables: dict[str, JsonValue]
     initiator: InitiatorPayload | None = None
@@ -98,7 +107,7 @@ class AppDeployHumanInputService:
         payload: PreparePayload,
         *,
         ensure_file_owner: Callable[[FileGrantOwnerRequest], FileGrantOwnerResult],
-    ) -> dict[str, JsonValue]:
+    ) -> "PreparedFormProjection":
         """Initialize once per execution and return the worker's versioned projection.
 
         Accept validated execution facts from the authenticated Enterprise caller.
@@ -120,7 +129,7 @@ class AppDeployHumanInputService:
             payload = payload.model_copy(
                 update={
                     "initiator": InitiatorPayload(
-                        type="end_user",
+                        type=InitiatorType.END_USER,
                         id=resolve_service_api_end_user_id(
                             tenant_id=tenant_id, app_id=app_id, user=payload.initiator.id
                         ),
@@ -193,7 +202,7 @@ class AppDeployHumanInputService:
             + timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
             initiator=initiator,
             debugging_account_id=None,
-            run_gateway="enterprise",
+            run_gateway=RunGateway.ENTERPRISE,
             form_version=payload.form_version,
             owner_ref=owner_ref,
         )
@@ -307,7 +316,21 @@ def load_replay_deliveries(tenant_id: TenantId, forms: Sequence[Form]) -> dict[s
         )
 
 
-def project_prepared(prepared: PreparedForm, *, deliveries: Sequence[Delivery]) -> dict[str, JsonValue]:
+class PreparedFormProjection(TypedDict):
+    status: str
+    form_id: str
+    global_timeout_deadline: int
+    session_id: str
+    form_token: str | None
+    event: dict[str, JsonValue] | None
+    outputs: dict[str, JsonValue]
+    output_segments: dict[str, dict[str, JsonValue]]
+    edge_source_handle: str | None
+    node_title: str
+    expire_reason: str | None
+
+
+def project_prepared(prepared: PreparedForm, *, deliveries: Sequence[Delivery]) -> PreparedFormProjection:
     """Project authorized form and delivery snapshots without I/O or inventing missing channels."""
     form = prepared.form
     resolved = form.resolved_form
@@ -336,7 +359,7 @@ def project_prepared(prepared: PreparedForm, *, deliveries: Sequence[Delivery]) 
         else:
             presentation = build_form_presentation(resolved)
         event = HumanInputRequiredResponse.Data(
-            form_version=form.form_version,
+            form_version="2" if form.form_version == FormVersion.V2 else "1",
             form_id=form.id,
             node_id=node_id,
             node_title=resolved.title,
@@ -354,8 +377,8 @@ def project_prepared(prepared: PreparedForm, *, deliveries: Sequence[Delivery]) 
         assert submission is not None
         action = next(action for action in resolved.actions if action.id == submission.selected_action_id)
         content = render_filled_content(resolved, submission.normalized_submission_data)
-        submitted_data = TypeAdapter(dict[str, JsonValue]).validate_json(
-            TypeAdapter(dict[str, object]).dump_json(
+        submitted_data = _SUBMISSION_JSON_ADAPTER.validate_json(
+            _SUBMISSION_OBJECT_ADAPTER.dump_json(
                 {name: segment.to_object() for name, segment in submission.normalized_submission_data.items()}
             )
         )

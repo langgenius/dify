@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from controllers.inner_api import bp as inner_api_bp
 from extensions.application_services.knowledge import KnowledgeServices
 from extensions.ext_application_services import ApplicationServices
+from machinery.context import RequestContext
 from models.dataset import ExternalKnowledgeApis, ExternalKnowledgeBindings
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
 from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
@@ -30,7 +31,11 @@ from services.errors.knowledge_retrieval import (
     InnerKnowledgeRetrieveRateLimitError,
 )
 from services.knowledge.entities.external import ExternalKnowledgeApiSetting
-from services.knowledge.entities.inner_retrieval import InnerKnowledgeRetrieveResult, InnerKnowledgeRetrieveUsage
+from services.knowledge.entities.inner_retrieval import (
+    InnerKnowledgeRetrieveRequest,
+    InnerKnowledgeRetrieveResult,
+    InnerKnowledgeRetrieveUsage,
+)
 from services.knowledge.entities.retrieval import Source, SourceMetadata
 from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import ExternalDatasetRetrievalService
@@ -70,6 +75,27 @@ class _NoLimits:
         require_paid_segments: bool,
     ) -> None:
         pass
+
+
+class _RecordingAppDeployTokenAuthorizer:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.calls: list[dict[str, object]] = []
+
+    def authorize_appdeploy_knowledge(self, *, token: str, tenant_id: str, dataset_ids: list[str]) -> None:
+        self.calls.append({"token": token, "tenant_id": tenant_id, "dataset_ids": list(dataset_ids)})
+        if self.error is not None:
+            raise self.error
+
+
+class _ForbiddenInnerRetrieval:
+    def __init__(self) -> None:
+        self.called = False
+
+    def retrieve(self, context: RequestContext, request: InnerKnowledgeRetrieveRequest) -> InnerKnowledgeRetrieveResult:
+        del context, request
+        self.called = True
+        raise AssertionError("retrieval must not run")
 
 
 @pytest.fixture
@@ -442,7 +468,9 @@ class TestInnerKnowledgeRetrieveApi:
         if enterprise:
             path = "/inner/api/enterprise/knowledge/retrieve"
             headers.update({"X-Inner-Api-Key": "enterprise-key", "Authorization": "Bearer sk-test"})
-            inner_api_app.extensions["application_services"].resource_access_tokens = Mock()
+            inner_api_app.extensions[
+                "application_services"
+            ].resource_access_tokens = _RecordingAppDeployTokenAuthorizer()
         with _plugin_inner_auth(), config_overrides_context(INNER_API=True, INNER_API_KEY="enterprise-key"):
             response = inner_api_app.test_client().post(
                 path,
@@ -453,9 +481,7 @@ class TestInnerKnowledgeRetrieveApi:
         assert response.status_code == 200
         if enterprise:
             tokens = inner_api_app.extensions["application_services"].resource_access_tokens
-            tokens.authorize_appdeploy_knowledge.assert_called_once_with(
-                token="sk-test", tenant_id="tenant-1", dataset_ids=["dataset-1"]
-            )
+            assert tokens.calls == [{"token": "sk-test", "tenant_id": "tenant-1", "dataset_ids": ["dataset-1"]}]
         context, payload = mock_retrieve.call_args.args
         assert context.request_id == "request-1"
         assert context.trace_id == (trace_id or "trace-header")
@@ -483,9 +509,10 @@ def test_enterprise_rejects_before_retrieval(
     inner_api_app: Flask, key: str, authorization: str, error: Exception | None, status: int
 ) -> None:
     services = inner_api_app.extensions["application_services"]
-    services.resource_access_tokens = Mock()
-    services.resource_access_tokens.authorize_appdeploy_knowledge.side_effect = error
-    services.knowledge.inner_retrieval = Mock()
+    tokens = _RecordingAppDeployTokenAuthorizer(error=error)
+    retrieval = _ForbiddenInnerRetrieval()
+    services.resource_access_tokens = tokens
+    services.knowledge.inner_retrieval = retrieval
     with _plugin_inner_auth(), config_overrides_context(INNER_API=True, INNER_API_KEY="enterprise-key"):
         response = inner_api_app.test_client().post(
             "/inner/api/enterprise/knowledge/retrieve",
@@ -494,7 +521,5 @@ def test_enterprise_rejects_before_retrieval(
         )
     assert response.status_code == status
     if error is not None:
-        services.resource_access_tokens.authorize_appdeploy_knowledge.assert_called_once_with(
-            token="sk-test", tenant_id="tenant-1", dataset_ids=["one", "two"]
-        )
-    services.knowledge.inner_retrieval.retrieve.assert_not_called()
+        assert tokens.calls == [{"token": "sk-test", "tenant_id": "tenant-1", "dataset_ids": ["one", "two"]}]
+    assert retrieval.called is False

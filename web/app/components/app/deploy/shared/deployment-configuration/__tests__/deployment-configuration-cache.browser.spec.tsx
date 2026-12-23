@@ -220,6 +220,7 @@ describe('DeploymentConfiguration query freshness', () => {
       fake.console.enterprise.appDeploy.deploymentService
     getWorkflowDeploymentOptions.mockImplementation(() => ({
       credential_slots: [],
+      trigger_subscription_slots: [],
       environment_variable_groups: [
         {
           from_app: {

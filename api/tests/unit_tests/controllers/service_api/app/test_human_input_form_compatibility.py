@@ -360,8 +360,10 @@ def test_upload_grant_requires_app_key_and_supports_v2_storage(
         monkeypatch.setattr(controller, "build_file_upload_service", lambda: uploads)
         response = approval.client.post(path, headers=_HEADERS)
         assert response.status_code == 200, response.json
-        assert response.json["upload_token"].startswith(V2_UPLOAD_TOKEN_PREFIX)
-        context = uploads.validate_upload_token(response.json["upload_token"])
+        body = response.json
+        assert body is not None
+        assert body["upload_token"].startswith(V2_UPLOAD_TOKEN_PREFIX)
+        context = uploads.validate_upload_token(body["upload_token"])
         assert context.form.id == approval.form_id
         assert context.owner.id != approval.submitter_id
 

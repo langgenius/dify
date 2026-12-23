@@ -1,5 +1,6 @@
 """Enterprise-authenticated AppDeploy form lifecycle (D1–D4)."""
 
+from enum import StrEnum
 from typing import Literal, NoReturn
 from uuid import UUID
 
@@ -26,6 +27,7 @@ from controllers.inner_api.wraps import enterprise_inner_api_only
 from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenError
 from controllers.web.human_input_form import HumanInputUploadTokenResponse
 from core.db.session_factory import session_factory
+from core.human_input_v2.shared.values import RunGateway
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError
@@ -63,8 +65,13 @@ from services.message_extra_content_service import _restore_v2_content
 from services.system_feature_service import SystemFeatureService
 
 
+class FormCaller(StrEnum):
+    WEB_APP = "web_app"
+    SERVICE_API = "service_api"
+
+
 class FormQuery(BaseModel):
-    caller: Literal["web_app", "service_api"]
+    caller: FormCaller
     end_user_id: str = ""
 
 
@@ -306,18 +313,22 @@ def _form_service(app_id: str, token: str, query: FormQuery, *, record_view: boo
     if query.caller == "service_api":
         service_actor = ServiceAPIFormActor(tenant_id, app_id)
         form = (
-            service.get_service_api_form(actor=service_actor, form_token=token, expected_run_gateway="enterprise")
+            service.get_service_api_form(
+                actor=service_actor, form_token=token, expected_run_gateway=RunGateway.ENTERPRISE
+            )
             if record_view
             else service.authorize_service_api_form(
-                actor=service_actor, form_token=token, expected_run_gateway="enterprise"
+                actor=service_actor, form_token=token, expected_run_gateway=RunGateway.ENTERPRISE
             )
         )
         return service, service_actor, form
     web_actor = WebAppFormActor(tenant_id, app_id, query.end_user_id)
     form = (
-        service.get_web_app_form(actor=web_actor, form_token=token, expected_run_gateway="enterprise")
+        service.get_web_app_form(actor=web_actor, form_token=token, expected_run_gateway=RunGateway.ENTERPRISE)
         if record_view
-        else service.authorize_web_app_form(actor=web_actor, form_token=token, expected_run_gateway="enterprise")
+        else service.authorize_web_app_form(
+            actor=web_actor, form_token=token, expected_run_gateway=RunGateway.ENTERPRISE
+        )
     )
     return service, web_actor, form
 
@@ -404,11 +415,11 @@ class CreateHumanInputUploadToken(Resource):
             uploads = build_file_upload_service()
             if isinstance(actor, ServiceAPIFormActor):
                 grant = uploads.issue_service_api_upload_token(
-                    actor=actor, form_token=form_token, expected_run_gateway="enterprise"
+                    actor=actor, form_token=form_token, expected_run_gateway=RunGateway.ENTERPRISE
                 )
             else:
                 grant = uploads.issue_web_app_upload_token(
-                    actor=actor, form_token=form_token, expected_run_gateway="enterprise"
+                    actor=actor, form_token=form_token, expected_run_gateway=RunGateway.ENTERPRISE
                 )
         except HumanInputFormError as error:
             _raise_form_error(error, query, version, app_id)
@@ -450,7 +461,7 @@ class SubmitHumanInputForm(Resource):
                     form_token=form_token,
                     action=payload.action,
                     inputs=payload.inputs,
-                    expected_run_gateway="enterprise",
+                    expected_run_gateway=RunGateway.ENTERPRISE,
                 )
             else:
                 service.submit_web_app_form(
@@ -458,7 +469,7 @@ class SubmitHumanInputForm(Resource):
                     form_token=form_token,
                     action=payload.action,
                     inputs=payload.inputs,
-                    expected_run_gateway="enterprise",
+                    expected_run_gateway=RunGateway.ENTERPRISE,
                 )
         except HumanInputFormError as error:
             _raise_form_error(error, payload, version, app_id)

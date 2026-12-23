@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Literal, assert_never
+from typing import assert_never
 
 from pydantic import EmailStr, NaiveDatetime, SecretStr, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,7 +22,7 @@ from configs import dify_config
 from core.db.session_factory import session_factory as default_session_factory
 from core.helper import encrypter
 from core.human_input_v2.entities import DebugChannel
-from core.human_input_v2.shared.values import AccountId, ContactId, NormalizedEmail, TenantId
+from core.human_input_v2.shared.values import AccountId, ContactId, FormVersion, NormalizedEmail, RunGateway, TenantId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, TimeoutUnit
 from core.workflow.nodes.human_input_v2.entities import (
@@ -228,8 +228,8 @@ class FormExecutionContext:
     # Present only for an actual debugger invocation; node configuration alone
     # must not establish a debugging identity or redirect production recipients.
     debugging_account_id: AccountId | None
-    run_gateway: Literal["dify", "enterprise"] = "dify"
-    form_version: Literal["1", "2"] = "2"
+    run_gateway: RunGateway = RunGateway.DIFY
+    form_version: FormVersion = FormVersion.V2
     owner_ref: dict[str, str] | None = None
 
 

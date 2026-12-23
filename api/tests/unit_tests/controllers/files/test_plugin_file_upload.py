@@ -1,6 +1,7 @@
 import io
 import types
 from collections.abc import Callable
+from dataclasses import dataclass
 from inspect import unwrap
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.files.plugin_file_upload as module
 from controllers.files import bp as files_blueprint
-from core.tools.signature import get_signed_file_uri_for_plugin
+from core.tools.signature import PluginUploadUserKind, get_signed_file_uri_for_plugin
 from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.file_reference import build_file_reference
 from enums import DeploymentEdition
@@ -34,6 +35,11 @@ from services.plugin_file_upload_service import (
     PluginFileUploadService,
 )
 from tests.helpers.unit.model_factories import make_app
+
+
+@dataclass(frozen=True, slots=True)
+class _PluginUploadApplicationServices:
+    plugin_file_uploads: PluginFileUploadService
 
 
 class DummyFile:
@@ -265,7 +271,11 @@ class TestPluginUploadFileHttpContract:
             owners=SQLAlchemyPluginFileUploadOwnerRepository(session_factory=sqlite_session_factory),
             files=ToolFilePluginUploadGateway(tool_files=ToolFileManager()),
         )
-        monkeypatch.setattr(module, "application_services", lambda: types.SimpleNamespace(plugin_file_uploads=service))
+        monkeypatch.setattr(
+            module,
+            "application_services",
+            lambda: _PluginUploadApplicationServices(plugin_file_uploads=service),
+        )
 
         signed = urlsplit(
             get_signed_file_uri_for_plugin(
@@ -273,7 +283,7 @@ class TestPluginUploadFileHttpContract:
                 mimetype="application/pdf",
                 tenant_id=tenant_id,
                 user_id=owner_id,
-                user_from="end_user",
+                user_from=PluginUploadUserKind.LEGACY_END_USER,
                 max_size=7,
             )
         )

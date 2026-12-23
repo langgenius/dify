@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from uuid import UUID
 
 import jwt
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from pydantic import TypeAdapter
 from sqlalchemy import null, select, update
 from sqlalchemy.engine import Engine
@@ -220,6 +221,11 @@ def _post_with_file_grant(resource: _UploadResource | GrantedFileResolveApi) -> 
     return TypeAdapter(_UploadResult | _ResolveResult).validate_python(result, strict=True)
 
 
+def _get_with_file_grant(resource: GrantedFilePreviewApi, file_id: str | UUID) -> Response:
+    get: Callable[..., Response] = resource.get
+    return get(file_id)
+
+
 def _content_token(*, file_id: str, kind: FileKind, owner_id: str, expires_in: int = 300) -> str:
     return jwt.encode(
         {
@@ -235,6 +241,14 @@ def _content_token(*, file_id: str, kind: FileKind, owner_id: str, expires_in: i
         SECRET_KEY,
         algorithm="HS256",
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _ProducedToolFile:
+    id: str
+    name: str
+    size: int
+    mimetype: str
 
 
 def _stub_upload_file(**overrides: object) -> SimpleNamespace:
@@ -343,13 +357,14 @@ def test_owner_requires_no_body_and_reuses_only_the_signed_subject(sqlite_sessio
 def test_owner_rejects_invalid_grants_and_never_creates_an_end_user(
     sqlite_session: Session, case: str, status: int
 ) -> None:
-    headers = {
+    headers_by_case: dict[str, dict[str, str]] = {
         "missing_token": {},
         "gateway_token": _gateway_bearer(),
         "resolve_only": _bearer(FileGrantScope.RESOLVE),
         "invalid_subject": _bearer(FileGrantScope.PRODUCE, subject="a\x00b"),
         "wrong_tenant": _bearer(FileGrantScope.PRODUCE, tenant_id=OTHER_TENANT_ID),
-    }[case]
+    }
+    headers = headers_by_case[case]
     app = Flask(__name__)
     app.register_blueprint(files_blueprint)
     response = app.test_client().post("/files/appdeploy/owner", headers=headers)
@@ -468,7 +483,7 @@ def test_gateway_upload_grant_is_rejected_on_non_upload_endpoints(app: Flask) ->
 
     with app.test_request_context(f"/files/appdeploy/{FILE_ID}/preview", method="GET", headers=headers):
         with pytest.raises(FileGrantInvalidError):
-            GrantedFilePreviewApi().get(FILE_ID)
+            _get_with_file_grant(GrantedFilePreviewApi(), FILE_ID)
 
 
 def test_upload_answers_in_dify_s_own_upload_shape(
@@ -747,8 +762,11 @@ def test_produced_detects_octet_stream_without_consuming_content(
         patch.object(
             file_gateway._tool_files,
             "create_file_by_raw",
-            return_value=SimpleNamespace(
-                id="88888888-8888-4888-8888-888888888888", name="image.png", size=len(content), mimetype="image/png"
+            return_value=_ProducedToolFile(
+                id="88888888-8888-4888-8888-888888888888",
+                name="image.png",
+                size=len(content),
+                mimetype="image/png",
             ),
         ) as create_file,
     ):
@@ -1097,10 +1115,10 @@ def test_preview_streams_owned_file_with_metadata_headers(
         query_string={"kind": "upload"},
         headers=_bearer(FileGrantScope.RESOLVE),
     ):
-        response = GrantedFilePreviewApi().get(UUID(upload_file.id))
+        response = _get_with_file_grant(GrantedFilePreviewApi(), UUID(upload_file.id))
 
     assert response.status_code == 200
-    assert b"".join(response.response) == b"file-bytes"
+    assert b"".join(response.iter_encoded()) == b"file-bytes"
     assert response.headers["X-File-Name"] == "%E6%8A%A5%E5%91%8A%202026.pdf"
     assert response.headers["X-File-Mime-Type"] == "application/pdf"
     assert response.headers["X-File-Extension"] == "pdf"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Literal, Self, override
+from typing import Self, override
 
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict, Json, JsonValue, NaiveDatetime, TypeAdapter, model_validator
@@ -15,7 +15,14 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from core.human_input_v2.resolved_form import ResolvedForm
-from core.human_input_v2.shared.values import RecipientId, TenantId
+from core.human_input_v2.shared.values import (
+    FormVersion,
+    FormVersionValue,
+    RecipientId,
+    RunGateway,
+    RunGatewayValue,
+    TenantId,
+)
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from graphon.variables.segments import Segment, SerializableSegment
 from libs.datetime_utils import naive_utc_now
@@ -53,8 +60,8 @@ class _StoredForm(BaseModel):
     node_execution_id: str | None
     form_kind: HumanInputFormKind
     status: HumanInputFormStatus
-    run_gateway: Literal["dify", "enterprise"] = "dify"
-    form_version: Literal["1", "2"] = "2"
+    run_gateway: RunGatewayValue = RunGateway.DIFY
+    form_version: FormVersionValue = FormVersion.V2
     owner_ref: dict[str, str] | None = None
     resolved_form: ResolvedForm
     created_at: NaiveDatetime

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -50,12 +50,17 @@ class TestForwardIdentityShortCircuit:
             provider_entity=make_provider({"access_token": "workspace", "refresh_token": "workspace-refresh"}),
             forward_identity_active=True,
         )
-        operation = Mock(side_effect=MCPAuthError("forwarded-401"))
+        calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+
+        def operation(*args: object, **kwargs: object) -> None:
+            calls.append((args, kwargs))
+            raise MCPAuthError("forwarded-401")
+
         with (
             patch("extensions.application_services.mcp.mcp_credential_service") as service,
             pytest.raises(MCPAuthError, match="forwarded-401"),
         ):
             client._execute_with_retry(operation)
         service.assert_not_called()
-        operation.assert_called_once()
+        assert calls == [((), {})]
         assert client.headers == {"Authorization": "Bearer workspace", "X-Dify-SSO-Token": "run-token"}

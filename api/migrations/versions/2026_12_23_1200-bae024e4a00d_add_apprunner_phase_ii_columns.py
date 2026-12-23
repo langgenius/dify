@@ -29,7 +29,7 @@ def upgrade() -> None:
     # Existing credentials stay user-managed; system-managed credentials may have no creator.
     with op.batch_alter_table("resource_access_tokens", schema=None) as batch_op:
         batch_op.add_column(
-            sa.Column("managed_by", sa.String(length=16), server_default=sa.text("'user'"), nullable=False)
+            sa.Column("managed_by", sa.String(length=16), server_default=sa.text("'user'"), nullable=True)
         )
         batch_op.alter_column("created_by", existing_type=models.types.StringUUID(), nullable=True)
 
