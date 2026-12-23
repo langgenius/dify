@@ -24,6 +24,7 @@ from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
+from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageRepository
@@ -330,10 +331,9 @@ def build_agent_app_services(
                 checks=composer,
                 saves=RosterAgentPackageUpdater(
                     sources=roster,
-                    store=EditedAgentRepository(
-                        session_factory=database_client,
-                        storage_type=StorageType(dify_config.STORAGE_TYPE),
-                        delete_blob=storage.delete,
+                    store=EditedAgentRepository(session_factory=database_client),
+                    resources=SQLAlchemyAgentPackageResourceRepository(
+                        database_client, storage_type=StorageType(dify_config.STORAGE_TYPE)
                     ),
                     authorize_knowledge=knowledge_authorization.authorize,
                     storage_backend=storage,

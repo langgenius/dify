@@ -170,9 +170,8 @@ class _Desk:
                 checks=composer,
                 saves=RosterAgentPackageUpdater(
                     sources=roster,
-                    store=EditedAgentRepository(
-                        session_factory=sessions, storage_type=StorageType.LOCAL, delete_blob=self.storage.delete
-                    ),
+                    store=EditedAgentRepository(session_factory=sessions),
+                    resources=SQLAlchemyAgentPackageResourceRepository(sessions, storage_type=StorageType.LOCAL),
                     authorize_knowledge=_allow_knowledge,
                     storage_backend=self.storage,
                     notify_updated=self._notify,
@@ -427,17 +426,17 @@ def test_a_name_in_use_stops_the_save(desk: _Desk) -> None:
     assert FolderIssueCode.NAME_TAKEN in _codes(result.check)
 
 
-def test_a_name_taken_after_the_check_fails_the_save_and_leaves_no_file(desk: _Desk) -> None:
+def test_a_name_taken_after_the_check_fails_the_save(desk: _Desk) -> None:
     desk.add_agent("Taken")
     app_id = desk.add_agent()
-    before, stored = desk.soul(app_id), desk.stored_files()
+    before = desk.soul(app_id)
     desk.facts.hide_taken_name = True
 
-    result = desk.save(app_id, {**_with_app(desk.export(app_id), name="Taken"), "files/guide.txt": b"New.\n"})
+    result = desk.save(app_id, _with_app(desk.export(app_id), name="Taken"))
 
     assert not result.saved
     assert FolderIssueCode.SAVE_FAILED in _codes(result.check)
-    assert (desk.soul(app_id), desk.stored_files()) == (before, stored)
+    assert desk.soul(app_id) == before
     assert desk.app(app_id).name == "Market watch"
     assert desk.notified == []
 
@@ -469,10 +468,9 @@ def test_a_save_that_lands_in_between_is_checked_again_and_its_hidden_value_kept
     assert _TOKEN in saved.model_dump_json()
 
 
-def test_saves_that_never_stop_landing_end_in_an_error_and_leave_no_file(desk: _Desk) -> None:
+def test_saves_that_never_stop_landing_end_in_an_error(desk: _Desk) -> None:
     app_id = desk.add_agent()
     folder = {**desk.export(app_id), "files/guide.txt": b"New.\n"}
-    stored = desk.stored_files()
     tries: list[int] = []
 
     def another_save() -> None:
@@ -484,7 +482,6 @@ def test_saves_that_never_stop_landing_end_in_an_error_and_leave_no_file(desk: _
     with pytest.raises(DraftChangedError):
         desk.save(app_id, folder)
     assert len(tries) > 1
-    assert desk.stored_files() == stored
 
 
 def test_an_unfinished_agent_is_reported_and_still_saved(desk: _Desk) -> None:

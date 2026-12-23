@@ -36,7 +36,7 @@ from repositories.agent.agent_package_resources import (
 from services.agent.dsl_entities import AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
 from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter, ReusableAssets
-from services.agent.package_store import AgentPackageResourceStore, AgentsInPlace, package_icon_ids
+from services.agent.package_store import AgentPackageExportSource, package_icon_ids
 from services.agent.roster_package_entities import (
     AgentPackageResources,
     PackageIcon,
@@ -64,14 +64,10 @@ _AGENT_PACKAGES = TypeAdapter(dict[str, AgentPackage])
 NOT_AN_APP_PACKAGE = "The folder is not an App folder"
 
 
-def _package_resource_importer(records: AgentPackageResourceStore | None) -> AgentPackageResourceImporter:
-    """Keep legacy App DSL callers on the same resource store until their migration to injected ports.
-
-    ``records`` registers the stored files; None registers each batch in a transaction of its own.
-    """
+def _package_resource_importer() -> AgentPackageResourceImporter:
+    """Keep legacy App DSL callers on the same resource store until their migration to injected ports."""
     return AgentPackageResourceImporter(
-        store=records
-        or SQLAlchemyAgentPackageResourceRepository(
+        store=SQLAlchemyAgentPackageResourceRepository(
             session_factory.create_session, storage_type=StorageType(dify_config.STORAGE_TYPE)
         ),
         storage_backend=storage,
@@ -126,14 +122,9 @@ class PreparedAppPackage(PreparedPackageArchive):
     def has_resources(self) -> bool:
         return bool(self.agent_resources or self.icons)
 
-    def materialize_icons(
-        self, *, data: dict[str, Any], tenant_id: str, account_id: str, records: AgentPackageResourceStore | None
-    ) -> None:
-        """Store the package's icons and point ``data``'s image icons at their destination uploads.
-
-        ``records`` registers the icon uploads, as it does for ``materialize_agents``; None commits them on their own.
-        """
-        importer = _package_resource_importer(records)
+    def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None:
+        """Store the package's icons and point ``data``'s image icons at their destination uploads."""
+        importer = _package_resource_importer()
         for ref, resources in self.agent_resources.items():
             importer.validate(resources=resources, agent_package=self.agents[ref])
         mapping = importer.materialize_icons(archive=self, icons=self.icons, tenant_id=tenant_id, account_id=account_id)
@@ -148,15 +139,14 @@ class PreparedAppPackage(PreparedPackageArchive):
                 item.icon = mapping[item.icon]
 
     def materialize_agents(
-        self, *, tenant_id: str, account_id: str, in_place: AgentsInPlace | None
+        self, *, tenant_id: str, account_id: str, saved: Mapping[str, AgentPackageExportSource] | None
     ) -> tuple[dict[str, Any], list[DslImportWarning]]:
         """Store every Agent's skills and files and return the Agents with their destination entries.
 
-        ``in_place`` is None for a plain import, whose file records commit on their own. For an in-place update
-        unchanged skills and files are not stored again, shared skills stay links, and the new file records join
-        the update's transaction.
+        ``saved`` maps each package ref to the Agent an in-place update writes over: unchanged skills and files are
+        not stored again and shared skills stay links. It is None for any other import.
         """
-        importer = _package_resource_importer(in_place.records if in_place is not None else None)
+        importer = _package_resource_importer()
         # Validate every Agent before uploading any resource.
         for ref, resources in self.agent_resources.items():
             importer.validate(resources=resources, agent_package=self.agents[ref])
@@ -169,7 +159,7 @@ class PreparedAppPackage(PreparedPackageArchive):
                 agent_package=agents[ref],
                 tenant_id=tenant_id,
                 account_id=account_id,
-                reuse=None if in_place is None else ReusableAssets(in_place.saved.get(ref), storage),
+                reuse=None if saved is None else ReusableAssets(saved.get(ref), storage),
             )
             warnings.extend(
                 warning.model_copy(update={"path": f"agent_packages.{ref}.{warning.path}"})
@@ -223,7 +213,7 @@ class AppPackageService(RosterAgentPackageReader):
             if prepared is None:
                 return PackageValidation(error=NOT_AN_APP_PACKAGE, invalid_skills={})
             with prepared:
-                importer = _package_resource_importer(None)
+                importer = _package_resource_importer()
                 for ref, resources in prepared.agent_resources.items():
                     importer.validate(resources=resources, agent_package=prepared.agents[ref])
                 return PackageValidation(error=None, invalid_skills=dict(prepared.invalid_skills))
@@ -239,7 +229,7 @@ class AppPackageService(RosterAgentPackageReader):
             with self.read(io.BytesIO(package)) as prepared:
                 [app] = prepared.apps.values()
                 agent = app.package
-                _package_resource_importer(None).validate(resources=prepared.manifest, agent_package=agent)
+                _package_resource_importer().validate(resources=prepared.manifest, agent_package=agent)
                 return AgentPackageValidation(None, dict(prepared.invalid_skills), agent)
         except (InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError) as error:
             return AgentPackageValidation(str(error.description), {}, None)

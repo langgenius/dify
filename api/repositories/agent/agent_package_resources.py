@@ -1,13 +1,11 @@
 """Read Agent package configuration and register resource metadata without storage I/O."""
 
-import logging
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Final
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import Connection, event, select
-from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -55,8 +53,6 @@ from services.agent.package_store import (
 )
 from services.entities.dsl_entities import make_app_dsl
 from services.entities.site_dsl import SiteDsl
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,179 +224,36 @@ class SQLAlchemyAgentPackageResourceRepository:
         the existing lifecycle for unreferenced storage objects. No session escapes.
         """
         with self._session_factory() as session, session.begin():
-            session.add_all(
-                _resource_row(file, tenant_id=tenant_id, account_id=account_id, storage_type=self._storage_type)
-                for file in files
-            )
-
-
-class SessionAgentPackageResourceRecords:
-    """Register stored package files in the caller's transaction, so they commit with what references them.
-
-    Invariant: a blob whose record this adds outlives its transaction only if that transaction commits as part of
-    the outermost commit. A rolled-back savepoint deletes the blobs added inside it; a rolled-back or closed outermost
-    transaction deletes every blob still pending. When the commit was sent and its answer never came, the records may
-    exist, so the blobs are kept and their keys logged.
-    """
-
-    def __init__(self, session: Session, *, storage_type: StorageType, delete_blob: Callable[[str], None]) -> None:
-        """Keep the caller's Session; nothing is added until files are registered."""
-        self._session = session
-        self._storage_type = storage_type
-        self._delete_blob = delete_blob
-
-    def persist_resources(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        files: Sequence[PackageImportedToolFile | PackageImportedUploadFile],
-    ) -> None:
-        """Add a record for each already saved file to the caller's Session without flushing or committing.
-
-        Postconditions: the records are pending in the Session's innermost transaction; each blob is kept when the
-        outermost transaction commits or may have, and deleted when the transaction holding its record ends any
-        other way or when this raises.
-        """
-        try:
-            self._session.add_all(
-                _resource_row(file, tenant_id=tenant_id, account_id=account_id, storage_type=self._storage_type)
-                for file in files
-            )
-            # add_all begins a transaction, so there is always one to own the blobs.
-            transaction = self._session.get_nested_transaction() or self._session.get_transaction()
-            if transaction is None:
-                raise RuntimeError("Package file records were added outside a transaction")
-            pending = _pending_blobs(self._session)
-        except Exception:
-            _delete_blobs({file.storage_key: self._delete_blob for file in files})
-            raise
-        pending.blobs.extend(_PendingBlob(file.storage_key, self._delete_blob, transaction) for file in files)
-
-
-_PENDING_BLOBS: Final = "agent_package_pending_blobs"
-
-
-@dataclass(frozen=True)
-class _PendingBlob:
-    key: str
-    delete: Callable[[str], None]
-    transaction: SessionTransaction
-
-    def within(self, ended: SessionTransaction) -> bool:
-        """Whether this blob's record was added in ``ended`` or in a savepoint inside it."""
-        transaction: SessionTransaction | None = self.transaction
-        while transaction is not None and transaction is not ended:
-            transaction = transaction.parent
-        return transaction is not None
-
-
-@dataclass
-class _PendingBlobs:
-    """The blobs one outermost transaction still owes a decision."""
-
-    blobs: list[_PendingBlob] = field(default_factory=list)
-    commit_sent: bool = False
-
-    def note_commit(self, _connection: Connection) -> None:
-        self.commit_sent = True
-
-
-def _pending_blobs(session: Session) -> _PendingBlobs:
-    """The blobs of the Session's running transaction. The first call in a transaction starts watching how it ends."""
-    pending = session.info.get(_PENDING_BLOBS)
-    if isinstance(pending, _PendingBlobs):
-        return pending
-    pending = session.info[_PENDING_BLOBS] = _PendingBlobs()
-    event.listen(session.connection(), "commit", pending.note_commit)
-    if not event.contains(session, "after_commit", _keep_committed_blobs):
-        # First in line: another after_commit listener that raises must not leave committed blobs pending.
-        event.listen(session, "after_commit", _keep_committed_blobs, insert=True)
-        event.listen(session, "after_soft_rollback", _delete_rolled_back_blobs)
-        event.listen(session, "after_transaction_end", _settle_pending_blobs)
-    return pending
-
-
-def _keep_committed_blobs(session: Session) -> None:
-    """Forget the pending blobs once the outermost transaction commits their records."""
-    # A released savepoint also emits after_commit; only the outermost commit makes the records durable.
-    if not session.in_nested_transaction():
-        session.info.pop(_PENDING_BLOBS, None)
-
-
-def _delete_rolled_back_blobs(session: Session, rolled_back: SessionTransaction) -> None:
-    """Delete the blobs whose records a savepoint discarded; blobs of outer transactions stay pending."""
-    pending = session.info.get(_PENDING_BLOBS)
-    if rolled_back.parent is None or not isinstance(pending, _PendingBlobs):
-        return
-    _delete_blobs({blob.key: blob.delete for blob in pending.blobs if blob.within(rolled_back)})
-    pending.blobs = [blob for blob in pending.blobs if not blob.within(rolled_back)]
-
-
-def _settle_pending_blobs(session: Session, transaction: SessionTransaction) -> None:
-    """Decide on the blobs still pending when the outermost transaction ends without a confirmed commit.
-
-    A Session closed without a commit or rollback ends here too.
-    """
-    if transaction.parent is not None:
-        return
-    pending = session.info.pop(_PENDING_BLOBS, None)
-    if not isinstance(pending, _PendingBlobs):
-        return
-    if pending.commit_sent:
-        keys = [blob.key for blob in pending.blobs]
-        logger.error("A commit ended without an answer; its package files are kept, keys=%s", keys)
-        return
-    _delete_blobs({blob.key: blob.delete for blob in pending.blobs})
-
-
-def _delete_blobs(blobs: Mapping[str, Callable[[str], None]]) -> None:
-    """Delete each blob by its key. A storage failure is logged: an unreferenced blob is safe to leave for the
-    orphan-storage maintenance command."""
-    for key, delete in blobs.items():
-        try:
-            delete(key)
-        except Exception:
-            logger.exception("An uncommitted package file left an orphaned blob, key=%s", key)
-
-
-def _resource_row(
-    file: PackageImportedToolFile | PackageImportedUploadFile,
-    *,
-    tenant_id: str,
-    account_id: str,
-    storage_type: StorageType,
-) -> ToolFile | UploadFile:
-    """The destination record of one stored package file, keeping the file's id."""
-    row: ToolFile | UploadFile
-    if isinstance(file, PackageImportedToolFile):
-        row = ToolFile(
-            user_id=account_id,
-            tenant_id=tenant_id,
-            conversation_id=None,
-            file_key=file.storage_key,
-            mimetype=file.mime_type,
-            name=file.name,
-            size=file.size,
-            original_url=None,
-        )
-    else:
-        row = UploadFile(
-            tenant_id=tenant_id,
-            storage_type=storage_type,
-            key=file.storage_key,
-            name=file.name,
-            size=file.size,
-            extension=file.extension,
-            mime_type=file.mime_type,
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by=account_id,
-            created_at=file.created_at,
-            used=False,
-            hash=file.content_hash,
-        )
-    row.id = file.id
-    return row
+            for file in files:
+                row: ToolFile | UploadFile
+                if isinstance(file, PackageImportedToolFile):
+                    row = ToolFile(
+                        user_id=account_id,
+                        tenant_id=tenant_id,
+                        conversation_id=None,
+                        file_key=file.storage_key,
+                        mimetype=file.mime_type,
+                        name=file.name,
+                        size=file.size,
+                        original_url=None,
+                    )
+                else:
+                    row = UploadFile(
+                        tenant_id=tenant_id,
+                        storage_type=self._storage_type,
+                        key=file.storage_key,
+                        name=file.name,
+                        size=file.size,
+                        extension=file.extension,
+                        mime_type=file.mime_type,
+                        created_by_role=CreatorUserRole.ACCOUNT,
+                        created_by=account_id,
+                        created_at=file.created_at,
+                        used=False,
+                        hash=file.content_hash,
+                    )
+                row.id = file.id
+                session.add(row)
 
 
 def load_package_soul_facts(session: Session, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:

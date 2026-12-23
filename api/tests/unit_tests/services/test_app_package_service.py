@@ -393,7 +393,6 @@ def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemorySt
     backend = _MemoryStorage()
     monkeypatch.setattr("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine))
     monkeypatch.setattr("services.app_package_service.storage", backend)
-    monkeypatch.setattr("services.app_dsl_service.storage", backend)
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
     return backend
 
@@ -1450,7 +1449,7 @@ class TestPackageIconsCases:
             with prepared:
                 assert len(prepared.icons) == 1
                 data = yaml.safe_load(prepared.dsl)
-                prepared.materialize_icons(data=data, tenant_id="destination", account_id="account", records=None)
+                prepared.materialize_icons(data=data, tenant_id="destination", account_id="account")
                 destination_id = data["app"]["icon"]
                 assert destination_id != source_id
                 restored = sqlite_session.get(UploadFile, destination_id)
@@ -1508,7 +1507,7 @@ class TestPackageIconsCases:
                 assert len(prepared.icons) == 2
                 monkeypatch.setattr("services.app_package_service.storage", backend)
                 data = yaml.safe_load(prepared.dsl)
-                prepared.materialize_icons(data=data, tenant_id="destination", account_id="account", records=None)
+                prepared.materialize_icons(data=data, tenant_id="destination", account_id="account")
                 app_upload = sqlite_session.get_one(UploadFile, data["app"]["icon"])
                 site_upload = sqlite_session.get_one(UploadFile, data["site"]["icon"])
                 assert app_upload.id != site_upload.id
@@ -2264,24 +2263,11 @@ class TestInPlaceUpdateCases:
             _save_in_place(sqlite_session, folder, app_id, kept_token=token)
 
     @staticmethod
-    def test_a_save_refused_after_storing_files_leaves_no_blob_or_record_for_its_skill_or_icon(
+    def test_a_secret_changed_while_files_are_stored_is_never_overwritten(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from services import app_dsl_service
 
-        app = sqlite_session.get_one(App, app_id)
-        storage.files["uploads/app-icon.png"] = b"app-icon"
-        icon = make_upload_file(
-            tenant_id=app.tenant_id,
-            key="uploads/app-icon.png",
-            name="app-icon.png",
-            size=len(b"app-icon"),
-            extension="png",
-            mime_type="image/png",
-        )
-        sqlite_session.add(icon)
-        app.icon_type, app.icon = IconType.IMAGE, icon.id
-        sqlite_session.commit()
         read = app_dsl_service.read_saved_app
 
         def read_then_change_secret(session: Session, app: App) -> object:
@@ -2301,10 +2287,6 @@ class TestInPlaceUpdateCases:
         sqlite_session.rollback()
 
         assert _connections(sqlite_session, app_id)["secret variable"] == "rotated"
-        assert len(storage.saved) == 2
-        assert [key for key in storage.saved if key in storage.files] == []
-        assert sqlite_session.scalars(select(ToolFile.id).where(ToolFile.file_key.in_(storage.saved))).all() == []
-        assert sqlite_session.scalars(select(UploadFile.id).where(UploadFile.key.in_(storage.saved))).all() == []
 
     @staticmethod
     def test_an_unfinished_app_saves_and_exports_as_it_is(
