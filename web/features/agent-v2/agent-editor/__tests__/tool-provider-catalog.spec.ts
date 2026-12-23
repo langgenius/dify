@@ -110,6 +110,34 @@ describe('Agent tool readiness', () => {
     expect(check(field())[0]?.type).toBe('invalidOption')
   })
 
+  it('reports missing choices before blank audio selections or defaults', () => {
+    const draft = draftFor('audio', 'tts')
+    for (const [saved, fallback] of [
+      ['', undefined],
+      ['  ', undefined],
+      [undefined, ''],
+    ]) {
+      draft.toolSettings['audio:tts'] = { model: saved }
+      const catalog = catalogFor('audio', 'tts', [field({ options: [], default: fallback })])
+      expect(
+        getAgentToolPublishIssues(draft.tools, catalog, draft).map((issue) => issue.type),
+      ).toEqual(['audio'])
+    }
+    expect(checkToolSettings([field({ options: [], required: false })], { model: '' })).toEqual([])
+    expect(
+      checkToolSettings([field({ options: [], required: false })], { model: 'old' })[0]?.type,
+    ).toBe('noOptions')
+  })
+
+  it('normalizes empty legacy comma lists before checking required selections', () => {
+    const multiple = field({ multiple: true })
+    for (const model of [',', ' , ', ' , , ']) {
+      expect(checkToolSettings([multiple], { model })[0]?.type).toBe('missing')
+      expect(checkToolSettings([{ ...multiple, required: false }], { model })).toEqual([])
+    }
+    expect(checkToolSettings([multiple], { model: ' active, ' })).toEqual([])
+  })
+
   it('validates visible form settings only, preserving zero, false and model arguments', () => {
     const fields = [
       field({ name: 'count', type: 'number' }),

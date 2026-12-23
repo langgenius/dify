@@ -1318,7 +1318,8 @@ def test_agent_tool_draft_rejects_foreign_app_and_plaintext_secrets(harness: Har
             },
         ).status_code
 
-    assert save({"app": {"app_id": foreign_app_id}}) == HTTPStatus.BAD_REQUEST
+    for invalid_id in (foreign_app_id, "not-a-uuid", "", "   "):
+        assert save({"app": {"app_id": invalid_id}}) == HTTPStatus.BAD_REQUEST
     assert save({"api_key": "plaintext"}) == HTTPStatus.BAD_REQUEST
     assert save({"app": {"type": "app-selector", "app_id": app_id}}) == HTTPStatus.OK
 

@@ -47,6 +47,7 @@ from repositories.app.availability import agent_quota_disabled
 from repositories.external_agents.workflow_bindings import project_external_bindings, sync_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.composer_validator import ComposerConfigValidator
+from services.agent.errors import InvalidComposerConfigError
 from services.agent.prompt_mentions import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
@@ -209,8 +210,11 @@ class WorkflowAgentPublishService:
                 if (snapshot := cls._publish_snapshot(session=reader, binding=binding)) is not None
             }
         catalog = AgentToolCatalog(AgentToolCatalogRepository(sessions))
-        for soul in souls.values():
-            catalog.require_app_access(tenant_id, soul)
+        try:
+            for soul in souls.values():
+                catalog.require_app_access(tenant_id, soul)
+        except InvalidComposerConfigError as exc:
+            raise WorkflowAgentNodeValidationError(exc.description) from exc
         # The cache lives for one publication and never crosses a workspace or request.
         lookup = cache(catalog)
         return {key: validate_tools(tenant_id, soul, lookup) for key, soul in souls.items()}

@@ -20,7 +20,7 @@ class AgentToolCatalog:
             app_id
             for tool in soul.tools.dify_tools
             for value in tool.runtime_parameters.values()
-            if isinstance(value, dict) and isinstance(app_id := value.get("app_id"), str) and app_id
+            if isinstance(value, dict) and isinstance(app_id := value.get("app_id"), str)
         }
         if app_ids and not self._store.contains_apps(tenant_id, app_ids):
             raise InvalidComposerConfigError("Selected tool app is unavailable in this workspace.")

@@ -57,6 +57,34 @@ def test_setting_precedence(value: str | None, default: str | None, problem: Too
     assert settings == ({} if problem else {"model": "available"})
 
 
+@pytest.mark.parametrize(
+    ("required", "settings", "default", "expected"),
+    [
+        (True, {"model": ""}, None, [ToolProblem.NO_OPTIONS]),
+        (True, {"model": "  "}, None, [ToolProblem.NO_OPTIONS]),
+        (True, {}, "", [ToolProblem.NO_OPTIONS]),
+        (False, {"model": "retired"}, None, [ToolProblem.NO_OPTIONS]),
+        (False, {"model": ""}, None, []),
+    ],
+)
+def test_empty_select_catalog_takes_precedence_over_empty_values(
+    required: bool, settings: dict[str, str], default: str | None, expected: list[ToolProblem]
+) -> None:
+    field = _field("model", "select", options=[], required=required, default=default)
+    values, issues = resolve_settings([field], settings)
+    assert values == {}
+    assert [issue.code for issue in issues] == expected
+
+
+@pytest.mark.parametrize("value", [",", " , ", " , , "])
+def test_empty_legacy_multiple_select_is_missing(value: str) -> None:
+    field = _field("tags", "select", multiple=True, options=_options("a", "b"))
+    settings, issues = resolve_settings([field], {"tags": value})
+    assert settings == {}
+    assert [issue.code for issue in issues] == [ToolProblem.MISSING]
+    assert resolve_settings([field], {"tags": "a, , b"}) == ({"tags": ["a", "b"]}, [])
+
+
 def test_validate_multiple_dynamic_and_hidden_values_without_invoking_tools() -> None:
     fields = [
         _field("flags", "select", options=_options("a", "b"), multiple=True),

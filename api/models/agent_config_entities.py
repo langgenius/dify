@@ -767,8 +767,6 @@ class AgentSoulDifyToolConfig(BaseModel):
         normalized = dict(value)
         for name, item in value.items():
             if isinstance(item, dict):
-                if name == "resource":
-                    raise ValueError("Tool resource must come from an Agent Knowledge Base binding")
                 _check_selector_contents(item)
                 marker = item.get("type")
                 if marker == ("app-selector" if "app_id" in item else "model-selector"):
@@ -803,6 +801,8 @@ class AgentSoulDifyToolConfig(BaseModel):
         """
         if not self.provider_id and not (self.plugin_id and self.provider):
             raise ValueError("Dify tool requires provider_id or plugin_id + provider")
+        if self.is_research_tool(self.tool_name) and isinstance(self.runtime_parameters.get("resource"), dict):
+            raise ValueError("Tool resource must come from an Agent Knowledge Base binding")
         if self.max_calls_per_run is not None and self.tool_name is None:
             raise ValueError(
                 "max_calls_per_run requires a concrete tool_name; provider-wide call limits are unsupported"
