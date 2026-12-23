@@ -120,7 +120,7 @@ describe('SystemFeaturesBootstrapBoundary', () => {
     expect(mocks.query).not.toHaveBeenCalled()
   })
 
-  it('allows a manual retry after a client query error', async () => {
+  it('names the page while the error is shown and allows a manual retry', async () => {
     const user = userEvent.setup()
     mocks.query.mockRejectedValue(new Error('system features unavailable'))
 
@@ -129,10 +129,12 @@ describe('SystemFeaturesBootstrapBoundary', () => {
     const retryButton = await screen.findByRole('button', {
       name: 'common.errorBoundary.tryAgain',
     })
+    expect(document.title).toBe('common.errorBoundary.title')
 
     mocks.query.mockResolvedValue(createSystemFeaturesFixture())
     await user.click(retryButton)
 
     expect(await screen.findByText('Application')).toBeInTheDocument()
+    expect(document.title).toBe('')
   })
 })
