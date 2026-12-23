@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "アップグレード失敗",
   "upgrade.statusUpgrading": "アップグレード中",
   "upgrade.summary": "ナレッジベース：{{name}}",
+  "upgrade.unsupportedDocumentSource": "このナレッジベースには、現在 Agent ナレッジベースへのアップグレードがサポートされていないドキュメントソース（{{sources}}）が含まれています。クラシックナレッジベースは引き続き利用できます。",
   "upgrade.upgradedJustNow": "たった今アップグレード"
 }

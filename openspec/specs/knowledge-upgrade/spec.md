@@ -158,8 +158,9 @@ A start request SHALL be refused, without creating anything, when the deployment
 #### Scenario: Unsupported document source
 
 - **GIVEN** a Classic Knowledge Base containing a document from a source type other than upload, Notion or website crawl
-- **WHEN** a member starts the upgrade
-- **THEN** the start is refused as a conflict and no Agent Knowledge Base is created
+- **WHEN** a member checks upgrade eligibility
+- **THEN** the preflight identifies the unsupported document sources and the confirmation explains the restriction before model selection
+- **AND** a start request is refused as a conflict, even if the sources changed after preflight, and no Agent Knowledge Base is created
 
 #### Scenario: Maintainer has left the workspace
 

@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Upgrade mislukt",
   "upgrade.statusUpgrading": "Bezig met upgraden",
   "upgrade.summary": "Kennisbank: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Deze kennisbank bevat documentbronnen die momenteel niet worden ondersteund bij de upgrade naar een Agent-kennisbank ({{sources}}). Je kunt de klassieke kennisbank blijven gebruiken.",
   "upgrade.upgradedJustNow": "Zojuist geüpgraded"
 }

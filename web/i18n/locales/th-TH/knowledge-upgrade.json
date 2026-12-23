@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "อัปเกรดไม่สำเร็จ",
   "upgrade.statusUpgrading": "กำลังอัปเกรด",
   "upgrade.summary": "ฐานความรู้: {{name}}",
+  "upgrade.unsupportedDocumentSource": "ฐานความรู้นี้มีแหล่งเอกสารที่ยังไม่รองรับการอัปเกรดเป็นฐานความรู้ Agent ({{sources}}) คุณยังสามารถใช้ฐานความรู้แบบคลาสสิกต่อไปได้",
   "upgrade.upgradedJustNow": "อัปเกรดเมื่อสักครู่"
 }

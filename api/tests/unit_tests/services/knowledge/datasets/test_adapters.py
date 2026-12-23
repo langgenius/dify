@@ -42,6 +42,7 @@ from models.enums import (
     IndexingStatus,
     SegmentStatus,
 )
+from models.knowledge_fs import KnowledgeFSUpgradeJob
 from models.model import ApiToken, AppMode, DatasetApiTokenBinding
 from models.provider import TenantDefaultModel
 from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
@@ -49,7 +50,11 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import (
     SQLAlchemyDatasetRepository,
 )
-from services.dataset_knowledge_fs_upgrade_service import KnowledgeFSUpgradeModelPreferences
+from services.dataset_knowledge_fs_upgrade_service import (
+    KnowledgeFSUpgradeConflictError,
+    KnowledgeFSUpgradeModelPreferences,
+    KnowledgeFSUpgradeSnapshotService,
+)
 from services.enterprise import rbac_service
 from services.enterprise.base import EnterpriseRequest
 from services.knowledge.dataset_access import (
@@ -416,6 +421,53 @@ def test_listing_upgrade_discovery_uses_server_availability(
 
     assert discovery["can_upgrade"] is can_upgrade
     assert discovery["block_reason"] == (None if can_upgrade else "feature_disabled")
+
+
+@pytest.mark.parametrize(
+    ("sources", "unsupported"),
+    [
+        ([DataSourceType.UPLOAD_FILE], []),
+        ([DataSourceType.LOCAL_FILE], ["local_file"]),
+        ([DataSourceType.UPLOAD_FILE, DataSourceType.LOCAL_FILE, DataSourceType.LOCAL_FILE], ["local_file"]),
+        ([DataSourceType.ONLINE_DOCUMENT, DataSourceType.ONLINE_DRIVE], ["online_document", "online_drive"]),
+    ],
+)
+def test_listing_and_snapshot_agree_on_document_sources(
+    operations: SQLAlchemyDatasetOperations,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    sources: list[DataSourceType],
+    unsupported: list[str],
+) -> None:
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, KNOWLEDGE_FS_ENABLED=True)
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                document(id=f"doc-{i}", data_source_type=source, indexing_status=IndexingStatus.COMPLETED)
+                for i, source in enumerate(sources)
+            ]
+        )
+        # A foreign-tenant document with the requested dataset ID cannot affect admission.
+        session.add(document(id="foreign-doc", tenant_id="other", data_source_type=DataSourceType.ONLINE_DRIVE))
+
+    response = operations.list_datasets(CONTEXT, DatasetListFilter(ids=["dataset"]), None, False)
+    eligibility = response["data"][0]["knowledge_fs_upgrade"]
+    assert eligibility["can_upgrade"] is not bool(unsupported)
+    assert eligibility["block_reason"] == ("unsupported_document_source" if unsupported else None)
+    assert eligibility["unsupported_document_sources"] == unsupported
+
+    # Simulate a new unsupported document arriving after a successful preflight.
+    if not unsupported:
+        with sqlite_session_factory.begin() as session:
+            session.add(document(id="new-local", data_source_type=DataSourceType.LOCAL_FILE))
+    with pytest.raises(KnowledgeFSUpgradeConflictError, match="Unsupported legacy document source"):
+        KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).create(
+            tenant_id="tenant", dataset_id="dataset", requested_by_account_id="actor"
+        )
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(KnowledgeFSUpgradeJob)) == 0
+        assert session.get(Dataset, "dataset") is not None
+        assert session.get(Document, "doc-0") is not None
 
 
 @pytest.mark.parametrize("foreign_tag", [False, True])
