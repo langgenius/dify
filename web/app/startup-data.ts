@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs, RouteObject } from 'react-router'
+import type { RouteObject } from 'react-router'
 import type { PageDataRoute } from './components/main-nav/route-prefetch'
 import type { Locale } from '@/i18n/locale'
 import type { Namespace } from '@/i18n/resources'
@@ -109,29 +109,28 @@ export const consoleLoader = loadOnce(() => {
 export const pageDataLoader = (
   route: PageDataRoute,
   { waitAtStartup = false } = {},
-): RouteLoader => {
-  const requestData = async ({ request, params }: LoaderFunctionArgs) => {
-    // Part of the navigation's chunk. A static import would add every list's code to the entry.
-    const { requestPageQueries } = await import('./components/main-nav/route-prefetch')
-    await requestPageQueries(getQueryClient(), route, {
-      params,
-      searchParams: new URL(request.url).searchParams,
-      locale: getRootI18n().language as Locale,
-    })
-  }
-
-  return {
-    loader: async (args) => {
-      const loading = requestData(args).catch(reportClientError)
-      if (waitAtStartup && isStartingUp()) await settleSoon(loading)
-      return null
-    },
-    // Another app, agent or dataset is another page. New filters are up to the page.
-    ...(!waitAtStartup && {
-      shouldRevalidate: ({ currentParams, nextParams }) => !isEqual(currentParams, nextParams),
-    }),
-  }
-}
+): RouteLoader => ({
+  loader: async ({ request, params }) => {
+    try {
+      // Part of the navigation's chunk. A static import would add every list's code to the entry.
+      const { requestPageQueries } = await import('./components/main-nav/route-prefetch')
+      // Started before the page renders, which would throw an old error that is still in the cache.
+      const requests = requestPageQueries(getQueryClient(), route, {
+        params,
+        searchParams: new URL(request.url).searchParams,
+        locale: getRootI18n().language as Locale,
+      }).catch(reportClientError)
+      if (waitAtStartup && isStartingUp()) await settleSoon(requests)
+    } catch (error) {
+      reportClientError(error)
+    }
+    return null
+  },
+  // Another app, agent or dataset is another page. New filters are up to the page.
+  ...(!waitAtStartup && {
+    shouldRevalidate: ({ currentParams, nextParams }) => !isEqual(currentParams, nextParams),
+  }),
+})
 
 /** For routes that need only a few namespaces, not every translation. */
 export const namespacesLoader = (...namespaces: Namespace[]) =>

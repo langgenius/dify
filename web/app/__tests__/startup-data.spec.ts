@@ -294,15 +294,19 @@ describe('startup data loaders', () => {
       expect(getStatus()).toBe('pending')
     })
 
-    it('starts the requests without waiting for them inside the app', async () => {
+    it('opens the page inside the app once the requests have started, without their data', async () => {
+      await import('@/app/components/main-nav/route-prefetch')
+      vi.useFakeTimers()
       document.body.innerHTML = '<div id="root"><main></main></div>'
       onTestFinished(() => document.body.replaceChildren())
       fetchMock.mockImplementation(() => new Promise(() => {}))
+      const statusesOnOpen: unknown[] = []
+      void runLoader(loader).then(() => statusesOnOpen.push(getStatus(), getStatus(starred)))
 
-      await expect(runLoader(loader)).resolves.toBeNull()
+      await vi.advanceTimersByTimeAsync(10)
 
-      await vi.waitFor(() => expect(getStatus()).toBe('pending'))
-      expect(getStatus(starred)).toBe('pending')
+      // A page that renders before the request starts throws an old error from the cache.
+      expect(statusesOnOpen).toEqual(['pending', 'pending'])
     })
 
     it('keeps waiting for the other content when one request fails', async () => {
