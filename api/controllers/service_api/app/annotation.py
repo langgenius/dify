@@ -66,6 +66,9 @@ register_response_schema_models(
 )
 
 
+_ANNOTATION_REPLY_ACTION_ADAPTER: TypeAdapter[AnnotationReplyAction] = TypeAdapter(AnnotationReplyAction)
+
+
 @service_api_ns.route("/apps/annotation-reply/<string:action>")
 class AnnotationReplyActionApi(Resource):
     @service_api_ns.doc(
@@ -104,7 +107,7 @@ class AnnotationReplyActionApi(Resource):
         self, payload: AnnotationReplyActionPayload, context: ServiceApiAccountRequestContext, action: str
     ) -> tuple[dict[str, object], HTTPStatus]:
         """Enable or disable annotation reply feature."""
-        validated_action = TypeAdapter(AnnotationReplyAction).validate_python(action)
+        validated_action = _ANNOTATION_REPLY_ACTION_ADAPTER.validate_python(action)
         service = application_services().annotation_reply
         try:
             if validated_action == "enable":
@@ -165,7 +168,7 @@ class AnnotationReplyActionStatusApi(Resource):
         self, context: ServiceApiAccountRequestContext, job_id: UUID, action: str
     ) -> tuple[dict[str, object], HTTPStatus]:
         """Get the status of an annotation reply action job."""
-        validated_action = TypeAdapter(AnnotationReplyAction).validate_python(action)
+        validated_action = _ANNOTATION_REPLY_ACTION_ADAPTER.validate_python(action)
         try:
             result = application_services().annotation_reply.get_status(
                 tenant_id=context.tenant_id, app_id=context.app_id, action=validated_action, job_id=str(job_id)

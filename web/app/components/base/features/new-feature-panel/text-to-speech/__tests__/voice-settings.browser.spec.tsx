@@ -30,7 +30,9 @@ beforeEach(async () => {
 })
 
 function routeTo(params: { appId?: string; agentId?: string }) {
-  const { NavigationProvider } = createTestNavigation({ url: '/configuration', params })
+  const resourceId = params.appId ?? params.agentId
+  const url = resourceId ? `/resources/${resourceId}/configuration` : '/configuration'
+  const { NavigationProvider } = createTestNavigation({ url, params })
   return NavigationProvider
 }
 

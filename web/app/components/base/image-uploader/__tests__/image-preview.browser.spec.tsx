@@ -1,10 +1,4 @@
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -212,18 +206,13 @@ it.each(['light', 'dark'] as const)(
   },
 )
 
-it('paints the scrim on its backdrop across the viewport when opened inside a drawer', async () => {
+it('paints the scrim on its backdrop across the viewport when opened inside a sheet', async () => {
   await render(
-    <Drawer defaultOpen swipeDirection="right">
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-transparent" />
-        <DrawerViewport>
-          <DrawerPopup aria-label="Conversation details">
-            <ImagePreview url={imageUrl} title="Local preview" onCancel={() => {}} />
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>,
+    <Sheet defaultOpen>
+      <SheetContent aria-label="Conversation details">
+        <ImagePreview url={imageUrl} title="Local preview" onCancel={() => {}} />
+      </SheetContent>
+    </Sheet>,
   )
   const dialog = page.getByRole('dialog', { name: 'Local preview' })
   await expect.element(dialog).toBeVisible()

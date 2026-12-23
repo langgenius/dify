@@ -1,13 +1,8 @@
 import type { ReactNode } from 'react'
 import { AgentDetailLayout } from '@/features/agent-v2/agent-detail/layout'
+import { useParams } from '@/next/navigation'
 
-type LayoutProps = {
-  children: ReactNode
-  params: Promise<{ agentId: string }>
-}
-
-export default async function Layout({ children, params }: LayoutProps) {
-  const { agentId } = await params
-
+export default function Layout({ children }: { children: ReactNode }) {
+  const { agentId = '' } = useParams<{ agentId: string }>()
   return <AgentDetailLayout agentId={agentId}>{children}</AgentDetailLayout>
 }

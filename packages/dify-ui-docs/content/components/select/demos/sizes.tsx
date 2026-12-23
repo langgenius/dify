@@ -1,3 +1,4 @@
+import { Field } from '@langgenius/dify-ui/field'
 import {
   Select,
   SelectContent,
@@ -29,23 +30,23 @@ export function SelectSizesDemo() {
   return (
     <div className="flex w-full max-w-64 flex-col gap-4">
       {sizes.map((entry) => (
-        <Select key={entry.size} items={logLevels} defaultValue={entry.defaultValue}>
-          <div className="flex flex-col gap-1">
+        <Field key={entry.size}>
+          <Select items={logLevels} defaultValue={entry.defaultValue}>
             <SelectLabel>{entry.label}</SelectLabel>
             <SelectTrigger size={entry.size}>
               <SelectValue />
               <SelectIcon />
             </SelectTrigger>
-          </div>
-          <SelectContent>
-            {logLevels.map((level) => (
-              <SelectItem key={level.value} value={level.value}>
-                <SelectItemText>{level.label}</SelectItemText>
-                <SelectItemIndicator />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectContent>
+              {logLevels.map((level) => (
+                <SelectItem key={level.value} value={level.value}>
+                  <SelectItemText>{level.label}</SelectItemText>
+                  <SelectItemIndicator />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
       ))}
     </div>
   )

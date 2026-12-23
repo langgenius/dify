@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetUpdatePayload } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
@@ -198,9 +197,10 @@ function RenameDatasetForm({
                 </span>
               </IconPickerTrigger>
               <Input
+                size="lg"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="h-9 grow"
+                className="grow"
                 placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' })}
               />
             </div>

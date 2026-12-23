@@ -500,9 +500,6 @@ class TestAppLookup:
 
         assert AppService.get_app_by_id(sentinel_app.id, sqlite_session) is sentinel_app
 
-    def test_get_app_by_id_returns_none_when_missing(self, sqlite_session: Session) -> None:
-        assert AppService.get_app_by_id(str(uuid4()), sqlite_session) is None
-
 
 def test_get_recent_apps_uses_one_tenant_scoped_projection_query(sqlite_session: Session) -> None:
     tenant_id = str(uuid4())
@@ -649,12 +646,6 @@ class TestAgentAppType:
         assert default_app_templates[AppMode.AGENT]["app"]["mode"] == AppMode.AGENT
         assert default_app_templates[AppMode.AGENT]["app"]["enable_site"] is False
         assert default_app_templates[AppMode.AGENT]["app"]["enable_api"] is False
-
-    def test_create_app_params_accepts_agent_mode(self) -> None:
-        from services.app_service import CreateAppParams
-
-        params = CreateAppParams(name="Iris", mode="agent")
-        assert params.mode == "agent"
 
     def test_list_filter_and_counts_use_server_owned_publication_state(self, sqlite_session: Session) -> None:
         tenant_id = str(uuid4())

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResolvedTheme, ThemePreference } from './theme'
 import { useTheme } from 'next-themes'
 import { useCallback } from 'react'

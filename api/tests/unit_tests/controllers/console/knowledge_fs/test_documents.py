@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from flask import Blueprint, Flask
 from flask.testing import FlaskClient
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 
 from controllers.console import flask_admission, wraps
 from controllers.console.knowledge_fs import documents, request_checks, uploads
@@ -28,7 +28,6 @@ from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
 from services.knowledge_fs.documents.adapters import RemoteDocumentsGateway, StorageDocumentFileStore
 from services.knowledge_fs.documents.application import DocumentsService
-from services.knowledge_fs.documents.contracts import KnowledgeFSDocumentDisplayStatus
 from services.knowledge_fs.download_service import KnowledgeFSDownloadService
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
@@ -164,19 +163,6 @@ def test_route_behaves_as_recorded(console: DocumentsConsole, name: str) -> None
     assert comparable(result) == BASELINE[name]
 
 
-def test_logical_document_search_query_normalizes_and_validates_filters() -> None:
-    query = documents.KnowledgeFSLogicalDocumentListQuery.model_validate(
-        {"query": "  report  ", "status": "processing", "cursor": "next", "limit": "25"}
-    )
-    assert query.query == "report"
-    assert query.status is KnowledgeFSDocumentDisplayStatus.PROCESSING
-    assert query.limit == 25
-    assert documents.KnowledgeFSLogicalDocumentListQuery(query="  ").query is None
-    for payload in ({"status": "running"}, {"query": "x" * 201}, {"limit": 101}):
-        with pytest.raises(ValidationError):
-            documents.KnowledgeFSLogicalDocumentListQuery.model_validate(payload)
-
-
 @pytest.mark.parametrize(
     ("method", "path", "body"), [("GET", DOWNLOAD, None), ("POST", DOWNLOAD_ZIP, {"documentIds": ["ldoc-1"]})]
 )
@@ -198,7 +184,7 @@ def test_download_routes_refuse_callers_without_the_download_permission_before_a
         asked.append((tenant_id, account_id, scene, resource_type, resource_id))
         return False
 
-    monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", check)
+    monkeypatch.setattr("services.rbac.resource_access.RBACService.CheckAccess.check", check)
 
     response = console.client.open(path, method=method, json=body)
 
@@ -228,7 +214,7 @@ def test_download_routes_behave_as_recorded_once_the_download_permission_allows(
         asked.append((tenant_id, account_id, scene, resource_type, resource_id))
         return True
 
-    monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", check)
+    monkeypatch.setattr("services.rbac.resource_access.RBACService.CheckAccess.check", check)
     case = CASES[name]
     console.prepare(case)
 

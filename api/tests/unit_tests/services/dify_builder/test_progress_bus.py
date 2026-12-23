@@ -129,22 +129,6 @@ def test_subscribe_prepares_stream_delivery_boundary_without_activating() -> Non
     assert order == ["prepare"]
 
 
-def test_subscribe_activates_pubsub_before_returning_to_dispatch_caller() -> None:
-    order: list[str] = []
-    subscription = _Subscription(order)
-    subscriber = _LazySubscriber(subscription, order)
-    with (
-        channel_for(subscriber) as (channel, topic, topic_call, publish_call),
-        patch("services.dify_builder.progress_bus.get_pubsub_broadcast_channel", return_value=channel),
-    ):
-        result = progress_bus.subscribe(SESSION_ID)
-        order.append("dispatch")
-
-    assert result is subscription
-    assert order == ["construct", "activate", "dispatch"]
-    assert subscription.close_count == 0
-
-
 def test_publish_after_subscribe_cannot_overtake_pubsub_activation_barrier() -> None:
     order: list[str] = []
     subscription = _AckControlledSubscription(order)

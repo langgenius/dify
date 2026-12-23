@@ -1,4 +1,3 @@
-'use client'
 import type { MouseEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { memo } from 'react'

@@ -1,38 +1,73 @@
+import type {
+  ConversationLogIdentitySearchResponse,
+  GetAppsByAppIdChatConversationsIdentityOptionsData,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { SelectProps } from '@langgenius/dify-ui/select'
 import type { ProcedureUtils } from '@orpc/tanstack-query'
-import type { LogIdentity } from './log-identity'
 import type { ConsoleClientContext } from '@/service/console'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxItem,
-  ComboboxItemText,
-  ComboboxList,
-  ComboboxStatus,
-} from '@langgenius/dify-ui/combobox'
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityKey, MAX_LOG_IDENTITIES_PER_SOURCE } from './log-identity'
-import { LogMultiSelectContent, LogMultiSelectIndicator } from './log-multi-select'
 
 type IdentitySearchProcedure<
   TParams extends Record<string, string>,
   TError = Error,
 > = ProcedureUtils<
   ConsoleClientContext,
-  { params: TParams; query: { keyword: string } },
-  { data: LogIdentity[] },
+  {
+    params: TParams
+    query: GetAppsByAppIdChatConversationsIdentityOptionsData['query']
+  },
+  ConversationLogIdentitySearchResponse,
   TError
 >
 
-function deduplicateIdentities(items: LogIdentity[]) {
+export type LogIdentityFieldProps<TParams extends Record<string, string>, TError = Error> = Pick<
+  SelectProps<LogExportIdentityLabel, true>,
+  'disabled'
+> & {
+  variant: 'toolbar' | 'field'
+  identityOptionsApi: IdentitySearchProcedure<TParams, TError>
+  params: TParams
+  options: readonly LogExportIdentityLabel[]
+  value: NonNullable<SelectProps<LogExportIdentityLabel, true>['value']>
+  onValueChange: NonNullable<SelectProps<LogExportIdentityLabel, true>['onValueChange']>
+}
+
+const getIdentityLabel = (item: LogExportIdentityLabel) => item.label
+
+const isSameIdentity = (item: LogExportIdentityLabel, selection: LogExportIdentityLabel) =>
+  identityKey(item) === identityKey(selection)
+
+function deduplicateIdentities(items: readonly LogExportIdentityLabel[]) {
   return [...new Map(items.map((item) => [identityKey(item), item])).values()]
 }
 
-function clampIdentitiesPerSource(items: LogIdentity[]) {
-  const counts: Record<LogIdentity['source'], number> = { 'end-user': 0, account: 0 }
+function clampIdentitiesPerSource(items: readonly LogExportIdentityLabel[]) {
+  const counts: Record<LogExportIdentityLabel['source'], number> = { 'end-user': 0, account: 0 }
   return items.filter((item) => {
     if (counts[item.source] >= MAX_LOG_IDENTITIES_PER_SOURCE) return false
     counts[item.source] += 1
@@ -46,18 +81,11 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   params,
   options,
   value,
-  onChange,
-  disabled = false,
-}: {
-  variant: 'toolbar' | 'field'
-  identityOptionsApi: IdentitySearchProcedure<TParams, TError>
-  params: TParams
-  options: LogIdentity[]
-  value: LogIdentity[]
-  onChange: (value: LogIdentity[]) => void
-  disabled?: boolean
-}) {
+  onValueChange,
+  disabled,
+}: LogIdentityFieldProps<TParams, TError>) {
   const { t } = useTranslation(['appLog', 'common'])
+  const limitMessageId = useId()
   const [search, setSearch] = useState('')
   const searchTerm = search.trim()
   const keyword = useDebouncedValue(searchTerm, 300)
@@ -72,8 +100,15 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
     }),
   )
 
-  const remoteMatches = searchQuery.data?.data ?? []
-  const allItems = deduplicateIdentities([...options, ...value, ...remoteMatches])
+  const remoteMatches = searchQuery.data?.data
+  const allItems = useMemo(
+    () => deduplicateIdentities([...options, ...value, ...(remoteMatches ?? [])]),
+    [options, value, remoteMatches],
+  )
+  const selectItems = useMemo(
+    () => allItems.map((item) => ({ value: item, label: item.label })),
+    [allItems],
+  )
   const localSearch = searchTerm.toLowerCase()
   const localMatches = searchTerm
     ? allItems.filter(
@@ -82,145 +117,163 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
       )
     : deduplicateIdentities([...options, ...value])
   const filteredItems = searchTerm
-    ? deduplicateIdentities([...localMatches, ...remoteMatches])
+    ? deduplicateIdentities([...localMatches, ...(remoteMatches ?? [])])
     : localMatches
 
   const searching = searchTerm !== '' && (searchTerm !== keyword || searchQuery.isPending)
   const selectedKeys = new Set(value.map(identityKey))
-  const selectedBySource: Record<LogIdentity['source'], number> = { 'end-user': 0, account: 0 }
+  const selectedBySource: Record<LogExportIdentityLabel['source'], number> = {
+    'end-user': 0,
+    account: 0,
+  }
   for (const item of value) selectedBySource[item.source] += 1
   const limitReached =
     selectedBySource['end-user'] >= MAX_LOG_IDENTITIES_PER_SOURCE ||
     selectedBySource.account >= MAX_LOG_IDENTITIES_PER_SOURCE
+
+  const isField = variant === 'field'
   const label = t(($) => $['table.header.endUser'], { ns: 'appLog' })
-  const visibleSelectedCount = filteredItems.filter((item) =>
-    selectedKeys.has(identityKey(item)),
-  ).length
-  const allVisibleSelected =
-    filteredItems.length > 0 && visibleSelectedCount === filteredItems.length
-  const canSelectMoreVisible = filteredItems.some(
-    (item) =>
-      !selectedKeys.has(identityKey(item)) &&
-      selectedBySource[item.source] < MAX_LOG_IDENTITIES_PER_SOURCE,
-  )
+  const placeholder = isField ? t(($) => $['filter.identitiesAll']) : label
+  const hasSelection = value.length > 0
+  const singleLabel = value.length === 1 ? value[0]!.label : undefined
+  const selectedCountLabel = t(($) => $['dynamicSelect.selected'], {
+    ns: 'common',
+    count: value.length,
+  })
+  const summary = hasSelection ? (singleLabel ?? selectedCountLabel) : placeholder
+  const triggerLabel = hasSelection ? `${label} ${summary}` : label
 
-  function toggleVisibleIdentities() {
-    if (allVisibleSelected || !canSelectMoreVisible) {
-      const visibleKeys = new Set(filteredItems.map(identityKey))
-      onChange(value.filter((item) => !visibleKeys.has(identityKey(item))))
-    } else {
-      onChange(clampIdentitiesPerSource(deduplicateIdentities([...value, ...filteredItems])))
-    }
-  }
-
-  let statusMessage: string | undefined
-  if (searching) {
-    statusMessage = t(($) => $['dynamicSelect.loading'], { ns: 'common' })
-  } else if (searchQuery.isError) {
-    statusMessage = t(($) => $['dynamicSelect.error'], { ns: 'common' })
-  } else if (limitReached) {
-    statusMessage = t(($) => $['filter.identitiesLimitReached'], {
-      ns: 'appLog',
-      limit: MAX_LOG_IDENTITIES_PER_SOURCE,
-    })
-  }
+  const emptyMessage = searching
+    ? t(($) => $['dynamicSelect.loading'], { ns: 'common' })
+    : searchQuery.isError
+      ? t(($) => $['dynamicSelect.error'], { ns: 'common' })
+      : t(($) => $['filter.noIdentities'], { ns: 'appLog' })
+  const showErrorBanner = filteredItems.length > 0 && !searching && searchQuery.isError
+  const showLimitMessage =
+    filteredItems.length > 0 && !searching && !searchQuery.isError && limitReached
 
   return (
-    <Combobox<LogIdentity, true>
-      multiple
-      autoHighlight
-      disabled={disabled}
-      items={allItems}
-      filteredItems={filteredItems}
+    <SelectFilterProvider
       filter={null}
-      inputValue={search}
-      onInputValueChange={(next, eventDetails) => {
-        if (eventDetails.isItemPress) eventDetails.cancel()
-        else setSearch(next)
-      }}
-      value={value}
-      onValueChange={(next) => onChange(clampIdentitiesPerSource(next))}
-      onOpenChange={(open, eventDetails) => {
-        // Keep the search popup open when Enter is pressed with no highlighted item.
-        if (
-          !open &&
-          eventDetails.reason === 'none' &&
-          eventDetails.event instanceof KeyboardEvent &&
-          eventDetails.event.key === 'Enter'
-        ) {
+      autoHighlight
+      value={search}
+      onValueChange={(nextValue, eventDetails) => {
+        if (eventDetails.isItemPress) {
           eventDetails.cancel()
           return
         }
-        if (!open) setSearch('')
+        setSearch(nextValue)
       }}
-      itemToStringLabel={(item) => item.label}
-      itemToStringValue={identityKey}
-      isItemEqualToValue={(item, selection) => identityKey(item) === identityKey(selection)}
     >
-      <LogMultiSelectContent
-        variant={variant}
-        label={label}
-        placeholder={variant === 'field' ? t(($) => $['filter.identitiesAll']) : label}
-        leftIcon={
-          <span className="i-ri-user-line size-4 shrink-0 text-text-tertiary" aria-hidden />
-        }
-        searchLabel={t(($) => $['operation.search'], { ns: 'common' })}
-        searchPlaceholder={t(($) => $['filter.identitySearchPlaceholder'])}
-        value={value}
-        getKey={identityKey}
-        getLabel={(item) => item.label}
+      <Select<LogExportIdentityLabel, true>
+        multiple
         disabled={disabled}
+        items={selectItems}
+        value={value}
+        onValueChange={(next, eventDetails) =>
+          onValueChange(clampIdentitiesPerSource(next), eventDetails)
+        }
+        itemToStringLabel={getIdentityLabel}
+        itemToStringValue={identityKey}
+        isItemEqualToValue={isSameIdentity}
       >
-        {filteredItems.length > 0 && (
-          <label className="mx-1 mt-1 flex min-h-8 shrink-0 items-center gap-2 border-y border-divider-subtle px-2 py-1.5 system-sm-medium text-text-secondary">
-            <Checkbox
-              checked={allVisibleSelected}
-              indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
-              disabled={
-                disabled || searching || (visibleSelectedCount === 0 && !canSelectMoreVisible)
-              }
-              onCheckedChange={toggleVisibleIdentities}
-            />
-            {t(($) => $['operation.selectAll'], { ns: 'common' })}
-          </label>
-        )}
-        <ComboboxStatus>{statusMessage}</ComboboxStatus>
-        {!searching && !searchQuery.isError && (
-          <ComboboxEmpty>{t(($) => $['filter.noIdentities'], { ns: 'appLog' })}</ComboboxEmpty>
-        )}
-        <ComboboxList<LogIdentity> className="max-h-48">
-          {(item) => {
-            const key = identityKey(item)
-            const itemDisabled =
-              !selectedKeys.has(key) &&
-              selectedBySource[item.source] >= MAX_LOG_IDENTITIES_PER_SOURCE
-            return (
-              <ComboboxItem<LogIdentity>
-                key={key}
-                value={item}
-                disabled={itemDisabled}
-                className="grid-cols-[auto_minmax(0,1fr)]"
+        {isField ? <SelectLabel>{label}</SelectLabel> : null}
+        <SelectTrigger
+          aria-label={isField ? undefined : triggerLabel}
+          className={
+            isField
+              ? undefined
+              : cn(
+                  'w-auto max-w-full min-w-0 gap-1 border-[0.5px] border-transparent px-2 data-placeholder:text-text-tertiary',
+                  'not-data-placeholder:max-w-58 not-data-placeholder:not-data-disabled:border-components-button-secondary-border not-data-placeholder:not-data-disabled:bg-components-button-secondary-bg not-data-placeholder:not-data-disabled:text-text-secondary not-data-placeholder:not-data-disabled:shadow-xs not-data-placeholder:not-data-disabled:hover:border-components-button-secondary-border-hover not-data-placeholder:not-data-disabled:hover:bg-components-button-secondary-bg-hover not-data-placeholder:not-data-disabled:focus-visible:border-components-button-secondary-border-hover not-data-placeholder:not-data-disabled:focus-visible:bg-components-button-secondary-bg-hover not-data-placeholder:not-data-disabled:data-popup-open:border-components-button-secondary-border-hover not-data-placeholder:not-data-disabled:data-popup-open:bg-components-button-secondary-bg-hover',
+                )
+          }
+        >
+          {!isField ? (
+            <span className="i-ri-user-line size-4 shrink-0 text-text-tertiary" aria-hidden />
+          ) : null}
+          <SelectValue<LogExportIdentityLabel, true>>{() => summary}</SelectValue>
+          <SelectIcon />
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup
+              aria-label={label}
+              className={isField ? 'w-(--anchor-width)' : 'w-[min(26rem,var(--available-width))]'}
+            >
+              <SelectInputGroup>
+                <span
+                  aria-hidden
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <SelectInput
+                  aria-label={t(($) => $['operation.search'], { ns: 'common' })}
+                  placeholder={t(($) => $['filter.identitySearchPlaceholder'])}
+                  enterKeyHint="search"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              {showErrorBanner ? (
+                <div role="alert" className="px-3 pb-2 system-sm-regular text-text-tertiary">
+                  {t(($) => $['dynamicSelect.error'], { ns: 'common' })}
+                </div>
+              ) : null}
+              <div
+                id={limitMessageId}
+                role="status"
+                className="px-3 pb-2 system-sm-regular text-text-tertiary empty:p-0"
               >
-                <LogMultiSelectIndicator />
-                <ComboboxItemText className="flex items-center gap-1">
-                  <span className="min-w-0 truncate">{item.label}</span>
-                  <span className="shrink-0 text-text-tertiary">
-                    {'· '}
-                    {t(
-                      ($) =>
-                        $[
-                          item.source === 'account'
-                            ? 'filter.identityAccount'
-                            : 'filter.identityEndUser'
-                        ],
-                    )}
-                  </span>
-                </ComboboxItemText>
-              </ComboboxItem>
-            )
-          }}
-        </ComboboxList>
-      </LogMultiSelectContent>
-    </Combobox>
+                {showLimitMessage
+                  ? t(($) => $['filter.identitiesLimitReached'], {
+                      ns: 'appLog',
+                      limit: MAX_LOG_IDENTITIES_PER_SOURCE,
+                    })
+                  : null}
+              </div>
+              <SelectEmpty>{emptyMessage}</SelectEmpty>
+              <SelectList aria-label={label} className="max-h-60">
+                {filteredItems.map((item) => {
+                  const key = identityKey(item)
+                  const itemDisabled =
+                    !selectedKeys.has(key) &&
+                    selectedBySource[item.source] >= MAX_LOG_IDENTITIES_PER_SOURCE
+                  return (
+                    <SelectItem<LogExportIdentityLabel>
+                      key={key}
+                      value={item}
+                      disabled={itemDisabled}
+                      aria-describedby={
+                        itemDisabled && showLimitMessage ? limitMessageId : undefined
+                      }
+                    >
+                      <SelectItemText className="flex items-center gap-1">
+                        <span className="min-w-0 truncate" title={item.label}>
+                          {item.label}
+                        </span>
+                        <span className="shrink-0 text-text-tertiary">
+                          {'· '}
+                          {t(
+                            ($) =>
+                              $[
+                                item.source === 'account'
+                                  ? 'filter.identityAccount'
+                                  : 'filter.identityEndUser'
+                              ],
+                          )}
+                        </span>
+                      </SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  )
+                })}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }

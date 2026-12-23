@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationMetric, EvaluationResourceProps } from '../../types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { EndNodeType } from '@/app/components/workflow/nodes/end/types'

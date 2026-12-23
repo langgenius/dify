@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import {
   AlertDialogCancelButton,
@@ -27,7 +25,7 @@ export function ClearSessionConfirmDialogContent({
   const { t: tCommon } = useTranslation(['common'])
 
   return (
-    <AlertDialogContent backdropProps={{ forceRender: true }}>
+    <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>
           {title ?? t(($) => $['agentDetail.configure.clearSessionConfirm.title'])}

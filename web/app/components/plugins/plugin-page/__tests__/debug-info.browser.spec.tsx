@@ -1,8 +1,8 @@
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { IntegrationSidebarUtilityActions } from '@/app/components/integrations/sidebar-actions'
+import { IntegrationUtilityActions } from '@/app/components/integrations/sidebar-actions'
 import { consoleQuery } from '@/service/console'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -18,20 +18,31 @@ async function setup(
 ) {
   const fake = installFakeApi({
     console: {
-      workspaces: { current: { plugin: { debuggingKey: { get: () => debugKey } } } },
+      workspaces: {
+        current: {
+          plugin: {
+            debuggingKey: { get: () => debugKey },
+            permission: {
+              fetch: {
+                get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
+              },
+            },
+          },
+        },
+      },
     },
   })
   onTestFinished(fake)
-  const { wrapper: Providers } = createConsoleQueryWrapper(options)
+  const { wrapper: Providers } = createConsoleQueryWrapper({
+    ...options,
+    workspacePermissionKeys: options.workspacePermissionKeys ?? ['plugin.debug'],
+    systemFeatures: { rbac_enabled: true, ...options.systemFeatures },
+  })
   const onUrlUpdate = vi.fn()
   const screen = await render(
     <Providers>
       <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
-        <IntegrationSidebarUtilityActions
-          canDebugger
-          showPermissionQuickPanel={false}
-          onPermissionChange={() => {}}
-        />
+        <IntegrationUtilityActions />
       </QueryTestingAdapter>
       <button type="button">After debug info</button>
     </Providers>,
@@ -78,6 +89,19 @@ it.each(['system', 'workspace', 'entitlement'])(
 )
 
 // spec: plugin-management/non-cloud-deployments-hide-unavailable-remote-debugging
+it('preserves both Debugging and Upgrade in the accessible name on Cloud at mobile width', async () => {
+  await page.viewport(390, 844)
+  const { screen, getDebugKey } = await setup(debugKey, {
+    systemFeatures: { deployment_edition: 'CLOUD' },
+    features: { plugin_debug_enabled: false },
+  })
+  const trigger = screen.getByRole('button', {
+    name: 'plugin.debugInfo.title billing.upgradeBtn.encourageShort',
+  })
+  await expect.element(trigger).toBeVisible()
+  expect(getDebugKey).not.toHaveBeenCalled()
+})
+
 it('hides debugging outside Cloud when the system switch denies access', async () => {
   const systemFeatures = { deployment_edition: 'ENTERPRISE' as const, can_debug_plugin: false }
   const { screen, getDebugKey } = await setup(debugKey, {

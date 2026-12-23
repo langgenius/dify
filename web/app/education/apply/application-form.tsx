@@ -1,5 +1,3 @@
-'use client'
-
 import type { contract } from '@dify/contracts/api/console/account/orpc.gen'
 import type { SubscriptionModel } from '@dify/contracts/api/console/features/types.gen'
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'

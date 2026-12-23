@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentConfigureRightPanelMode } from './state'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'

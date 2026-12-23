@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalContactCreateRequest } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ContactView } from './types'
 import { Button } from '@langgenius/dify-ui/button'

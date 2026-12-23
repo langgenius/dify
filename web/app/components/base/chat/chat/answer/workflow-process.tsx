@@ -8,9 +8,12 @@ import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state
 import { isExternalWaitOnly } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { localizeKnowledgeRetrievalV2Error } from '@/app/components/workflow/nodes/knowledge-retrieval-v2/error-message'
 import { WorkflowPauseReasonsContext } from '@/app/components/workflow/run/pause-reasons-context'
-import TracingPanel from '@/app/components/workflow/run/tracing-panel'
 import { WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
+import dynamic from '@/next/dynamic'
+
+// Only an expanded process needs it, and it imports ReactFlow.
+const TracingPanel = dynamic(() => import('@/app/components/workflow/run/tracing-panel'))
 
 type WorkflowProcessProps = {
   data: WorkflowProcess

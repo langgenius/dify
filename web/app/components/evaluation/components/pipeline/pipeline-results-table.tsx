@@ -2,6 +2,7 @@ import type { EvaluationRunItemResponse as EvaluationRunItem } from '@dify/contr
 import type { MetricColumn } from './pipeline-results-utils'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import {
@@ -80,7 +81,10 @@ const PipelineResultsTable = ({ items, metricColumns, isLoading }: PipelineResul
   return (
     <div className="min-h-0 flex-1 overflow-auto py-2">
       {/* w-max keeps the declared column widths; wide runs scroll instead of squeezing text. */}
-      <table className="w-max min-w-full table-fixed border-collapse overflow-hidden rounded-lg">
+      <table
+        className="w-max min-w-full table-fixed border-collapse overflow-hidden rounded-lg"
+        aria-busy={isLoading || undefined}
+      >
         <colgroup>
           <col className="w-10" />
           <col className="w-[220px]" />
@@ -122,9 +126,20 @@ const PipelineResultsTable = ({ items, metricColumns, isLoading }: PipelineResul
           {isLoading &&
             LOADING_ROW_IDS.map((rowId) => (
               <tr key={rowId} className="border-b border-divider-subtle">
-                <td colSpan={4 + metricColumns.length} className="h-10 px-3">
-                  <div className="h-4 animate-pulse rounded bg-background-section" />
+                <td className="h-10 px-3 align-top">
+                  <Skeleton className="mt-3 size-4 rounded-full" />
                 </td>
+                {['query', 'expected', 'actual'].map((columnId) => (
+                  <td key={columnId} className="h-10 px-3 py-3 align-top">
+                    <SkeletonText className="system-sm-regular" />
+                    <SkeletonText className="w-2/3 system-sm-regular" />
+                  </td>
+                ))}
+                {metricColumns.map((column) => (
+                  <td key={column.id} className="h-10 px-3 py-3 align-top">
+                    <SkeletonText className="w-10 system-sm-regular" />
+                  </td>
+                ))}
               </tr>
             ))}
           {!isLoading &&

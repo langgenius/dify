@@ -1,4 +1,3 @@
-'use client'
 import type { MeterTone } from '@langgenius/dify-ui/meter'
 import type { BillingQuota } from '../quota'
 import { cn } from '@langgenius/dify-ui/cn'

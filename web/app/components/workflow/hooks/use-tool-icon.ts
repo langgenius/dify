@@ -14,7 +14,7 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { canFindTool } from '@/utils'
-import { useStore, useWorkflowStore } from '../store/workflow'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { matchDataSource } from '../utils/plugin-install-check'
 import { findToolProvider, getToolProviders } from '../utils/tool-provider'
@@ -138,19 +138,15 @@ export const useGetToolIconSources = () => {
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
   )
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
-  const workflowStore = useWorkflowStore()
+  const storeBuiltInTools = useStore((s) => s.buildInTools)
+  const storeCustomTools = useStore((s) => s.customTools)
+  const storeWorkflowTools = useStore((s) => s.workflowTools)
+  const storeMcpTools = useStore((s) => s.mcpTools)
+  const dataSourceList = useStore((s) => s.dataSourceList)
 
   const getToolIconSources = useCallback(
-    (data: Node['data']) => {
-      const {
-        buildInTools: storeBuiltInTools,
-        customTools: storeCustomTools,
-        workflowTools: storeWorkflowTools,
-        mcpTools: storeMcpTools,
-        dataSourceList,
-      } = workflowStore.getState()
-
-      return findNodeIconSources({
+    (data: Node['data']) =>
+      findNodeIconSources({
         data,
         collections: {
           buildInTools: storeBuiltInTools ?? buildInTools,
@@ -160,9 +156,19 @@ export const useGetToolIconSources = () => {
         },
         dataSourceList,
         triggerPlugins,
-      })
-    },
-    [workflowStore, triggerPlugins, buildInTools, customTools, workflowTools, mcpTools],
+      }),
+    [
+      storeBuiltInTools,
+      storeCustomTools,
+      storeWorkflowTools,
+      storeMcpTools,
+      dataSourceList,
+      triggerPlugins,
+      buildInTools,
+      customTools,
+      workflowTools,
+      mcpTools,
+    ],
   )
 
   return getToolIconSources

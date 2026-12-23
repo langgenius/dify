@@ -1,5 +1,3 @@
-'use client'
-
 import type { MetricOption } from '../types'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'

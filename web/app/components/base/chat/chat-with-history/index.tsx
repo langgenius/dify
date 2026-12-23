@@ -1,4 +1,3 @@
-'use client'
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ChatProps } from '../chat'
 import { cn } from '@langgenius/dify-ui/cn'

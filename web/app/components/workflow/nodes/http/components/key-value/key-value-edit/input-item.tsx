@@ -1,4 +1,3 @@
-'use client'
 import type { MouseEvent } from 'react'
 import type { Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
