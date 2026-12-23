@@ -1209,13 +1209,14 @@ class TestSpeech:
         self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
     ) -> None:
         stored_message()
+        # Audio on a finish frame is never sent.
         publisher.inline = [
             AudioTrunk("responding", "one", "audio/wav"),
             AudioTrunk("responding", "two", "audio/wav"),
             None,
-            AudioTrunk("finish", ""),
+            AudioTrunk("finish", "unsent"),
         ]
-        publisher.final = [AudioTrunk("responding", "three", "audio/wav"), AudioTrunk("finish", "")]
+        publisher.final = [AudioTrunk("responding", "three", "audio/wav"), AudioTrunk("finish", "unsent")]
         chunk, end = _llm("Hi"), _end("Hi")
 
         responses = _stream(self._pipeline(), chunk, end)
