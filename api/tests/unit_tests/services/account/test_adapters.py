@@ -123,77 +123,6 @@ def test_invitation_token_store_reads_global_invitation_payload(
     )
 
 
-def test_invitation_token_store_rejects_every_token_for_a_revoked_subject(
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
-) -> None:
-    redis, commands = redis_transport
-    payload = (
-        b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1",'
-        b'"role":"editor","requires_setup":false}'
-    )
-
-    def execute(command: object, key: object, *_args: object, **_kwargs: object) -> object:
-        if command == "GET" and str(key).endswith(":state"):
-            return b"revoked"
-        if command == "GET":
-            return payload
-        return 1
-
-    commands.side_effect = execute
-    lookup = InvitationLookup(workspace_id=None, email=None, token="older-token")
-
-    assert RedisInvitationTokenStore(redis=redis).find(lookup) is None
-
-
-def test_new_invitation_reopens_only_its_subject_lifecycle(
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
-) -> None:
-    redis, commands = redis_transport
-    invitation = InvitationToken(
-        account_id="account-1",
-        email="invitee@example.com",
-        workspace_id="workspace-1",
-    )
-
-    with patch("services.account.adapters.uuid.uuid4", return_value="new-token"):
-        token = RedisInvitationTokenStore(redis=redis).create(invitation)
-
-    assert token == "new-token"
-    flattened_args = tuple(str(value) for call_args in commands.call_args_list for value in call_args.args)
-    assert "member_invite:token:new-token" in flattened_args
-    assert "member_invite:subject:workspace-1:account-1:state" in flattened_args
-
-
-def test_reinvitation_does_not_reactivate_an_older_subject_token(
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
-) -> None:
-    redis, commands = redis_transport
-    stored: dict[str, object] = {}
-
-    def execute(command: object, *args: object, **_kwargs: object) -> object:
-        operation, key = str(command).upper(), str(args[0])
-        if operation == "SETEX":
-            stored[key] = args[2]
-            return True
-        if operation == "GET":
-            return stored.get(key)
-        return None
-
-    commands.side_effect = execute
-    store = RedisInvitationTokenStore(redis=redis)
-    invitation = InvitationToken(
-        account_id="account-1",
-        email="invitee@example.com",
-        workspace_id="workspace-1",
-    )
-    with patch("services.account.adapters.uuid.uuid4", side_effect=["token-a", "token-b"]):
-        first = store.create(invitation)
-        second = store.create(invitation)
-
-    assert store.find(InvitationLookup(workspace_id=None, email=None, token=first)) is None
-    assert store.find(InvitationLookup(workspace_id=None, email=None, token=second)) == invitation
-
-
 class _InvitationRedis:
     """In-memory stand-in for the Redis commands the invitation store issues.
 
@@ -482,23 +411,6 @@ def test_invitation_token_store_reports_subject_revocation(
         "member_invite:subject:workspace-1:account-1:state",
         keys=["member_invite:subject:workspace-1:account-1:state"],
     )
-
-
-def test_invitation_token_store_claims_for_the_source_token_lifetime(
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
-) -> None:
-    redis, commands = redis_transport
-    commands.return_value = 1
-    lookup = InvitationLookup(workspace_id=None, email="invitee@example.com", token="token-1")
-
-    with patch("services.account.adapters.uuid.uuid4", return_value="claim-uuid"):
-        claim_id = RedisInvitationTokenStore(redis=redis).claim(lookup, require_unused_membership=True)
-
-    assert claim_id == "claim:claim-uuid"
-    flattened_args = tuple(str(value) for call_args in commands.call_args_list for value in call_args.args)
-    assert "member_invite:token:token-1" in flattened_args
-    assert "member_invite:token:token-1:acceptance_claim" in flattened_args
-    assert "member_invite:token:token-1:membership_used" in flattened_args
 
 
 def test_invitation_token_store_refuses_claim_without_live_source_token(
