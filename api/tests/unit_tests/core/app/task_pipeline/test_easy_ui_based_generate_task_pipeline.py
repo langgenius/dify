@@ -7,6 +7,7 @@ Only speech synthesis and the model plugin daemon are replaced.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -249,6 +250,26 @@ def created_messages(monkeypatch: pytest.MonkeyPatch) -> Signal:
     signal = Signal()
     monkeypatch.setattr(pipeline_module, "message_was_created", signal)
     return signal
+
+
+@pytest.fixture
+def statements(sqlite_engine: Engine) -> Iterator[list[str]]:
+    """Record SQL sent to the test database; tests clear it after their setup."""
+    recorded: list[str] = []
+
+    def record(
+        _connection: Connection,
+        _cursor: DBAPICursor,
+        statement: str,
+        _parameters: Sequence[object] | Mapping[str, object],
+        _context: ExecutionContext | None,
+        _executemany: bool,
+    ) -> None:
+        recorded.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", record)
+    yield recorded
+    event.remove(sqlite_engine, "before_cursor_execute", record)
 
 
 def _saved(session: Session) -> Message:
@@ -505,6 +526,31 @@ class TestStreamEvents:
         ]
         assert _saved(sqlite_session).answer == "Hello"
 
+    def test_text_chunks_do_not_look_up_message_files(
+        self, stored_message: _StoreMessage, statements: list[str]
+    ) -> None:
+        stored_message()
+        pipeline = _make_pipeline()
+        _publish(
+            pipeline, _llm("Hel"), _llm("lo"), QueueAgentMessageEvent(chunk=_chunk("thinking")), QueueMessageEndEvent()
+        )
+        statements.clear()
+        responses = pipeline.process()
+        assert isinstance(responses, Generator)
+
+        # Read the SQL after each chunk, because the end of the message does list its files.
+        for expected in [
+            _message("Hel"),
+            _message("lo"),
+            AgentMessageStreamResponse(task_id="task", id="msg", answer="thinking"),
+        ]:
+            assert next(responses).stream_response == expected
+            assert [statement for statement in statements if "message_files" in statement] == []
+
+        [end] = responses
+        assert isinstance(end.stream_response, MessageEndStreamResponse)
+        assert [statement for statement in statements if "message_files" in statement] != []
+
     @pytest.mark.parametrize(
         ("content", "expected"),
         [
@@ -760,7 +806,9 @@ class TestSaveMessage:
         pipeline = _make_pipeline()
         pipeline.start_at -= 5
 
+        shortest_latency = time.perf_counter() - pipeline.start_at
         responses = _stream(pipeline, _llm("draft"), _end("  {{name}} hello  ", usage=_USAGE.model_copy()))
+        longest_latency = time.perf_counter() - pipeline.start_at
 
         saved = _saved(sqlite_session)
         assert saved.message == [{"role": "user", "text": "question", "files": []}]
@@ -773,7 +821,7 @@ class TestSaveMessage:
         assert saved.answer_price_unit == Decimal("0.02")
         assert saved.total_price == Decimal("0.0575")
         assert saved.currency == "EUR"
-        assert 5 <= saved.provider_response_latency < 60
+        assert shortest_latency <= saved.provider_response_latency <= longest_latency
         usage = _USAGE.model_copy(update={"latency": saved.provider_response_latency})
         assert _metadata(saved) == {
             "annotation_reply": None,
@@ -1581,7 +1629,7 @@ class TestMessageEndFiles:
         }
 
     def test_lists_only_this_messages_files_and_loads_uploads_once(
-        self, sqlite_session: Session, sqlite_engine: Engine
+        self, sqlite_session: Session, statements: list[str]
     ) -> None:
         sqlite_session.add_all(
             [
@@ -1598,23 +1646,9 @@ class TestMessageEndFiles:
             ]
         )
         sqlite_session.commit()
-        statements: list[str] = []
+        statements.clear()
 
-        def record(
-            _connection: Connection,
-            _cursor: DBAPICursor,
-            statement: str,
-            _parameters: Sequence[object] | Mapping[str, object],
-            _context: ExecutionContext | None,
-            _executemany: bool,
-        ) -> None:
-            statements.append(statement)
-
-        event.listen(sqlite_engine, "before_cursor_execute", record)
-        try:
-            response = _make_pipeline()._message_end_to_stream_response()
-        finally:
-            event.remove(sqlite_engine, "before_cursor_execute", record)
+        response = _make_pipeline()._message_end_to_stream_response()
 
         listed = {file["related_id"]: (file["filename"], file["mime_type"], file["size"]) for file in response.files}
         assert listed == {
