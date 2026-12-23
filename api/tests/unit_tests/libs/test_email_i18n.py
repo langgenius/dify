@@ -145,9 +145,6 @@ def test_localized_email_catalogs_keep_keys_and_placeholders(email_config: Email
                 context = (template.template_path, locale, key)
                 expected = Counter(field for _, field, _, _ in formatter.parse(source) if field is not None)
                 actual = Counter(field for _, field, _, _ in formatter.parse(message) if field is not None)
-                if (email_type, locale, key) == (EmailType.EMAIL_REGISTER, "zh-Hans", "branded_description"):
-                    # The existing Chinese white-label copy names the product here.
-                    expected["application_title"] = 1
                 assert message.strip(), context
                 assert actual == expected, context
                 assert sorted(_DEFERRED_PLACEHOLDER.findall(message)) == sorted(
@@ -250,7 +247,7 @@ def test_default_service_is_reused() -> None:
     ("language", "resolved_locale", "login_subject", "login_body", "invite_subject", "invite_button"),
     [
         ("en-US", "en-US", "{brand} Login Code", "Your login code", "Join {brand} Workspace Now", "Login Here"),
-        ("zh-Hans", "zh-Hans", "{brand} 登录验证码", "登录验证码", "立即加入 {brand} 工作空间", "在此登录"),
+        ("zh-Hans", "zh-Hans", "{brand} 登录验证码", "登录验证码", "立即加入 {brand} 工作空间", "立即登录"),
         (
             "ja-JP",
             "ja-JP",
