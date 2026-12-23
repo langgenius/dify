@@ -5,9 +5,12 @@ import pytest
 from core.moderation.base import ModerationAction, ModerationInputsResult, ModerationOutputsResult
 from core.moderation.keywords.keywords import KeywordsModeration
 
-INPUTS_ON: dict[str, object] = {"enabled": True, "preset_response": "Input blocked"}
-OUTPUTS_ON: dict[str, object] = {"enabled": True, "preset_response": "Output blocked"}
-OFF: dict[str, object] = {"enabled": False}
+type DirectionConfig = dict[str, bool | str]
+type KeywordsConfig = dict[str, str | DirectionConfig]
+
+INPUTS_ON: DirectionConfig = {"enabled": True, "preset_response": "Input blocked"}
+OUTPUTS_ON: DirectionConfig = {"enabled": True, "preset_response": "Output blocked"}
+OFF: DirectionConfig = {"enabled": False}
 
 # Integers, floats and booleans are accepted where complex is expected.
 type InputValue = complex | bytes | list[str] | tuple[str, ...] | set[str] | dict[str, dict[str, str]] | None
@@ -16,13 +19,13 @@ type InputValue = complex | bytes | list[str] | tuple[str, ...] | set[str] | dic
 def _config(
     keywords: str = "badword",
     *,
-    inputs_config: dict[str, object] = INPUTS_ON,
-    outputs_config: dict[str, object] = OUTPUTS_ON,
-) -> dict[str, object]:
+    inputs_config: DirectionConfig = INPUTS_ON,
+    outputs_config: DirectionConfig = OUTPUTS_ON,
+) -> KeywordsConfig:
     return {"inputs_config": inputs_config, "outputs_config": outputs_config, "keywords": keywords}
 
 
-def _moderation(config: dict[str, object] | None) -> KeywordsModeration:
+def _moderation(config: KeywordsConfig | None) -> KeywordsModeration:
     return KeywordsModeration(app_id="app", tenant_id="tenant", config=config)
 
 
@@ -59,7 +62,7 @@ class TestValidateConfig:
             ),
         ],
     )
-    def test_accepts(self, config: dict[str, object]) -> None:
+    def test_accepts(self, config: KeywordsConfig) -> None:
         KeywordsModeration.validate_config("tenant", config)
 
     @pytest.mark.parametrize(
@@ -112,7 +115,7 @@ class TestValidateConfig:
             ),
         ],
     )
-    def test_rejects(self, config: dict[str, object], message: str) -> None:
+    def test_rejects(self, config: KeywordsConfig, message: str) -> None:
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
             KeywordsModeration.validate_config("tenant", config)
 
@@ -246,7 +249,7 @@ def test_configured_preset_responses_are_returned(inputs_response: str, outputs_
         pytest.param({}, "", False, id="nothing-to-check"),
     ],
 )
-def test_inputs_check_every_field_and_the_query(inputs: dict[str, object], query: str, flagged: bool) -> None:
+def test_inputs_check_every_field_and_the_query(inputs: dict[str, str], query: str, flagged: bool) -> None:
     assert _moderation(_config()).moderation_for_inputs(inputs, query) == _inputs_result(flagged)
 
 
@@ -261,8 +264,11 @@ def test_inputs_check_every_field_and_the_query(inputs: dict[str, object], query
         # str(1e10) is "10000000000.0".
         pytest.param("10000000000", 1e10, True, id="large-float"),
         pytest.param("1e+10", 1e10, False, id="large-float-is-not-in-scientific-notation"),
-        pytest.param("badword", ["good", "BADWORD"], True, id="list"),
-        pytest.param("badword", ("good", "badword"), True, id="tuple"),
+        pytest.param("badword", ["BADWORD", "good", "clean"], True, id="list-first-item"),
+        pytest.param("badword", ["good", "BADWORD", "clean"], True, id="list-middle-item"),
+        pytest.param("badword", ["good", "BADWORD"], True, id="list-last-item"),
+        pytest.param("badword", ("good", "badword", "clean"), True, id="tuple-middle-item"),
+        pytest.param("badword", ("good", "badword"), True, id="tuple-last-item"),
         pytest.param("badword", {"good", "badword"}, True, id="set"),
         pytest.param("badword", b"badword", True, id="bytes"),
         pytest.param("badword", {"outer": {"inner": "a badword"}}, True, id="nested-dict"),
@@ -285,7 +291,7 @@ def test_non_string_input_values_are_checked_as_text(keyword: str, value: InputV
     "disabled", [OFF, {"enabled": False, "preset_response": "Leftover"}], ids=["no-preset", "leftover-preset"]
 )
 class TestDisabledDirection:
-    def test_inputs_disabled(self, disabled: dict[str, object]) -> None:
+    def test_inputs_disabled(self, disabled: DirectionConfig) -> None:
         moderation = _moderation(_config(inputs_config=disabled))
 
         assert moderation.moderation_for_inputs({"text": "badword"}, "badword") == ModerationInputsResult(
@@ -293,7 +299,7 @@ class TestDisabledDirection:
         )
         assert moderation.moderation_for_outputs("badword") == _outputs_result(True)
 
-    def test_outputs_disabled(self, disabled: dict[str, object]) -> None:
+    def test_outputs_disabled(self, disabled: DirectionConfig) -> None:
         moderation = _moderation(_config(outputs_config=disabled))
 
         assert moderation.moderation_for_inputs({"text": "badword"}) == _inputs_result(True)
