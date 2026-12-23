@@ -1230,6 +1230,22 @@ class TestNodeRuntimeCases:
         assert apply_dify_debug_email_recipient(method, enabled=enabled, actor_id="actor-id") is method
 
     @staticmethod
+    def test_dify_file_reference_factory_passes_tenant_id(monkeypatch: pytest.MonkeyPatch) -> None:
+        build_from_mapping = MagicMock(return_value=sentinel.file)
+        monkeypatch.setattr(node_runtime.file_factory, "build_from_mapping", build_from_mapping)
+
+        factory = DifyFileReferenceFactory(_build_run_context())
+
+        result = factory.build_from_mapping(mapping={"id": "upload-file"})
+
+        assert result is sentinel.file
+        build_from_mapping.assert_called_once_with(
+            mapping={"id": "upload-file"},
+            tenant_id="tenant-id",
+            access_controller=node_runtime._file_access_controller,
+        )
+
+    @staticmethod
     def test_dify_prepared_llm_wraps_model_instance_calls() -> None:
         model_schema = _build_model_schema()
         model_instance = _ModelInstanceStub(model_schema=model_schema)

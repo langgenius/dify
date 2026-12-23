@@ -391,6 +391,35 @@ class TestNodeFactoryCasesWorkflow:
 
             assert result is sentinel.memory
 
+    class TestDifyGraphInitContext:
+        def test_to_graph_init_params_preserves_explicit_values(self):
+            run_context = {
+                DIFY_RUN_CONTEXT_KEY: DifyRunContext(
+                    tenant_id="tenant-id",
+                    app_id="app-id",
+                    user_id="user-id",
+                    user_from=UserFrom.ACCOUNT,
+                    invoke_from=InvokeFrom.DEBUGGER,
+                ),
+                "extra": "value",
+            }
+            graph_config = {"nodes": [], "edges": []}
+            graph_init_context = node_factory.DifyGraphInitContext(
+                workflow_id="workflow-id",
+                graph_config=graph_config,
+                run_context=run_context,
+                call_depth=2,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
+            )
+
+            result = graph_init_context.to_graph_init_params()
+
+            assert result.workflow_id == "workflow-id"
+            assert result.graph_config == graph_config
+            assert result.run_context == run_context
+            assert result.call_depth == 2
+
     @staticmethod
     @pytest.mark.parametrize(
         "invalid_kind",
@@ -614,6 +643,25 @@ class TestNodeFactoryCasesWorkflow:
             elif constructor_name == "DocumentExtractorNode":
                 assert kwargs["unstructured_api_config"] is factory._document_extractor_unstructured_api_config
                 assert kwargs["http_client"] is factory._remote_file_http_client
+
+        def test_tool_node_receives_tool_file_manager(self, monkeypatch: pytest.MonkeyPatch, factory) -> None:
+            created_node = object()
+            constructor = _node_constructor(return_value=created_node)
+            factory._bound_tool_file_manager_factory = MagicMock(return_value=sentinel.tool_file_manager)
+            monkeypatch.setattr(
+                factory,
+                "_resolve_node_class",
+                MagicMock(return_value=constructor),
+            )
+
+            result = factory.create_node({"id": "tool-node", "data": {"type": BuiltinNodeTypes.TOOL}})
+
+            assert result is created_node
+            kwargs = constructor.call_args.kwargs
+            assert kwargs["tool_file_manager"] is sentinel.tool_file_manager
+            assert kwargs["runtime"] is factory._tool_runtime
+            assert "tool_file_manager_factory" not in kwargs
+            factory._bound_tool_file_manager_factory.assert_called_once_with()
 
         def test_build_llm_compatible_node_init_kwargs_preserves_structured_output_switch(self, factory):
             node_data = _llm_node_data(
@@ -1064,6 +1112,50 @@ class TestNodeFactoryCasesWorkflow:
             checker = factory._build_retriever_segment_access_checker(["knowledge-node", "result"])
 
             assert checker("segment-id") is False
+
+    class TestDifyNodeFactoryModelInstance:
+        @pytest.fixture
+        def factory(self) -> DifyNodeFactory:
+            return _build_node_factory()
+
+        def test_delegates_to_fetch_model_config(
+            self, monkeypatch: pytest.MonkeyPatch, factory: DifyNodeFactory
+        ) -> None:
+            node_data = LLMNodeData.model_validate(
+                {
+                    "type": BuiltinNodeTypes.LLM,
+                    "title": "LLM",
+                    "model": {
+                        "provider": "provider",
+                        "name": "model",
+                        "mode": "chat",
+                        "completion_params": {"temperature": 0.3, "stop": ["Human:"]},
+                    },
+                    "prompt_template": [{"role": "system", "text": "x"}],
+                    "context": {"enabled": False, "variable_selector": []},
+                    "vision": {"enabled": False},
+                }
+            )
+            model_type_instance = MagicMock()
+            model_instance = SimpleNamespace(
+                model_type_instance=model_type_instance,
+                parameters={"temperature": 0.3},
+                stop=("Human:",),
+            )
+            fetch_model_config = MagicMock(return_value=(model_instance, sentinel.model_config))
+            monkeypatch.setattr(node_factory, "fetch_model_config", fetch_model_config)
+
+            result = factory._build_model_instance_for_llm_node(node_data)
+
+            assert result is model_instance
+            assert result.parameters == {"temperature": 0.3}
+            assert result.stop == ("Human:",)
+            assert result.model_type_instance is model_type_instance
+            fetch_model_config.assert_called_once_with(
+                node_data_model=node_data.model,
+                credentials_provider=factory._llm_credentials_provider,
+                model_factory=factory._llm_model_factory,
+            )
 
     class TestDifyNodeFactoryMemory:
         @pytest.fixture
