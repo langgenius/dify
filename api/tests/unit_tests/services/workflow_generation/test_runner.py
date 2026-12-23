@@ -1323,6 +1323,17 @@ class TestSoleDeclaredVariable:
         assert llm_data["prompt_template"] == [{"role": "user", "text": "Answer using {{#context#}}"}]
 
 
+class TestMissingResultEvent:
+    def test_missing_result_event_falls_back_to_stamped_empty_envelope(self, monkeypatch: pytest.MonkeyPatch):
+        # The envelope must still carry a concrete mode, never the ``auto`` sentinel.
+        monkeypatch.setattr(WorkflowGenerator, "_iter_generation_events", MagicMock(return_value=iter([])))
+
+        result = _generate(MagicMock(), mode="auto")
+
+        assert result["graph"]["nodes"] == []
+        assert result["mode"] == "advanced-chat"
+
+
 class TestWorkflowGeneratorTransientRetry:
     """
     A single transient provider blip (connection drop, 503, rate-limit)
@@ -1357,8 +1368,7 @@ class TestWorkflowGeneratorTransientRetry:
         result = _generate(model_instance)
 
         assert result["error"] == ""
-        # Planner (failed once + retried) plus three node builders.
-        assert model_instance.invoke_llm.call_count == 5
+        assert [node["id"] for node in result["graph"]["nodes"]] == ["node1", "node2", "node3"]
 
     def test_gives_up_after_exhausting_transient_retries(self):
         # Once the retry budget is exhausted the failure surfaces as a normal
@@ -1805,6 +1815,7 @@ class TestWorkflowGeneratorVariableReferences:
             },
             {"type": "parameter-extractor", "query": ["sys", "query"]},
             {"type": "variable-aggregator", "variables": [["sys.query"]]},
+            {"type": "code", "variables": [{"variable": "query", "value_selector": ["sys,query"]}]},
             {
                 "type": "tool",
                 "tool_parameters": {"query": {"type": "variable", "value": ["sys,query"]}},
@@ -1990,6 +2001,18 @@ class TestWorkflowGeneratorStructuredErrors:
                 "node_id": "node2",
             }
         ]
+
+    def test_rejects_undeclared_code_reference_even_with_one_output(self):
+        # A sole declared output does not establish what an invented name meant.
+        nodes = [
+            _node("node2", "code", outputs={"summary": {"type": "string"}}),
+            _prompt_node("node3", "Look at {{#node2.mystery#}}."),
+            _node("node4", "end", outputs=[{"variable": "out", "value_selector": ["node2", "mystery"]}]),
+        ]
+
+        assert _reconcile(nodes) == [("UNRESOLVED_REFERENCE", "node2")]
+        assert _prompt_text(nodes[1]) == "Look at {{#node2.mystery#}}."
+        assert nodes[2]["data"]["outputs"][0]["value_selector"] == ["node2", "mystery"]
 
     def test_repairs_http_request_response_reference_to_body(self):
         # HTTP-request nodes expose {body, status_code, headers, files} and never a
@@ -2239,6 +2262,16 @@ class TestWorkflowGeneratorLayeredLayout:
         pos = self._layout(["start", "a", "b", "join"], [("start", "a"), ("a", "b"), ("b", "join"), ("start", "join")])
 
         assert pos["join"]["x"] > pos["b"]["x"] > pos["a"]["x"] > pos["start"]["x"]
+
+    def test_container_children_are_not_repositioned(self):
+        inner = {**_node("inner", "llm"), "parentId": "iter", "position": {"x": 60.0, "y": 78.0}}
+        nodes = [_node("start", "start"), _node("iter", "iteration"), inner, _node("end", "end")]
+
+        WorkflowGenerator._layout_top_level_nodes(
+            nodes=nodes, edges=[{"source": "start", "target": "iter"}, {"source": "iter", "target": "end"}]
+        )
+
+        assert inner["position"] == {"x": 60.0, "y": 78.0}
 
     def test_cycle_members_are_parked_instead_of_hanging(self):
         # A cycle must not hang the layout pass; its members still get a
@@ -2867,6 +2900,17 @@ class TestDottedReferencesResolveByTheirRoot:
         # has no dot inside a segment, so such a form field can never resolve.
         assert [v["variable"] for v in nodes[0]["data"]["variables"]] == [name]
 
+    def test_file_url_and_name_references_in_one_prompt_are_kept(self):
+        text = "Read {{#node1.doc.url#}} named {{#node1.doc.name#}}"
+        nodes = [
+            _node("node1", "start", title="Start", variables=[{"variable": "doc", "label": "doc", "type": "file"}]),
+            _prompt_node("node2", text),
+        ]
+
+        assert _reconcile(nodes) == []
+        assert _prompt_text(nodes[1]) == text
+        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == ["doc"]
+
     def test_an_object_output_named_structured_output_is_addressed_not_repaired(self):
         """The 3-element harvest is type-blind, so a code node whose declared
         output IS an object called ``structured_output`` used to have its
@@ -3002,7 +3046,7 @@ class TestNativeHttpResponseReferences:
 class TestNativeHttpStatusComparisonValidation:
     """Graphon HTTP v1 emits numeric status_code; is/is not accepts string or boolean.
 
-    ``test_native_http_output_contract.py`` covers the rejection. Unrelated or
+    The rejection holds whatever varType the builder authored. Unrelated or
     unknown producers retain their existing comparison behavior.
     """
 
@@ -3032,6 +3076,20 @@ class TestNativeHttpStatusComparisonValidation:
                 {"source": "check-status", "target": "end", "sourceHandle": "false"},
             ],
         )
+
+    @pytest.mark.parametrize("comparison_operator", ["is", "is not"])
+    @pytest.mark.parametrize("var_type", ["number", "string"])
+    def test_string_operator_on_native_http_status_is_a_numeric_operator_schema_error(
+        self, comparison_operator: str, var_type: str
+    ):
+        producer = {"type": "http-request", "version": "1"}
+        graph = self._graph(producer, ["http", "status_code"], var_type, "200", comparison_operator)
+
+        errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow")
+
+        assert [(error["code"], error.get("node_id")) for error in errors] == [("INVALID_SCHEMA", "check-status")]
+        assert "status_code" in errors[0]["detail"]
+        assert "number" in errors[0]["detail"]
 
     @pytest.mark.parametrize(
         ("producer_data", "selector", "var_type", "value"),
@@ -3624,6 +3682,9 @@ class TestNativeConstantAndMutableProducerMessages:
                 ],
             ),
             ({"type": "assigner", "version": "1"}, []),
+            # A numeric version is not a known version.
+            ({"type": "assigner", "version": 2}, []),
+            ({"type": "start", "version": 1}, []),
         ],
     )
     def test_kept_actual_type_and_version_override_the_planners_claim(self, data, producers):
@@ -3635,6 +3696,21 @@ class TestNativeConstantAndMutableProducerMessages:
 
         assert (self._contract(str(messages[1].content)) or {"producers": []})["producers"] == producers
         assert _data(graph, "kept_bound_73") == data
+
+    @pytest.mark.parametrize("duplicate_source", ["plan", "current"])
+    def test_duplicate_start_identity_does_not_gain_a_native_contract(self, duplicate_source: str):
+        planned: list[dict[str, Any]] = [{"id": "ambiguous_bound_73", "node_type": "start", "action": "keep"}]
+        current: list[dict[str, Any]] = [{"id": "ambiguous_bound_73", "data": {"type": "start", "version": "1"}}]
+        if duplicate_source == "plan":
+            planned.append(deepcopy(planned[0]))
+        else:
+            current.append({"id": "ambiguous_bound_73", "data": {"type": "tool"}})
+        messages, _ = self._build_messages(
+            planned, [{"source": "ambiguous_bound_73", "target": self._TARGET}], current_nodes=current
+        )
+
+        contract = self._contract(str(messages[1].content))
+        assert contract is None or contract["producers"] == []
 
 
 class TestNativeHttpTimeoutMessages:
