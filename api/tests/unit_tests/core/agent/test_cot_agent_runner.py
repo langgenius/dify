@@ -280,19 +280,20 @@ class TestHandleInvokeAction:
         mocker: MockerFixture,
         monkeypatch: pytest.MonkeyPatch,
         action_input: str,
-        expected_parameters: str | dict[str, object],
+        expected_parameters: str | dict[str, int],
         files: list[str],
     ) -> None:
         action = AgentScratchpadUnit.Action(action_name="tool", action_input=action_input)
-        tool = make_runtime_tool(base_params=[], runtime_params=[])
+        runtime_tool = make_runtime_tool(base_params=[], runtime_params=[])
         invoke_meta = ToolInvokeMeta(time_cost=1.5, tool_config={})
-        invocations: list[tuple[Tool, object]] = []
+        # The tool answers only one invocation.
+        produced_files = iter([files])
 
         def agent_invoke(
-            *, tool: Tool, tool_parameters: str | dict[str, object], **_kwargs: object
+            *, tool: Tool, tool_parameters: str | dict[str, int], **_kwargs: object
         ) -> tuple[str, list[str], ToolInvokeMeta]:
-            invocations.append((tool, tool_parameters))
-            return "result", files, invoke_meta
+            assert tool is runtime_tool
+            return f"result for {tool_parameters!r}", next(produced_files), invoke_meta
 
         monkeypatch.setattr(ToolEngine, "agent_invoke", agent_invoke)
         published_events: list[object] = []
@@ -304,11 +305,10 @@ class TestHandleInvokeAction:
         message_file_ids: list[str] = []
 
         result = runner._handle_invoke_action(
-            runner.session, action, {"tool": tool}, message_file_ids, trace_scope=None
+            runner.session, action, {"tool": runtime_tool}, message_file_ids, trace_scope=None
         )
 
-        assert result == ("result", invoke_meta)
-        assert invocations == [(tool, expected_parameters)]
+        assert result == (f"result for {expected_parameters!r}", invoke_meta)
         assert message_file_ids == files
         assert published_events == [QueueMessageFileEvent(message_file_id=file_id) for file_id in files]
 

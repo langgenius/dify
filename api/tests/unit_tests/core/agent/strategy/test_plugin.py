@@ -12,10 +12,7 @@ from core.tools.entities.tool_entities import ToolSelector
 
 ParameterType = AgentStrategyParameter.AgentStrategyParameterType
 IDENTIFIER = "org/plugin:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-MESSAGES = [
-    AgentInvokeMessage(type=AgentInvokeMessage.MessageType.TEXT, message=AgentInvokeMessage.TextMessage(text=text))
-    for text in ("msg1", "msg2")
-]
+DONE = AgentInvokeMessage(type=AgentInvokeMessage.MessageType.TEXT, message=AgentInvokeMessage.TextMessage(text="done"))
 
 
 def _parameter(
@@ -40,6 +37,37 @@ def _strategy(
         ),
         plugin_unique_identifier=IDENTIFIER,
         meta_version=meta_version,
+    )
+
+
+def _echo(
+    *,
+    identifier: str | None = IDENTIFIER,
+    tenant_id: str = "tenant_123",
+    user_id: str = "user_1",
+    agent_provider: str = "provider_x",
+    agent_strategy: str = "strategy_x",
+    agent_params: dict[str, object],
+    conversation_id: str | None = None,
+    app_id: str | None = None,
+    message_id: str | None = None,
+    context: PluginInvokeContext,
+) -> AgentInvokeMessage:
+    """Return the message with which the stubbed daemon reports the request it received."""
+    request = {
+        "identifier": identifier,
+        "tenant_id": tenant_id,
+        "user_id": user_id,
+        "agent_provider": agent_provider,
+        "agent_strategy": agent_strategy,
+        "agent_params": agent_params,
+        "conversation_id": conversation_id,
+        "app_id": app_id,
+        "message_id": message_id,
+        "context": context,
+    }
+    return AgentInvokeMessage(
+        type=AgentInvokeMessage.MessageType.JSON, message=AgentInvokeMessage.JsonMessage(json_object=request)
     )
 
 
@@ -87,17 +115,45 @@ class TestInitializeParameters:
 
 class TestInvoke:
     @pytest.fixture
-    def requests(self, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str | None, dict[str, object]]]:
-        """Record the package identifier and arguments of each daemon request, and answer with MESSAGES."""
-        requests: list[tuple[str | None, dict[str, object]]] = []
+    def echo_daemon(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Answer each daemon request with the package identifier and arguments it received, then DONE."""
 
-        def invoke(client: PluginAgentClient, **kwargs: object) -> Generator[AgentInvokeMessage]:
-            requests.append((client._plugin_unique_identifier, kwargs))
-            yield from MESSAGES
+        def invoke(
+            client: PluginAgentClient,
+            *,
+            tenant_id: str,
+            user_id: str,
+            agent_provider: str,
+            agent_strategy: str,
+            agent_params: dict[str, object],
+            conversation_id: str | None,
+            app_id: str | None,
+            message_id: str | None,
+            context: PluginInvokeContext,
+        ) -> Generator[AgentInvokeMessage]:
+            yield _echo(
+                identifier=client._plugin_unique_identifier,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                agent_provider=agent_provider,
+                agent_strategy=agent_strategy,
+                agent_params=agent_params,
+                conversation_id=conversation_id,
+                app_id=app_id,
+                message_id=message_id,
+                context=context,
+            )
+            yield DONE
 
         monkeypatch.setattr(PluginAgentClient, "invoke", invoke)
-        return requests
 
+    @pytest.fixture
+    def unreachable_daemon(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            PluginAgentClient, "invoke", lambda *_args, **_kwargs: pytest.fail("no daemon request is expected")
+        )
+
+    @pytest.mark.usefixtures("echo_daemon")
     @pytest.mark.parametrize("tenant_id", ["tenant_123", "tenant_456"])
     @pytest.mark.parametrize(
         ("conversation_id", "app_id", "message_id", "credentials"),
@@ -112,7 +168,6 @@ class TestInvoke:
     )
     def test_invoke_forwards_all_arguments(
         self,
-        requests: list[tuple[str | None, dict[str, object]]],
         tenant_id: str,
         conversation_id: str | None,
         app_id: str | None,
@@ -132,27 +187,20 @@ class TestInvoke:
             )
         )
 
-        assert result == MESSAGES
-        assert requests == [
-            (
-                IDENTIFIER,
-                {
-                    "tenant_id": tenant_id,
-                    "user_id": "user_1",
-                    "agent_provider": "provider_x",
-                    "agent_strategy": "strategy_x",
-                    "agent_params": {"param1": "value", "param2": "fallback"},
-                    "conversation_id": conversation_id,
-                    "app_id": app_id,
-                    "message_id": message_id,
-                    "context": PluginInvokeContext(credentials=credentials or InvokeCredentials()),
-                },
-            )
+        assert result == [
+            _echo(
+                tenant_id=tenant_id,
+                agent_params={"param1": "value", "param2": "fallback"},
+                conversation_id=conversation_id,
+                app_id=app_id,
+                message_id=message_id,
+                context=PluginInvokeContext(credentials=credentials or InvokeCredentials()),
+            ),
+            DONE,
         ]
 
-    def test_invoke_converts_parameters_to_plugin_format(
-        self, requests: list[tuple[str | None, dict[str, object]]]
-    ) -> None:
+    @pytest.mark.usefixtures("echo_daemon")
+    def test_invoke_converts_parameters_to_plugin_format(self) -> None:
         strategy = _strategy(_parameter("tools", type_=ParameterType.TOOLS_SELECTOR))
         selector = ToolSelector(
             provider_id="provider",
@@ -161,37 +209,33 @@ class TestInvoke:
             tool_configuration={},
             tool_parameters={},
         )
-
-        list(strategy.invoke(params={"tools": [selector]}, user_id="user_1"))
-
-        ((_, request),) = requests
-        assert request["agent_params"] == {
-            "tools": [
-                {
-                    "dify_model_identity": "__dify__tool_selector__",
-                    "provider_id": "provider",
-                    "credential_id": None,
-                    "tool_name": "search",
-                    "tool_description": "Search",
-                    "tool_configuration": {},
-                    "tool_parameters": {},
-                }
-            ]
+        converted_selector = {
+            "dify_model_identity": "__dify__tool_selector__",
+            "provider_id": "provider",
+            "credential_id": None,
+            "tool_name": "search",
+            "tool_description": "Search",
+            "tool_configuration": {},
+            "tool_parameters": {},
         }
 
-    def test_invoke_rejects_a_missing_required_parameter_before_the_request(
-        self, requests: list[tuple[str | None, dict[str, object]]]
-    ) -> None:
+        assert list(strategy.invoke(params={"tools": [selector]}, user_id="user_1")) == [
+            _echo(
+                agent_params={"tools": [converted_selector]},
+                context=PluginInvokeContext(credentials=InvokeCredentials()),
+            ),
+            DONE,
+        ]
+
+    @pytest.mark.usefixtures("unreachable_daemon")
+    def test_invoke_rejects_a_missing_required_parameter_before_the_request(self) -> None:
         strategy = _strategy(_parameter("param1", required=True))
 
         with pytest.raises(ValueError, match="tool parameter param1 not found in tool config"):
             list(strategy.invoke(params={}, user_id="user_1"))
 
-        assert requests == []
-
-    def test_invoke_convert_raises_exception(
-        self, requests: list[tuple[str | None, dict[str, object]]], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @pytest.mark.usefixtures("unreachable_daemon")
+    def test_invoke_convert_raises_exception(self, monkeypatch: pytest.MonkeyPatch) -> None:
         def convert(_parameters: dict[str, object]) -> dict[str, object]:
             raise ValueError("conversion failed")
 
@@ -199,8 +243,6 @@ class TestInvoke:
 
         with pytest.raises(ValueError, match="conversion failed"):
             list(_strategy().invoke(params={}, user_id="user_1"))
-
-        assert requests == []
 
     def test_invoke_client_raises_exception(self, monkeypatch: pytest.MonkeyPatch) -> None:
         def invoke(_client: PluginAgentClient, **_kwargs: object) -> Generator[AgentInvokeMessage]:

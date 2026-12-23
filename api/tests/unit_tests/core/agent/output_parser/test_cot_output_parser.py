@@ -174,7 +174,8 @@ class TestCotAgentOutputParser:
         self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage], content: str
     ) -> None:
         result = list(CotAgentOutputParser.handle_react_stream_output([make_chunk(content)], usage_dict))
-        assert "".join(_text_items(result)) == content
+        # The opening fence yields empty text deltas; the block itself is flushed as one item.
+        assert [item for item in result if item != ""] == [content]
 
     # --------------------------------------------------------
     # Payloads that do not follow the single-action prompt format
