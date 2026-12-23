@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'

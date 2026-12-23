@@ -129,6 +129,32 @@ it('builds workflow inputs from start node variables using the upload limits', a
   ])
 })
 
+it('keeps the inputs while the app refreshes in the background', async () => {
+  const { result, queryClient } = renderHookWithConsoleQuery(() =>
+    useAppInputsFormSchema({ appDetail: { id: 'app-1', mode: 'chat' } }),
+  )
+  await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+  fetchApp.mockReturnValue(new Promise(() => {}))
+  act(() => void queryClient.invalidateQueries())
+  await waitFor(() => expect(queryClient.isFetching()).toBeGreaterThan(0))
+  expect(result.current.isLoading).toBe(false)
+  expect(result.current.inputFormSchema).toHaveLength(1)
+})
+
+it('keeps the inputs when a background refresh of the app fails', async () => {
+  const { result, queryClient } = renderHookWithConsoleQuery(() =>
+    useAppInputsFormSchema({ appDetail: { id: 'app-1', mode: 'chat' } }),
+  )
+  await waitFor(() => expect(result.current.inputFormSchema).toHaveLength(1))
+
+  fetchApp.mockRejectedValue(new Error('App unavailable'))
+  await act(() => queryClient.invalidateQueries())
+  expect(fetchApp).toHaveBeenCalledTimes(2)
+  expect(result.current.isError).toBe(false)
+  expect(result.current.inputFormSchema).toHaveLength(1)
+})
+
 it('reports an unavailable app without exposing input fields', async () => {
   fetchApp.mockRejectedValue(new Error('App unavailable'))
   const { result } = renderHookWithConsoleQuery(() =>

@@ -1,4 +1,3 @@
-'use client'
 import type { Field as FieldType, StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'

@@ -12,6 +12,7 @@ Test coverage:
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -52,6 +53,12 @@ def _event_attributes(event: SpanEvent) -> Mapping[str, AttributeValue]:
     return attributes
 
 
+def _json_attribute(attrs: Mapping[str, AttributeValue], key: str) -> object:
+    value = attrs[key]
+    assert isinstance(value, str)
+    return json.loads(value)
+
+
 class TestObservabilityCases:
     @staticmethod
     @pytest.fixture(autouse=True)
@@ -83,35 +90,6 @@ class TestObservabilityCases:
         assert executed == ["completed"]
         assert get_current_span() is parent
 
-    @staticmethod
-    @pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
-    def test_instrument_flag_enables_workflow_node_spans(
-        memory_span_exporter: InMemorySpanExporter,
-        config_overrides: Callable[..., None],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        config_overrides(ENABLE_OTEL=False, GRAPH_ENGINE_MAX_WORKERS=1)
-        monkeypatch.setenv("ENABLE_OTEL_FOR_INSTRUMENT", "true")
-        state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
-        node = StartNode(
-            node_id="start",
-            data=StartNodeData(title="Start", variables=[]),
-            init_params=build_test_graph_init_params(),
-            runtime_state=state,
-        )
-        entry = WorkflowEntry(
-            graph_config={},
-            graph=Graph.new().add_root(node).build(),
-            call_depth=0,
-            graph_runtime_state=state,
-        )
-
-        events = list(entry.run())
-
-        assert isinstance(events[-1], GraphRunSucceededEvent)
-        spans = memory_span_exporter.get_finished_spans()
-        assert [span.name for span in spans] == [node.title]
-
     class TestObservabilityLayerNodeSpanLifecycle:
         """Test node span creation and lifecycle management."""
 
@@ -122,7 +100,7 @@ class TestObservabilityCases:
             memory_span_exporter: InMemorySpanExporter,
             mock_llm_node: MagicMock,
         ) -> None:
-            """Test that span is created on node start and ended on node end."""
+            """Test that node end finishes the span and graph end does not export it again."""
             layer = ObservabilityLayer()
             layer.on_graph_start()
 
@@ -133,6 +111,9 @@ class TestObservabilityCases:
             assert len(spans) == 1
             assert spans[0].name == mock_llm_node.title
             assert spans[0].status.status_code == StatusCode.OK
+
+            layer.on_graph_end(None)
+            assert memory_span_exporter.get_finished_spans() == spans
 
         @pytest.mark.usefixtures("mock_is_instrument_flag_enabled_false")
         def test_node_error_recorded_in_span(
@@ -152,8 +133,10 @@ class TestObservabilityCases:
             spans = memory_span_exporter.get_finished_spans()
             assert len(spans) == 1
             assert spans[0].status.status_code == StatusCode.ERROR
-            assert len(spans[0].events) > 0
-            assert any("exception" in event.name.lower() for event in spans[0].events)
+            assert spans[0].status.description == "Test error"
+            (event,) = spans[0].events
+            assert event.name == "exception"
+            assert _event_attributes(event)["exception.message"] == "Test error"
 
         @pytest.mark.usefixtures("mock_is_instrument_flag_enabled_false")
         def test_node_end_without_start_handled_gracefully(
@@ -360,7 +343,9 @@ class TestObservabilityCases:
             attrs = _span_attributes(spans[0])
             assert attrs["node.id"] == mock_retrieval_node.id
             assert attrs["retrieval.query"] == "test query"
-            assert "retrieval.document" in attrs
+            assert _json_attribute(attrs, "retrieval.document") == [
+                {"document": {"content": "test content", "metadata": {}, "score": 0.9, "id": "doc1"}}
+            ]
 
         @pytest.mark.usefixtures("mock_is_instrument_flag_enabled_false")
         def test_result_event_extracts_inputs_and_outputs(
@@ -389,29 +374,11 @@ class TestObservabilityCases:
             spans = memory_span_exporter.get_finished_spans()
             assert len(spans) == 1
             attrs = _span_attributes(spans[0])
-            assert "input.value" in attrs
-            assert "output.value" in attrs
+            assert _json_attribute(attrs, "input.value") == {"input_key": "input_value"}
+            assert _json_attribute(attrs, "output.value") == {"output_key": "output_value"}
 
     class TestObservabilityLayerGraphLifecycle:
         """Test graph lifecycle management."""
-
-        @pytest.mark.usefixtures("mock_is_instrument_flag_enabled_false")
-        def test_on_graph_end_with_no_unfinished_spans(
-            self,
-            tracer_provider_with_memory_exporter: TracerProvider,
-            memory_span_exporter: InMemorySpanExporter,
-            mock_llm_node: MagicMock,
-        ) -> None:
-            """Test that on_graph_end handles normal completion."""
-            layer = ObservabilityLayer()
-            layer.on_graph_start()
-
-            with layer.node_run_context(mock_llm_node):
-                layer.on_node_run_end(mock_llm_node, None)
-            layer.on_graph_end(None)
-
-            spans = memory_span_exporter.get_finished_spans()
-            assert len(spans) == 1
 
         @pytest.mark.usefixtures("mock_is_instrument_flag_enabled_false")
         def test_on_graph_end_ends_suspended_spans(
@@ -525,23 +492,6 @@ class TestObservabilityCases:
             spans = memory_span_exporter.get_finished_spans()
             assert len(spans) == 0
 
-        @pytest.mark.usefixtures("mock_is_instrument_flag_enabled_false")
-        def test_disabled_mode_skips_node_end(
-            self,
-            tracer_provider_with_memory_exporter: TracerProvider,
-            memory_span_exporter: InMemorySpanExporter,
-            mock_llm_node: MagicMock,
-            config_overrides: Callable[..., None],
-        ) -> None:
-            """Test that disabled layer doesn't process node end."""
-            config_overrides(ENABLE_OTEL=False)
-            layer = ObservabilityLayer()
-
-            layer.on_node_run_end(mock_llm_node, None)
-
-            spans = memory_span_exporter.get_finished_spans()
-            assert len(spans) == 0
-
 
 class TestObservabilityLayerExtraCases:
     class TestObservabilityLayerExtras:
@@ -621,7 +571,6 @@ def test_instrument_flag_enables_workflow_node_spans(
 
 
 def test_safe_json_dumps_masks_sensitive_segments_and_mapping_proxies() -> None:
-    import json
     from types import MappingProxyType
 
     from extensions.otel.parser.base import safe_json_dumps
@@ -668,8 +617,6 @@ def test_otel_parsers_mask_sensitive_segments(
     mock_retrieval_node: MagicMock,
     mock_result_event: NodeRunSucceededEvent,
 ) -> None:
-    import json
-
     from graphon.node_events import NodeRunResult
     from graphon.variables import SecretSegment, SecretVariable, SegmentGroup, StringSegment
 

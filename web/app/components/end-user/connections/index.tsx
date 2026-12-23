@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConsumerConnectionProviderResponse } from '@dify/contracts/api/web/types.gen'
 import { useTranslation } from 'react-i18next'
 import { useGetLanguage } from '@/context/i18n'

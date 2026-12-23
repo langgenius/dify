@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { ExternalAgentCaptureSource } from './external-agent-capture-row'
 import type { ExternalTraceSource } from './external-trace-row'
@@ -103,7 +102,7 @@ const ResultPanel = ({
   const isAgentNode = nodeInfo?.node_type === BlockEnum.Agent && !!nodeInfo?.agentLog?.length
   const isToolNode = nodeInfo?.node_type === BlockEnum.Tool && !!nodeInfo?.agentLog?.length
   const isExternalWait = external_wait || (Boolean(externalInvocationId) && status === 'paused')
-  const { displayStatus, staticExternalWait } = getRunStatusPresentation({
+  const { displayStatus } = getRunStatusPresentation({
     status,
     externalWait: isExternalWait,
     humanInputWait: human_input_wait,
@@ -218,7 +217,6 @@ const ResultPanel = ({
           tokens={total_tokens}
           steps={steps}
           showSteps={showSteps}
-          staticExternalWait={staticExternalWait}
           preserveUnknownTokens={Boolean(externalInvocationId)}
         >
           {externalTrace && <ExternalTraceRow source={externalTrace} />}

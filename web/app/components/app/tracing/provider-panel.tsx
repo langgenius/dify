@@ -1,4 +1,3 @@
-'use client'
 import type { TraceAppConfigResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
 import type { ConfigurableTracingProvider } from './providers'

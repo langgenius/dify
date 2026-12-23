@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "De documentverwerking is mislukt voordat een bruikbare revisie was gemaakt. Probeer de taak opnieuw; neem contact op met een beheerder als deze weer mislukt.",
   "taskFailure.documentSourceMissing": "Het oorspronkelijke bestand is niet meer beschikbaar. Upload het document opnieuw.",
   "taskFailure.embeddingDimension": "De vectorgrootte van het embedding-model komt niet meer overeen met de index van deze Agent-kennisbank. Herstel het vorige embedding-model of bouw de index opnieuw op voor het nieuwe model.",
+  "taskFailure.embeddingModelChanged": "Het embeddingmodel is gewijzigd tijdens de verwerking van het document. Probeer het opnieuw om de vectoren met het huidige model opnieuw te maken.",
   "taskFailure.failedAtStage": "Mislukt tijdens: {{stage}}",
   "taskFailure.internal": "Een interne fout in de Agent-kennisbank heeft deze taak gestopt. Probeer het opnieuw. Neem contact op met een beheerder als de taak blijft mislukken.",
   "taskFailure.invalid": "De invoer van de taak kon niet worden verwerkt. Controleer het bestand of de instellingen en probeer opnieuw.",

@@ -1,4 +1,3 @@
-'use client'
 import type { PluginCategoryEnum, PluginDeclaration, UpdateFromGitHubPayload } from '../../types'
 import type { InstallState } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -17,6 +16,7 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import { toast } from '@/app/notifications'
+import { getErrorMessage } from '@/utils/error-message'
 import { InstallStepFromGitHub } from '../../types'
 import Installed from '../base/installed'
 import { fetchReleases } from '../hooks'
@@ -115,8 +115,7 @@ const InstallFromGitHub = ({
 
   const handleError = (e: any, isInstall: boolean) => {
     const message =
-      (e instanceof Error ? e.message : undefined) ||
-      t(($) => $['installModal.installFailedDesc'], { ns: 'plugin' })
+      getErrorMessage(e) ?? t(($) => $['installModal.installFailedDesc'], { ns: 'plugin' })
     setErrorMsg(message)
     setState((prevState) => ({
       ...prevState,

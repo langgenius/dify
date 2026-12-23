@@ -318,7 +318,7 @@ describe('annotation reply job status', () => {
       else pending.resolve(Response.json({ job_status: 'error', error_msg: expectedMessage }))
     })
 
-    const toastName = failure === 'network' ? /network error/ : expectedMessage
+    const toastName = failure === 'network' ? 'requestErrors.generic.network' : expectedMessage
     expect(await screen.findByRole('dialog', { name: toastName })).toBeVisible()
     expect(screen.getAllByRole('dialog', { name: toastName })).toHaveLength(1)
     expect(control).not.toHaveAttribute('aria-busy', 'true')

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ApprovalContext } from '@/service/device-flow'
 import { Button } from '@langgenius/dify-ui/button'
 import { useEffect, useState } from 'react'

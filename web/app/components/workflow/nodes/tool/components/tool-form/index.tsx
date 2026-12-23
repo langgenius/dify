@@ -1,4 +1,3 @@
-'use client'
 import type { Tool } from '@/app/components/tools/types'
 import type { FormInputSchema } from '@/app/components/workflow/nodes/_base/components/form-input-item.helpers'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'

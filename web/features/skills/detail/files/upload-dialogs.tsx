@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillUploadQueueItem } from './upload-queue'
 import type { SkillUploadDecision, SkillUploadReviewItem } from './upload-workflow'
 import { Button } from '@langgenius/dify-ui/button'

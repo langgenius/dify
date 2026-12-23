@@ -190,6 +190,7 @@
   "generic.server": "Serverul a întâmpinat o problemă. Încercați din nou mai târziu.",
   "generic.timeout": "Timpul solicitării a expirat. Încercați din nou.",
   "generic.unknown": "Ceva nu a funcționat. Încercați din nou.",
+  "offline.paused": "Sunteți offline. Acțiunea va continua când reveniți online.",
   "planLimit.annotation": "Ați atins cota de adnotări a planului. Faceți upgrade planului pentru a adăuga mai multe.",
   "planLimit.apps": "Ați atins limita de aplicații a planului. Faceți upgrade planului pentru a crea mai multe.",
   "planLimit.documents": "Ați atins limita de documente a planului. Faceți upgrade planului pentru a încărca mai multe.",

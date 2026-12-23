@@ -1,5 +1,3 @@
-'use client'
-
 import type { MouseEvent } from 'react'
 import type { StepTwoProps } from './types'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'

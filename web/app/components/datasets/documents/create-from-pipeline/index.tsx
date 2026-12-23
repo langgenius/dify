@@ -1,4 +1,3 @@
-'use client'
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen'
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
@@ -24,7 +23,8 @@ import { DatasourceType } from '@/models/pipeline'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import { useDataSourceStore } from './data-source/store'
+import { onlineDocumentsQueryOptions } from './data-source/online-documents/query'
+import { useDataSourceStore, useDataSourceStoreWithSelector } from './data-source/store'
 import DataSourceProvider from './data-source/store/provider'
 import { useAddDocumentsSteps } from './hooks/use-add-documents-steps'
 import { useDatasourceActions } from './hooks/use-datasource-actions'
@@ -107,14 +107,20 @@ const CreateFormPipeline = () => {
   // Datasource-specific hooks
   const { localFileList, allFileLoaded, currentLocalFile, hidePreviewLocalFile } = useLocalFile()
 
-  const {
-    currentWorkspace,
-    onlineDocuments,
-    currentDocument,
-    PagesMapAndSelectedPagesId,
-    hidePreviewOnlineDocument,
-    clearOnlineDocumentData,
-  } = useOnlineDocument()
+  const { onlineDocuments, currentDocument, hidePreviewOnlineDocument, clearOnlineDocumentData } =
+    useOnlineDocument()
+  const currentCredentialId = useDataSourceStoreWithSelector((state) => state.currentCredentialId)
+  const { data: currentWorkspacePagesLength = 0 } = useQuery({
+    ...onlineDocumentsQueryOptions({
+      pipelineId,
+      nodeId: datasource?.nodeId ?? '',
+      isInPipeline: false,
+      parameters: datasource?.nodeData.datasource_parameters,
+      credentialId: currentCredentialId,
+    }),
+    enabled: datasource?.nodeData.provider_type === DatasourceType.onlineDocument,
+    select: (workspaces) => workspaces[0]?.pages.length ?? 0,
+  })
 
   const { websitePages, currentWebsite, hideWebsitePreview, clearWebsiteCrawlData } =
     useWebsiteCrawl()
@@ -167,7 +173,7 @@ const CreateFormPipeline = () => {
     onlineDriveFileList,
     isVectorSpaceFull,
     isCheckingVectorSpace: isCheckingVectorSpace || isVectorSpaceUnavailable,
-    currentWorkspacePagesLength: currentWorkspace?.pages.length ?? 0,
+    currentWorkspacePagesLength,
     fileUploadConfig,
   })
 
@@ -226,8 +232,6 @@ const CreateFormPipeline = () => {
     setBatchId,
     setDocuments,
     handleNextStep: doHandleNextStep,
-    PagesMapAndSelectedPagesId,
-    currentWorkspacePages: currentWorkspace?.pages,
     clearOnlineDocumentData,
     clearWebsiteCrawlData,
     clearOnlineDriveData,

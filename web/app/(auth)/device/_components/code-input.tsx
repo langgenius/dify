@@ -1,5 +1,3 @@
-'use client'
-
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'

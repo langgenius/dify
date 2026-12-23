@@ -190,6 +190,7 @@
   "generic.server": "Auf dem Server ist ein Problem aufgetreten. Versuchen Sie es später erneut.",
   "generic.timeout": "Die Zeit für die Anfrage ist abgelaufen. Versuchen Sie es erneut.",
   "generic.unknown": "Etwas ist schiefgelaufen. Versuchen Sie es erneut.",
+  "offline.paused": "Sie sind offline. Der Vorgang wird fortgesetzt, sobald Sie wieder online sind.",
   "planLimit.annotation": "Das Annotationskontingent Ihres Plans ist erreicht. Upgraden Sie Ihren Plan, um weitere hinzuzufügen.",
   "planLimit.apps": "Das App-Limit Ihres Plans ist erreicht. Upgraden Sie Ihren Plan, um weitere Apps zu erstellen.",
   "planLimit.documents": "Das Dokumentlimit Ihres Plans ist erreicht. Upgraden Sie Ihren Plan, um weitere Dokumente hochzuladen.",

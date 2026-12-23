@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConnectionProvider } from './model'
 import { useTranslation } from 'react-i18next'
 import { useGetLanguage } from '@/context/i18n'

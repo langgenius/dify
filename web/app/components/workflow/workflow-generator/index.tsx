@@ -1,4 +1,3 @@
-'use client'
 import type {
   WorkflowGenerateResponse as StreamResult,
   WorkflowGenerateErrorResponse,
@@ -45,6 +44,7 @@ import { useRouter } from '@/next/navigation'
 import { consoleClient } from '@/service/console'
 import { generateWorkflow, generateWorkflowStream } from '@/service/workflow-generator'
 import { getRedirectionPath } from '@/utils/app-redirection'
+import { getErrorMessage } from '@/utils/error-message'
 import {
   applyToCurrentApp,
   applyToNewApp,
@@ -417,9 +417,8 @@ function WorkflowGeneratorModal() {
             .then((res) => handleResult(res))
             .catch((e: unknown) => {
               if (isAbortError(e)) return
-              const message = e instanceof Error ? e.message : ''
               toast.error(
-                message ||
+                getErrorMessage(e) ??
                   t(($) => $['workflowGenerator.generateFailed'], { ns: 'workflowGenerator' }),
               )
             })
@@ -484,9 +483,9 @@ function WorkflowGeneratorModal() {
         router.push('/apps')
         return
       }
-      const message = e instanceof Error ? e.message : ''
       toast.error(
-        message || t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
+        getErrorMessage(e) ??
+          t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
       )
     } finally {
       setIsApplying(false)
@@ -518,9 +517,9 @@ function WorkflowGeneratorModal() {
         setIsShowHashCollision(true)
         return
       }
-      const message = e instanceof Error ? e.message : ''
       toast.error(
-        message || t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
+        getErrorMessage(e) ??
+          t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
       )
     } finally {
       setIsApplying(false)

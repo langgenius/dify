@@ -1,5 +1,3 @@
-'use client'
-
 import type { PropsWithChildren } from 'react'
 import { useAtomValueRawSync } from 'jotai/react'
 import { useEffect } from 'react'

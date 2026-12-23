@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import { useQuery } from '@tanstack/react-query'
 import { Navigate } from 'react-router'

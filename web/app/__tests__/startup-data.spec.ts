@@ -40,12 +40,13 @@ describe('startup data loaders', () => {
   const fetchMock = vi.fn<typeof fetch>()
 
   beforeEach(() => {
-    getQueryClient().clear()
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
   })
 
   afterEach(() => {
+    // Loaders stop waiting before a failed request stops retrying. Cancel it while `fetch` is mocked.
+    getQueryClient().clear()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     delete document.documentElement.dataset.appUnavailable

@@ -1,5 +1,3 @@
-'use client'
-
 import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'

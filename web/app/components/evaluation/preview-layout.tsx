@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { EvaluationResourceType } from './types'
 import { Button } from '@langgenius/dify-ui/button'

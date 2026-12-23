@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { EventEmitterValue } from './event-emitter'
 import { useMemo, useState } from 'react'

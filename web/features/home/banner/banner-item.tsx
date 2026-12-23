@@ -1,4 +1,5 @@
 import type { BannerResponse } from '@dify/contracts/api/console/explore/types.gen'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 
 type BannerItemProps = {
@@ -73,4 +74,8 @@ export function BannerItem({ banner, sort, language, accountId, titleId }: Banne
       )}
     </article>
   )
+}
+
+export function BannerItemSkeleton() {
+  return <Skeleton className="h-56 w-full rounded-2xl @min-[996px]/banner:h-46" />
 }

@@ -1,4 +1,3 @@
-'use client'
 import type { Role } from '@/models/access-control'
 import { Button } from '@langgenius/dify-ui/button'
 import {

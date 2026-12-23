@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetExternalAgentsData } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type {
