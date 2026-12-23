@@ -10,6 +10,7 @@ import { ModelCredentialDialog } from '../dialog'
 import { modelCredentialDialog } from '../handle'
 
 const code = vi.hoisted(() => ({ load: Promise.resolve() }))
+// boundary: holds back the form's code chunk, which the browser would load at once.
 vi.mock('../lazy-form', async (importOriginal) => {
   const { preloadable } = await import('../../preloadable')
   return {

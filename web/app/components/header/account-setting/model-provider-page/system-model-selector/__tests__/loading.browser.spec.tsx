@@ -8,6 +8,7 @@ import { SystemModelDialog } from '../dialog'
 import { systemModelDialog } from '../handle'
 
 const code = vi.hoisted(() => ({ load: Promise.resolve() }))
+// boundary: holds back the settings' code chunk, which the browser would load at once.
 vi.mock('../lazy-session', async () => {
   const { preloadable } = await import('../../preloadable')
   return {

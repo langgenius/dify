@@ -112,9 +112,7 @@ it.each([
     await userEvent.keyboard('{Enter}')
     failed.reject(error())
     const dialog = screen.getByRole('dialog', { name: /modelProvider/ })
-    const alert = dialog.getByRole('alert')
-    await expect.element(alert).toBeVisible()
-    expect(alert.element().textContent).toMatch(message)
+    await expect.element(dialog.getByRole('alert')).toMatchTextContent(message)
     // The form is the only place that reports it.
     expect(
       screen.getByText(/^(Bad gateway|requestErrors\.|common\.api\.)/).elements(),
