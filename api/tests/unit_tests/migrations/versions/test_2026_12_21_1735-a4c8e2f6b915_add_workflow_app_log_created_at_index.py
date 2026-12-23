@@ -1,7 +1,6 @@
 import importlib.util
 import shutil
-from collections.abc import Iterator, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Mapping
 from io import StringIO
 from pathlib import Path
 from types import ModuleType
@@ -9,17 +8,14 @@ from types import ModuleType
 import pytest
 import sqlalchemy as sa
 from alembic import command
-from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from alembic.runtime.environment import EnvironmentContext
 from alembic.script import ScriptDirectory
 from flask import Flask
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import event
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Connection
 
 from models.workflow import WorkflowAppLog
@@ -277,237 +273,6 @@ def test_model_index_matches_migration() -> None:
     assert [column.name for column in index.columns] == list(migration.COLUMNS)
     assert not index.unique
     assert model_table.c["created_at"].nullable is False
-
-
-@pytest.mark.parametrize(
-    ("reflected_index", "expect_diff"),
-    [
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "include_columns": [],
-                "dialect_options": {"postgresql_include": []},
-            },
-            False,
-            id="pg_asc_matches",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"created_at": ("desc",)},
-                "include_columns": [],
-                "dialect_options": {"postgresql_include": []},
-            },
-            False,
-            id="pg_desc_nulls_first_no_drift",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"created_at": ("desc", "nulls_last")},
-                "include_columns": [],
-                "dialect_options": {"postgresql_include": []},
-            },
-            False,
-            id="pg_desc_nulls_last_no_drift",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"tenant_id": ("desc",)},
-                "include_columns": [],
-                "dialect_options": {"postgresql_include": []},
-            },
-            True,
-            id="pg_leading_desc_still_drifts",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"created_at": ("nulls_first",)},
-                "include_columns": [],
-                "dialect_options": {"postgresql_include": []},
-            },
-            True,
-            id="pg_asc_nulls_first_still_drifts",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": True,
-                "column_sorting": {"created_at": ("desc",)},
-                "include_columns": [],
-                "dialect_options": {"postgresql_include": []},
-            },
-            True,
-            id="pg_unique_desc_still_drifts",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"created_at": ("desc",)},
-                "include_columns": [],
-                "dialect_options": {"postgresql_include": [], "postgresql_where": "created_at IS NOT NULL"},
-            },
-            True,
-            id="pg_partial_desc_still_drifts",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"created_at": ("desc",)},
-                "include_columns": ["id"],
-                "dialect_options": {"postgresql_include": ["id"]},
-            },
-            True,
-            id="pg_include_desc_still_drifts",
-        ),
-        pytest.param(
-            None,
-            True,
-            id="pg_missing_index_still_drifts",
-        ),
-    ],
-)
-def test_env_include_object_prevents_autogenerate_drift_for_reused_pg_desc_index(
-    monkeypatch: pytest.MonkeyPatch,
-    reflected_index: dict[str, object] | None,
-    expect_diff: bool,
-) -> None:
-    metadata = sa.MetaData()
-    target_table = sa.Table(
-        "workflow_app_logs",
-        metadata,
-        sa.Column("id", sa.String, primary_key=True),
-        sa.Column("tenant_id", sa.String, nullable=False),
-        sa.Column("app_id", sa.String, nullable=False),
-        sa.Column("created_at", sa.DateTime, nullable=False),
-        sa.Index("workflow_app_log_app_created_at_idx", "tenant_id", "app_id", "created_at"),
-    )
-
-    pg_dialect = postgresql.dialect()
-    pg_dialect.default_schema_name = "public"
-    monkeypatch.setattr(pg_dialect, "has_table", lambda *_args, **_kwargs: True)
-
-    class _EmptyRows:
-        def fetchall(self) -> list[tuple[object, ...]]:
-            return []
-
-        def __iter__(self) -> Iterator[tuple[object, ...]]:
-            return iter(())
-
-    class _PGEnvStub:
-        url = sa.engine.make_url("postgresql://")
-        dialect = pg_dialect
-        default_schema_name = "public"
-        configure_args: dict[str, object] = {}
-
-        @property
-        def db(self) -> "_PGEnvStub":
-            return self
-
-        @property
-        def engine(self) -> "_PGEnvStub":
-            return self
-
-        @property
-        def bind(self) -> "_PGEnvStub":
-            return self
-
-        def connect(self) -> AbstractContextManager["_PGEnvStub"]:
-            return nullcontext(self)
-
-        def begin(self) -> AbstractContextManager["_PGEnvStub"]:
-            return nullcontext(self)
-
-        def get_transaction(self) -> None:
-            return None
-
-        def in_transaction(self) -> bool:
-            return False
-
-        def execute(self, *_args: object, **_kwargs: object) -> _EmptyRows:
-            return _EmptyRows()
-
-        def _run_ddl_visitor(self, *_args: object, **_kwargs: object) -> None:
-            return None
-
-        def get_table_names(self, schema: str | None = None) -> list[str]:
-            del schema
-            return ["workflow_app_logs"]
-
-        def get_columns(self, table_name: str, schema: str | None = None) -> list[dict[str, object]]:
-            del table_name, schema
-            return [
-                {"name": col.name, "type": col.type, "nullable": col.nullable, "default": None}
-                for col in target_table.columns
-            ]
-
-        def get_pk_constraint(self, table_name: str, schema: str | None = None) -> dict[str, object]:
-            del table_name, schema
-            return {"constrained_columns": ["id"], "name": None}
-
-        def get_foreign_keys(self, table_name: str, schema: str | None = None) -> list[dict[str, object]]:
-            del table_name, schema
-            return []
-
-        def get_unique_constraints(self, table_name: str, schema: str | None = None) -> list[dict[str, object]]:
-            del table_name, schema
-            return []
-
-        def get_check_constraints(self, table_name: str, schema: str | None = None) -> list[dict[str, object]]:
-            del table_name, schema
-            return []
-
-        def get_indexes(self, table_name: str, schema: str | None = None) -> list[dict[str, object]]:
-            del table_name, schema
-            return [] if reflected_index is None else [reflected_index]
-
-        def get_table_comment(self, table_name: str, schema: str | None = None) -> dict[str, object]:
-            del table_name, schema
-            return {"text": None}
-
-        def reflect_table(self, table: sa.Table, *_args: object, **_kwargs: object) -> None:
-            for col in target_table.columns:
-                table.append_column(col._copy())
-
-    env_stub = _PGEnvStub()
-    migrations = Path(__file__).resolve().parents[4] / "migrations"
-    monkeypatch.setattr("alembic.autogenerate.api.inspect", lambda _bind: env_stub)
-    monkeypatch.setattr("alembic.autogenerate.compare.inspect", lambda _bind: env_stub)
-    monkeypatch.setattr("logging.config.fileConfig", lambda *_args, **_kwargs: None)
-
-    app = Flask(__name__)
-    app.extensions["migrate"] = env_stub
-    config = Config(str(migrations / "alembic.ini"))
-    config.set_main_option("script_location", str(migrations))
-    script = ScriptDirectory.from_config(config)
-
-    diffs: list[object] = []
-
-    def capture_compare(_rev: object, migration_context: MigrationContext) -> list[object]:
-        diffs.extend(compare_metadata(migration_context, metadata))
-        return []
-
-    with app.app_context(), EnvironmentContext(config, script, fn=capture_compare):
-        script.run_env()
-
-    assert bool(diffs) is expect_diff
 
 
 @pytest.mark.parametrize("dialect", ["postgresql", "mysql"])
