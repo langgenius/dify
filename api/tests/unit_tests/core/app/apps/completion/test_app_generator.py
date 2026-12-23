@@ -438,6 +438,9 @@ class TestCompletionAppGenerator:
             override_config_dict: dict[str, dict[str, str]],
             annotation_reply: None,
         ) -> CompletionAppConfig:
+            assert app_model.id == "app1"
+            assert app_model_config.app_id == "app1"
+            assert annotation_reply is None
             assert override_config_dict == {"model": {"provider": "validated"}}
             return app_config
 
