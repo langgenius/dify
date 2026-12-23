@@ -42,7 +42,6 @@ from Tea.exceptions import TeaException, UnretryableException
 
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
-from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import DingTalkCredentials
 from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailure,
@@ -235,14 +234,6 @@ class _DirectoryUser(BaseModel):
     userid: str
     name: str | None = None
     email: str | None = None
-    avatar_url: str | None = Field(default=None, alias="avatar")
-
-    @field_validator("avatar_url")
-    @classmethod
-    def _normalize_avatar_url(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip() or None
 
 
 class _UserPage(BaseModel):
@@ -376,7 +367,7 @@ class _DingTalkDirectory(IMDirectory):
                 error=error,
                 http_status=error.code,
             )
-        except (_DirectoryHTTPError, IMProviderError, OSError, ValidationError, AvatarReadError) as error:
+        except (_DirectoryHTTPError, IMProviderError, OSError, ValidationError) as error:
             log_provider_failure(
                 logger, IMProvider.DING_TALK, "read_directory", reason=_DIRECTORY_READ_FAILED, error=error
             )
@@ -415,16 +406,14 @@ class _DingTalkDirectory(IMDirectory):
                 seen_cursors.add(next_cursor)
                 cursor = next_cursor
 
-        avatars = read_avatars([user.avatar_url for user in users])
         return Directory(
             tuple(
                 DirectoryEntry(
                     ProviderUserId(user.userid),
                     _optional_non_blank(user.name),
                     _optional_non_blank(user.email),
-                    avatar=avatar,
                 )
-                for user, avatar in zip(users, avatars, strict=True)
+                for user in users
             )
         )
 

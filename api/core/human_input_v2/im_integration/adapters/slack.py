@@ -12,7 +12,7 @@ import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.message import Message
 from math import isfinite
@@ -22,13 +22,11 @@ from urllib.error import URLError
 from urllib.parse import parse_qs
 
 from pydantic import (
-    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
     JsonValue,
     RootModel,
-    StringConstraints,
     TypeAdapter,
     ValidationError,
     field_validator,
@@ -47,7 +45,6 @@ from slack_sdk.web.slack_response import SlackResponse
 from core.human_input import ButtonStyle
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
-from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
 from core.human_input_v2.im_integration.adapters.entities import (
     AuthenticatedIMEvent,
@@ -711,9 +708,6 @@ class _SlackDirectoryPagination:
 
 class _SlackDirectory(IMDirectory):
     _PAGE_SIZE: ClassVar[int] = 200
-    _AVATAR_URL_ADAPTER: ClassVar[TypeAdapter[str | None]] = TypeAdapter(
-        Annotated[str | None, StringConstraints(strip_whitespace=True), AfterValidator(lambda value: value or None)]
-    )
     # Slack-owned special users are protocol exceptions: Slackbot reports `is_bot=false`, and system
     # notifications are sent by `USLACK`.
     # https://docs.slack.dev/reference/objects/user-object/
@@ -740,12 +734,7 @@ class _SlackDirectory(IMDirectory):
                     failure = DirectoryReadFailure("Slack returned an incomplete directory response.")
                     _log_api_failure("read_directory", failure.reason, response=response)
                     return failure
-                try:
-                    page_entries = self._directory_entries(members)
-                except ValidationError as error:
-                    failure = DirectoryReadFailure("Slack returned an invalid directory entry.")
-                    _log_api_failure("read_directory", failure.reason, response=response, error=error)
-                    return failure
+                page_entries = self._directory_entries(members)
                 if page_entries is None:
                     failure = DirectoryReadFailure("Slack returned an invalid directory entry.")
                     _log_api_failure("read_directory", failure.reason, response=response)
@@ -761,39 +750,44 @@ class _SlackDirectory(IMDirectory):
                     return Directory(tuple(entries))
                 seen_cursors.add(next_cursor)
                 cursor = next_cursor
-        except (SlackClientError, AvatarReadError) as error:
+        except SlackClientError as error:
             failure = DirectoryReadFailure("Slack directory could not be read completely.")
             _log_api_failure("read_directory", failure.reason, error=error)
             return failure
 
     @staticmethod
     def _directory_entries(members: Sequence[JsonValue]) -> tuple[DirectoryEntry, ...] | None:
-        """Build entries from one Slack page or signal a malformed member."""
+        """Build entries from one Slack page or signal a malformed member.
+
+        Preconditions:
+            - ``members`` is a sequence of raw Slack member mappings from ``users.list``.
+
+        Postconditions:
+            - Returns normalized ``DirectoryEntry`` items without downloading avatars,
+              or ``None`` if any non-skipped member is malformed.
+        """
         entries: list[DirectoryEntry] = []
-        avatar_urls: list[str | None] = []
         for member in members:
             if not isinstance(member, Mapping):
                 return None
             provider_user_id = member.get("id")
-            if member.get("deleted") is True or member.get("is_bot") is True or member.get("is_app_user") is True:
-                continue
-            if not isinstance(provider_user_id, str) or not provider_user_id:
-                return None
-            if provider_user_id in _SlackDirectory._OWNED_SPECIAL_USER_IDS:
-                continue
-            profile = member.get("profile")
-            if not isinstance(profile, Mapping):
-                profile = {}
-            display_name = _first_non_empty_string(
-                profile.get("display_name_normalized"),
-                profile.get("real_name_normalized"),
+            is_excluded_account = (
+                member.get("deleted") is True or member.get("is_bot") is True or member.get("is_app_user") is True
             )
-            email = _optional_non_empty_string(profile.get("email"))
-            avatar_url = _SlackDirectory._AVATAR_URL_ADAPTER.validate_python(profile.get("image_192"), strict=True)
-            entries.append(DirectoryEntry(ProviderUserId(provider_user_id), display_name, email))
-            avatar_urls.append(avatar_url)
-        avatars = read_avatars(avatar_urls)
-        return tuple(replace(entry, avatar=avatar) for entry, avatar in zip(entries, avatars, strict=True))
+            if not is_excluded_account:
+                if not isinstance(provider_user_id, str) or not provider_user_id:
+                    return None
+                if provider_user_id not in _SlackDirectory._OWNED_SPECIAL_USER_IDS:
+                    profile = member.get("profile")
+                    if not isinstance(profile, Mapping):
+                        profile = {}
+                    display_name = _first_non_empty_string(
+                        profile.get("display_name_normalized"),
+                        profile.get("real_name_normalized"),
+                    )
+                    email = _optional_non_empty_string(profile.get("email"))
+                    entries.append(DirectoryEntry(ProviderUserId(provider_user_id), display_name, email))
+        return tuple(entries)
 
     @staticmethod
     def _pagination(response_metadata: JsonValue) -> _SlackDirectoryPagination | None:
