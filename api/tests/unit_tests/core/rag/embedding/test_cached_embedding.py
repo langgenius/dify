@@ -97,22 +97,26 @@ def _build_model_instance(provider: str = PROVIDER, model: str = MODEL) -> Mock:
 
 
 def _serve_texts(model_instance: Mock, vectors: dict[str, list[float]]) -> None:
-    """Return the vector of each document text. Any other text or input type fails the provider call."""
+    """Return the vector of each document text once. A repeated or other text, or another input type, fails."""
+    pending = dict(vectors)
 
     def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
         assert input_type == EmbeddingInputType.DOCUMENT
-        return _result(*(vectors[text] for text in texts))
+        return _result(*(pending.pop(text) for text in texts))
 
     model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
 
 
 def _serve_files(model_instance: Mock, documents: list[dict[str, str]], vectors: list[list[float]]) -> None:
-    """Return the vector at the position of each document. Any other document or input type fails the provider call."""
+    """Return the vector at the position of each document once. A repeated or other document fails."""
+    pending = list(documents)
 
     def invoke_multimodal_embedding(
         *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
     ) -> EmbeddingResult:
         assert input_type == EmbeddingInputType.DOCUMENT
+        for document in multimodel_documents:
+            pending.remove(document)
         return _result(*(vectors[documents.index(document)] for document in multimodel_documents))
 
     model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
@@ -247,9 +251,12 @@ class TestEmbedDocuments:
     def test_large_batch_respects_model_chunk_limit(self, sqlite_session: Session, model_instance: Mock) -> None:
         texts = [f"text-{index}" for index in range(25)]
         all_texts = tuple(texts)
+        pending = list(texts)
 
         def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
             assert input_type == EmbeddingInputType.DOCUMENT
+            for text in texts:
+                pending.remove(text)
             return _result(
                 *(_batch_vector(all_texts.index(text), position, len(texts)) for position, text in enumerate(texts))
             )
@@ -340,7 +347,16 @@ class TestEmbedDocuments:
         }
 
     def test_duplicate_text_is_cached_once(self, sqlite_session: Session, model_instance: Mock) -> None:
-        _serve_texts(model_instance, {"same": [3.0, 4.0]})
+        calls: list[list[str]] = []
+
+        def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+            assert input_type == EmbeddingInputType.DOCUMENT
+            assert set(texts) == {"same"}
+            assert not calls, "the text must be embedded in one provider call"
+            calls.append(texts)
+            return _result(*([3.0, 4.0] for _ in texts))
+
+        model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
 
         result = CacheEmbedding(model_instance).embed_documents(["same", "same"])
 
@@ -426,11 +442,14 @@ class TestEmbedMultimodalDocuments:
 
     def test_large_batch_respects_model_chunk_limit(self, sqlite_session: Session, model_instance: Mock) -> None:
         documents = [{"file_id": f"file-{index}"} for index in range(25)]
+        pending = list(documents)
 
         def invoke_multimodal_embedding(
             *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
         ) -> EmbeddingResult:
             assert input_type == EmbeddingInputType.DOCUMENT
+            for document in multimodel_documents:
+                pending.remove(document)
             batch_size = len(multimodel_documents)
             return _result(
                 *(

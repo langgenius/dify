@@ -17,11 +17,16 @@ TOKENS_PER_CHARACTER = {
 
 
 class _OfflineEmbeddingModel:
+    """Count the tokens of one request. A second request fails."""
+
     def __init__(self, tokens_per_character: int) -> None:
         self._tokens_per_character = tokens_per_character
+        self._counted = False
 
     def get_text_embedding_num_tokens(self, texts: list[str]) -> list[int]:
         assert texts == ["bb", "a", "ccc"], "all documents must be counted in one request, in their order"
+        assert not self._counted, "the documents must be counted only once"
+        self._counted = True
         return [len(text) * self._tokens_per_character for text in texts]
 
 
