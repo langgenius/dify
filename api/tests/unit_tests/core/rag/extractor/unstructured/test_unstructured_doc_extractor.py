@@ -63,20 +63,23 @@ def test_extractor_with_api(
     extension: str,
 ) -> None:
     """A configured API URL sends the file and its credentials to the API instead of partitioning locally."""
-    _install_chunk_by_title(monkeypatch, [Text(text=" via-api ")])
-    calls: list[dict[str, str]] = []
+    filename, api_url, api_key = f"/tmp/file.{extension}", f"https://{extension}.example", f"{extension}-key"
+    # The API answers only this upload, and only once.
+    responses = {(filename, api_url, api_key): [Text(text="via-api")]}
 
     def partition_via_api(filename: str, api_url: str, api_key: str) -> list[Text]:
-        calls.append({"filename": filename, "api_url": api_url, "api_key": api_key})
-        return [Text(text="ignored")]
+        return responses.pop((filename, api_url, api_key))
 
+    def chunk_by_title(elements: list[Text], max_characters: int, combine_text_under_n_chars: int) -> list[Text]:
+        return [Text(text=f" chunk of {element.text} ") for element in elements]
+
+    _register_unstructured_packages(monkeypatch)
     _register_module(monkeypatch, "unstructured.partition.api", partition_via_api=partition_via_api)
-    filename, api_url, api_key = f"/tmp/file.{extension}", f"https://{extension}.example", f"{extension}-key"
+    _register_module(monkeypatch, "unstructured.chunking.title", chunk_by_title=chunk_by_title)
 
     docs = extractor_type(filename, api_url=api_url, api_key=api_key).extract()
 
-    assert [doc.page_content for doc in docs] == ["via-api"]
-    assert calls == [{"filename": filename, "api_url": api_url, "api_key": api_key}]
+    assert [doc.page_content for doc in docs] == ["chunk of via-api"]
 
 
 class TestUnstructuredMarkdownMsgXml:

@@ -527,7 +527,7 @@ def test_parse_docx_covers_drawing_shapes_hyperlink_error_and_table_branch(
             raise RuntimeError("cannot resolve relation")
         return relationship_get(key, default)
 
-    def fake_make_request(method: str, url: str, **kwargs: object) -> Response:
+    def fake_make_request(method: str, url: str) -> Response:
         return Response(200, headers={"Content-Type": "image/png"}, content=url.encode())
 
     monkeypatch.setattr(rels, "get", get_relationship)

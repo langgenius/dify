@@ -281,43 +281,39 @@ def _table_page(header: str, next_cursor: str | None = None) -> dict[str, object
 
 
 @pytest.mark.parametrize(
-    ("pages", "expected_content", "expected_cursors"),
+    ("pages", "expected_content"),
     [
-        ([{"results": [], "next_cursor": None}], "", [None]),
+        ({None: {"results": [], "next_cursor": None}}, ""),
         (
-            [{"results": [], "next_cursor": "next-page"}, _table_page("Header")],
+            {None: {"results": [], "next_cursor": "next-page"}, "next-page": _table_page("Header")},
             "| Header |\n| --- |\n",
-            [None, "next-page"],
         ),
         (
-            [_table_page("Header", "next-page"), {"results": [], "next_cursor": None}],
+            {None: _table_page("Header", "next-page"), "next-page": {"results": [], "next_cursor": None}},
             "| Header |\n| --- |\n",
-            [None, "next-page"],
         ),
     ],
     ids=["only-page", "first-page", "final-page"],
 )
 def test_table_rows_skip_empty_pages(
     monkeypatch: pytest.MonkeyPatch,
-    pages: list[dict[str, object]],
+    pages: dict[str | None, dict[str, object]],
     expected_content: str,
-    expected_cursors: list[str | None],
 ) -> None:
     """Empty pages add no content, keep earlier pages intact, and still advance the cursor."""
-    requests: list[httpx.Request] = []
+    remaining = dict(pages)
 
     def respond(request: httpx.Request) -> httpx.Response:
-        """Record the synthetic table request and return the next configured page."""
-        requests.append(request)
-        return httpx.Response(200, json=pages[len(requests) - 1])
+        """Serve the page behind the requested cursor once."""
+        assert request.headers["Authorization"] == "Bearer token"
+        return httpx.Response(200, json=remaining.pop(request.url.params.get("start_cursor")))
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
         content = _table_extractor()._read_table_rows("table")
 
     assert content == expected_content
-    assert [request.url.params.get("start_cursor") for request in requests] == expected_cursors
-    assert {request.headers["Authorization"] for request in requests} == {"Bearer token"}
+    assert remaining == {}
 
 
 @pytest.mark.parametrize("status", [401, 403, 429, 500, 503])
