@@ -158,10 +158,7 @@ export function ProviderConfigModal({
               inUse,
               onConfirm: handleRemove,
               pending: removeConfig.isPending,
-              error: removeConfig.error
-                ? (getErrorMessage(removeConfig.error) ??
-                  t(($) => $['api.actionFailed'], { ns: 'common' }))
-                : undefined,
+              error: getErrorMessage(removeConfig.error),
               onDismiss: removeConfig.reset,
             }
           : undefined
@@ -175,7 +172,7 @@ export function ProviderConfigModal({
     >
       {saveError && (
         <p role="alert" className="mt-4 system-sm-regular text-text-destructive">
-          {getErrorMessage(saveError) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
+          {getErrorMessage(saveError)}
         </p>
       )}
     </ProviderConfigForm>

@@ -415,7 +415,7 @@ describe('mutations without a connection', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it('shows one notice while offline writes are paused, until they resume', async () => {
+  it('explains paused offline writes in one toast until they resume', async () => {
     const fetch = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => Response.json({ name: 'Alice' }))
@@ -431,17 +431,16 @@ describe('mutations without a connection', () => {
       ).toEqual([true, true]),
     )
 
-    expect(toast.warning).toHaveBeenCalledExactlyOnceWith('requestErrors.offline.paused', {
-      id: 'paused-mutation',
-      timeout: 0,
-    })
+    // A stable id keeps it one toast, which a later write shows again if the user closed it.
+    const notice = ['requestErrors.offline.paused', { id: 'paused-mutation', timeout: 0 }]
+    expect(vi.mocked(toast.warning).mock.calls).toEqual([notice, notice])
     expect(fetch).not.toHaveBeenCalled()
     expect(toast.dismiss).not.toHaveBeenCalled()
 
     onlineManager.setOnline(true)
     await saving
 
-    expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith('paused-mutation')
+    expect(toast.dismiss).toHaveBeenCalledWith('paused-mutation')
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(toast.error).not.toHaveBeenCalled()
   })

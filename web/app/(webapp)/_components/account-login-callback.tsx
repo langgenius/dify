@@ -12,6 +12,7 @@ import {
   resolveWebAppAccountReturn,
 } from '@/service/webapp/login'
 import { getWebAppMigrationTarget } from '@/service/webapp/migration'
+import { getErrorMessage } from '@/utils/error-message'
 import { basePath } from '@/utils/var'
 
 export default function AccountLoginCallback() {
@@ -19,7 +20,8 @@ export default function AccountLoginCallback() {
   const params = useSearchParams()
   const redirect = params.get('redirect_url')
   const code = params.get('login_code')
-  const { mutate, isError } = useMutation({
+  const { mutate, isError, error } = useMutation({
+    meta: { errorToast: false },
     mutationFn: () => completeWebAppAccountLogin(redirect, code || ''),
     onSuccess: (target) => window.location.replace(getWebAppMigrationTarget(target)),
   })
@@ -34,7 +36,9 @@ export default function AccountLoginCallback() {
     )
   return (
     <main className="flex h-full flex-col items-center justify-center gap-4 p-6">
-      <p role="alert">{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>
+      <p role="alert">
+        {getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
+      </p>
       <Button
         onClick={() => {
           const target = resolveWebAppAccountReturn(redirect)

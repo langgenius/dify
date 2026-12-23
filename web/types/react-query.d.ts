@@ -4,7 +4,7 @@ import '@tanstack/react-query'
 type ErrorToastMeta = {
   /** `false` when the owner presents the failure itself, for example inline or in its own toast. */
   errorToast?: false
-  /** The toast's text when the request error catalog has none for the error's code. */
+  /** The toast's text for a failure that neither the catalog nor the connection explains. */
   errorMessage?: string
 }
 

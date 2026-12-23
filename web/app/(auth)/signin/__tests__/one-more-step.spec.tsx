@@ -93,9 +93,9 @@ describe('OneMoreStep', () => {
         expected: 'common.api.actionFailed',
       },
       {
-        name: 'a generic message without a server message',
+        name: 'the network reason without a connection',
         error: new TypeError('Failed to fetch'),
-        expected: 'common.api.actionFailed',
+        expected: 'requestErrors.generic.network',
       },
     ])('should show $name', async ({ error, expected }) => {
       const toastError = vi.spyOn(toast, 'error')

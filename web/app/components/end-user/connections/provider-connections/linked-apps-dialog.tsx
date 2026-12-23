@@ -98,7 +98,7 @@ function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
       {apps.isError && (
         <div className="space-y-2">
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {getErrorMessage(apps.error) || t(($) => $['api.actionFailed'], { ns: 'common' })}
+            {getErrorMessage(apps.error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
           <Button onClick={() => apps.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}

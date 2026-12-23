@@ -62,6 +62,7 @@ export default function MigrateConversationsContent() {
     enabled: supportsMigration,
   })
   const migration = useMutation({
+    meta: { errorToast: false },
     mutationFn: async (choice: MigrationDataChoice) => {
       if (choice === 'continue') return
       const selectedCandidates = candidates.data || []
@@ -124,7 +125,7 @@ export default function MigrateConversationsContent() {
         </Button>
         {accountSignIn.error && (
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {getErrorMessage(accountSignIn.error) ||
+            {getErrorMessage(accountSignIn.error) ??
               t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
         )}
@@ -159,7 +160,7 @@ export default function MigrateConversationsContent() {
       app={appInfo.site}
       continueHref={continueHref}
       isSubmitting={migration.isPending}
-      actionError={getErrorMessage(migration.error) || getErrorMessage(accountSignIn.error)}
+      actionError={getErrorMessage(migration.error) ?? getErrorMessage(accountSignIn.error)}
       onSwitchAccount={() => accountSignIn.mutate(true)}
       onConfirm={(choice) => migration.mutate(choice)}
     />

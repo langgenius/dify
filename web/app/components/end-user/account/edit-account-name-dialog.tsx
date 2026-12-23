@@ -54,12 +54,7 @@ export default function EditAccountNameDialog({
           name={name}
           isPending={updateProfile.isPending}
           onSave={save}
-          error={
-            updateProfile.error
-              ? (getErrorMessage(updateProfile.error) ??
-                t(($) => $['api.actionFailed'], { ns: 'common' }))
-              : undefined
-          }
+          error={getErrorMessage(updateProfile.error)}
           validateName={(value) => {
             const length = Array.from(value).length
             if (

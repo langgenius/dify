@@ -49,7 +49,7 @@ export function EmptyState({ variant, scope, error }: EmptyStateProps) {
               : t(($) => $['gotoAnything.searchTemporarilyUnavailable'], { ns: 'app' })}
           </div>
           <div className="mt-1 text-xs text-text-quaternary">
-            {getErrorMessage(error) ||
+            {getErrorMessage(error) ??
               t(($) => $['gotoAnything.servicesUnavailableMessage'], { ns: 'app' })}
           </div>
         </div>

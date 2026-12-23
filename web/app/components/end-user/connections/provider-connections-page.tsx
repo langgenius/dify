@@ -83,7 +83,7 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
         {(list.isError || metadata.isError) && (
           <div className="space-y-2">
             <p role="alert" className="system-sm-regular text-text-destructive">
-              {getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' })}
+              {getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
             </p>
             <Button
               onClick={() => {

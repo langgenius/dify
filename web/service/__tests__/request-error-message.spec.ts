@@ -229,6 +229,18 @@ describe('describeRequestError', () => {
     })
   })
 
+  it('explains a request that got no answer ahead of the fallback', () => {
+    const fallback = 'Could not save'
+
+    expect(describeRequestError(new TypeError('Failed to fetch'), { t, fallback })).toBe(
+      requestErrors['generic.network'],
+    )
+    expect(
+      describeRequestError(new DOMException('Signal timed out.', 'TimeoutError'), { t, fallback }),
+    ).toBe(requestErrors['generic.timeout'])
+    expect(describeRequestError(new Error('Unexpected state'), { t, fallback })).toBe(fallback)
+  })
+
   it('uses the fallback when a request error has no message', () => {
     expect(describeRequestError(httpError(502), { t, fallback: 'Could not load' })).toBe(
       'Could not load',

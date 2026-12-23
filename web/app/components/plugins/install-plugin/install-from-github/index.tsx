@@ -116,7 +116,7 @@ const InstallFromGitHub = ({
 
   const handleError = (e: any, isInstall: boolean) => {
     const message =
-      getErrorMessage(e) || t(($) => $['installModal.installFailedDesc'], { ns: 'plugin' })
+      getErrorMessage(e) ?? t(($) => $['installModal.installFailedDesc'], { ns: 'plugin' })
     setErrorMsg(message)
     setState((prevState) => ({
       ...prevState,

@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { CatalogedRequestErrorCode, TemplatedRequestErrorCode } from './request-error-codes'
 import { ORPCError } from '@orpc/client'
-import { isNetworkError, isTimeoutError } from './client-error'
+import { isNetworkError, isTimeoutError, isUnansweredRequest } from './client-error'
 import { getHttpErrorStatus, getRequestErrorMessage } from './http-error'
 import {
   catalogedRequestErrorCodes,
@@ -191,9 +191,10 @@ function genericMessage(error: unknown, t: RequestErrorTranslator) {
 /**
  * Resolves the text shown for a failed request, in order: the translated catalog entry for the
  * error's fixed sentence with its values, for a known reason under `forbidden` (see
- * `resolveForbidden`), or for its `code`; the server's message when the code carries upstream detail; the caller's
- * translated fallback; the server's message for a code the catalog does not know (such as a
- * framework `not_found`); a generic translated message for the kind of failure.
+ * `resolveForbidden`), or for its `code`; the server's message when the code carries upstream
+ * detail; a generic translated message when no answer came, which says more than any fallback; the
+ * caller's translated fallback; the server's message for a code the catalog does not know (such as
+ * a framework `not_found`); a generic translated message for the kind of failure.
  */
 export function resolveRequestErrorMessage(
   error: unknown,
@@ -220,6 +221,7 @@ export function resolveRequestErrorMessage(
   }
   if (serverMessage && code !== undefined && passthrough.has(code))
     return { message: serverMessage, source: 'server' }
+  if (isUnansweredRequest(error)) return { message: genericMessage(error, t), source: 'generic' }
   if (fallback) return { message: fallback, source: 'fallback' }
   if (serverMessage) return { message: serverMessage, source: 'server' }
   return { message: genericMessage(error, t), source: 'generic' }

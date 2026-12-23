@@ -144,9 +144,9 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${getErrorMessage(e) ?? e.message}` : ''
+          const reason = getErrorMessage(e)
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${reason ? `: ${reason}` : ''}`,
           )
         },
       },
@@ -170,9 +170,9 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           checkProcess(res.job_id)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${getErrorMessage(e) ?? e.message}` : ''
+          const reason = getErrorMessage(e)
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${reason ? `: ${reason}` : ''}`,
           )
         },
       },

@@ -10,3 +10,7 @@ export function getRequestErrorTranslator(): RequestErrorTranslator | undefined 
     ? i18n.getFixedT(null, 'requestErrors')
     : undefined
 }
+
+/** The text for a failure while those translations are missing, even before i18n is ready. */
+export const actionFailedMessage = () =>
+  getI18n()?.t(($) => $['api.actionFailed'], { ns: 'common' }) || 'Action failed'

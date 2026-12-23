@@ -1,3 +1,4 @@
+import * as reactI18next from 'react-i18next'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { consoleClient } from '@/service/console'
 import { getErrorMessage } from '../error-message'
@@ -18,5 +19,15 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage(new DOMException('Signal timed out.', 'TimeoutError'))).toBe(
       'requestErrors.generic.timeout',
     )
+  })
+
+  it('still says something while the translations are not loaded', () => {
+    const i18n = reactI18next.getI18n()
+    const getI18n = vi
+      .spyOn(reactI18next, 'getI18n')
+      .mockReturnValue({ ...i18n, getResourceBundle: () => undefined })
+
+    expect(getErrorMessage(new TypeError('Failed to fetch'))).toBe('api.actionFailed')
+    getI18n.mockRestore()
   })
 })

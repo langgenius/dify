@@ -142,7 +142,7 @@ function Annotation({ appDetail }: AnnotationProps) {
       void invalidateAnnotations()
       setSelectedIds([])
     } catch (e: any) {
-      toast.error(getErrorMessage(e) || t(($) => $['api.actionFailed'], { ns: 'common' }))
+      toast.error(getErrorMessage(e) ?? t(($) => $['api.actionFailed'], { ns: 'common' }))
       throw e
     }
   }

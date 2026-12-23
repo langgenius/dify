@@ -147,7 +147,7 @@ export default function EndUserAppCard({ app, authSession }: Props) {
       </div>
       {error && (
         <p role="alert" className="px-4 system-xs-regular text-text-destructive">
-          {getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' })}
+          {getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
         </p>
       )}
     </li>

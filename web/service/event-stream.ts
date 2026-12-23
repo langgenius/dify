@@ -32,7 +32,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError, withRequestErrorMessage } from '@/app/query-error-toast'
 import { isAppAccessError } from '@/features/app-access-error/state'
 import { getErrorMessage } from '@/utils/error-message'
-import { isNetworkError, isTimeoutError } from './client-error'
+import { isUnansweredRequest } from './client-error'
 import { CLIENT_STREAM_ERROR_CODES } from './stream-error'
 import { resolveWebAppAddress } from './webapp-address'
 import { captureWebAppAuthSession, getWebAppLoginMode } from './webapp-auth'
@@ -236,11 +236,9 @@ const notify = (callbacks: StreamCallbacks, message: string, code?: string) => {
   else toast.error(message)
 }
 
-const isUnanswered = (error: unknown) => isNetworkError(error) || isTimeoutError(error)
-
 /** What the callbacks get for a failure in the browser. Every other error keeps its name in front. */
 const browserFailureText = (error: unknown) =>
-  (isUnanswered(error) ? getErrorMessage(error) : undefined) ?? String(error)
+  (isUnansweredRequest(error) && getErrorMessage(error)) || String(error)
 
 /** A failure in the browser, whose own text is not for users. */
 const notifyBrowserFailure = (callbacks: StreamCallbacks, error: unknown, code?: string) => {
@@ -278,13 +276,9 @@ const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
     notify(callbacks, message, code)
     return
   }
-  if (isUnanswered(error)) {
-    notifyBrowserFailure(callbacks, error, CLIENT_STREAM_ERROR_CODES.connection)
-    onError?.(browserFailureText(error), CLIENT_STREAM_ERROR_CODES.connection)
-    return
-  }
-  notifyBrowserFailure(callbacks, error)
-  onError?.(browserFailureText(error))
+  const code = isUnansweredRequest(error) ? CLIENT_STREAM_ERROR_CODES.connection : undefined
+  notifyBrowserFailure(callbacks, error, code)
+  onError?.(browserFailureText(error), code)
 }
 
 const consumeFrames = async (

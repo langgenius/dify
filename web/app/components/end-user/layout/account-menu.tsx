@@ -29,7 +29,10 @@ export default function AccountMenu({ showProfileError = true }: { showProfileEr
   )
   const account = profile.isError ? undefined : profile.data
   const name = account?.name || t(($) => $['endUser.account'], { ns: 'app' })
-  const logout = useMutation({ mutationFn: logoutFromWebAppPortal })
+  const logout = useMutation({
+    meta: { errorToast: false },
+    mutationFn: logoutFromWebAppPortal,
+  })
 
   return (
     <Menu>
@@ -66,7 +69,7 @@ export default function AccountMenu({ showProfileError = true }: { showProfileEr
               role="alert"
               className="px-3 py-1 system-xs-regular wrap-anywhere text-text-destructive"
             >
-              {getErrorMessage(profile.error) || t(($) => $['api.actionFailed'], { ns: 'common' })}
+              {getErrorMessage(profile.error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
             </p>
             <MenuItem
               closeOnClick={false}
@@ -83,7 +86,7 @@ export default function AccountMenu({ showProfileError = true }: { showProfileEr
               role="alert"
               className="px-3 py-1 system-xs-regular wrap-anywhere text-text-destructive"
             >
-              {getErrorMessage(logout.error) || t(($) => $['api.actionFailed'], { ns: 'common' })}
+              {getErrorMessage(logout.error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
             </p>
           )}
           <LogoutMenuItem

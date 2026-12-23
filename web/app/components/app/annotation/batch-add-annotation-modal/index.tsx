@@ -127,8 +127,9 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     } catch (e: any) {
       if (!isMountedRef.current) return
       setImportStatus(ProcessStatus.ERROR)
+      const reason = getErrorMessage(e)
       toast.error(
-        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${getErrorMessage(e) ?? e.message}` : ''}`,
+        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${reason ? `: ${reason}` : ''}`,
       )
     }
   }
@@ -153,8 +154,9 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     } catch (e: any) {
       if (!isMountedRef.current) return
       setImportStatus(ProcessStatus.ERROR)
+      const reason = getErrorMessage(e)
       toast.error(
-        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${getErrorMessage(e) ?? e.message}` : ''}`,
+        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${reason ? `: ${reason}` : ''}`,
       )
     }
   }

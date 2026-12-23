@@ -76,7 +76,7 @@ export default function CreateWorkspace() {
         </Field>
         {createWorkspace.error && (
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {getErrorMessage(createWorkspace.error) ||
+            {getErrorMessage(createWorkspace.error) ??
               t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
         )}

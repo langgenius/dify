@@ -418,9 +418,8 @@ function WorkflowGeneratorModal() {
             .then((res) => handleResult(res))
             .catch((e: unknown) => {
               if (isAbortError(e)) return
-              const message = getErrorMessage(e) ?? ''
               toast.error(
-                message ||
+                getErrorMessage(e) ??
                   t(($) => $['workflowGenerator.generateFailed'], { ns: 'workflowGenerator' }),
               )
             })
@@ -485,9 +484,9 @@ function WorkflowGeneratorModal() {
         router.push('/apps')
         return
       }
-      const message = getErrorMessage(e) ?? ''
       toast.error(
-        message || t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
+        getErrorMessage(e) ??
+          t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
       )
     } finally {
       setIsApplying(false)
@@ -519,9 +518,9 @@ function WorkflowGeneratorModal() {
         setIsShowHashCollision(true)
         return
       }
-      const message = getErrorMessage(e) ?? ''
       toast.error(
-        message || t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
+        getErrorMessage(e) ??
+          t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
       )
     } finally {
       setIsApplying(false)

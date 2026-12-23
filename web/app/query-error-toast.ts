@@ -3,14 +3,11 @@ import type { RequestErrorTranslator } from '@/service/request-error-message'
 import { ORPCError } from '@orpc/client'
 import { MutationCache, onlineManager, QueryCache } from '@tanstack/react-query'
 import { getI18n } from 'react-i18next'
-import { isAbortError, isNetworkError, isTimeoutError } from '@/service/client-error'
+import { isAbortError, isNetworkError, isUnansweredRequest } from '@/service/client-error'
 import { isErrorHandled, markErrorHandled } from '@/service/handled-error'
 import { getRequestErrorMessage } from '@/service/http-error'
-import {
-  isExplainedRequestError,
-  resolveRequestErrorMessage,
-} from '@/service/request-error-message'
-import { getRequestErrorTranslator } from '@/service/request-error-translator'
+import { describeRequestError, isExplainedRequestError } from '@/service/request-error-message'
+import { actionFailedMessage, getRequestErrorTranslator } from '@/service/request-error-translator'
 import { toast } from './notifications'
 
 const DEDUPE_WINDOW_MS = 10000
@@ -30,10 +27,6 @@ function getReportableRequestError(error: unknown) {
   return error
 }
 
-// Reporting runs outside React too, before i18n may be ready; the toast must never throw.
-const actionFailedMessage = () =>
-  getI18n()?.t(($) => $['api.actionFailed'], { ns: 'common' }) || 'Action failed'
-
 /**
  * Runs `report` with the request error translations, loading them first when no component has
  * yet. Without i18n, such as before it starts, it gets none and the caller keeps its own text.
@@ -52,17 +45,14 @@ function withRequestErrorTranslator(report: (t: RequestErrorTranslator | undefin
  * The message for a failed request: translated by its code. Without translations it is the
  * caller's text, then the server's own.
  */
-function requestErrorMessage(
+const requestErrorMessage = (
   error: unknown,
   t: RequestErrorTranslator | undefined,
   fallback?: string,
-) {
-  if (t) return resolveRequestErrorMessage(error, { t, fallback })
-  if (fallback) return { message: fallback, source: 'fallback' as const }
-  const serverMessage = getRequestErrorMessage(error)
-  if (serverMessage) return { message: serverMessage, source: 'server' as const }
-  return { message: actionFailedMessage(), source: 'generic' as const }
-}
+) =>
+  t
+    ? describeRequestError(error, { t, fallback })
+    : fallback || getRequestErrorMessage(error) || actionFailedMessage()
 
 // A polling query fails once per interval, so a message is shown once per window per query.
 const queryToasts = new Map<string, Map<string, number>>()
@@ -96,7 +86,7 @@ function reportQueryError(error: unknown, query: AnyQuery) {
   // Once reported, a caller that rethrows the error must not report it again.
   markErrorHandled(requestError)
   withRequestErrorTranslator((t) => {
-    const { message } = requestErrorMessage(requestError, t, errorMessage)
+    const message = requestErrorMessage(requestError, t, errorMessage)
 
     const now = Date.now()
     pruneExpiredQueryToasts(now)
@@ -115,7 +105,7 @@ export function withRequestErrorMessage(
   show: (message: string) => void,
   fallback?: string,
 ) {
-  withRequestErrorTranslator((t) => show(requestErrorMessage(error, t, fallback).message))
+  withRequestErrorTranslator((t) => show(requestErrorMessage(error, t, fallback)))
 }
 
 /**
@@ -138,9 +128,9 @@ function toastRequestError(error: unknown, fallback?: string) {
  * Reports a failure of a user action that no mutation reports, such as a request awaited outside
  * TanStack Query or a lookup before an install, so no action fails silently. A request error shows
  * its translated message; a network failure, a timeout or another exception shows generic text for
- * its kind. `fallback` is the caller's text for a failure the catalog does not know, and replaces
- * the generic text. A failure that was already reported, a sign-in failure and a cancellation stay
- * silent. Prefer running the action through a mutation.
+ * its kind. `fallback` replaces the text of a failure that neither the catalog nor the connection
+ * explains. A failure that was already reported, a sign-in failure and a cancellation stay silent.
+ * Prefer running the action through a mutation.
  */
 export function reportRequestError(error: unknown, fallback?: string) {
   if (isAbortError(error) || isErrorHandled(error)) return
@@ -155,33 +145,28 @@ export function reportRequestError(error: unknown, fallback?: string) {
 /**
  * Every failed write is a separate user action: one the server rejected, or one that got no
  * response because the connection failed or timed out. A mutation sets `meta.errorMessage` as its
- * text for a failure the catalog does not know, or `meta.errorToast: false` when its owner
+ * text for a failure that neither explains, or `meta.errorToast: false` when its owner
  * presents the failure itself. Another exception from its `mutationFn` is left to its owner.
  */
 function reportMutationError(error: unknown, mutation: AnyMutation) {
   if (mutation.meta?.errorToast === false || isErrorHandled(error)) return
-  if (isNetworkError(error) || isTimeoutError(error) || getReportableRequestError(error))
+  if (isUnansweredRequest(error) || getReportableRequestError(error))
     toastRequestError(error, mutation.meta?.errorMessage)
 }
 
 /**
  * TanStack Query does not fail a mutation that starts offline: it pauses the mutation, and resumes
- * it on reconnect. No error callback runs meanwhile, so a notice explains why the action is still
- * pending, whoever presents its failures. It is shown once until the mutations resume.
+ * it on reconnect. No error callback runs meanwhile, so one notice explains why the action is still
+ * pending, whoever presents its failures, and closes when the mutations resume.
  */
 function reportPausedMutations(mutationCache: MutationCache) {
-  let isNoticeShown = false
   mutationCache.subscribe((event) => {
     if (event.type !== 'updated') return
-    if (event.action.type === 'continue' && isNoticeShown) {
-      isNoticeShown = false
-      toast.dismiss(PAUSED_MUTATION_TOAST_ID)
-    }
+    if (event.action.type === 'continue') toast.dismiss(PAUSED_MUTATION_TOAST_ID)
     // A mutation also pauses while it waits for another one in its `scope`.
-    if (event.action.type !== 'pause' || isNoticeShown || onlineManager.isOnline()) return
+    if (event.action.type !== 'pause' || onlineManager.isOnline()) return
     withRequestErrorTranslator((t) => {
       if (!t || onlineManager.isOnline()) return
-      isNoticeShown = true
       toast.warning(
         t(($) => $['offline.paused']),
         { id: PAUSED_MUTATION_TOAST_ID, timeout: 0 },
@@ -197,25 +182,19 @@ function reportPausedMutations(mutationCache: MutationCache) {
 export function createErrorToastCaches({
   onMutationSuccess,
 }: { onMutationSuccess?: (mutation: AnyMutation) => void } = {}) {
-  return {
-    queryCache: (() => {
-      const queryCache = new QueryCache({
-        onError: reportQueryError,
-        onSuccess: (_data, query) => clearQueryErrorToasts(query),
-      })
-      queryCache.subscribe((event) => {
-        if (event.type === 'removed') clearQueryErrorToasts(event.query)
-      })
-      return queryCache
-    })(),
-    mutationCache: (() => {
-      const mutationCache = new MutationCache({
-        onSuccess: (_data, _variables, _onMutateResult, mutation) => onMutationSuccess?.(mutation),
-        onError: (error, _variables, _onMutateResult, mutation) =>
-          reportMutationError(error, mutation),
-      })
-      reportPausedMutations(mutationCache)
-      return mutationCache
-    })(),
-  }
+  const queryCache = new QueryCache({
+    onError: reportQueryError,
+    onSuccess: (_data, query) => clearQueryErrorToasts(query),
+  })
+  queryCache.subscribe((event) => {
+    if (event.type === 'removed') clearQueryErrorToasts(event.query)
+  })
+
+  const mutationCache = new MutationCache({
+    onSuccess: (_data, _variables, _onMutateResult, mutation) => onMutationSuccess?.(mutation),
+    onError: (error, _variables, _onMutateResult, mutation) => reportMutationError(error, mutation),
+  })
+  reportPausedMutations(mutationCache)
+
+  return { queryCache, mutationCache }
 }

@@ -401,7 +401,10 @@ describe('streamEvents', () => {
       },
     )
     await vi.waitFor(() =>
-      expect(onAbortError).toHaveBeenCalledWith('AbortError: The operation was aborted.'),
+      expect(onAbortError).toHaveBeenCalledWith(
+        'AbortError: The operation was aborted.',
+        undefined,
+      ),
     )
     expect(toast.error).not.toHaveBeenCalled()
   })
@@ -797,7 +800,7 @@ describe('generated client streams', () => {
       vi.useRealTimers()
 
       await vi.waitFor(() =>
-        expect(onError).toHaveBeenCalledWith(expect.stringContaining('AbortError')),
+        expect(onError).toHaveBeenCalledWith(expect.stringContaining('AbortError'), undefined),
       )
       expect(onCompleted).not.toHaveBeenCalled()
       expect(toast.error).not.toHaveBeenCalled()

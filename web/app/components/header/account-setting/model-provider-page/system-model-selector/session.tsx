@@ -68,7 +68,7 @@ export default function SystemModelSession() {
   )
   const isSaving = saveMutation.isPending
   const saveError =
-    getErrorMessage(saveMutation.error) ||
+    getErrorMessage(saveMutation.error) ??
     (saveMutation.isError || (saveMutation.isSuccess && saveMutation.data.result !== 'success')
       ? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })
       : undefined)
@@ -217,7 +217,7 @@ export default function SystemModelSession() {
         {failedDefaultModelQuery ? (
           <div className="flex min-h-48 flex-col items-center justify-center gap-3">
             <p role="alert" className="text-sm text-text-destructive">
-              {getErrorMessage(failedDefaultModelQuery.error) ||
+              {getErrorMessage(failedDefaultModelQuery.error) ??
                 t(($) => $.error, { ns: 'common' })}
             </p>
             <Button

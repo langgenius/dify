@@ -37,6 +37,7 @@ describe('isNetworkError', () => {
   it.each([
     new TypeError("Cannot read properties of undefined (reading 'id')"),
     new Error('Failed to fetch app detail'),
+    new TypeError('Failed to fetch dynamically imported module: https://cloud.dify.ai/a.js'),
     new DOMException('Signal timed out.', 'TimeoutError'),
     'Failed to fetch',
     undefined,
