@@ -167,6 +167,55 @@ describe('KnowledgeUpgradeDialog', () => {
     expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).not.toHaveBeenCalled()
   })
 
+  it('explains unsupported document sources before model selection and prohibits submission', async () => {
+    fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockResolvedValue({
+      can_retry: false,
+      can_upgrade: false,
+      job: null,
+      block_reason: 'unsupported_document_source',
+      unsupported_document_sources: ['local_file'],
+      models: null,
+    } satisfies KnowledgeFsUpgradePreparationResponse)
+    await renderDialog()
+
+    await expect
+      .element(page.getByRole('alert'))
+      .toMatchTextContent('knowledgeUpgrade.upgrade.unsupportedDocumentSource')
+    await expect
+      .element(page.getByRole('region', { name: 'knowledgeCreate.modelSettings' }))
+      .not.toBeInTheDocument()
+    await expect.element(startButton()).toBeDisabled()
+    expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).not.toHaveBeenCalled()
+  })
+
+  it('refreshes discovery when a document source changes between preflight and start', async () => {
+    fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockRejectedValueOnce(
+      apiError({
+        status: 409,
+        code: 'conflict',
+        message: 'Unsupported legacy document source types: local_file',
+      }),
+    )
+    await renderDialog()
+    await waitForRecommendedModels()
+
+    fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockResolvedValue({
+      can_retry: false,
+      can_upgrade: false,
+      job: null,
+      block_reason: 'unsupported_document_source',
+      unsupported_document_sources: ['local_file'],
+      models: null,
+    } satisfies KnowledgeFsUpgradePreparationResponse)
+    await startButton().click()
+
+    await expect
+      .element(page.getByRole('alert'))
+      .toMatchTextContent('knowledgeUpgrade.upgrade.unsupportedDocumentSource')
+    await expect.element(startButton()).toBeDisabled()
+    expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).toHaveBeenCalledTimes(1)
+  })
+
   it('prefills recommended models and sends them with the upgrade request', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockResolvedValue(job)
     await renderDialog()

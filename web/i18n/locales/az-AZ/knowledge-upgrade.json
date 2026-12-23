@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Yeniləmə uğursuz oldu",
   "upgrade.statusUpgrading": "Yenilənir",
   "upgrade.summary": "Bilik bazası: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Bu bilik bazasında Agent bilik bazasına yüksəltmə zamanı dəstəklənməyən sənəd mənbələri var ({{sources}}). Klassik bilik bazasından istifadə etməyə davam edə bilərsiniz.",
   "upgrade.upgradedJustNow": "İndicə yeniləndi"
 }

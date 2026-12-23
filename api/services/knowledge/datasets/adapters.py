@@ -266,12 +266,22 @@ class SQLAlchemyDatasetOperations:
                 tenant_id=context.active_workspace_id,
                 dataset_ids=partial_ids,
             )
-            upgrade_jobs = KnowledgeFSUpgradeSnapshotService(self._sessions).get_latest_by_dataset_ids(
+            snapshots = KnowledgeFSUpgradeSnapshotService(self._sessions)
+            upgrade_jobs = snapshots.get_latest_by_dataset_ids(
                 tenant_id=context.active_workspace_id,
                 dataset_ids=[item["id"] for item in data],
                 session=session,
             )
             knowledge_fs_enabled = get_knowledge_fs_features().enabled
+            unsupported_sources = (
+                snapshots.get_unsupported_document_sources(
+                    tenant_id=context.active_workspace_id,
+                    dataset_ids=[item["id"] for item in data if item["provider"] != "external"],
+                    session=session,
+                )
+                if knowledge_fs_enabled
+                else {}
+            )
             for item in data:
                 _normalize_provider(item)
                 item["partial_member_list"] = list(members.get(item["id"], ()))
@@ -279,6 +289,7 @@ class SQLAlchemyDatasetOperations:
                     upgrade_jobs.get(item["id"]),
                     feature_enabled=knowledge_fs_enabled,
                     dataset_provider=str(item["provider"]),
+                    unsupported_document_sources=unsupported_sources.get(item["id"]),
                 ).model_dump(mode="json")
             return {
                 "data": data,

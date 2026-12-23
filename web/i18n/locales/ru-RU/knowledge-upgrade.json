@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Ошибка обновления",
   "upgrade.statusUpgrading": "Обновление",
   "upgrade.summary": "База знаний: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Эта база знаний содержит источники документов, которые пока не поддерживаются при обновлении до базы знаний агента ({{sources}}). Вы можете продолжать использовать классическую базу знаний.",
   "upgrade.upgradedJustNow": "Только что обновлено"
 }

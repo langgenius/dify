@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Upgrade fehlgeschlagen",
   "upgrade.statusUpgrading": "Upgrade läuft",
   "upgrade.summary": "Wissensdatenbank: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Diese Wissensdatenbank enthält Dokumentquellen, die beim Upgrade zur Agent-Wissensdatenbank derzeit nicht unterstützt werden ({{sources}}). Die klassische Wissensdatenbank bleibt nutzbar.",
   "upgrade.upgradedJustNow": "Upgrade gerade abgeschlossen"
 }
