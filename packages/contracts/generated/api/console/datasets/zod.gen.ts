@@ -1051,6 +1051,9 @@ export const zHitTestingQuery = z.object({
   content: z.string(),
 })
 
+/**
+ * KnowledgeFSUpgradeBlockReason
+ */
 export const zKnowledgeFsUpgradeBlockReason = z.enum([
   'already_upgraded',
   'feature_disabled',

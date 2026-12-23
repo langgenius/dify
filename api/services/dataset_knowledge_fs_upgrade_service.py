@@ -72,6 +72,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSRetrievalProfileIntent,
     KnowledgeFSScoreThresholdIntent,
     KnowledgeFSSpaceCreatePayload,
+    KnowledgeFSUpgradeBlockReason,
     KnowledgeFSUpgradeDiscoveryResponse,
     KnowledgeFSUpgradeJobResponse,
     KnowledgeFSUpgradeModelChoice,
@@ -1504,28 +1505,28 @@ def upgrade_discovery_response(
             job=upgrade_job_response(job) if job else None,
             can_upgrade=False,
             can_retry=False,
-            block_reason="feature_disabled",
+            block_reason=KnowledgeFSUpgradeBlockReason.FEATURE_DISABLED,
         )
     if dataset_provider == "external":
         return KnowledgeFSUpgradeDiscoveryResponse(
             job=upgrade_job_response(job) if job else None,
             can_upgrade=False,
             can_retry=False,
-            block_reason="unsupported_dataset_provider",
+            block_reason=KnowledgeFSUpgradeBlockReason.UNSUPPORTED_DATASET_PROVIDER,
         )
     if job is not None and job.status in _ACTIVE_JOB_STATUSES:
         return KnowledgeFSUpgradeDiscoveryResponse(
             job=upgrade_job_response(job),
             can_upgrade=False,
             can_retry=False,
-            block_reason="upgrade_in_progress",
+            block_reason=KnowledgeFSUpgradeBlockReason.UPGRADE_IN_PROGRESS,
         )
     if unsupported_document_sources:
         return KnowledgeFSUpgradeDiscoveryResponse(
             job=upgrade_job_response(job) if job else None,
             can_upgrade=False,
             can_retry=job is not None and job.status is KnowledgeFSUpgradeJobStatus.FAILED,
-            block_reason="unsupported_document_source",
+            block_reason=KnowledgeFSUpgradeBlockReason.UNSUPPORTED_DOCUMENT_SOURCE,
             unsupported_document_sources=unsupported_document_sources,
         )
     if job is None:
@@ -1535,7 +1536,7 @@ def upgrade_discovery_response(
             job=upgrade_job_response(job),
             can_upgrade=True,
             can_retry=True,
-            block_reason="retry_required",
+            block_reason=KnowledgeFSUpgradeBlockReason.RETRY_REQUIRED,
         )
     return KnowledgeFSUpgradeDiscoveryResponse(
         job=upgrade_job_response(job),

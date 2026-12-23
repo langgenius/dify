@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -472,14 +473,13 @@ class KnowledgeFSUpgradeJobListResponse(ResponseModel):
     data: list[KnowledgeFSUpgradeJobResponse]
 
 
-type KnowledgeFSUpgradeBlockReason = Literal[
-    "feature_disabled",
-    "unsupported_dataset_provider",
-    "unsupported_document_source",
-    "upgrade_in_progress",
-    "retry_required",
-    "already_upgraded",
-]
+class KnowledgeFSUpgradeBlockReason(StrEnum):
+    FEATURE_DISABLED = "feature_disabled"
+    UNSUPPORTED_DATASET_PROVIDER = "unsupported_dataset_provider"
+    UNSUPPORTED_DOCUMENT_SOURCE = "unsupported_document_source"
+    UPGRADE_IN_PROGRESS = "upgrade_in_progress"
+    RETRY_REQUIRED = "retry_required"
+    ALREADY_UPGRADED = "already_upgraded"
 
 
 class KnowledgeFSUpgradeDiscoveryResponse(ResponseModel):

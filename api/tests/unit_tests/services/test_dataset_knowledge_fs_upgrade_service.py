@@ -888,6 +888,7 @@ def test_upgrade_discovery_exposes_allowed_action(
     assert response.can_upgrade is can_upgrade
     assert response.can_retry is can_retry
     assert response.block_reason == reason
+    assert response.model_dump(mode="json")["block_reason"] == reason
     assert (response.job is None) is (job is None)
 
 
@@ -912,6 +913,7 @@ def test_new_source_restriction_preserves_existing_snapshot_actions(
     assert response.can_upgrade is False
     assert response.can_retry is can_retry
     assert response.block_reason == reason
+    assert response.model_dump(mode="json")["block_reason"] == reason
     assert (response.job is None) is (status is None)
 
 
