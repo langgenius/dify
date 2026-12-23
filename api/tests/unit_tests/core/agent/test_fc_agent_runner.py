@@ -386,18 +386,20 @@ class TestOrganizeUserQuery:
 
 
 class TestClearUserPromptImageMessages:
-    def test_replaces_an_image_without_a_file(self, real_runner: FunctionCallAgentRunner) -> None:
+    @pytest.mark.parametrize("url", ["https://example.test/image.png", ""])
+    def test_replaces_an_image_without_a_file(self, real_runner: FunctionCallAgentRunner, url: str) -> None:
         text = TextPromptMessageContent(data="hello")
-        image = ImagePromptMessageContent(format="url", mime_type="image/png", url="https://example.test/image.png")
+        image = ImagePromptMessageContent(format="url", mime_type="image/png", url=url)
         user_msg = UserPromptMessage(content=[text, image])
 
         result = real_runner._clear_user_prompt_image_messages([user_msg])
         assert result == [UserPromptMessage(content="hello\n[image]")]
         assert user_msg.content == [text, image]
 
-    def test_replaces_images_and_files_with_placeholders(self, real_runner: FunctionCallAgentRunner) -> None:
+    @pytest.mark.parametrize("url", ["https://example.test/image.png", ""])
+    def test_replaces_images_and_files_with_placeholders(self, real_runner: FunctionCallAgentRunner, url: str) -> None:
         text = TextPromptMessageContent(data="hello")
-        image = ImagePromptMessageContent(format="url", mime_type="image/png", url="https://example.test/image.png")
+        image = ImagePromptMessageContent(format="url", mime_type="image/png", url=url)
         document = DocumentPromptMessageContent(format="url", mime_type="application/pdf")
         user_msg = UserPromptMessage(content=[text, image, document])
 

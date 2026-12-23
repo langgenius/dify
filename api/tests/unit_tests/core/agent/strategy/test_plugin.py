@@ -23,18 +23,22 @@ def _parameter(
     )
 
 
+def _declaration(*parameters: AgentStrategyParameter) -> AgentStrategyEntity:
+    return AgentStrategyEntity(
+        identity=AgentStrategyIdentity(
+            author="author", name="strategy_x", label=I18nObject(en_US="Strategy"), provider="provider_x"
+        ),
+        description=I18nObject(en_US="Description"),
+        parameters=list(parameters),
+    )
+
+
 def _strategy(
     *parameters: AgentStrategyParameter, tenant_id: str = "tenant_123", meta_version: str | None = "v1"
 ) -> PluginAgentStrategy:
     return PluginAgentStrategy(
         tenant_id=tenant_id,
-        declaration=AgentStrategyEntity(
-            identity=AgentStrategyIdentity(
-                author="author", name="strategy_x", label=I18nObject(en_US="Strategy"), provider="provider_x"
-            ),
-            description=I18nObject(en_US="Description"),
-            parameters=list(parameters),
-        ),
+        declaration=_declaration(*parameters),
         plugin_unique_identifier=IDENTIFIER,
         meta_version=meta_version,
     )
@@ -77,7 +81,7 @@ def test_init_sets_attributes(meta_version: str | None) -> None:
     strategy = _strategy(*parameters, tenant_id="tenant_test", meta_version=meta_version)
 
     assert strategy.tenant_id == "tenant_test"
-    assert strategy.declaration.identity.name == "strategy_x"
+    assert strategy.declaration == _declaration(*parameters)
     assert strategy.plugin_unique_identifier == IDENTIFIER
     assert strategy.meta_version == meta_version
     assert strategy.get_parameters() == parameters
