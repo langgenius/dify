@@ -1,7 +1,7 @@
 """The line in an app folder that says which connected account a step uses.
 
 It is there to be read, such as ``account: Team key (a041330f)``. A save never takes an account from it: the saved
-step keeps its own, and a person connects another one in Dify.
+step keeps its own, and choosing another one is an operation of its own.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def account_issues(named: Mapping[str, Sequence[object]], accounts: Mapping[str,
         FolderIssue(
             FolderIssueCode.ACCOUNT_IGNORED,
             f"Step {step_id!r} names an account, but a folder cannot choose one, so that was ignored. "
-            "A person can connect an account in Dify",
+            "set.console_app.credential chooses one for a tool step, set.console_app.subscription for a trigger",
             APP_FILE,
             step_id,
             ("nodes", step_id, "data"),

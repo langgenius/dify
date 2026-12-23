@@ -316,6 +316,22 @@ export type AppListRow = {
   workspace_name?: string | null
 }
 
+export type AppMcpServerPatch = {
+  description?: string | null
+  enabled: boolean
+  parameters?: {
+    [key: string]: string
+  } | null
+}
+
+export type AppMcpServerResponse = {
+  description?: string
+  enabled: boolean
+  parameters?: {
+    [key: string]: unknown
+  }
+}
+
 export type AppMode =
   | 'advanced-chat'
   | 'agent'
@@ -350,6 +366,20 @@ export type AppSettingsInfo = {
   icon_type?: string | null
   max_active_requests?: number | null
   name: string
+}
+
+export type AppTracing = {
+  capture_agent: boolean
+  capture_content: boolean
+  enabled: boolean
+  tracing_provider: string | null
+}
+
+export type AppTracingPatch = {
+  capture_agent?: boolean
+  capture_content?: boolean
+  enabled: boolean
+  tracing_provider?: string
 }
 
 export type AppTriggerListResponse = {
@@ -1704,6 +1734,7 @@ export type OpenApiErrorCode =
   | 'too_many_files'
   | 'too_many_requests'
   | 'tool_not_found'
+  | 'tracing_not_set_up'
   | 'transfers_busy'
   | 'trigger_subscription_conflict'
   | 'trigger_subscription_limit_exceeded'
@@ -1717,7 +1748,6 @@ export type OpenApiErrorCode =
   | 'upload_archive_invalid'
   | 'version_not_found'
   | 'version_not_restorable'
-  | 'webapp_access_mode_console_only'
   | 'webapp_access_requires_ee'
   | 'webapp_access_unavailable'
   | 'webapp_public_access_disabled'
@@ -2178,6 +2208,19 @@ export type SkillVersionRow = {
   version_number: number
 }
 
+export type StepAccountResponse = {
+  account: string | null
+  node_id: string
+}
+
+export type StepCredentialPayload = {
+  credential_id: string | null
+}
+
+export type StepSubscriptionPayload = {
+  subscription_id: string
+}
+
 export type StringListSource = {
   selector?: Array<string>
   type: ValueSourceType
@@ -2595,12 +2638,31 @@ export type WebApp = {
 
 export type WebAppAccess = {
   access_mode: string
+  groups?: Array<WebAppAccessGroup> | null
+  members?: Array<WebAppAccessMember> | null
+}
+
+export type WebAppAccessGroup = {
+  id: string
+  name: string
+  size: number
+}
+
+export type WebAppAccessMember = {
+  email: string
+  id: string
+  name: string
 }
 
 export type WebAppAccessMode = 'private' | 'private_all' | 'public' | 'sso_verified'
 
 export type WebAppAccessPayload = {
   access_mode: WebAppAccessMode
+  member_ids?: Array<string> | null
+}
+
+export type WebAppAccessResult = {
+  access_mode: string
 }
 
 export type WebAppPatch = {
@@ -4091,6 +4153,103 @@ export type GetAppsByAppIdJobsByJobIdWaitResponses = {
 export type GetAppsByAppIdJobsByJobIdWaitResponse =
   GetAppsByAppIdJobsByJobIdWaitResponses[keyof GetAppsByAppIdJobsByJobIdWaitResponses]
 
+export type GetAppsByAppIdMcpServerData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/mcp-server'
+}
+
+export type GetAppsByAppIdMcpServerErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdMcpServerError =
+  GetAppsByAppIdMcpServerErrors[keyof GetAppsByAppIdMcpServerErrors]
+
+export type GetAppsByAppIdMcpServerResponses = {
+  200: AppMcpServerResponse
+}
+
+export type GetAppsByAppIdMcpServerResponse =
+  GetAppsByAppIdMcpServerResponses[keyof GetAppsByAppIdMcpServerResponses]
+
+export type PatchAppsByAppIdMcpServerData = {
+  body: AppMcpServerPatch
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/mcp-server'
+}
+
+export type PatchAppsByAppIdMcpServerErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PatchAppsByAppIdMcpServerError =
+  PatchAppsByAppIdMcpServerErrors[keyof PatchAppsByAppIdMcpServerErrors]
+
+export type PatchAppsByAppIdMcpServerResponses = {
+  200: AppMcpServerResponse
+}
+
+export type PatchAppsByAppIdMcpServerResponse =
+  PatchAppsByAppIdMcpServerResponses[keyof PatchAppsByAppIdMcpServerResponses]
+
+export type PutAppsByAppIdNodesByNodeIdCredentialData = {
+  body: StepCredentialPayload
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/nodes/{node_id}/credential'
+}
+
+export type PutAppsByAppIdNodesByNodeIdCredentialErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutAppsByAppIdNodesByNodeIdCredentialError =
+  PutAppsByAppIdNodesByNodeIdCredentialErrors[keyof PutAppsByAppIdNodesByNodeIdCredentialErrors]
+
+export type PutAppsByAppIdNodesByNodeIdCredentialResponses = {
+  200: StepAccountResponse
+}
+
+export type PutAppsByAppIdNodesByNodeIdCredentialResponse =
+  PutAppsByAppIdNodesByNodeIdCredentialResponses[keyof PutAppsByAppIdNodesByNodeIdCredentialResponses]
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionData = {
+  body: StepSubscriptionPayload
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/nodes/{node_id}/subscription'
+}
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionError =
+  PutAppsByAppIdNodesByNodeIdSubscriptionErrors[keyof PutAppsByAppIdNodesByNodeIdSubscriptionErrors]
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionResponses = {
+  200: StepAccountResponse
+}
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionResponse =
+  PutAppsByAppIdNodesByNodeIdSubscriptionResponses[keyof PutAppsByAppIdNodesByNodeIdSubscriptionResponses]
+
 export type GetAppsByAppIdPackageData = {
   body?: never
   path: {
@@ -4431,6 +4590,100 @@ export type PostAppsByAppIdTasksByTaskIdStopResponses = {
 export type PostAppsByAppIdTasksByTaskIdStopResponse =
   PostAppsByAppIdTasksByTaskIdStopResponses[keyof PostAppsByAppIdTasksByTaskIdStopResponses]
 
+export type GetAppsByAppIdTracingData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/tracing'
+}
+
+export type GetAppsByAppIdTracingErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdTracingError =
+  GetAppsByAppIdTracingErrors[keyof GetAppsByAppIdTracingErrors]
+
+export type GetAppsByAppIdTracingResponses = {
+  200: AppTracing
+}
+
+export type GetAppsByAppIdTracingResponse =
+  GetAppsByAppIdTracingResponses[keyof GetAppsByAppIdTracingResponses]
+
+export type PatchAppsByAppIdTracingData = {
+  body: AppTracingPatch
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/tracing'
+}
+
+export type PatchAppsByAppIdTracingErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PatchAppsByAppIdTracingError =
+  PatchAppsByAppIdTracingErrors[keyof PatchAppsByAppIdTracingErrors]
+
+export type PatchAppsByAppIdTracingResponses = {
+  200: AppTracing
+}
+
+export type PatchAppsByAppIdTracingResponse =
+  PatchAppsByAppIdTracingResponses[keyof PatchAppsByAppIdTracingResponses]
+
+export type GetAppsByAppIdTracingAgentData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/tracing/agent'
+}
+
+export type GetAppsByAppIdTracingAgentErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdTracingAgentError =
+  GetAppsByAppIdTracingAgentErrors[keyof GetAppsByAppIdTracingAgentErrors]
+
+export type GetAppsByAppIdTracingAgentResponses = {
+  200: AppTracing
+}
+
+export type GetAppsByAppIdTracingAgentResponse =
+  GetAppsByAppIdTracingAgentResponses[keyof GetAppsByAppIdTracingAgentResponses]
+
+export type PatchAppsByAppIdTracingAgentData = {
+  body: AppTracingPatch
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/tracing/agent'
+}
+
+export type PatchAppsByAppIdTracingAgentErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PatchAppsByAppIdTracingAgentError =
+  PatchAppsByAppIdTracingAgentErrors[keyof PatchAppsByAppIdTracingAgentErrors]
+
+export type PatchAppsByAppIdTracingAgentResponses = {
+  200: AppTracing
+}
+
+export type PatchAppsByAppIdTracingAgentResponse =
+  PatchAppsByAppIdTracingAgentResponses[keyof PatchAppsByAppIdTracingAgentResponses]
+
 export type GetAppsByAppIdTriggersData = {
   body?: never
   path: {
@@ -4572,7 +4825,7 @@ export type PutAppsByAppIdWebappAccessError =
   PutAppsByAppIdWebappAccessErrors[keyof PutAppsByAppIdWebappAccessErrors]
 
 export type PutAppsByAppIdWebappAccessResponses = {
-  200: WebAppAccess
+  200: WebAppAccessResult
 }
 
 export type PutAppsByAppIdWebappAccessResponse =
@@ -4619,7 +4872,7 @@ export type PutAppsByAppIdWebappAccessAgentError =
   PutAppsByAppIdWebappAccessAgentErrors[keyof PutAppsByAppIdWebappAccessAgentErrors]
 
 export type PutAppsByAppIdWebappAccessAgentResponses = {
-  200: WebAppAccess
+  200: WebAppAccessResult
 }
 
 export type PutAppsByAppIdWebappAccessAgentResponse =

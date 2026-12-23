@@ -23,6 +23,7 @@ from controllers.openapi._models import (
     WebApp,
     WebAppAccess,
     WebAppAccessPayload,
+    WebAppAccessResult,
     WebAppPatch,
     WebAppToken,
     WorkflowWebApp,
@@ -300,7 +301,7 @@ class AgentWebAppAccessApi(Resource):
         examples=(_ACCESS_SET_EXAMPLE,),
         requirements=_access_guards(Scope.WORKSPACE_WRITE, (AppMode.AGENT,)),
         body=WebAppAccessPayload,
-        returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
+        returns=(HTTPStatus.OK, WebAppAccessResult, "Web-app access"),
     )
     def put(self, ctx: Context, app_id: str, *, body: WebAppAccessPayload):
         return settings.update_webapp_access(ctx, body)
@@ -346,7 +347,7 @@ class WebAppAccessApi(Resource):
         examples=(_ACCESS_SET_EXAMPLE,),
         requirements=_access_guards(Scope.WORKSPACE_WRITE, settings.REGULAR_MODES),
         body=WebAppAccessPayload,
-        returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
+        returns=(HTTPStatus.OK, WebAppAccessResult, "Web-app access"),
     )
     def put(self, ctx: Context, app_id: str, *, body: WebAppAccessPayload):
         return settings.update_webapp_access(ctx, body)

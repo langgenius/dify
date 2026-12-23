@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
+from dataclasses import dataclass
 from io import BytesIO
-from types import SimpleNamespace
 
 import pytest
 from werkzeug.test import TestResponse
@@ -25,6 +25,17 @@ RELEASE = {"repo": "acme/dify-search", "version": "0.1.0", "package": "search.di
 type Calls = list[tuple[object, ...]]
 
 
+@dataclass(frozen=True)
+class _Uploaded:
+    unique_identifier: str = IDENTIFIER
+
+
+@dataclass(frozen=True)
+class _Started:
+    task_id: str = "task-1"
+    all_installed: bool = False
+
+
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
     made: Calls = []
@@ -36,8 +47,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
 
         return call
 
-    uploaded = SimpleNamespace(unique_identifier=IDENTIFIER)
-    started = SimpleNamespace(task_id="task-1", all_installed=False)
+    uploaded = _Uploaded()
+    started = _Started()
     for name, answer in (
         ("upload_pkg", uploaded),
         ("upload_pkg_from_github", uploaded),

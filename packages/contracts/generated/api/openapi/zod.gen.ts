@@ -314,6 +314,24 @@ export const zAppInfoPatch = z.object({
 })
 
 /**
+ * AppMcpServerPatch
+ */
+export const zAppMcpServerPatch = z.object({
+  description: z.string().nullish(),
+  enabled: z.boolean(),
+  parameters: z.record(z.string(), z.string()).nullish(),
+})
+
+/**
+ * AppMcpServerResponse
+ */
+export const zAppMcpServerResponse = z.object({
+  description: z.string().optional().default(''),
+  enabled: z.boolean(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
  * AppMode
  */
 export const zAppMode = z.enum([
@@ -350,6 +368,26 @@ export const zAppSettingsInfo = z.object({
   icon_type: z.string().nullish(),
   max_active_requests: z.int().nullish(),
   name: z.string(),
+})
+
+/**
+ * AppTracing
+ */
+export const zAppTracing = z.object({
+  capture_agent: z.boolean(),
+  capture_content: z.boolean(),
+  enabled: z.boolean(),
+  tracing_provider: z.string().nullable(),
+})
+
+/**
+ * AppTracingPatch
+ */
+export const zAppTracingPatch = z.object({
+  capture_agent: z.boolean().optional().default(true),
+  capture_content: z.boolean().optional().default(false),
+  enabled: z.boolean(),
+  tracing_provider: z.string().optional().default(''),
 })
 
 /**
@@ -2256,6 +2294,7 @@ export const zOpenApiErrorCode = z.enum([
   'too_many_files',
   'too_many_requests',
   'tool_not_found',
+  'tracing_not_set_up',
   'transfers_busy',
   'trigger_subscription_conflict',
   'trigger_subscription_limit_exceeded',
@@ -2269,7 +2308,6 @@ export const zOpenApiErrorCode = z.enum([
   'upload_archive_invalid',
   'version_not_found',
   'version_not_restorable',
-  'webapp_access_mode_console_only',
   'webapp_access_requires_ee',
   'webapp_access_unavailable',
   'webapp_public_access_disabled',
@@ -2958,6 +2996,28 @@ export const zSkillVersionListResponse = z.object({
 })
 
 /**
+ * StepAccountResponse
+ */
+export const zStepAccountResponse = z.object({
+  account: z.string().nullable(),
+  node_id: z.string(),
+})
+
+/**
+ * StepCredentialPayload
+ */
+export const zStepCredentialPayload = z.object({
+  credential_id: z.string().nullable(),
+})
+
+/**
+ * StepSubscriptionPayload
+ */
+export const zStepSubscriptionPayload = z.object({
+  subscription_id: z.string(),
+})
+
+/**
  * SubjectType
  */
 export const zSubjectType = z.enum(['account', 'external_sso', 'resource_access'])
@@ -3597,10 +3657,30 @@ export const zWebApp = z.object({
 })
 
 /**
+ * WebAppAccessGroup
+ */
+export const zWebAppAccessGroup = z.object({
+  id: z.string(),
+  name: z.string(),
+  size: z.int(),
+})
+
+/**
+ * WebAppAccessMember
+ */
+export const zWebAppAccessMember = z.object({
+  email: z.string(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
  * WebAppAccess
  */
 export const zWebAppAccess = z.object({
   access_mode: z.string(),
+  groups: z.array(zWebAppAccessGroup).nullish(),
+  members: z.array(zWebAppAccessMember).nullish(),
 })
 
 /**
@@ -3613,6 +3693,14 @@ export const zWebAppAccessMode = z.enum(['private', 'private_all', 'public', 'ss
  */
 export const zWebAppAccessPayload = z.object({
   access_mode: zWebAppAccessMode,
+  member_ids: z.array(z.string()).nullish(),
+})
+
+/**
+ * WebAppAccessResult
+ */
+export const zWebAppAccessResult = z.object({
+  access_mode: z.string(),
 })
 
 /**
@@ -4508,6 +4596,50 @@ export const zGetAppsByAppIdJobsByJobIdWaitQuery = z.object({
  */
 export const zGetAppsByAppIdJobsByJobIdWaitResponse = zJobState
 
+export const zGetAppsByAppIdMcpServerPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * MCP server
+ */
+export const zGetAppsByAppIdMcpServerResponse = zAppMcpServerResponse
+
+export const zPatchAppsByAppIdMcpServerBody = zAppMcpServerPatch
+
+export const zPatchAppsByAppIdMcpServerPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * MCP server
+ */
+export const zPatchAppsByAppIdMcpServerResponse = zAppMcpServerResponse
+
+export const zPutAppsByAppIdNodesByNodeIdCredentialBody = zStepCredentialPayload
+
+export const zPutAppsByAppIdNodesByNodeIdCredentialPath = z.object({
+  app_id: z.string(),
+  node_id: z.string(),
+})
+
+/**
+ * The step's account
+ */
+export const zPutAppsByAppIdNodesByNodeIdCredentialResponse = zStepAccountResponse
+
+export const zPutAppsByAppIdNodesByNodeIdSubscriptionBody = zStepSubscriptionPayload
+
+export const zPutAppsByAppIdNodesByNodeIdSubscriptionPath = z.object({
+  app_id: z.string(),
+  node_id: z.string(),
+})
+
+/**
+ * The step's subscription
+ */
+export const zPutAppsByAppIdNodesByNodeIdSubscriptionResponse = zStepAccountResponse
+
 export const zGetAppsByAppIdPackagePath = z.object({
   app_id: z.string(),
 })
@@ -4659,6 +4791,46 @@ export const zPostAppsByAppIdTasksByTaskIdStopPath = z.object({
  */
 export const zPostAppsByAppIdTasksByTaskIdStopResponse = zTaskStopResponse
 
+export const zGetAppsByAppIdTracingPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Tracing
+ */
+export const zGetAppsByAppIdTracingResponse = zAppTracing
+
+export const zPatchAppsByAppIdTracingBody = zAppTracingPatch
+
+export const zPatchAppsByAppIdTracingPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Tracing
+ */
+export const zPatchAppsByAppIdTracingResponse = zAppTracing
+
+export const zGetAppsByAppIdTracingAgentPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Tracing
+ */
+export const zGetAppsByAppIdTracingAgentResponse = zAppTracing
+
+export const zPatchAppsByAppIdTracingAgentBody = zAppTracingPatch
+
+export const zPatchAppsByAppIdTracingAgentPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Tracing
+ */
+export const zPatchAppsByAppIdTracingAgentResponse = zAppTracing
+
 export const zGetAppsByAppIdTriggersPath = z.object({
   app_id: z.string(),
 })
@@ -4723,7 +4895,7 @@ export const zPutAppsByAppIdWebappAccessPath = z.object({
 /**
  * Web-app access
  */
-export const zPutAppsByAppIdWebappAccessResponse = zWebAppAccess
+export const zPutAppsByAppIdWebappAccessResponse = zWebAppAccessResult
 
 export const zGetAppsByAppIdWebappAccessAgentPath = z.object({
   app_id: z.string(),
@@ -4743,7 +4915,7 @@ export const zPutAppsByAppIdWebappAccessAgentPath = z.object({
 /**
  * Web-app access
  */
-export const zPutAppsByAppIdWebappAccessAgentResponse = zWebAppAccess
+export const zPutAppsByAppIdWebappAccessAgentResponse = zWebAppAccessResult
 
 export const zGetAppsByAppIdWebappAdvancedChatPath = z.object({
   app_id: z.string(),

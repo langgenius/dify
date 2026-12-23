@@ -2,14 +2,18 @@
 
 Read this when the human wants an agent to call one of their published apps as a tool. Every app except a standalone Agent can be its own MCP server; for that one, use `run.roster_agent`. These are not the `dify_*` tools, which operate Dify itself.
 
-## Get the address
-
-difyctl can't turn an app's MCP server on or read its address. The human does it in the Dify console:
+## Turn it on
 
 1. Publish the app.
-2. Open the app's **Access Point** page and find the **MCP Server** card. On servers without that page, look on the app's **Overview** page.
-3. Turn it on. Dify asks for a description of the tool and of each input. Say when to use the app: the agent reads it to decide when to call the tool.
-4. Copy the **Server URL**: `https://<host>/mcp/server/<code>/mcp`.
+2. Ask the human before you turn the server on. Then describe the tool and each input. Say when to use the app: the agent reads it to decide when to call the tool.
+
+   ```bash
+   difyctl set console_app mcp_server --app-id <app_id> --enabled --description "<when to use it>" --parameters '{"<input>": "<what to put in it>"}' --json
+   ```
+
+   `--enabled=false` turns it off again. What you leave out stays as it is.
+
+3. difyctl never shows the address. The human copies the **Server URL** (`https://<host>/mcp/server/<code>/mcp`) from the **MCP Server** card on the app's **Access Point** page in the Dify console. On servers without that page, it is on the app's **Overview** page.
 
 If the human can't do this now, stop there. Don't build a substitute, such as a script or a local MCP server that calls the app through difyctl or an API key. It would run on the human's own login and break when that login ends.
 

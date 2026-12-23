@@ -1374,7 +1374,7 @@
         "properties": {
           "limit": {
             "default": 20,
-            "maximum": 200,
+            "maximum": 100,
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
@@ -1748,37 +1748,63 @@
       },
       "deprecated": false,
       "input": {
-        "type": "object",
         "properties": {
-          "app_id": {}
+          "app_id": {
+            "type": "string"
+          }
         },
-        "required": ["app_id"]
+        "required": ["app_id"],
+        "type": "object"
       },
       "internal": false,
       "kind": "object",
       "method": "GET",
       "path": "/openapi/v1/apps/{app_id}/webapp-access",
-      "summary": "Show who can open an app's web app"
+      "summary": "Who may open an app's web app (Enterprise; agent apps: describe.webapp_access.agent)"
     },
     "set.webapp_access": {
       "bind": {
         "access_mode": "body",
-        "app_id": "path"
+        "app_id": "path",
+        "member_ids": "body"
       },
       "deprecated": false,
       "input": {
-        "type": "object",
         "properties": {
-          "access_mode": {},
-          "app_id": {}
+          "access_mode": {
+            "description": "private lets in only the people and groups picked for the app",
+            "enum": ["public", "private", "private_all", "sso_verified"],
+            "title": "WebAppAccessMode",
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "member_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only with private: everyone let in one by one, by id from get.workspace.member. Left out, the list stays. The groups always stay",
+            "title": "Member Ids"
+          }
         },
-        "required": ["app_id", "access_mode"]
+        "required": ["app_id", "access_mode"],
+        "type": "object"
       },
       "internal": false,
       "kind": "object",
       "method": "PUT",
       "path": "/openapi/v1/apps/{app_id}/webapp-access",
-      "summary": "Set who can open an app's web app"
+      "summary": "Set who may open an app's web app (Enterprise; agent apps: set.webapp_access.agent)"
     },
     "reset.webapp": {
       "bind": {
@@ -2208,16 +2234,40 @@
     "set.webapp_access.agent": {
       "bind": {
         "access_mode": "body",
-        "app_id": "path"
+        "app_id": "path",
+        "member_ids": "body"
       },
       "deprecated": false,
       "input": {
-        "type": "object",
         "properties": {
-          "access_mode": {},
-          "app_id": {}
+          "access_mode": {
+            "description": "private lets in only the people and groups picked for the app",
+            "enum": ["public", "private", "private_all", "sso_verified"],
+            "title": "WebAppAccessMode",
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "member_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only with private: everyone let in one by one, by id from get.workspace.member. Left out, the list stays. The groups always stay",
+            "title": "Member Ids"
+          }
         },
-        "required": ["app_id", "access_mode"]
+        "required": ["app_id", "access_mode"],
+        "type": "object"
       },
       "internal": false,
       "kind": "object",
@@ -4072,6 +4122,340 @@
       "method": "PUT",
       "path": "/openapi/v1/apps/{app_id}/agent/skills",
       "summary": "Choose the shared skills a standalone Agent's draft uses; the list you send is the whole list"
+    },
+    "describe.console_app.mcp_server": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/mcp-server",
+      "summary": "Whether an app is also an MCP server, and how it describes itself. Its address is only shown in Dify"
+    },
+    "set.console_app.mcp_server": {
+      "bind": {
+        "app_id": "path",
+        "description": "body",
+        "enabled": "body",
+        "parameters": "body"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the tool does; the app's own description when never set",
+            "title": "Description"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "parameters": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What each input means, by input name",
+            "title": "Parameters"
+          }
+        },
+        "required": ["app_id", "enabled"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PATCH",
+      "path": "/openapi/v1/apps/{app_id}/mcp-server",
+      "summary": "Turn an app's own MCP server on or off and describe it and its inputs; only the fields passed change"
+    },
+    "describe.tracing": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/tracing",
+      "summary": "Which tracing service an app's runs go to, and whether it is on (Agents: describe.tracing.agent)"
+    },
+    "set.tracing": {
+      "bind": {
+        "app_id": "path",
+        "capture_agent": "body",
+        "capture_content": "body",
+        "enabled": "body",
+        "tracing_provider": "body"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "capture_agent": {
+            "default": true,
+            "description": "Send an Agent's inner steps too",
+            "title": "Capture Agent",
+            "type": "boolean"
+          },
+          "capture_content": {
+            "default": false,
+            "description": "Send prompts, answers and tool content too",
+            "title": "Capture Content",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "tracing_provider": {
+            "default": "",
+            "description": "A service whose keys are saved for this app, such as langfuse",
+            "title": "Tracing Provider",
+            "type": "string"
+          }
+        },
+        "required": ["app_id", "enabled"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PATCH",
+      "path": "/openapi/v1/apps/{app_id}/tracing",
+      "summary": "Turn an app's tracing on or off; only the fields passed change (Agents: set.tracing.agent)"
+    },
+    "describe.tracing.agent": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/tracing/agent",
+      "summary": "Which tracing service a standalone Agent's runs go to, and whether it is on"
+    },
+    "set.tracing.agent": {
+      "bind": {
+        "app_id": "path",
+        "capture_agent": "body",
+        "capture_content": "body",
+        "enabled": "body",
+        "tracing_provider": "body"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "capture_agent": {
+            "default": true,
+            "description": "Send an Agent's inner steps too",
+            "title": "Capture Agent",
+            "type": "boolean"
+          },
+          "capture_content": {
+            "default": false,
+            "description": "Send prompts, answers and tool content too",
+            "title": "Capture Content",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "tracing_provider": {
+            "default": "",
+            "description": "A service whose keys are saved for this app, such as langfuse",
+            "title": "Tracing Provider",
+            "type": "string"
+          }
+        },
+        "required": ["app_id", "enabled"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PATCH",
+      "path": "/openapi/v1/apps/{app_id}/tracing/agent",
+      "summary": "Turn a standalone Agent's tracing on or off; only the fields passed change"
+    },
+    "set.console_app.credential": {
+      "bind": {
+        "app_id": "path",
+        "credential_id": "body",
+        "node_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "credential_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From describe.tool_provider, for the step's own provider; null for the workspace's default",
+            "title": "Credential Id"
+          },
+          "node_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id", "node_id", "credential_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PUT",
+      "path": "/openapi/v1/apps/{app_id}/nodes/{node_id}/credential",
+      "summary": "Choose which saved credential a tool step of the draft uses"
+    },
+    "set.console_app.subscription": {
+      "bind": {
+        "app_id": "path",
+        "node_id": "path",
+        "subscription_id": "body"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "subscription_id": {
+            "description": "From get.trigger_provider.subscription, for the step's own provider",
+            "title": "Subscription Id",
+            "type": "string"
+          }
+        },
+        "required": ["app_id", "node_id", "subscription_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PUT",
+      "path": "/openapi/v1/apps/{app_id}/nodes/{node_id}/subscription",
+      "summary": "Choose which subscription a plugin trigger step of the draft listens to"
+    },
+    "describe.webapp_access.agent": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webapp-access/agent",
+      "summary": "Who may open an agent app's web app (Enterprise)"
+    },
+    "get.trigger_provider.subscription": {
+      "bind": {
+        "limit": "query",
+        "page": "query",
+        "provider": "path",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "title": "Page",
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": ["provider", "workspace_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "list",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
+      "summary": "List saved subscriptions for a trigger provider (secrets masked)"
     }
   }
 }

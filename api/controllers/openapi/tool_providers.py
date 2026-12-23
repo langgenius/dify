@@ -124,7 +124,7 @@ def _credentials(ctx: Context, provider: str) -> list[ToolProviderCredentialApiE
         )
 
 
-def _visible_credential(ctx: Context, provider: str, credential_id: str) -> ToolProviderCredentialApiEntity:
+def visible_credential(ctx: Context, provider: str, credential_id: str) -> ToolProviderCredentialApiEntity:
     for credential in _credentials(ctx, provider):
         if credential.id == credential_id:
             return credential
@@ -132,7 +132,7 @@ def _visible_credential(ctx: Context, provider: str, credential_id: str) -> Tool
 
 
 def _write_response(ctx: Context, provider: str, credential_id: str) -> CredentialWriteResponse:
-    credential = _visible_credential(ctx, provider, credential_id)
+    credential = visible_credential(ctx, provider, credential_id)
     return CredentialWriteResponse(id=credential.id, name=credential.name, active=credential.is_default)
 
 
@@ -519,7 +519,7 @@ class ToolProviderCredentialApi(Resource):
     def patch(
         self, ctx: Context, workspace_id: str, provider: str, credential_id: str, *, body: ToolCredentialUpdatePayload
     ):
-        if _visible_credential(ctx, provider, credential_id).credential_type != CredentialType.API_KEY:
+        if visible_credential(ctx, provider, credential_id).credential_type != CredentialType.API_KEY:
             raise CredentialOAuthOnly()
         with _credential_write_errors():
             BuiltinToolManageService.update_builtin_tool_provider(
@@ -553,6 +553,6 @@ class ToolProviderCredentialApi(Resource):
         Answers 404 when `credential_id` is not among the provider's saved
         credentials in this workspace.
         """
-        _visible_credential(ctx, provider, credential_id)
+        visible_credential(ctx, provider, credential_id)
         BuiltinToolManageService.delete_builtin_tool_provider(ctx.workspace.id, provider, credential_id)
         return SimpleResultResponse(result="success")

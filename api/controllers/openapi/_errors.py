@@ -114,7 +114,7 @@ class OpenApiErrorCode(StrEnum):
     WEBAPP_ACCESS_UNAVAILABLE = "webapp_access_unavailable"
     NODE_TYPE_NOT_FOUND = "node_type_not_found"
     NODE_NOT_FOUND = "node_not_found"
-    WEBAPP_ACCESS_MODE_CONSOLE_ONLY = "webapp_access_mode_console_only"
+    TRACING_NOT_SET_UP = "tracing_not_set_up"
     WEBAPP_PUBLIC_ACCESS_DISABLED = "webapp_public_access_disabled"
     SECRET_MASK_NOT_SECRET = "secret_mask_not_secret"
     MARKETPLACE_DISABLED = "marketplace_disabled"
@@ -542,11 +542,11 @@ class NodeNotFound(OpenApiError):  # noqa: N818
     description = "The draft has no node with this id."
 
 
-class WebAppAccessModeConsoleOnly(OpenApiError):  # noqa: N818
-    code = 400
-    error_code = OpenApiErrorCode.WEBAPP_ACCESS_MODE_CONSOLE_ONLY
-    description = "Member lists for access_mode private must be chosen in the Dify console."
-    hint = "Use public, private_all or sso_verified here."
+class TracingNotSetUp(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.TRACING_NOT_SET_UP
+    description = "This app has no working keys for that tracing service."
+    hint = "A person enters them in Dify, on the app's Monitoring page. Then turn tracing on."
 
 
 class WebAppPublicAccessDisabled(OpenApiError):  # noqa: N818

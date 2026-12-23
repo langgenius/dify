@@ -217,7 +217,7 @@ def _list_subscriptions(
         raise TriggerProviderNotFound(str(error)) from error
 
 
-def _find_subscription(
+def find_subscription(
     ctx: Context, provider: str, subscription_id: str, *, provider_verified: bool = False
 ) -> TriggerProviderSubscriptionApiEntity:
     for sub in _list_subscriptions(ctx, provider, provider_verified=provider_verified):
@@ -265,7 +265,7 @@ def _create_subscription(
             subscription_builder_updater=updater,
         )
     return (
-        _subscription_row(_find_subscription(ctx, provider, builder.id, provider_verified=True)),
+        _subscription_row(find_subscription(ctx, provider, builder.id, provider_verified=True)),
         HTTPStatus.CREATED,
     )
 
@@ -495,7 +495,7 @@ class TriggerProviderSubscriptionApi(Resource):
         returns=(HTTPStatus.OK, TriggerSubscriptionRow, "Trigger subscription"),
     )
     def get(self, ctx: Context, workspace_id: str, provider: str, subscription_id: str) -> TriggerSubscriptionRow:
-        return _subscription_row(_find_subscription(ctx, provider, subscription_id))
+        return _subscription_row(find_subscription(ctx, provider, subscription_id))
 
     @endpoint(
         op="set.trigger_provider.subscription",
@@ -530,7 +530,7 @@ class TriggerProviderSubscriptionApi(Resource):
         *,
         body: TriggerSubscriptionUpdatePayload,
     ) -> TriggerSubscriptionRow:
-        sub = _find_subscription(ctx, provider, subscription_id)
+        sub = find_subscription(ctx, provider, subscription_id)
         if sub.credential_type == CredentialType.OAUTH2 and body.credentials is not None:
             raise CredentialOAuthOnly()
         properties = body.properties
@@ -547,7 +547,7 @@ class TriggerProviderSubscriptionApi(Resource):
                 parameters=body.parameters,
                 credentials=body.credentials,
             )
-        return _subscription_row(_find_subscription(ctx, provider, subscription_id, provider_verified=True))
+        return _subscription_row(find_subscription(ctx, provider, subscription_id, provider_verified=True))
 
     @endpoint(
         op="delete.trigger_provider.subscription",
@@ -565,7 +565,7 @@ class TriggerProviderSubscriptionApi(Resource):
         returns=(HTTPStatus.OK, SimpleResultResponse, "Trigger subscription deleted"),
     )
     def delete(self, ctx: Context, workspace_id: str, provider: str, subscription_id: str) -> SimpleResultResponse:
-        _find_subscription(ctx, provider, subscription_id)
+        find_subscription(ctx, provider, subscription_id)
         with _subscription_errors():
             application_services().triggers.subscription_management.delete(
                 tenant_id=ctx.workspace.id,
