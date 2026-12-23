@@ -10,13 +10,16 @@ import type {
 } from '@/types/workflow'
 import { act, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import ReactFlow, { ReactFlowProvider, useReactFlow } from 'reactflow'
 import { assert } from 'vite-plus/test'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createNode, createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { createTestWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
+import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
+import HeaderInNormal from '@/app/components/workflow/header/header-in-normal'
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import CustomNode from '@/app/components/workflow/nodes'
@@ -180,7 +183,7 @@ function Preview() {
   return open ? <WorkflowPreview /> : null
 }
 
-async function setup({ preview = false } = {}) {
+async function setup({ preview = false, header = false } = {}) {
   const user = userEvent.setup()
   const closePreview = () =>
     user.click(screen.getByRole('button', { name: 'common.operation.close' }))
@@ -196,6 +199,7 @@ async function setup({ preview = false } = {}) {
   })
   seedAppDetail(queryClient, createAppDetailFixture({ id: 'app-1', mode: 'workflow' }))
   queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
+  queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
   seedAppDslVersion(queryClient)
   seedModelProviderQueries(queryClient)
   seedToolProviders(queryClient, {
@@ -219,6 +223,7 @@ async function setup({ preview = false } = {}) {
   })
   const features = createFeaturesStore()
   const canvasUpdate = vi.fn<(message: EventEmitterValue) => void>()
+  const handleBackupDraft = vi.fn<ReturnType<typeof useWorkflowRun>['handleBackupDraft']>()
   function Providers({ children }: { children: ReactNode }) {
     return (
       <ConsoleProvider>
@@ -229,10 +234,17 @@ async function setup({ preview = false } = {}) {
             <FeaturesContext value={features}>
               <EventEmitterContextProvider>
                 <ReactFlowProvider>
-                  <HooksStoreContextProvider>
+                  <HooksStoreContextProvider handleBackupDraft={handleBackupDraft}>
                     <div id="workflow-container" style={{ width: 960, height: 540 }}>
                       <ReactFlow defaultNodes={[node]} defaultEdges={[]} nodeTypes={nodeTypes} />
                       {children}
+                      {header && (
+                        <NuqsTestingAdapter>
+                          <DatasetsDetailProvider nodes={[node]}>
+                            <HeaderInNormal />
+                          </DatasetsDetailProvider>
+                        </NuqsTestingAdapter>
+                      )}
                       {preview && <Preview />}
                     </div>
                   </HooksStoreContextProvider>
@@ -256,6 +268,7 @@ async function setup({ preview = false } = {}) {
     ),
   )
   await waitFor(() => expect(view.result.current.flow.getNodes()).toHaveLength(1))
+  handleBackupDraft.mockImplementation(view.result.current.run.handleBackupDraft)
   return { ...view, store, features, canvasUpdate, node, closePreview }
 }
 
@@ -381,6 +394,31 @@ it.each([
     expect(api.stop).not.toHaveBeenCalled()
   },
 )
+
+it('detaches the run before backing up the canvas for version history', async () => {
+  const user = userEvent.setup()
+  const pending = createDeferred<NodeFinishedResponse>()
+  api.run.mockResolvedValueOnce(eventStream([started, nodeStarted, pending.promise]))
+  using toastError = vi.spyOn(toast, 'error')
+  const { result, store } = await setup({ preview: true, header: true })
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  await waitFor(() =>
+    expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe(
+      NodeRunningStatus.Running,
+    ),
+  )
+  await user.click(screen.getByRole('button', { name: 'workflow.common.versionHistory' }))
+  act(() => result.current.flow.setNodes([createNode({ id: 'older-node' })]))
+  await act(async () => pending.resolve(nodeFinished))
+
+  expect(toastError).not.toHaveBeenCalled()
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(store.getState().workflowRunningData).toBeUndefined()
+  const draft = store.getState().backupDraft
+  expect(draft?.nodes[0]?.id).toBe('node-1')
+  expect(draft?.nodes[0]?.data._runningStatus).toBeUndefined()
+})
 
 it('keeps the new result when a previous run reports its task ID after reopening Test Run', async () => {
   const previous = createDeferred<WorkflowStartedResponse>()

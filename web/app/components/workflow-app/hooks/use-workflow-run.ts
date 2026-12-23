@@ -21,6 +21,7 @@ import {
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
+import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { useWorkflowRunEvent } from '@/app/components/workflow/hooks/use-workflow-run-event/use-workflow-run-event'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -116,6 +117,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const workflowStore = useWorkflowStore()
   const reactflow = useReactFlow()
   const featuresStore = useFeaturesStore()
+  const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
   const pathname = usePathname()
   const { appId } = useAtomValue(workflowAppIdentityAtom)
@@ -193,9 +195,13 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   } = useWorkflowRunEvent()
 
   const handleBackupDraft = useCallback(() => {
+    const { backupDraft, setBackupDraft, environmentVariables, isRestoring } =
+      workflowStore.getState()
+    // Version history replaces the canvas. Clear the run before saving node and edge status.
+    if (isRestoring) handleCancelDebugAndPreviewPanel()
+
     const { getNodes, edges } = store.getState()
     const { getViewport } = reactflow
-    const { backupDraft, setBackupDraft, environmentVariables } = workflowStore.getState()
     const { features } = featuresStore!.getState()
 
     if (!backupDraft) {
@@ -208,7 +214,14 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       })
       doSyncWorkflowDraft()
     }
-  }, [reactflow, workflowStore, store, featuresStore, doSyncWorkflowDraft])
+  }, [
+    reactflow,
+    workflowStore,
+    store,
+    featuresStore,
+    doSyncWorkflowDraft,
+    handleCancelDebugAndPreviewPanel,
+  ])
 
   const handleLoadBackupDraft = useCallback(() => {
     const { backupDraft, setBackupDraft, setEnvironmentVariables } = workflowStore.getState()

@@ -108,7 +108,7 @@ export const useChat = (
   const [isResponding, setIsResponding] = useState(false)
   const isRespondingRef = useRef(false)
   const workflowEventsAbortControllerRef = useRef<AbortController | null>(null)
-  const externalAnswerAbortControllerRef = useRef<AbortController | null>(null)
+  const responseControllerRef = useRef<AbortController | null>(null)
   const resource = useAtomValue(editorResourceAtom)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const queryClient = useQueryClient()
@@ -208,7 +208,7 @@ export const useChat = (
   // debug set on this app rather than only the id this mount knows about.
   useEffect(() => {
     return () => {
-      externalAnswerAbortControllerRef.current?.abort()
+      responseControllerRef.current?.abort()
       retireDebugWorkspacesRef.current?.()
     }
   }, [])
@@ -253,6 +253,18 @@ export const useChat = (
     [produceChatTreeNode],
   )
 
+  // A resumed branch and a pending external answer both belong to the current preview response.
+  const beginResponse = useCallback(() => {
+    responseControllerRef.current?.abort()
+    workflowEventsAbortControllerRef.current?.abort()
+    const controller = new AbortController()
+    responseControllerRef.current = controller
+    return AbortSignal.any([
+      controller.signal,
+      workflowStore.getState().debugPreviewController.signal,
+    ])
+  }, [workflowStore])
+
   const handleStop = useCallback(() => {
     hasStopRespondedRef.current = true
     handleResponding(false)
@@ -260,8 +272,8 @@ export const useChat = (
     setIterTimes(DEFAULT_ITER_TIMES)
     setLoopTimes(DEFAULT_LOOP_TIMES)
     cancelSuggestedQuestionsRef.current?.()
-    if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
-    externalAnswerAbortControllerRef.current?.abort()
+    responseControllerRef.current?.abort()
+    workflowEventsAbortControllerRef.current?.abort()
   }, [handleResponding, setIterTimes, setLoopTimes, stopChat])
 
   const handleRestart = useCallback(() => {
@@ -335,11 +347,7 @@ export const useChat = (
         return false
       }
 
-      // Abort previous handleResume SSE connection if any
-      if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
-      externalAnswerAbortControllerRef.current?.abort()
-      const externalAnswerController = new AbortController()
-      externalAnswerAbortControllerRef.current = externalAnswerController
+      const signal = beginResponse()
 
       const parentMessage = threadMessages.find((item) => item.id === params.parent_message_id)
 
@@ -473,7 +481,6 @@ export const useChat = (
         },
         async onCompleted(hasError?: boolean, errorMessage?: string) {
           if (!hasError && completedExternalRun && resource.kind === 'app') {
-            const { signal } = externalAnswerController
             if (signal.aborted) return
             try {
               const answer = await readCompletedPreviewAnswer(
@@ -610,7 +617,7 @@ export const useChat = (
           })
         },
         onExternalWorkflowSnapshot: (run, executions) => {
-          if (externalAnswerController.signal.aborted) return
+          if (signal.aborted) return
           const pauseReasons = responseItem.workflowProcess?.pauseReasons
           const reachedHumanInput = executions.some(
             (execution) =>
@@ -723,6 +730,7 @@ export const useChat = (
       })
     },
     [
+      beginResponse,
       canRun,
       threadMessages,
       chatTree.length,
@@ -782,6 +790,7 @@ export const useChat = (
 
       // Re-subscribe to workflow events for the specific message
       const otherOptions: StreamCallbacks = {
+        ownerSignal: beginResponse(),
         getAbortController: (abortController) => {
           workflowEventsAbortControllerRef.current = abortController
         },
@@ -927,11 +936,10 @@ export const useChat = (
         },
       }
 
-      if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
-
       streamEvents(workflowRunEventsRequest(workflowRunId), otherOptions)
     },
     [
+      beginResponse,
       updateChatTreeNode,
       handleResponding,
       workflowStore,

@@ -37,6 +37,7 @@ export const useWorkflowStartRun = (
     const startVariables = startNode?.data.variables || []
     const fileSettings = featuresStore!.getState().features.file
     const {
+      debugPreviewController,
       showDebugAndPreviewPanel,
       setShowDebugAndPreviewPanel,
       setShowInputsPanel,
@@ -58,6 +59,7 @@ export const useWorkflowStartRun = (
       !getTestCredentialNodes(nodes).length
     ) {
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({ inputs: {}, files: [] })
       setShowDebugAndPreviewPanel(true)
       setShowInputsPanel(false)
@@ -79,6 +81,7 @@ export const useWorkflowStartRun = (
       if (!nodeId) return
 
       const {
+        debugPreviewController,
         workflowRunningData,
         showDebugAndPreviewPanel,
         setShowDebugAndPreviewPanel,
@@ -118,6 +121,7 @@ export const useWorkflowStartRun = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
+      if (debugPreviewController.signal.aborted) return
       handleRun({}, undefined, {
         mode: TriggerType.Schedule,
         scheduleNodeId: nodeId,
