@@ -381,6 +381,17 @@ class TestHandleEndpointEvent:
         assert str(status.exc) == f"Endpoint origin does not match connection origin: {resolved}"
         assert status_queue.empty()
 
+    def test_one_transport_checks_each_endpoint_anew(self) -> None:
+        transport = SSETransport("http://example.com/sse")
+        accepted: list[bool] = []
+
+        for endpoint in ("/messages/", "http://evil.com/messages/", "https://example.com/messages/", "/messages/"):
+            status_queue: StatusQueue = queue.Queue()
+            transport._handle_endpoint_event(endpoint, status_queue)
+            accepted.append(isinstance(status_queue.get_nowait(), _StatusReady))
+
+        assert accepted == [True, False, False, True]
+
 
 class TestSSEReader:
     def test_messages_errors_and_unknown_events(self) -> None:
