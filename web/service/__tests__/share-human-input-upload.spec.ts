@@ -64,7 +64,7 @@ describe('human input form upload services', () => {
   })
 
   it.each(['1', '2'] as const)('routes a v%s projected form upload by the returned storage grant', async (version) => {
-    const { uploadHumanInputFormRemoteFileInfo } = await import('../share')
+    const { uploadHumanInputFormRemoteFileInfo } = await import('@/service/share')
     mockPublicRequest.mockResolvedValueOnce({
       upload_token: 'hitl_v2_upload_signed',
       expires_at: Math.floor(Date.now() / 1000) + 60,
@@ -84,7 +84,7 @@ describe('human input form upload services', () => {
   })
 
   it('routes a v2-grant local file upload to multipart /human-input/v2/files', async () => {
-    const { uploadHumanInputFormLocalFile } = await import('../share')
+    const { uploadHumanInputFormLocalFile } = await import('@/service/share')
     const file = new File(['content'], 'v2.txt', { type: 'text/plain' })
     const onSuccessCallback = vi.fn()
     const onErrorCallback = vi.fn()
