@@ -39,7 +39,9 @@ it('tabs from the Skill link to its actions and tags, and opens the Skill from t
     .element(card.getByRole('button', { name: /skill\.skillManagement\.moreActions/ }))
     .toHaveFocus()
   await userEvent.keyboard('{Tab}')
-  await expect.element(card.getByRole('combobox', { name: 'support' })).toHaveFocus()
+  await expect
+    .element(card.getByRole('combobox', { name: 'support: Release writer' }))
+    .toHaveFocus()
 
   const footer = card.getByText(/skill\.skillManagement\.editedAt/).element()
   const { height, left, top, width } = footer.getBoundingClientRect()

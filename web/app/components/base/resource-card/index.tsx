@@ -1,9 +1,9 @@
 'use client'
 
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useRender } from '@langgenius/dify-ui/use-render'
-import { createContext, use, useId } from 'react'
+import { createContext, use, useId, useLayoutEffect, useMemo, useState } from 'react'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from './grid'
 
@@ -18,32 +18,66 @@ export function ResourceCardGrid({ className, ...props }: ComponentProps<'ul'>) 
   )
 }
 
-const TitleIdContext = createContext<string | undefined>(undefined)
+type ResourceCardContextValue = {
+  titleId: string
+  statusId: string | undefined
+  descriptionId: string | undefined
+  setStatusId: (id: string | undefined) => void
+  setDescriptionId: (id: string | undefined) => void
+}
+
+const ResourceCardContext = createContext<ResourceCardContextValue | undefined>(undefined)
+
+function useResourceCardContext() {
+  const context = use(ResourceCardContext)
+  if (!context) throw new Error('ResourceCard parts must be rendered inside ResourceCard.')
+  return context
+}
+
+function useRegisteredId(setId: (id: string | undefined) => void, enabled = true) {
+  const id = useId()
+
+  useLayoutEffect(() => {
+    if (!enabled) return
+    setId(id)
+    return () => setId(undefined)
+  }, [enabled, id, setId])
+
+  return id
+}
+
+type NamedByTitle = {
+  'aria-label'?: never
+  'aria-labelledby'?: never
+}
 
 type ResourceCardMedia = 'icon' | 'avatar'
 
-type ResourceCardProps = ComponentProps<'li'> & {
-  /**
-   * What leads the heading: a 40px icon or a 48px round avatar. Sets the card height to match.
-   * @default 'icon'
-   */
-  media?: ResourceCardMedia
-  /**
-   * Hover and popup states only apply to cards people can act on.
-   * @default true
-   */
-  interactive?: boolean
-  /** Fades the content parts while the status badge and actions stay legible. */
-  dimmed?: boolean
-  highlighted?: boolean
-}
+type ResourceCardProps = Omit<ComponentProps<'li'>, keyof NamedByTitle> &
+  NamedByTitle & {
+    /**
+     * What leads the heading: a 40px icon or a 48px round avatar. Sets the card height to match.
+     * @default 'icon'
+     */
+    media?: ResourceCardMedia
+    /**
+     * Hover and popup states only apply to cards people can act on, which includes every card with
+     * `ResourceCardActions`.
+     * @default true
+     */
+    interactive?: boolean
+    /** Fades the content parts while the status badge and actions stay legible. */
+    dimmed?: boolean
+    highlighted?: boolean
+  }
 
 /**
- * A workspace resource in a list, named by its `ResourceCardTitle`. Render the parts in reading
- * order, which is also the Tab order: entry, `CardStatus`, actions, tags, footer.
+ * A workspace resource in a list. Render the parts in reading order, which is also the Tab order:
+ * entry, status, actions, tags, footer.
  *
- * The entry fills the card and the other parts sit on top of it. Only links and buttons in the tags
- * and footer take clicks; everything else there belongs to the entry.
+ * `ResourceCardTitle` names the card and its entry. The status, then the description, describe the
+ * entry. The entry fills the card and the other parts sit on top of it. Only links and buttons in
+ * the tags and footer take clicks; everything else there belongs to the entry.
  */
 export function ResourceCard({
   media = 'icon',
@@ -54,9 +88,15 @@ export function ResourceCard({
   ...props
 }: ResourceCardProps) {
   const titleId = useId()
+  const [statusId, setStatusId] = useState<string>()
+  const [descriptionId, setDescriptionId] = useState<string>()
+  const context = useMemo(
+    () => ({ titleId, statusId, descriptionId, setStatusId, setDescriptionId }),
+    [titleId, statusId, descriptionId],
+  )
 
   return (
-    <TitleIdContext value={titleId}>
+    <ResourceCardContext value={context}>
       <li
         aria-labelledby={titleId}
         data-media={media}
@@ -72,44 +112,55 @@ export function ResourceCard({
         )}
         {...props}
       />
-    </TitleIdContext>
+    </ResourceCardContext>
   )
 }
 
 const entryClassName =
   'flex size-full touch-manipulation flex-col rounded-xl text-start outline-hidden'
 
-/** The card's destination. It fills the card. */
-export function ResourceCardLink({ render, className, ...props }: useRender.ComponentProps<'a'>) {
-  const titleId = use(TitleIdContext)
+function useEntryProps(describedBy: string | undefined) {
+  const { titleId, statusId, descriptionId } = useResourceCardContext()
+
+  return {
+    'data-resource-card-entry': '',
+    'aria-labelledby': titleId,
+    'aria-describedby':
+      [statusId, descriptionId, describedBy].filter(Boolean).join(' ') || undefined,
+  }
+}
+
+type ResourceCardLinkProps = Omit<useRender.ComponentProps<'a'>, keyof NamedByTitle> & NamedByTitle
+
+/** The card's destination. `aria-describedby` adds to the status and description. */
+export function ResourceCardLink({
+  render,
+  className,
+  'aria-describedby': describedBy,
+  ...props
+}: ResourceCardLinkProps) {
+  const entryProps = useEntryProps(describedBy)
 
   return useRender({
     render,
     defaultTagName: 'a',
-    props: {
-      'aria-labelledby': titleId,
-      ...props,
-      'data-resource-card-entry': '',
-      className: cn(entryClassName, className),
-    },
+    props: { ...props, ...entryProps, className: cn(entryClassName, className) },
   })
 }
 
-/** The card's action when it has no destination. It fills the card. */
+type ResourceCardButtonProps = Omit<ComponentProps<'button'>, 'type' | keyof NamedByTitle> &
+  NamedByTitle
+
+/** The card's action when it has no destination. `aria-describedby` adds to the status and description. */
 export function ResourceCardButton({
   className,
+  'aria-describedby': describedBy,
   ...props
-}: Omit<ComponentProps<'button'>, 'type'>) {
-  const titleId = use(TitleIdContext)
+}: ResourceCardButtonProps) {
+  const entryProps = useEntryProps(describedBy)
 
   return (
-    <button
-      type="button"
-      data-resource-card-entry=""
-      aria-labelledby={titleId}
-      className={cn(entryClassName, className)}
-      {...props}
-    />
+    <button type="button" {...props} {...entryProps} className={cn(entryClassName, className)} />
   )
 }
 
@@ -133,15 +184,16 @@ export function ResourceCardHeading({ className, ...props }: ComponentProps<'div
   return <div className={cn('flex min-w-0 grow flex-col gap-0.5 py-px', className)} {...props} />
 }
 
-/** Names the card and its entry. */
 export function ResourceCardTitle({
   className,
   children,
   ...props
 }: Omit<ComponentProps<'h2'>, 'id'>) {
+  const { titleId } = useResourceCardContext()
+
   return (
     <h2
-      id={use(TitleIdContext)}
+      id={titleId}
       className={cn('truncate system-md-semibold text-text-secondary', className)}
       {...props}
     >
@@ -154,10 +206,58 @@ export function ResourceCardSubtitle({ className, ...props }: ComponentProps<'p'
   return <p className={cn('truncate system-xs-regular text-text-tertiary', className)} {...props} />
 }
 
-export function ResourceCardDescription({ className, ...props }: ComponentProps<'p'>) {
+export function ResourceCardDescription({
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<'p'>, 'id'>) {
+  const { setDescriptionId } = useResourceCardContext()
+  const id = useRegisteredId(setDescriptionId, Boolean(children))
+
   return (
     <div className={cn('px-4 py-1 system-xs-regular text-text-tertiary', dimmedContentClassName)}>
-      <p className={cn('line-clamp-2 min-h-8 wrap-break-word', className)} {...props} />
+      <p id={id} className={cn('line-clamp-2 min-h-8 wrap-break-word', className)} {...props}>
+        {children}
+      </p>
+    </div>
+  )
+}
+
+const statusToneClassNames = {
+  neutral: 'text-text-tertiary before:bg-background-section-burn',
+  accent: 'text-util-colors-indigo-indigo-700 before:bg-util-colors-indigo-indigo-200',
+  destructive: 'text-util-colors-red-red-600 before:bg-util-colors-red-red-100',
+} as const
+
+type ResourceCardStatusProps = Omit<ComponentProps<'div'>, 'id'> & {
+  /** @default 'neutral' */
+  tone?: keyof typeof statusToneClassNames
+  icon?: ReactElement
+}
+
+/** Corner badge for a state people should notice before opening the card. */
+export function ResourceCardStatus({
+  tone = 'neutral',
+  icon,
+  children,
+  className,
+  ...props
+}: ResourceCardStatusProps) {
+  const id = useRegisteredId(useResourceCardContext().setStatusId)
+
+  return (
+    <div
+      id={id}
+      data-resource-card-status=""
+      className={cn(
+        "pointer-events-none absolute inset-e-0 top-[-0.5px] isolate flex h-5 items-center gap-0.5 ps-3.25 pe-2 system-2xs-medium-uppercase before:absolute before:inset-0 before:-z-1 before:content-[''] before:[clip-path:polygon(0_0,100%_0,100%_100%,0.8125rem_100%,0.703rem_1.2375rem,0.6rem_1.2rem,0.51rem_1.1375rem,0.4375rem_1.056rem,0.384rem_0.96rem)] rtl:before:-scale-x-100",
+        statusToneClassNames[tone],
+        className,
+      )}
+      {...props}
+    >
+      {icon}
+      {children}
     </div>
   )
 }
@@ -180,7 +280,7 @@ export function ResourceCardActions({
         open
           ? 'opacity-100'
           : 'group-focus-within/resource-card:opacity-100 group-hover/resource-card:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100',
-        'group-has-data-card-status/resource-card:[@media(hover:none)]:top-5 group-has-data-card-status/resource-card:[@media(hover:none)]:h-auto',
+        'group-has-data-resource-card-status/resource-card:[@media(hover:none)]:top-5 group-has-data-resource-card-status/resource-card:[@media(hover:none)]:h-auto',
         className,
       )}
       {...props}

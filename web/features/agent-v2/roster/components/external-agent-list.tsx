@@ -29,10 +29,9 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { CardStatus } from '@/app/components/base/card-status'
 import {
   ResourceCard,
   ResourceCardActions,
@@ -42,6 +41,7 @@ import {
   ResourceCardFooterText,
   ResourceCardGrid,
   ResourceCardLink,
+  ResourceCardStatus,
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
@@ -101,8 +101,6 @@ function ExternalAgentCard({
 }) {
   const { t } = useTranslation(['agentRoster'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const descriptionId = useId()
-  const statusId = useId()
   const itemRef = useRef<HTMLLIElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
   const canEditTags = getAgentACLCapabilities(agent.permissionKeys).canEdit
@@ -126,7 +124,6 @@ function ExternalAgentCard({
             }
           />
         }
-        aria-describedby={agent.enabled ? descriptionId : `${statusId} ${descriptionId}`}
       >
         <AgentCardHeader
           icon={agent.icon}
@@ -137,10 +134,10 @@ function ExternalAgentCard({
           name={agent.name}
           role={agent.role}
         />
-        <ResourceCardDescription id={descriptionId}>{agent.description}</ResourceCardDescription>
+        <ResourceCardDescription>{agent.description}</ResourceCardDescription>
       </ResourceCardLink>
       {!agent.enabled && (
-        <CardStatus id={statusId}>{t(($) => $['external.filters.disabled'])}</CardStatus>
+        <ResourceCardStatus>{t(($) => $['external.filters.disabled'])}</ResourceCardStatus>
       )}
       {editDialog && confirmation && (
         <ResourceCardActions>

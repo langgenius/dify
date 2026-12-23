@@ -3,14 +3,14 @@
 import type { DatasetCardItem } from './types'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CardStatus } from '@/app/components/base/card-status'
 import {
   ResourceCard,
   ResourceCardButton,
   ResourceCardDescription,
   ResourceCardLink,
+  ResourceCardStatus,
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import { getDefaultDocumentListQuery } from '@/app/components/datasets/documents/status-filter'
@@ -55,8 +55,6 @@ const DatasetCard = ({
 }: DatasetCardProps) => {
   const itemRef = useRef<HTMLLIElement>(null)
   const { t } = useTranslation(['app', 'dataset'])
-  const descriptionId = useId()
-  const statusId = useId()
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -122,12 +120,10 @@ const DatasetCard = ({
     ],
   })
 
-  const describedBy = dataset.embedding_available ? descriptionId : `${statusId} ${descriptionId}`
-
   const content = (
     <>
       <DatasetCardHeader dataset={dataset} />
-      <ResourceCardDescription id={descriptionId}>{dataset.description}</ResourceCardDescription>
+      <ResourceCardDescription>{dataset.description}</ResourceCardDescription>
     </>
   )
 
@@ -141,26 +137,18 @@ const DatasetCard = ({
       data-step-by-step-tour-target={stepByStepTourCardTarget}
     >
       {isPreviewOnly ? (
-        <ResourceCardButton
-          aria-describedby={describedBy}
-          className="cursor-not-allowed"
-          onClick={showPreviewOnlyAccessWarning}
-        >
+        <ResourceCardButton className="cursor-not-allowed" onClick={showPreviewOnlyAccessWarning}>
           {content}
         </ResourceCardButton>
       ) : (
-        <ResourceCardLink
-          render={<Link href={href} />}
-          aria-describedby={describedBy}
-          {...intentHandlers}
-        >
+        <ResourceCardLink render={<Link href={href} />} {...intentHandlers}>
           {content}
         </ResourceCardLink>
       )}
       {!dataset.embedding_available && (
-        <CardStatus id={statusId}>
+        <ResourceCardStatus>
           {t(($) => $['cornerLabel.unavailable'], { ns: 'dataset' })}
-        </CardStatus>
+        </ResourceCardStatus>
       )}
       {!isPreviewOnly && (
         <OperationsMenu

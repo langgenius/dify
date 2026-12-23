@@ -26,14 +26,14 @@ import { Suspense, useCallback, useDeferredValue, useMemo, useState } from 'reac
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
+import { ResourceCardGrid, ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { retryUnlessRefused } from '@/service/prefetch-query'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { AppCard } from './app-card'
-import { AppCardSkeleton } from './app-card-skeleton'
 import { AppListDialogs } from './app-list-dialogs'
 import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_GRID_CLASS_NAME } from './constants'
@@ -89,9 +89,9 @@ function CatalogSkeleton() {
 
   return (
     <div className="relative grow" role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      <ul aria-hidden className={APP_LIST_GRID_CLASS_NAME}>
-        <AppCardSkeleton count={6} />
-      </ul>
+      <div aria-hidden className={APP_LIST_GRID_CLASS_NAME}>
+        <ResourceCardSkeleton subtitle />
+      </div>
     </div>
   )
 }
@@ -137,9 +137,7 @@ function AppListCatalogContent({
     (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
       deleteDialog.openWithPayload({
         ...app,
-        adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-          sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-        ),
+        adjacentFocusTargets: getAdjacentResourceCardEntries(item),
         fallbackFocus: { current: null },
       }),
     [deleteDialog],
@@ -232,16 +230,14 @@ function AppListCatalogContent({
             className={cn('relative grow', !hasAnyApp && 'overflow-hidden')}
           >
             {hasAnyApp ? (
-              <ul
-                // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-                role="list"
+              <ResourceCardGrid
                 aria-label={
                   starredApps.length === 0
                     ? t(($) => $['studio.allApps'], { ns: 'app' })
                     : undefined
                 }
                 aria-labelledby={starredApps.length > 0 ? ALL_APPS_HEADING_ID : undefined}
-                className={APP_LIST_GRID_CLASS_NAME}
+                className="px-8 pt-2"
               >
                 {apps.map((app, index) => (
                   <AppCard
@@ -275,8 +271,12 @@ function AppListCatalogContent({
                     }
                   />
                 ))}
-                {hasNextPage && <AppCardSkeleton count={3} />}
-              </ul>
+                {hasNextPage && (
+                  <li aria-hidden className="contents">
+                    <ResourceCardSkeleton count={3} subtitle />
+                  </li>
+                )}
+              </ResourceCardGrid>
             ) : (
               <div className={`content-start ${APP_LIST_GRID_CLASS_NAME}`}>
                 <Empty
