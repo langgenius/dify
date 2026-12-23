@@ -16,6 +16,8 @@ import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
 import workflowAgent from '@/i18n/locales/en-US/workflow-agent.json'
+import jaRoster from '@/i18n/locales/ja-JP/agent-roster.json'
+import zhRoster from '@/i18n/locales/zh-Hans/agent-roster.json'
 import {
   createExternalAgentAsset,
   createExternalAgentCapabilities,
@@ -213,8 +215,11 @@ async function setup(
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
+    fallbackLng: 'en-US',
     resources: {
       'en-US': { agentRoster, agentV2, app, common, contacts, requestErrors, workflowAgent },
+      'ja-JP': { agentRoster: jaRoster },
+      'zh-Hans': { agentRoster: zhRoster },
     },
     keySeparator: false,
     interpolation: { escapeValue: false },
@@ -248,6 +253,7 @@ async function setup(
     </QueryProvider>,
   )
   return {
+    i18n,
     add: page.getByRole('button', { name: 'Add agent', exact: true }),
     picker: page.getByRole('dialog', { name: 'Select an agent', exact: true }),
     onAdd,
@@ -308,6 +314,27 @@ it('leaves Escape to the IME while composing a search opened from the keyboard',
       params: { agent_id: TEST_AGENT_ID },
       query: { page: 1, limit: 10, keyword: 'ni' },
     })
+})
+
+it.each([
+  ['en-US', 'No agents found.'],
+  ['zh-Hans', '未找到 Agent。'],
+  ['ja-JP', 'エージェントが見つかりません。'],
+])('shows the localized empty search message in %s', async (language, message) => {
+  const { add, i18n } = await setup()
+  await i18n.changeLanguage(language)
+  await add.click()
+  const picker = page.getByRole('dialog')
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  fake.console.agent.byAgentId.composer.callAgents.get.mockReturnValueOnce({
+    items: [],
+    has_more: false,
+    can_connect_external: true,
+  })
+  await userEvent.keyboard('zzzz')
+  await expect.element(picker.getByRole('status')).toHaveTextContent(message)
+  await userEvent.keyboard('{Escape}')
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
 })
 
 it('centers a name without a role and keeps the External badge below its name', async () => {

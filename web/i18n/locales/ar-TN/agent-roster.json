@@ -347,6 +347,7 @@
   "roster.nodeSelector.alsoConnectOtherNodes_zero": "وصّل أيضًا {{count}} من العقد الأخرى غير المتصلة",
   "roster.nodeSelector.createInlineFailed": "فشل إنشاء وكيل inline. قم بالتحديث وحاول مرة أخرى.",
   "roster.nodeSelector.dialogLabel": "اختر وكيلاً",
+  "roster.nodeSelector.emptySearch": "لم يتم العثور على أي وكيل.",
   "roster.nodeSelector.manageInAgentConsole": "إدارة في Agents",
   "roster.nodeSelector.previouslyUsedAgent": "استُخدم سابقًا {{name}} · سير العمل هذا",
   "roster.nodeSelector.searchPlaceholder": "ابحث عن الوكلاء…",
