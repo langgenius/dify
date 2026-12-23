@@ -58,6 +58,29 @@ def _check_outputs(keywords: str, text: str, flagged: bool) -> None:
         assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
 
 
+def _check_texts_in_a_row(keywords: str, texts: list[tuple[str, bool]]) -> None:
+    """Check texts one after another on one instance: through each method alone, then through all of them in turn."""
+    config = _config(keywords)
+
+    moderation = _moderation(config)
+    for text, flagged in texts:
+        assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
+
+    moderation = _moderation(config)
+    for text, flagged in texts:
+        assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
+
+    moderation = _moderation(config)
+    for text, flagged in texts:
+        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+
+    moderation = _moderation(config)
+    for text, flagged in texts:
+        assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
+        assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
+        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+
+
 class TestValidateConfig:
     @pytest.mark.parametrize(
         "config",
@@ -188,6 +211,9 @@ class TestValidateConfig:
         pytest.param("badword", "clean " * 2000 + "badword", True, id="end-of-long-text"),
         pytest.param("badword", "clean " * 2000, False, id="clean-long-text"),
         pytest.param("a" * 1000, "this has " + "a" * 1000 + " in it", True, id="long-keyword"),
+        pytest.param("a", "This has an a", True, id="single-letter"),
+        pytest.param("\n".join(f"<{i}>" for i in range(100)), "row <0>", True, id="first-of-100-rows"),
+        pytest.param("\n".join(f"<{i}>" for i in range(100)), "row <50>", True, id="middle-of-100-rows"),
         pytest.param("\n".join(f"<{i}>" for i in range(100)), "row <99>", True, id="last-of-100-rows"),
         pytest.param("\n".join(f"<{i}>" for i in range(100)), "row <100>", False, id="none-of-100-rows"),
         # Case is ignored on both sides, beyond ASCII too.
@@ -238,12 +264,7 @@ def test_keyword_matching(keywords: str, text: str, flagged: bool) -> None:
     ],
 )
 def test_one_instance_checks_each_text_anew(keywords: str, matching: str, clean: str) -> None:
-    moderation = _moderation(_config(keywords))
-
-    for text, flagged in ((matching, True), (clean, False), (matching, True)):
-        assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
-        assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
-        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+    _check_texts_in_a_row(keywords, [(matching, True), (clean, False), (matching, True)])
 
 
 @pytest.mark.parametrize(
@@ -264,10 +285,7 @@ def test_one_instance_matches_every_keyword(keywords: str, matching: tuple[str, 
     # The first output call sees another keyword than the input call before it.
     assert moderation.moderation_for_inputs({"text": matching[0]}) == _inputs_result(True)
     assert moderation.moderation_for_outputs(matching[1]) == _outputs_result(True)
-    for text, flagged in (*((text, True) for text in matching), (clean, False)):
-        assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
-        assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
-        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+    _check_texts_in_a_row(keywords, [*((text, True) for text in matching), (clean, False)])
 
 
 @pytest.mark.parametrize(
@@ -275,16 +293,15 @@ def test_one_instance_matches_every_keyword(keywords: str, matching: tuple[str, 
     [("Input contains sensitive words", "Output contains sensitive words"), ("Blocked", "Blocked")],
 )
 def test_configured_preset_responses_are_returned(inputs_response: str, outputs_response: str) -> None:
-    moderation = _moderation(
-        _config(
-            inputs_config={"enabled": True, "preset_response": inputs_response},
-            outputs_config={"enabled": True, "preset_response": outputs_response},
-        )
+    config = _config(
+        inputs_config={"enabled": True, "preset_response": inputs_response},
+        outputs_config={"enabled": True, "preset_response": outputs_response},
     )
+    inputs_moderation, outputs_moderation = _moderation(config), _moderation(config)
 
     for text, flagged in (("a badword here", True), ("clean", False)):
-        assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged, inputs_response)
-        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged, outputs_response)
+        assert inputs_moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged, inputs_response)
+        assert outputs_moderation.moderation_for_outputs(text) == _outputs_result(flagged, outputs_response)
 
 
 @pytest.mark.parametrize(
@@ -345,28 +362,34 @@ def test_non_string_input_values_are_checked_as_text(keyword: str, value: InputV
 )
 class TestDisabledDirection:
     def test_inputs_disabled(self, disabled: DirectionConfig) -> None:
-        moderation = _moderation(_config(inputs_config=disabled))
+        for outputs_first in (False, True):
+            moderation = _moderation(_config(inputs_config=disabled))
 
-        assert moderation.moderation_for_inputs({"text": "badword"}, "badword") == ModerationInputsResult(
-            flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
-        )
-        assert moderation.moderation_for_outputs("badword") == _outputs_result(True)
+            if outputs_first:
+                assert moderation.moderation_for_outputs("badword") == _outputs_result(True)
+            assert moderation.moderation_for_inputs({"text": "badword"}, "badword") == ModerationInputsResult(
+                flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
+            )
+            assert moderation.moderation_for_outputs("badword") == _outputs_result(True)
 
     def test_outputs_disabled(self, disabled: DirectionConfig) -> None:
-        moderation = _moderation(_config(outputs_config=disabled))
+        for inputs_first in (False, True):
+            moderation = _moderation(_config(outputs_config=disabled))
 
-        assert moderation.moderation_for_inputs({"text": "badword"}) == _inputs_result(True)
-        assert moderation.moderation_for_outputs("badword") == ModerationOutputsResult(
-            flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
-        )
+            if inputs_first:
+                assert moderation.moderation_for_inputs({"text": "badword"}) == _inputs_result(True)
+            assert moderation.moderation_for_outputs("badword") == ModerationOutputsResult(
+                flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
+            )
+            assert moderation.moderation_for_inputs({"text": "badword"}) == _inputs_result(True)
 
     def test_both_disabled(self, disabled: DirectionConfig) -> None:
-        moderation = _moderation(_config(inputs_config=disabled, outputs_config=disabled))
+        config = _config(inputs_config=disabled, outputs_config=disabled)
 
-        assert moderation.moderation_for_inputs({"text": "badword"}, "badword") == ModerationInputsResult(
+        assert _moderation(config).moderation_for_inputs({"text": "badword"}, "badword") == ModerationInputsResult(
             flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
         )
-        assert moderation.moderation_for_outputs("badword") == ModerationOutputsResult(
+        assert _moderation(config).moderation_for_outputs("badword") == ModerationOutputsResult(
             flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
         )
 
@@ -375,12 +398,10 @@ class TestUnusableConfig:
     """A broken config must raise instead of letting content through unchecked."""
 
     def test_config_not_set(self) -> None:
-        moderation = _moderation(None)
-
         with pytest.raises(ValueError, match=r"^The config is not set\.$"):
-            moderation.moderation_for_inputs({"text": "badword"})
+            _moderation(None).moderation_for_inputs({"text": "badword"})
         with pytest.raises(ValueError, match=r"^The config is not set\.$"):
-            moderation.moderation_for_outputs("badword")
+            _moderation(None).moderation_for_outputs("badword")
 
     def test_direction_missing(self) -> None:
         with pytest.raises(KeyError, match="inputs_config"):
