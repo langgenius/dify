@@ -145,6 +145,7 @@ export function AgentCallAgents({
               {t(($) => $['roster.nodeSelector.dialogLabel'], { ns: 'agentRoster' })}
             </PopoverTitle>
             <CallAgentPicker
+              variant="configure"
               agentId={agentId}
               searchInputRef={searchInputRef}
               addedAgentIds={new Set(candidates.map((candidate) => candidate.agent_id))}

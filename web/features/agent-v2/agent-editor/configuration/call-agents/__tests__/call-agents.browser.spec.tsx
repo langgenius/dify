@@ -310,6 +310,31 @@ it('leaves Escape to the IME while composing a search opened from the keyboard',
     })
 })
 
+it('centers a name without a role and keeps the External badge below its name', async () => {
+  fake.console.agent.inviteOptions.get.mockReturnValueOnce({
+    data: [],
+    has_more: false,
+    page: 1,
+    limit: 20,
+    total: 0,
+  })
+  const { add, picker } = await setup()
+  await add.click()
+  const option = picker.getByRole('button', { name: new RegExp(publishedAgent.name) })
+  const name = option.getByText(publishedAgent.name)
+  const avatar = option.getByText('🤖')
+  const external = picker.getByRole('button', { name: new RegExp(externalAgent.name) })
+  const badge = external.getByText('External', { exact: true })
+  await expect.element(avatar).toBeVisible()
+  await expect.element(badge).toBeVisible()
+  const nameRect = name.element().getBoundingClientRect()
+  const avatarRect = avatar.element().getBoundingClientRect()
+  expect(nameRect.top + nameRect.height / 2).toBeCloseTo(avatarRect.top + avatarRect.height / 2)
+  expect(badge.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    external.getByText(externalAgent.name).element().getBoundingClientRect().bottom,
+  )
+})
+
 it('resolves saved targets independently and passes the selected callable identity to Composer', async () => {
   const { add, picker, onAdd } = await setup(candidates)
   const requests = fake.console.agent.byAgentId.composer.callAgents
