@@ -122,27 +122,46 @@ class TestValidateConfig:
         pytest.param("first\nsecond\nthird", "a split-second choice", True, id="middle-row-inside-word"),
         pytest.param("first\nsecond\nthird", "this is the third", True, id="last-row-at-end"),
         pytest.param("first\nsecond\nthird", "clean text", False, id="no-row"),
+        pytest.param("bad", "this is badass", True, id="start-of-longer-word"),
+        pytest.param("bad", "bad things are bad and bad", True, id="repeated"),
         pytest.param("bad", "b-a-d b ad", False, id="separated-letters"),
         pytest.param("badword", "", False, id="empty-text"),
         pytest.param("badword", "line 1\nbadword\nline 3", True, id="multiline-text"),
         pytest.param("badword", "clean " * 2000 + "badword", True, id="end-of-long-text"),
+        pytest.param("badword", "clean " * 2000, False, id="clean-long-text"),
+        pytest.param("a" * 1000, "this has " + "a" * 1000 + " in it", True, id="long-keyword"),
         pytest.param("\n".join(f"<{i}>" for i in range(100)), "row <99>", True, id="last-of-100-rows"),
+        pytest.param("\n".join(f"<{i}>" for i in range(100)), "row <100>", False, id="none-of-100-rows"),
         # Case is ignored on both sides, beyond ASCII too.
         pytest.param("badword", "a BADWORD here", True, id="uppercase-text"),
         pytest.param("BADWORD", "a badword here", True, id="uppercase-keyword"),
+        pytest.param("BaDwOrD", "a bAdWoRd here", True, id="mixed-case"),
+        pytest.param("Bad-Word", "a BAD-WORD here", True, id="case-with-hyphen"),
         pytest.param("café", "Welcome to CAFÉ", True, id="uppercase-accented-text"),
+        pytest.param("café\nnaïve\nrésumé", "Don't be naïve", True, id="accented"),
         pytest.param("ЗАПРЕЩЕНО", "Это запрещено", True, id="uppercase-cyrillic-keyword"),
         # Scripts without case or word separators.
         pytest.param("敏感词\n违禁词", "这是一个违禁词测试", True, id="chinese"),
         pytest.param("敏感词\n违禁词", "这是一个测试", False, id="chinese-clean"),
+        pytest.param("禁止\nきんし\nキンシ", "これは禁止です", True, id="japanese-kanji"),
+        pytest.param("禁止\nきんし\nキンシ", "これはきんしです", True, id="japanese-hiragana"),
+        pytest.param("禁止\nきんし\nキンシ", "これはキンシです", True, id="japanese-katakana"),
         pytest.param("محظور", "هذا محظور في النظام", True, id="arabic"),
         pytest.param("🚫", "This is 🚫 prohibited", True, id="emoji"),
+        pytest.param("prohibited", "This is 🚫 prohibited", True, id="word-after-emoji"),
+        pytest.param("bad\n坏\nплохо\nmal", "这很坏", True, id="mixed-languages"),
         # Pattern characters are literal.
         pytest.param("bad.*word", "a bad.*word here", True, id="regex-literal"),
         pytest.param("bad.*word", "a bad other word", False, id="regex-not-a-pattern"),
+        pytest.param("bad.word", "a bad.word here", True, id="dot-literal"),
+        pytest.param("bad.word", "a badXword here", False, id="dot-not-a-wildcard"),
+        pytest.param("bad*word", "a bad*word here", True, id="asterisk-literal"),
         pytest.param("bad*word", "a badXword here", False, id="asterisk-not-a-wildcard"),
+        pytest.param("bad?word", "a bad?word here", True, id="question-mark-literal"),
         pytest.param("bad?word", "a badXword here", False, id="question-mark-not-a-wildcard"),
         pytest.param("(bad", "an unbalanced (bad here", True, id="invalid-regex"),
+        pytest.param("http://\nwww.", "Visit http://example.com", True, id="url"),
+        pytest.param("<script>\n<?php", "<script>alert('xss')</script>", True, id="markup"),
         # Whitespace inside a row is part of the keyword.
         pytest.param("bad word", "a bad word here", True, id="inner-space"),
         pytest.param("bad word", "a bad and a word", False, id="inner-space-does-not-split"),
@@ -169,6 +188,7 @@ def test_keyword_matching(keywords: str, text: str, flagged: bool) -> None:
     ("inputs", "query", "flagged"),
     [
         pytest.param({"a": "badword", "b": "clean", "c": "clean"}, "", True, id="first-field"),
+        pytest.param({"a": "clean", "b": "badword", "c": "clean"}, "", True, id="middle-field"),
         pytest.param({"a": "clean", "b": "clean", "c": "badword"}, "", True, id="last-field"),
         pytest.param({"a": "clean"}, "badword", True, id="only-query"),
         pytest.param({"a": "badword"}, "clean", True, id="clean-query-does-not-hide-field"),
@@ -187,10 +207,21 @@ def test_inputs_check_every_field_and_the_query(inputs: dict[str, object], query
         pytest.param("-100", -100, True, id="negative-integer"),
         pytest.param("2.5", 12.55, True, id="float"),
         pytest.param("true", True, True, id="boolean"),
+        pytest.param("none", None, True, id="none"),
+        # str(1e10) is "10000000000.0".
+        pytest.param("10000000000", 1e10, True, id="large-float"),
+        pytest.param("1e+10", 1e10, False, id="large-float-is-not-in-scientific-notation"),
         pytest.param("badword", ["good", "BADWORD"], True, id="list"),
+        pytest.param("badword", ("good", "badword"), True, id="tuple"),
+        pytest.param("badword", {"good", "badword"}, True, id="set"),
+        pytest.param("badword", b"badword", True, id="bytes"),
         pytest.param("badword", {"outer": {"inner": "a badword"}}, True, id="nested-dict"),
         pytest.param("badword", 12345, False, id="clean-integer"),
-        pytest.param("badword", None, False, id="none"),
+        pytest.param("badword", None, False, id="clean-none"),
+        pytest.param("badword", float("inf"), False, id="infinity"),
+        pytest.param("badword", float("-inf"), False, id="negative-infinity"),
+        pytest.param("badword", complex(1, 2), False, id="complex"),
+        pytest.param("badword", [], False, id="empty-list"),
         pytest.param("badword", ["good"], False, id="clean-list"),
         pytest.param("badword", {}, False, id="empty-dict"),
     ],
@@ -247,3 +278,13 @@ class TestUnusableConfig:
             moderation.moderation_for_inputs({"text": "badword"})
         with pytest.raises(KeyError, match="keywords"):
             moderation.moderation_for_outputs("badword")
+
+    def test_config_is_not_a_dict(self) -> None:
+        moderation = KeywordsModeration(
+            app_id="app",
+            tenant_id="tenant",
+            config="invalid",  # pyrefly: ignore[bad-argument-type]
+        )
+
+        with pytest.raises(TypeError):
+            moderation.moderation_for_inputs({"text": "badword"})
