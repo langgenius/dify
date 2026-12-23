@@ -129,7 +129,7 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
   })
 
   it.each([
-    { accept: 'gzip, deflate, br, zstd', encoding: 'br', decode: zlib.brotliDecompressSync },
+    { accept: 'gzip, deflate, br, zstd', encoding: 'gzip', decode: zlib.gunzipSync },
     { accept: 'gzip, deflate', encoding: 'gzip', decode: zlib.gunzipSync },
     {
       accept: 'identity',

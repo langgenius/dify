@@ -11,12 +11,12 @@ const COMPRESSIBLE_FILE_RE = /\.(?:css|ico|js|json|mjs|svg|ttf|txt|wasm)$/
 /** The server does not compress smaller files either. */
 const MIN_BYTES = 1024
 
-const brotli = promisify(zlib.brotliCompress)
 const gzip = promisify(zlib.gzip)
 
 /**
- * Writes `.br` and `.gz` files next to the static files, so the server does not compress them again
- * for every request. Browsers accept Brotli over HTTPS only, so plain HTTP deployments need gzip.
+ * Writes `.gz` files next to the static files, so the server does not compress them again for every
+ * request. Brotli files would be smaller, but browsers accept them over HTTPS only, so they would
+ * come on top of the gzip files and make the image larger.
  */
 export async function precompress(directory: string, concurrency = availableParallelism()) {
   const entries = await readdir(directory, { recursive: true, withFileTypes: true })
@@ -28,12 +28,8 @@ export async function precompress(directory: string, concurrency = availablePara
     for (let file = files.pop(); file; file = files.pop()) {
       const source = await readFile(file)
       if (source.length < MIN_BYTES) continue
-      const outputs = [
-        ['.br', await brotli(source)],
-        ['.gz', await gzip(source, { level: 9 })],
-      ] as const
-      for (const [extension, output] of outputs)
-        if (output.length < source.length) await writeFile(file + extension, output)
+      const output = await gzip(source, { level: 9 })
+      if (output.length < source.length) await writeFile(`${file}.gz`, output)
     }
   }
   await Promise.all(Array.from({ length: concurrency }, compressNext))
