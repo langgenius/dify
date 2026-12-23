@@ -20,7 +20,7 @@ running API or database:
 uv sync --project api
 ```
 
-The first render takes about 11 seconds. Results are cached by content in
+The first render takes about 13 seconds, because one backend export provides every Community surface. Results are cached by content in
 `node_modules/.cache/contracts`; the cache is safe to delete. After a backend change, the documents
 are exported again, but only those of changed Console segments and other surfaces are rendered. A build without Python can set
 `DIFY_OPENAPI_DOCUMENTS` to a file written by:
@@ -31,8 +31,10 @@ uv run --project api python api/dev/export_contract_documents.py > documents.jso
 
 `web/Dockerfile` does this in its `schemas` stage.
 
-The development server renders changed schemas in the background. Pages keep the previous contracts
-until then, reload only if the contracts differ, and are not affected by a backend that fails to load.
+After a backend change, editors and the development server start with the previous contracts and
+render the current ones in the background. They update only if the contracts differ, and keep the
+previous ones if the backend fails to load. Command-line type checks, builds and tests always wait for
+the current contracts, and so does everything on a checkout that has not rendered any yet.
 
 ## How modules are served
 
