@@ -357,10 +357,12 @@ class TestModelProviderServiceCases:
         assert manager.get_configurations_calls == []
 
     class TestModelProviderServiceConfiguration:
-        def test_missing_provider_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_provider_configuration_is_resolved_or_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
             service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-            manager.configurations = {"openai": _build_provider_configuration("openai")}
+            configuration = _build_provider_configuration("openai")
+            manager.configurations = {"openai": configuration}
 
+            assert service._get_provider_configuration("tenant-1", "openai") is configuration
             with pytest.raises(ProviderNotFoundError, match=r"^Provider missing does not exist\.$"):
                 service.get_provider_credential("tenant-1", "missing", "cred-1")
 
@@ -1025,9 +1027,10 @@ class TestModelProviderServiceCases:
             manager.configurations = {name: _build_provider_configuration(name) for name in ("openai", "anthropic")}
             received = self._replace_delegate(monkeypatch, delegate, result)
             expected = deepcopy(arguments)
+            expected_result = deepcopy(result)
 
             for tenant_id, provider in (("tenant-1", "openai"), ("tenant-2", "anthropic")):
-                assert method(service, tenant_id=tenant_id, provider=provider, **arguments) == result
+                assert method(service, tenant_id=tenant_id, provider=provider, **arguments) == expected_result
 
             assert manager.get_configurations_calls == ["tenant-1", "tenant-2"]
             assert received == [("openai", expected), ("anthropic", expected)]
@@ -1104,13 +1107,14 @@ class TestModelProviderServiceCases:
             manager.configurations = {name: _build_provider_configuration(name) for name in ("openai", "anthropic")}
             received = self._replace_delegate(monkeypatch, delegate, result)
             expected = deepcopy(arguments)
+            expected_result = deepcopy(result)
 
             for tenant_id, provider, model, model_type in (
                 ("tenant-1", "openai", "gpt-4o", "llm"),
                 ("tenant-2", "anthropic", "embed-1", ModelType.TEXT_EMBEDDING),
             ):
                 target = {"tenant_id": tenant_id, "provider": provider, "model": model, "model_type": model_type}
-                assert method(service, **target, **arguments) == result
+                assert method(service, **target, **arguments) == expected_result
 
             assert manager.get_configurations_calls == ["tenant-1", "tenant-2"]
             assert received == [
