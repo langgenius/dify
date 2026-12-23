@@ -439,6 +439,13 @@ Descriptors that need different parts of one export can set `select`. Their expo
 object of documents, such as `{"types":{"typescript":"…"},"modules":{"typescript":"…"}}`, and runs
 once for all descriptors with the same command and inputs.
 
+A slow exporter can set `"allowOutdated": true`. After an input changes, editors and the Vite
+development server then keep the previous document, export the current one in the background, and
+update only if it differs. On a first load they run the command with `OPENAPI_ALLOW_OUTDATED=1`, so it
+can write its last cached document at once. To announce a new document to TypeScript, the mapper
+updates the modification time of the descriptor. Command-line checks, builds and tests always wait for
+the current document. So do editors on Windows, where the mapper cannot recognize them.
+
 ### Document configuration
 
 Place `pets.openapi.yaml.config.ts` next to `pets.openapi.yaml`:

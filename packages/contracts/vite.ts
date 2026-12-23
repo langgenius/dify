@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import {
   contractSource,
+  isOutdated,
   parseContractFile,
   refreshSurface,
   resolveContract,
@@ -16,6 +17,7 @@ export function contracts(): Plugin {
   const watched = new Set<string>()
   let root = ''
   let server: ViteDevServer | undefined
+  let allowOutdated = false
   let changed = false
   let refreshing = false
 
@@ -43,8 +45,8 @@ export function contracts(): Plugin {
   }
 
   // Exporting the backend takes seconds, so pages keep the previous contracts meanwhile.
-  async function onChange(file: string) {
-    if (!server || !watched.has(file)) return
+  async function refreshLater() {
+    if (!server) return
     changed = true
     if (refreshing) return
     refreshing = true
@@ -71,7 +73,9 @@ export function contracts(): Plugin {
               resolveId: resolveContract,
               load(id) {
                 const requested = parseContractFile(id)
-                return requested && { code: contractSource(requested), moduleType: 'ts' }
+                return (
+                  requested && { code: contractSource(requested, allowOutdated), moduleType: 'ts' }
+                )
               },
             },
           ],
@@ -83,7 +87,11 @@ export function contracts(): Plugin {
     },
     configureServer(value) {
       server = value
-      server.watcher.on('all', (_event, file) => void onChange(file))
+      // Pages reload with the current contracts, but a test run must start with them.
+      allowOutdated = server.config.mode !== 'test'
+      server.watcher.on('all', (_event, file) => {
+        if (watched.has(file)) void refreshLater()
+      })
     },
     resolveId(specifier, importer) {
       const contract = resolveContract(specifier, importer)
@@ -95,10 +103,11 @@ export function contracts(): Plugin {
     load(id) {
       const requested = parseContractFile(id)
       if (!requested) return undefined
-      const code = contractSource(requested)
+      const code = contractSource(requested, allowOutdated)
       if (server && !surfaces.has(requested.surface)) {
         surfaces.add(requested.surface)
         watchInputs(requested.surface)
+        if (isOutdated(requested.surface)) void refreshLater()
       }
       return { code, map: { mappings: '' }, moduleSideEffects: false }
     },

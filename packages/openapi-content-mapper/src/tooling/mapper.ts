@@ -1,15 +1,47 @@
 import { Buffer } from 'node:buffer'
+import { execFileSync } from 'node:child_process'
+import { utimes } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { record } from '../document.js'
 import { readFrames } from './framing.js'
 import { mapperTransform } from './mapper-cache.js'
-import { isSource, isTypeSource, resolveDocument, sourceProject } from './source.js'
+import {
+  backgroundRefresh,
+  isSource,
+  isTypeSource,
+  resolveDocument,
+  sourceProject,
+} from './source.js'
 
 // TS 7.1 content mapper JSON-RPC, framed with byte-counted Content-Length.
 const projects = new Map<string, ReturnType<typeof sourceProject> & { forcesModules: boolean }>()
 let initialized = false
 const transform = mapperTransform()
 const bundledDirectory = fileURLToPath(new URL('../../contracts', import.meta.url))
+
+/**
+ * An editor asks again after a refresh, but a command-line check reports only once and needs current
+ * documents. The protocol does not tell them apart, so an unknown parent counts as the latter.
+ */
+function startedByEditor() {
+  try {
+    const parent = execFileSync('ps', ['-o', 'command=', '-p', String(process.ppid)], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return /\s--lsp(?:\s|$)/.test(parent)
+  } catch {
+    return false
+  }
+}
+const editor = startedByEditor()
+
+const refreshLater = backgroundRefresh(
+  // TypeScript opens a project again when a watched file changes. The new time announces the
+  // document without changing the descriptor.
+  (file) => utimes(file, new Date(), new Date()),
+  (error) => process.stderr.write(`Kept the previous API document: ${String(error)}\n`),
+)
 
 /** TypeScript sends `moduleDetection` and `module` as enum values. */
 function forcesModules(value: unknown) {
@@ -42,8 +74,9 @@ async function dispatch(method: string, params: Record<string, unknown>): Promis
         ...project,
         forcesModules: forcesModules(params.compilerOptions),
       })
+      if (editor) for (const file of project.refreshable) void refreshLater(file)
       return JSON.stringify({
-        configIdentity: project.configIdentity,
+        configIdentity: editor ? project.documentIdentity : project.configIdentity,
         watchedFiles: project.watchedFiles,
         optionDiagnostics: project.optionDiagnostics,
       })
@@ -63,13 +96,14 @@ async function dispatch(method: string, params: Record<string, unknown>): Promis
           throw new Error(
             `Register ${params.fileName} in contentMappers options.sources to track its backend inputs`,
           )
-        const { content } = resolveDocument(
+        const { content, outdated } = resolveDocument(
           params.content,
           params.fileName,
-          false,
+          editor && projects.get(String(params.projectHandle))!.refreshable.has(params.fileName),
           // TypeScript opens the project again after a watched input changes.
           projects.get(String(params.projectHandle))?.inputSnapshots,
         )
+        if (outdated) void refreshLater(params.fileName)
         if (
           projects.get(String(params.projectHandle))?.forcesModules &&
           isTypeSource(params.fileName)

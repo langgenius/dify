@@ -17,5 +17,6 @@
   "exclude": ["*.test.ts", "../../api/tests/**"],
   "env": ["UV_PROJECT_ENVIRONMENT"],
   "timeoutMs": 240000,
+  "allowOutdated": true,
   "envFiles": ["DIFY_OPENAPI_DOCUMENTS"]
 }

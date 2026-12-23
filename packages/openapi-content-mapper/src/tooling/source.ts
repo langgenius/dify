@@ -1,12 +1,15 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { record } from '../document.js'
 
-const sources = new Map<string, { identity: string; content: string }>()
+/** Exports by descriptor. An `undefined` identity marks one that may not match its inputs. */
+const sources = new Map<string, { identity: string | undefined; content: string }>()
 /** The latest result of each command whose descriptors `select` different documents. */
 const sharedExports = new Map<string, { identity: string; output: string }>()
 const physicalPath = (file: string) => (file.startsWith('file:') ? fileURLToPath(file) : file)
@@ -149,6 +152,8 @@ export function inspectSource(
   const { select } = config
   if (select !== undefined && (typeof select !== 'string' || !select))
     throw new Error('select must be a non-empty property name')
+  const allowOutdated = config.allowOutdated ?? false
+  if (typeof allowOutdated !== 'boolean') throw new Error('allowOutdated must be a boolean')
   const timeout = config.timeoutMs ?? 60000
   if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0)
     throw new Error('timeoutMs must be a positive integer')
@@ -173,6 +178,7 @@ export function inspectSource(
     command: [...command, ...args],
     cwd,
     select,
+    allowOutdated,
     inputs: inputs.identity,
     timeout,
     dependencies: [...new Set([...descriptors.keys(), ...inputs.dependencies])].sort(),
@@ -180,7 +186,9 @@ export function inspectSource(
   }
 }
 
-function exporter(source: ReturnType<typeof inspectSource>) {
+type Source = ReturnType<typeof inspectSource>
+
+function exporter(source: Source, outdated = false) {
   const [executable, ...args] = source.command
   return {
     file: executable === 'node' ? process.execPath : executable!,
@@ -190,6 +198,7 @@ function exporter(source: ReturnType<typeof inspectSource>) {
       encoding: 'utf8' as const,
       timeout: source.timeout,
       maxBuffer: 64 * 1024 * 1024,
+      env: outdated ? { ...process.env, OPENAPI_ALLOW_OUTDATED: '1' } : process.env,
     },
   }
 }
@@ -206,8 +215,12 @@ function selectDocument(output: string, select: string | undefined, fileName: st
   return JSON.stringify(document)
 }
 
+/** Descriptors that select documents of one command reuse its output while the inputs match. */
+const sharedCommand = (source: Source) =>
+  source.select === undefined ? undefined : JSON.stringify([source.cwd, source.command])
+
 /** Never cache empty/invalid stdout; exporter logs belong on stderr. */
-function cacheExport(fileName: string, identity: string, content: string) {
+function cacheExport(fileName: string, identity: string | undefined, content: string) {
   const document = record(JSON.parse(content))
   if (isTypeSource(fileName)) {
     if (typeof document.typescript !== 'string' || !document.typescript.trim())
@@ -222,45 +235,97 @@ function cacheExport(fileName: string, identity: string, content: string) {
 export function resolveDocument(
   content: string,
   fileName: string,
-  /** Accept an export of older inputs, because the caller refreshes it with `refreshDocument`. */
+  /** Accept an export of older inputs, because the caller refreshes an outdated result. */
   allowOutdated = false,
   inputSnapshots?: Map<string, InputSnapshot>,
 ) {
-  if (!isSource(fileName)) return { content, dependencies: [] as string[] }
+  if (!isSource(fileName)) return { content, dependencies: [] as string[], outdated: false }
   const source = inspectSource(content, fileName, inputSnapshots)
   const cached = sources.get(fileName)
   if (cached && (allowOutdated || cached.identity === source.identity))
-    return { content: cached.content, dependencies: source.dependencies }
-  const { file, args, options } = exporter(source)
-  const command = JSON.stringify([source.cwd, source.command])
-  const shared = source.select === undefined ? undefined : sharedExports.get(command)
+    return {
+      content: cached.content,
+      dependencies: source.dependencies,
+      outdated: cached.identity !== source.identity,
+    }
+  // The exporter may then write its previous document instead of waiting for a current one.
+  const outdated = allowOutdated && source.allowOutdated
+  const { file, args, options } = exporter(source, outdated)
+  const command = sharedCommand(source)
+  const inputs = outdated ? `outdated ${source.inputs}` : source.inputs
+  const shared = command === undefined ? undefined : sharedExports.get(command)
   let output: string
-  if (shared?.identity === source.inputs) output = shared.output
+  if (shared?.identity === inputs) output = shared.output
   else {
     try {
       output = execFileSync(file, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
     } catch (error) {
       throw exportError(fileName, error)
     }
-    if (source.select !== undefined) sharedExports.set(command, { identity: source.inputs, output })
+    if (command !== undefined) sharedExports.set(command, { identity: inputs, output })
   }
   const selected = selectDocument(output, source.select, fileName)
-  cacheExport(fileName, source.identity, selected)
-  return { content: selected, dependencies: source.dependencies }
+  cacheExport(fileName, outdated ? undefined : source.identity, selected)
+  return { content: selected, dependencies: source.dependencies, outdated }
 }
 
 /** Runs a command source again without blocking. Returns whether its document changed. */
-export async function refreshDocument(content: string, fileName: string): Promise<boolean> {
-  const source = inspectSource(content, fileName)
+async function refreshDocument(
+  content: string,
+  fileName: string,
+  inputSnapshots: Map<string, InputSnapshot>,
+): Promise<boolean> {
+  const source = inspectSource(content, fileName, inputSnapshots)
   const cached = sources.get(fileName)
   if (cached?.identity === source.identity) return false
-  const { file, args, options } = exporter(source)
-  const { stdout } = await promisify(execFile)(file, args, options).catch((error: unknown) => {
-    throw exportError(fileName, error)
-  })
-  const selected = selectDocument(stdout, source.select, fileName)
+  const command = sharedCommand(source)
+  const shared = command === undefined ? undefined : sharedExports.get(command)
+  let output: string
+  if (shared?.identity === source.inputs) output = shared.output
+  else {
+    const { file, args, options } = exporter(source)
+    const result = await promisify(execFile)(file, args, options).catch((error: unknown) => {
+      throw exportError(fileName, error)
+    })
+    output = result.stdout
+    if (command !== undefined) sharedExports.set(command, { identity: source.inputs, output })
+  }
+  const selected = selectDocument(output, source.select, fileName)
   cacheExport(fileName, source.identity, selected)
   return cached?.content !== selected
+}
+
+/**
+ * An exporter can take seconds, so run it in the background. The caller keeps the previous document
+ * until a different one is ready, and also when the export fails.
+ */
+export function backgroundRefresh(
+  onChange: (fileName: string) => Promise<void> | void,
+  onError: (error: unknown) => void,
+) {
+  const queue = new Set<string>()
+  let running = false
+  return async (fileName: string) => {
+    queue.add(fileName)
+    if (running) return
+    running = true
+    while (queue.size) {
+      // Collect the other files of a branch switch or a formatter run.
+      await setTimeout(100)
+      const files = [...queue]
+      queue.clear()
+      const inputSnapshots = new Map<string, InputSnapshot>()
+      for (const file of files) {
+        try {
+          const content = await readFile(file, 'utf8')
+          if (await refreshDocument(content, file, inputSnapshots)) await onChange(file)
+        } catch (error) {
+          onError(error)
+        }
+      }
+    }
+    running = false
+  }
 }
 
 type OptionDiagnostic = { path: (string | number)[]; messageText: string; code: number }
@@ -331,20 +396,32 @@ export function sourceProject(
     } else register(resolve(directory, entry))
   }
   const hash = createHash('sha256')
+  const documentHash = createHash('sha256')
+  const refreshable = new Set<string>()
   const inputSnapshots = new Map<string, InputSnapshot>()
   for (const file of registered) {
     watchedFiles.add(file)
     const inspect = () => {
-      const source = inspectSource(readFileSync(file, 'utf8'), file, inputSnapshots, watchedFiles)
+      const content = readFileSync(file, 'utf8')
+      const source = inspectSource(content, file, inputSnapshots, watchedFiles)
       hash.update(source.identity)
+      if (source.allowOutdated) refreshable.add(file)
+      documentHash.update(
+        source.allowOutdated ? content + sources.get(file)?.content : source.identity,
+      )
       for (const dependency of source.dependencies) watchedFiles.add(dependency)
     }
     attempt(optionPaths.get(file) ?? [], inspect, `${file}: `)
   }
   hash.update(JSON.stringify(optionDiagnostics))
+  documentHash.update(JSON.stringify(optionDiagnostics))
   return {
     registered,
     configIdentity: hash.digest('hex'),
+    /** Changes with the exported documents instead of the inputs of `refreshable` sources. */
+    documentIdentity: documentHash.digest('hex'),
+    /** Sources that may show their previous document while a current one is exported. */
+    refreshable,
     watchedFiles: [...watchedFiles],
     optionDiagnostics,
     inputSnapshots,

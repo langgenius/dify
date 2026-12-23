@@ -3,10 +3,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { readFile, realpath } from 'node:fs/promises'
 import { dirname, relative, resolve, sep } from 'node:path'
-import { setTimeout } from 'node:timers/promises'
 import { loadOperationConfigs } from './operation-config.js'
 import { errorsQuery, moduleQuery, queryQuery } from './router.js'
-import { isSource, refreshDocument } from './source.js'
+import { backgroundRefresh, isSource } from './source.js'
 import { compileRuntime } from './transform.js'
 
 export function openapi(
@@ -37,42 +36,20 @@ export function openapi(
     watchedDirectories.add(directory)
     server.watcher.add(directory)
   }
-  const outdated = new Set<string>()
-  let refreshing = false
-
-  /**
-   * An exporter can take seconds, so run it in the background. Pages keep the previous document until
-   * a different one is ready, and also when the export fails.
-   */
-  async function refreshLater(fileName: string) {
-    outdated.add(fileName)
-    if (refreshing || !server) return
-    refreshing = true
-    const { config, environments } = server
-    while (outdated.size) {
-      // Collect the other files of a branch switch or a formatter run.
-      await setTimeout(100)
-      const files = [...outdated]
-      outdated.clear()
-      for (const file of files) {
-        try {
-          if (!(await refreshDocument(await readFile(file, 'utf8'), file))) continue
-          cache.delete(file)
-          for (const environment of Object.values(environments)) {
-            const { moduleGraph } = environment
-            for (const module of moduleGraph.getModulesByFile(file) ?? [])
-              moduleGraph.invalidateModule(module)
-            // Other modules of the document are only reachable through this one.
-            const entry = moduleGraph.getModuleById(file)
-            if (entry) await environment.reloadModule(entry)
-          }
-        } catch (error) {
-          config.logger.error(`Kept the previous API document: ${String(error)}`)
-        }
+  const refreshLater = backgroundRefresh(
+    async (file) => {
+      cache.delete(file)
+      for (const environment of Object.values(server!.environments)) {
+        const { moduleGraph } = environment
+        for (const module of moduleGraph.getModulesByFile(file) ?? [])
+          moduleGraph.invalidateModule(module)
+        // Other modules of the document are only reachable through this one.
+        const entry = moduleGraph.getModuleById(file)
+        if (entry) await environment.reloadModule(entry)
       }
-    }
-    refreshing = false
-  }
+    },
+    (error) => server!.config.logger.error(`Kept the previous API document: ${String(error)}`),
+  )
   async function compile(fileName: string, context: Pick<Rolldown.PluginContext, 'resolve'>) {
     return compileRuntime(
       await readFile(fileName, 'utf8'),
@@ -84,8 +61,9 @@ export function openapi(
           throw new Error(`Cannot inspect sidecar re-export ${specifier} from ${importer}`)
         return resolved.id
       }),
-      // Once loaded, a command source changes only through `refreshLater`.
-      server !== undefined && dependencies.has(fileName),
+      // Once loaded, a command source changes only through `refreshLater`. Pages reload then, but a
+      // test run must start with the current document.
+      server !== undefined && (dependencies.has(fileName) || server.config.mode !== 'test'),
     )
   }
   return {
@@ -166,6 +144,7 @@ export function openapi(
         const physical = await realpath(fileName)
         realPaths.set(fileName, physical)
         this.addWatchFile(physical)
+        if (server && render.outdated) void refreshLater(fileName)
       }
       dependencies.set(fileName, render.dependencies)
       // One-off builds never re-read inputs; registering them for every module is quadratic.

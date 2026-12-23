@@ -264,6 +264,7 @@ export function compileRuntime(
       routerPath ? routerModule(router, fileName, routerPath, query, runtimeModule, configs) : text,
     {
       singleModule: () => singleModule(router, runtimeModule, configs),
+      outdated: source.outdated,
       dependencies: {
         /** Inputs of the exporter command, if the document has one. */
         source: source.dependencies,

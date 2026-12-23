@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -478,6 +478,71 @@ test('the language server recovers when a missing shared descriptor appears', as
     changes: [{ uri: pathToFileURL(shared).href, type: 1 }],
   })
   assert.match(JSON.stringify(await hover()), /pet: string/)
+  await rpc.request('shutdown')
+  rpc.notify('exit')
+})
+
+test('editors keep the previous document while a slow export runs, and command-line checks wait', async (t) => {
+  const { directory, file, schema, content } = fixture(t)
+  const descriptor = JSON.parse(content)
+  const release = join(directory, 'release')
+  writeFileSync(
+    join(directory, 'slow.mjs'),
+    `import { existsSync } from 'node:fs'
+import { setTimeout } from 'node:timers/promises'
+if (process.env.OPENAPI_ALLOW_OUTDATED !== '1')
+  while (!existsSync(${JSON.stringify(release)})) await setTimeout(20)
+await import('./export.mjs')
+`,
+  )
+  writeFileSync(
+    file,
+    JSON.stringify({ ...descriptor, command: ['node', 'slow.mjs'], allowOutdated: true }),
+  )
+  const source =
+    "import { api } from './pets.openapi-source';\nconst pet = await api.pets.get();\npet;"
+  writeFileSync(join(directory, 'index.ts'), source)
+  const rpc = rpcProcess(process.execPath, [compiler, '--lsp', '--stdio'], root)
+  t.after(() => rpc.close())
+  const uri = pathToFileURL(join(directory, 'index.ts')).href
+  await rpc.request('initialize', {
+    processId: process.pid,
+    rootUri: pathToFileURL(root).href,
+    initializationOptions: { runExternalCode: true },
+    capabilities: {
+      general: { positionEncodings: ['utf-16'] },
+      textDocument: { hover: { contentFormat: ['plaintext'] } },
+    },
+  })
+  rpc.notify('initialized', {})
+  rpc.notify('textDocument/didOpen', {
+    textDocument: { uri, languageId: 'typescript', version: 1, text: source },
+  })
+  const hover = async () =>
+    JSON.stringify(
+      await rpc.request('textDocument/hover', {
+        textDocument: { uri },
+        position: { line: 2, character: 1 },
+      }),
+    )
+  const changed = (path) =>
+    rpc.notify('workspace/didChangeWatchedFiles', {
+      changes: [{ uri: pathToFileURL(path).href, type: 2 }],
+    })
+  assert.match(await hover(), /pet: string/)
+  const { mtimeMs } = statSync(file)
+  writeFileSync(schema, 'number')
+  changed(schema)
+  assert.match(await hover(), /pet: string/)
+
+  writeFileSync(release, '')
+  const deadline = Date.now() + 10_000
+  while (statSync(file).mtimeMs === mtimeMs) {
+    assert(Date.now() < deadline, 'The mapper did not announce the new document')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  changed(file)
+  assert.match(await hover(), /pet: number/)
   await rpc.request('shutdown')
   rpc.notify('exit')
 })

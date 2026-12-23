@@ -11,6 +11,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -19,12 +20,14 @@ import { promisify } from 'node:util'
 
 export const contractsRoot = import.meta.dirname
 const repo = resolve(contractsRoot, '../..')
-const cacheDirectory = join(contractsRoot, 'node_modules/.cache/contracts')
 const communitySurfaces = ['console', 'web', 'service', 'openapi'] as const
 const enterpriseSurfaces = ['enterprise', 'enterprise-app-deploy'] as const
 const surfaces: readonly Surface[] = [...communitySurfaces, ...enterpriseSurfaces]
 const cachedRevisions = 4
 const renderAttempts = 4
+
+/** Set for commands whose caller shows the previous contracts and asks for current ones later. */
+const allowsOutdated = () => process.env.OPENAPI_ALLOW_OUTDATED === '1'
 
 const isEnterprise = (surface: Surface) => surface.startsWith('enterprise')
 
@@ -33,6 +36,10 @@ const isEnterprise = (surface: Surface) => surface.startsWith('enterprise')
  * a separate stage. Otherwise the documents come from the Python sources in this checkout.
  */
 const documentsFile = () => process.env.DIFY_OPENAPI_DOCUMENTS
+
+// An exported file can describe another revision, so it never provides this checkout's previous contracts.
+const cacheDirectory = () =>
+  join(contractsRoot, 'node_modules/.cache', documentsFile() ? 'contracts-from-file' : 'contracts')
 
 // The lockfile and catalog select the generator versions.
 const rendererFiles = [
@@ -103,7 +110,7 @@ function surfaceRevision(surface: Surface) {
     attributes.update(JSON.stringify([file, stat?.mtimeMs, stat?.ctimeMs, stat?.size]))
   }
   const stamp = attributes.digest('hex')
-  const file = join(cacheDirectory, `${surface}.revision`)
+  const file = join(cacheDirectory(), `${surface}.revision`)
   const known = readJson<{ revision: string; stamp: string }>(file)
   if (known?.stamp === stamp) return known.revision
   const revision = hashFiles(inputs)
@@ -134,25 +141,39 @@ export function reuseDocuments(
   }
 }
 
-const cacheFile = (surface: Surface, revision: string) =>
-  join(cacheDirectory, surface, `${revision}.json`)
+// Results of another renderer can have another structure, so they never serve as previous contracts.
+const cacheFormat = hashFiles(
+  ['declarations.ts', 'load.ts', 'render.ts'].map((file) => join(contractsRoot, file)),
+).slice(0, 8)
 
-function writeCache(surface: Surface, revision: string, rendered: RenderedSurface) {
-  const directory = join(cacheDirectory, surface)
-  writeAtomically(cacheFile(surface, revision), rendered)
-  const outdated = readdirSync(directory)
+const cacheFile = (surface: Surface, revision: string) =>
+  join(cacheDirectory(), surface, `${cacheFormat}-${revision}.json`)
+
+/** The cached results of a surface, latest first. */
+function cachedResults(surface: Surface) {
+  const directory = join(cacheDirectory(), surface)
+  if (!existsSync(directory)) return []
+  return readdirSync(directory)
     .filter((name) => name.endsWith('.json'))
     .map((name) => ({
-      name,
+      file: join(directory, name),
+      current: name.startsWith(`${cacheFormat}-`),
       // Another process may have removed the entry since it was listed.
       time: statSync(join(directory, name), { throwIfNoEntry: false })?.mtimeMs ?? 0,
     }))
     .sort((left, right) => right.time - left.time)
-    .slice(cachedRevisions)
-  for (const { name } of outdated) rmSync(join(directory, name), { force: true })
 }
 
-function exportPython(script: string): Record<string, SwaggerDocument> {
+function writeCache(surface: Surface, revision: string, rendered: RenderedSurface) {
+  writeAtomically(cacheFile(surface, revision), rendered)
+  for (const { file } of cachedResults(surface).slice(cachedRevisions))
+    rmSync(file, { force: true })
+}
+
+function backendDocuments(): Record<string, SwaggerDocument> {
+  const file = documentsFile()
+  if (file) return JSON.parse(readFileSync(file, 'utf8'))
+  const script = 'api/dev/export_contract_documents.py'
   return JSON.parse(
     execFileSync('uv', ['run', '--frozen', '--project', 'api', 'python', script], {
       cwd: repo,
@@ -162,14 +183,6 @@ function exportPython(script: string): Record<string, SwaggerDocument> {
       timeout: 180_000,
     }),
   )
-}
-
-function backendDocuments(surface: Surface): Record<string, SwaggerDocument> {
-  const file = documentsFile()
-  if (file) return JSON.parse(readFileSync(file, 'utf8'))
-  if (surface !== 'console') return exportPython('api/dev/export_contract_documents.py')
-  const { console, fast } = exportPython('api/dev/cached_console_openapi.py')
-  return { 'console-openapi.json': console!, 'fastopenapi-console-openapi.json': fast! }
 }
 
 /** Runs in its own process because the generator is asynchronous and module loaders are not. */
@@ -182,7 +195,7 @@ async function render(surface: Surface) {
     writeCache(surface, revision, await renderEnterprise(document))
     return
   }
-  const documents = backendDocuments(surface)
+  const documents = backendDocuments()
   const document = (name: string) => {
     if (!documents[name]) throw new Error(`The backend export has no ${name}`)
     return documents[name]
@@ -192,31 +205,50 @@ async function render(surface: Surface) {
     name: Surface,
     renderSurface: (render: typeof renderDocument) => Promise<RenderedSurface>,
   ) => {
-    const file = join(cacheDirectory, `${name}.documents`)
+    const file = join(cacheDirectory(), `${name}.documents`)
     const { current, render } = reuseDocuments(readJson(file) ?? {}, renderer, renderDocument)
     writeCache(name, revision, await renderSurface(render))
     writeAtomically(file, current)
   }
-  if (surface === 'console') {
-    await renderCached(surface, (render) =>
-      renderConsole(
-        document('console-openapi.json'),
-        document('fastopenapi-console-openapi.json'),
-        render,
-      ),
+  // Importing the backend takes most of the time, so use its one export for every surface.
+  for (const name of communitySurfaces) {
+    if (name !== surface && !documents[`${name}-openapi.json`]) continue
+    await renderCached(name, (render) =>
+      name === 'console'
+        ? renderConsole(
+            document('console-openapi.json'),
+            document('fastopenapi-console-openapi.json'),
+            render,
+          )
+        : renderApi(document(`${name}-openapi.json`), render),
     )
-    return
   }
-  // One export contains these documents, so render them together.
-  for (const name of communitySurfaces)
-    if (name !== 'console')
-      await renderCached(name, (render) => renderApi(document(`${name}-openapi.json`), render))
 }
 
 const loaded = new Map<Surface, RenderedSurface>()
+const outdated = new Set<Surface>()
+
+/** Whether the loaded contracts may differ from the current schemas until `refreshSurface` runs. */
+export const isOutdated = (surface: Surface) => outdated.has(surface)
 
 function readCache(surface: Surface): RenderedSurface | undefined {
-  return readJson(cacheFile(surface, surfaceRevision(surface)))
+  const file = cacheFile(surface, surfaceRevision(surface))
+  const rendered = readJson<RenderedSurface>(file)
+  if (rendered) {
+    const now = new Date()
+    try {
+      // The entry in use is the latest one, also after switching back to an earlier branch.
+      utimesSync(file, now, now)
+    } catch {
+      // Another process removed it after this one read it.
+    }
+  }
+  return rendered
+}
+
+function readPreviousCache(surface: Surface): RenderedSurface | undefined {
+  const previous = cachedResults(surface).find(({ current }) => current)
+  return previous && readJson(previous.file)
 }
 
 const renderArguments = (surface: Surface) => [fileURLToPath(import.meta.url), surface]
@@ -224,9 +256,19 @@ const renderArguments = (surface: Surface) => [fileURLToPath(import.meta.url), s
 const unstableSources = (surface: Surface) =>
   new Error(`The ${surface} schemas kept changing while their contracts were rendered`)
 
-/** Contracts of one surface, rendered from the current schemas and cached by content. */
-export function loadSurface(surface: Surface): RenderedSurface {
+/**
+ * Contracts of one surface, rendered from the current schemas and cached by content. With
+ * `allowOutdated`, changed schemas do not block: the previous contracts load until a refresh.
+ */
+export function loadSurface(surface: Surface, allowOutdated = allowsOutdated()): RenderedSurface {
   let rendered = loaded.get(surface)
+  if (!rendered && allowOutdated) {
+    rendered = readCache(surface)
+    if (!rendered) {
+      rendered = readPreviousCache(surface)
+      if (rendered) outdated.add(surface)
+    }
+  }
   for (let attempt = 0; !rendered && attempt < renderAttempts; attempt++) {
     rendered = readCache(surface)
     if (!rendered)
@@ -249,6 +291,7 @@ export async function refreshSurface(surface: Surface): Promise<string[]> {
     if (rendered) {
       const previous = loaded.get(surface)?.modules ?? {}
       loaded.set(surface, rendered)
+      outdated.delete(surface)
       return Object.keys({ ...previous, ...rendered.modules }).filter(
         (module) => previous[module] !== rendered.modules[module],
       )
@@ -291,8 +334,17 @@ export function resolveContract(specifier: string, importer: string | undefined)
   return requested && join(virtualRoot, requested.surface, `${requested.module}.ts`)
 }
 
-export function contractSource({ surface, module }: ContractModule): string {
-  const source = loadSurface(surface).modules[module]
+export function contractSource(
+  { surface, module }: ContractModule,
+  allowOutdated?: boolean,
+): string {
+  let source = loadSurface(surface, allowOutdated).modules[module]
+  if (source === undefined && outdated.has(surface)) {
+    // The schemas gained this module after the previous contracts were rendered.
+    loaded.delete(surface)
+    outdated.delete(surface)
+    source = loadSurface(surface, false).modules[module]
+  }
   if (source === undefined) throw new Error(`Unknown contract module: ${surface}/${module}`)
   return source
 }
