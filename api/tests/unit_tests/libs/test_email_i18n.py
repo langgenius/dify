@@ -135,7 +135,7 @@ def email_app() -> Flask:
 def test_localized_email_catalogs_keep_keys_and_placeholders(email_config: EmailI18nConfig) -> None:
     formatter = Formatter()
     assert set(email_config) == set(EmailType) == set(_EMAIL_CONTEXTS)
-    for email_type, template in email_config.items():
+    for template in email_config.values():
         english = template.messages["en-US"]
         assert template.messages.keys() == set(languages), template.template_path
         for locale, messages in template.messages.items():
