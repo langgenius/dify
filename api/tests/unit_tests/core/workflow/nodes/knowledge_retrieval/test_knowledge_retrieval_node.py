@@ -514,6 +514,7 @@ def test_run_sends_metadata_conditions_with_templates_resolved(logical_operator:
     # The second run must resolve the original template again, not reuse the first value.
     for name in ["readme", "changelog"]:
         pool.add(["start", "name"], StringSegment(value=name))
+        source = _source(name)
         retriever.set_answer(
             KnowledgeRetrievalRequest(
                 tenant_id="tenant-1",
@@ -531,10 +532,10 @@ def test_run_sends_metadata_conditions_with_templates_resolved(logical_operator:
                 metadata_filtering_mode="manual",
                 metadata_filtering_conditions=conditions(name),
             ),
-            KnowledgeRetrievalResult(sources=[], usage=LLMUsage.empty_usage()),
+            KnowledgeRetrievalResult(sources=[source], usage=LLMUsage.empty_usage()),
         )
 
         result = node._run()
 
         assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED, result.error
-        assert result.outputs == {"result": ArrayObjectSegment(value=[])}
+        assert result.outputs == {"result": ArrayObjectSegment(value=[source.model_dump(by_alias=True)])}
