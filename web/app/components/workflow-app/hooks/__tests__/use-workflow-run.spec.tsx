@@ -14,15 +14,20 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import ReactFlow, { ReactFlowProvider, useReactFlow } from 'reactflow'
 import { assert } from 'vite-plus/test'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
-import { createNode, createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
+import {
+  createEdge,
+  createNode,
+  createNodeTracing,
+} from '@/app/components/workflow/__tests__/fixtures'
 import { createTestWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
 import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import HeaderInNormal from '@/app/components/workflow/header/header-in-normal'
+import Header from '@/app/components/workflow/header'
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
-import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
+import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import CustomNode from '@/app/components/workflow/nodes'
+import { useChat } from '@/app/components/workflow/panel/debug-and-preview/hooks'
 import WorkflowPreview from '@/app/components/workflow/panel/workflow-preview'
 import { useStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import {
@@ -61,6 +66,10 @@ const api = vi.hoisted(() => ({
   run: vi.fn<
     typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.run.post
   >(),
+  chatRun:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.apps.byAppId.advancedChat.workflows.draft.run.post
+    >(),
   triggerRun:
     vi.fn<
       typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.trigger.run.post
@@ -86,6 +95,11 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflowRuns.get': async () => ({
+        data: [{ id: 'older-run', status: 'succeeded', finished_at: 120 }],
+        has_more: false,
+        limit: 10,
+      }),
       'apps.byAppId.workflowRuns.tasks.byTaskId.stop.post': api.stop,
       'apps.byAppId.workflowRuns.byRunId.get': api.runDetail,
       'apps.byAppId.workflowRuns.byRunId.nodeExecutions.get': api.executions,
@@ -96,6 +110,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'apps.byAppId.workflows.draft.post': api.sync,
       'apps.byAppId.workflows.draft.run.post': api.run,
+      'apps.byAppId.advancedChat.workflows.draft.run.post': api.chatRun,
       'apps.byAppId.workflows.draft.trigger.run.post': api.triggerRun,
       'apps.byAppId.workflows.draft.trigger.runAll.post': api.triggerRunAll,
       'workflow.byWorkflowRunId.events.get': api.events,
@@ -183,10 +198,8 @@ function Preview() {
   return open ? <WorkflowPreview /> : null
 }
 
-async function setup({ preview = false, header = false } = {}) {
-  const user = userEvent.setup()
-  const closePreview = () =>
-    user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+function createEditor({ preview = false, header = false, chatflow = false } = {}) {
+  const mode = chatflow ? 'advanced-chat' : 'workflow'
   const node = createNode({
     id: 'node-1',
     width: 240,
@@ -197,7 +210,7 @@ async function setup({ preview = false, header = false } = {}) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     queryClient,
   })
-  seedAppDetail(queryClient, createAppDetailFixture({ id: 'app-1', mode: 'workflow' }))
+  seedAppDetail(queryClient, createAppDetailFixture({ id: 'app-1', mode }))
   queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
   queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
   seedAppDslVersion(queryClient)
@@ -218,36 +231,35 @@ async function setup({ preview = false, header = false } = {}) {
     })
   const store = createTestWorkflowStore({
     isWorkflowDataLoaded: true,
-    showDebugAndPreviewPanel: preview,
+    showDebugAndPreviewPanel: preview || chatflow,
     environmentVariables: [environment],
   })
   const features = createFeaturesStore()
-  const canvasUpdate = vi.fn<(message: EventEmitterValue) => void>()
-  const handleBackupDraft = vi.fn<ReturnType<typeof useWorkflowRun>['handleBackupDraft']>()
+  const hooks = createHooksStore({})
   function Providers({ children }: { children: ReactNode }) {
     return (
       <ConsoleProvider>
         <EditorResourceScope
-          resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' }}
+          resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode }}
         >
           <WorkflowContext value={store}>
             <FeaturesContext value={features}>
               <EventEmitterContextProvider>
                 <ReactFlowProvider>
-                  <HooksStoreContextProvider handleBackupDraft={handleBackupDraft}>
+                  <HooksStoreContext value={hooks}>
                     <div id="workflow-container" style={{ width: 960, height: 540 }}>
                       <ReactFlow defaultNodes={[node]} defaultEdges={[]} nodeTypes={nodeTypes} />
                       {children}
                       {header && (
                         <NuqsTestingAdapter>
                           <DatasetsDetailProvider nodes={[node]}>
-                            <HeaderInNormal />
+                            <Header />
                           </DatasetsDetailProvider>
                         </NuqsTestingAdapter>
                       )}
                       {preview && <Preview />}
                     </div>
-                  </HooksStoreContextProvider>
+                  </HooksStoreContext>
                 </ReactFlowProvider>
               </EventEmitterContextProvider>
             </FeaturesContext>
@@ -256,6 +268,15 @@ async function setup({ preview = false, header = false } = {}) {
       </ConsoleProvider>
     )
   }
+  return { wrapper: Providers, store, features, hooks, node }
+}
+
+async function setup({ preview = false, header = false } = {}) {
+  const { wrapper, store, features, hooks, node } = createEditor({ preview, header })
+  const user = userEvent.setup()
+  const closePreview = () =>
+    user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+  const canvasUpdate = vi.fn<(message: EventEmitterValue) => void>()
   const view = await act(async () =>
     renderHook(
       () => {
@@ -264,12 +285,29 @@ async function setup({ preview = false, header = false } = {}) {
         eventEmitter?.useSubscription(canvasUpdate)
         return { run: useWorkflowRun(), flow }
       },
-      { wrapper: Providers },
+      { wrapper },
     ),
   )
   await waitFor(() => expect(view.result.current.flow.getNodes()).toHaveLength(1))
-  handleBackupDraft.mockImplementation(view.result.current.run.handleBackupDraft)
+  act(() => hooks.getState().refreshAll(view.result.current.run))
   return { ...view, store, features, canvasUpdate, node, closePreview }
+}
+
+async function setupChatflow() {
+  const { wrapper, store, hooks } = createEditor({ chatflow: true })
+  const stopChat = vi.fn()
+  const { result } = await act(async () =>
+    renderHook(
+      () => ({
+        run: useWorkflowRun(),
+        flow: useReactFlow(),
+        chat: useChat({}, undefined, undefined, stopChat),
+      }),
+      { wrapper },
+    ),
+  )
+  act(() => hooks.getState().refreshAll(result.current.run))
+  return { result, store, stopChat }
 }
 
 beforeEach(() => {
@@ -280,6 +318,7 @@ beforeEach(() => {
   api.executions.mockReset()
   api.streamEvents.mockClear()
   api.run.mockReset().mockImplementation(never)
+  api.chatRun.mockReset().mockImplementation(never)
   api.triggerRun.mockReset()
   api.triggerRunAll.mockReset()
   api.events.mockReset().mockImplementation(never)
@@ -394,6 +433,106 @@ it.each([
     expect(api.stop).not.toHaveBeenCalled()
   },
 )
+
+it.each(['handleStop', 'handleRestart'] as const)(
+  'ignores the interrupted Chatflow stream after %s',
+  async (operation) => {
+    api.chatRun.mockImplementationOnce(async (_input, options) => {
+      const signal = options?.signal
+      assert(signal)
+      const pending = createDeferred<NodeFinishedResponse>()
+      signal.addEventListener('abort', () => pending.reject(signal.reason), { once: true })
+      return eventStream([
+        started,
+        nodeStarted,
+        { event: 'message', task_id: started.task_id, id: 'answer', answer: 'Partial answer' },
+        pending.promise,
+      ])
+    })
+    const { result, store, stopChat } = await setupChatflow()
+    const { flow } = result.current
+    act(() => {
+      flow.addNodes(createNode({ id: 'next', data: { type: BlockEnum.End, outputs: [] } }))
+      flow.addEdges(createEdge({ source: 'node-1', target: 'next' }))
+      result.current.chat.handleSend({ query: 'hello' }, {})
+    })
+    await waitFor(() => expect(result.current.chat.chatList.at(-1)?.content).toBe('Partial answer'))
+    expect(flow.getNode('node-1')?.data._runningStatus).toBe(NodeRunningStatus.Running)
+    expect(flow.getEdges()[0]?.data._waitingRun).toBe(true)
+
+    await act(async () => result.current.chat[operation]())
+
+    expect(stopChat).toHaveBeenCalledExactlyOnceWith(started.task_id)
+    expect(api.chatRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+    const stoppedAnswer = {
+      content: 'Partial answer',
+      workflowProcess: {
+        status: WorkflowRunningStatus.Stopped,
+        tracing: [{ status: NodeRunningStatus.Stopped }],
+      },
+    }
+    expect(result.current.chat.chatList).toMatchObject(
+      operation === 'handleRestart' ? [] : [{ content: 'hello' }, stoppedAnswer],
+    )
+    expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Stopped)
+    expect(store.getState().showVariableInspectPanel).toBe(false)
+    expect(flow.getNode('node-1')?.data._runningStatus).toBeUndefined()
+    expect(flow.getNode('next')?.data._waitingRun).toBe(false)
+    expect(flow.getEdges()[0]?.data._waitingRun).toBe(false)
+    expect(api.track).not.toHaveBeenCalledWith('workflow_run_failed', expect.anything())
+  },
+)
+
+it.each(['handleStop', 'handleRestart'] as const)(
+  'does not start a cancelled Chatflow response or stop the previous task on %s during draft sync',
+  async (operation) => {
+    api.chatRun.mockResolvedValueOnce(eventStream([started, finished]))
+    const { result, stopChat } = await setupChatflow()
+    act(() => {
+      result.current.chat.handleSend({ query: 'hello' }, {})
+    })
+    await waitFor(() => expect(result.current.chat.isResponding).toBe(false))
+    expect(api.chatRun).toHaveBeenCalledOnce()
+
+    const sync = createDeferred<Awaited<ReturnType<typeof api.sync>>>()
+    api.sync.mockReturnValueOnce(sync.promise)
+    act(() => {
+      result.current.chat.handleSend({ query: 'next' }, {})
+    })
+    await waitFor(() => expect(api.sync).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      result.current.chat[operation]()
+      sync.resolve({ result: 'success', hash: 'saved', updated_at: 1700000000 })
+    })
+    expect(api.chatRun).toHaveBeenCalledOnce()
+    expect(stopChat).not.toHaveBeenCalled()
+  },
+)
+
+it('returns from run history without restoring an active node on the draft', async () => {
+  const user = userEvent.setup()
+  const pending = createDeferred<NodeFinishedResponse>()
+  api.run.mockResolvedValueOnce(eventStream([started, nodeStarted, pending.promise]))
+  const { result, store, canvasUpdate } = await setup({ preview: true, header: true })
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  await waitFor(() =>
+    expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe(
+      NodeRunningStatus.Running,
+    ),
+  )
+  await user.click(screen.getByRole('button', { name: 'workflow.common.viewRunHistory' }))
+  await user.click(await screen.findByRole('button', { name: /^Test Run \(/ }))
+  await user.click(await screen.findByRole('button', { name: 'workflow.common.goBackToEdit' }))
+  await act(async () => pending.resolve(nodeFinished))
+
+  expect(store.getState().historyWorkflowData).toBeUndefined()
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(canvasUpdate.mock.lastCall?.[0]).toMatchObject({
+    type: WORKFLOW_DATA_UPDATE,
+    payload: { nodes: [{ id: 'node-1', data: { _runningStatus: undefined, _waitingRun: false } }] },
+  })
+})
 
 it('detaches the run before backing up the canvas for version history', async () => {
   const user = userEvent.setup()
@@ -672,6 +811,7 @@ it('stops an identified task through the stop endpoint', async () => {
     }),
   )
   expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Stopped)
+  expect(store.getState().showVariableInspectPanel).toBe(true)
 })
 
 it('keeps the first draft backup while inspecting another graph and restores its canvas and environment', async () => {

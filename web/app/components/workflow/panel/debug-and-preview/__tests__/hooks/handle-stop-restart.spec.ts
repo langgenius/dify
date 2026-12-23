@@ -61,10 +61,10 @@ it.each(['preview', 'editor'])(
 it.each(['handleStop', 'handleRestart'] as const)(
   '%s aborts an active run, stops its server task and resets iteration counters',
   (operation) => {
-    const controller = new AbortController()
+    let signal: AbortSignal | undefined
     const stopChat = vi.fn()
     mocks.run.mockImplementation((_params: unknown, callbacks: Callbacks) => {
-      callbacks.getAbortController!(controller)
+      signal = callbacks.ownerSignal
       callbacks.onData!('answer', true, {
         conversationId: 'conversation',
         messageId: 'message',
@@ -82,7 +82,7 @@ it.each(['handleStop', 'handleRestart'] as const)(
     act(() => {
       result.current[operation]()
     })
-    expect(controller.signal.aborted).toBe(true)
+    expect(signal?.aborted).toBe(true)
     expect(stopChat).toHaveBeenCalledExactlyOnceWith('task-active')
     expect(result.current.isResponding).toBe(false)
     expect(store.getState()).toMatchObject({ iterTimes: 1, loopTimes: 1 })

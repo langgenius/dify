@@ -266,7 +266,6 @@ export const clearListeningState = (
 export const applyStoppedState = (actions: ListeningStateActions) => {
   actions.setWorkflowRunningData(createStoppedWorkflowState())
   clearListeningState(actions)
-  actions.setShowVariableInspectPanel(true)
 }
 
 export const buildTTSConfig = (resolvedParams: TTSParamsLike, pathname: string) => {
