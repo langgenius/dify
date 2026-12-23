@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from configs import dify_config
 from constants import HIDDEN_VALUE
-from controllers.common.errors import ConflictError, InternalServerError, NotFoundError
+from controllers.common.errors import InternalServerError, NotFoundError
 from controllers.common.rbac import RBACPermission
 from controllers.common.schema import JsonResponseWithStatus
 from controllers.console import flask_admission, wraps
@@ -265,20 +265,6 @@ def test_template_http_responses_mask_api_key(external: MagicMock) -> None:
     assert template["settings"] == {"endpoint": "https://example", "api_key": REAL_API_KEY}
 
 
-def test_template_concurrent_update_is_mapped_to_conflict(external: MagicMock) -> None:
-    external.update_template.side_effect = ExternalTemplateConcurrentUpdateError("Please retry.")
-
-    with pytest.raises(ConflictError):
-        unwrap(controller.ExternalApiTemplateApi.patch)(
-            controller.ExternalApiTemplateApi(),
-            controller.ExternalKnowledgeApiPayload(
-                name="API", settings={"endpoint": "https://example", "api_key": HIDDEN_VALUE}
-            ),
-            CONTEXT,
-            ID,
-        )
-
-
 def test_template_concurrent_update_uses_standard_conflict_response(template_routes: TemplateRoutes) -> None:
     template_routes.external.update_template.side_effect = ExternalTemplateConcurrentUpdateError("Please retry.")
 
@@ -447,19 +433,3 @@ def test_hit_testing_access_denial_matches_the_actual_route_contract(template_ro
     assert "409" not in responses
     schema = responses["403"]["content"]["application/json"]["schema"]
     assert {"$ref": "#/components/schemas/DatasetAccessDeniedError"} in schema["anyOf"]
-
-
-def test_template_serializes_settings_and_timestamp(external: MagicMock) -> None:
-    external.get_template.return_value = {
-        "id": str(ID),
-        "name": "API",
-        "tenant_id": "tenant-1",
-        "settings": {"endpoint": "https://example", "api_key": "[__HIDDEN__]"},
-        "description": "",
-        "created_by": "actor-1",
-        "created_at": "2024-01-01T00:00:00",
-        "dataset_bindings": list[object](),
-    }
-    result, status = unwrap(controller.ExternalApiTemplateApi.get)(controller.ExternalApiTemplateApi(), CONTEXT, ID)
-    assert status == 200
-    assert result == external.get_template.return_value

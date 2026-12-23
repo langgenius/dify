@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Never, override
+from typing import Never
 from unittest.mock import create_autospec
 
 import pytest
@@ -13,6 +13,7 @@ from azure.storage.blob import BlobServiceClient
 from extensions.storage.azure_blob_storage import AzureBlobStorage
 from libs.credential_cipher import CredentialKeyUnavailableError
 from libs.key_providers.deployment_local import LocalDeploymentKeyBackend
+from tests.helpers.unit.config_override import apply_config_overrides
 
 _DEPLOYMENT_KEY_PATH = "privkeys/deployments/deployment/private.pem"
 
@@ -140,7 +141,8 @@ def test_losing_atomic_creation_recovers_the_stored_key(monkeypatch: pytest.Monk
 
 
 class _AzureContainer:
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, *objects: str, error: Exception | None = None) -> None:
+        self.objects = set(objects)
         self.error = error
         self.deleted: list[str] = []
 
@@ -148,6 +150,9 @@ class _AzureContainer:
         self.deleted.append(filename)
         if self.error is not None:
             raise self.error
+        if filename not in self.objects:
+            raise ResourceNotFoundError("missing")
+        self.objects.remove(filename)
 
 
 class _AzureClient[Container]:
@@ -160,34 +165,44 @@ class _AzureClient[Container]:
         return self.container
 
 
-class _TestAzureBlobStorage(AzureBlobStorage):
-    def __init__(self, client: _AzureClient[_AzureContainer]) -> None:
-        self.bucket_name = "test-container"
-        self._client = client
-        self._client_port = create_autospec(BlobServiceClient, instance=True, spec_set=True)
-        self._client_port.get_container_client.side_effect = client.get_container_client
+def _delete_storage(
+    monkeypatch: pytest.MonkeyPatch, client: _AzureClient[_AzureContainer], container_name: str
+) -> AzureBlobStorage:
+    apply_config_overrides(
+        monkeypatch,
+        AZURE_BLOB_CONTAINER_NAME=container_name,
+        AZURE_BLOB_ACCOUNT_URL="",
+        AZURE_BLOB_ACCOUNT_NAME="",
+        AZURE_BLOB_ACCOUNT_KEY="",
+    )
+    client_port = create_autospec(BlobServiceClient, instance=True, spec_set=True)
+    client_port.get_container_client.side_effect = client.get_container_client
+    storage = AzureBlobStorage()
+    monkeypatch.setattr(storage, "_sync_client", lambda: client_port)
+    return storage
 
-    @override
-    def _sync_client(self) -> BlobServiceClient:
-        return self._client_port
 
-
-def test_delete_succeeds_when_object_is_absent() -> None:
-    container = _AzureContainer(ResourceNotFoundError("missing"))
+def test_delete_succeeds_when_object_is_absent(monkeypatch: pytest.MonkeyPatch) -> None:
+    container = _AzureContainer("private.pem", "kept.pem")
     client = _AzureClient(container)
-    storage = _TestAzureBlobStorage(client)
+    storage = _delete_storage(monkeypatch, client, "bucket")
 
     storage.delete("missing.txt")
+    storage.delete("private.pem")
+    storage.delete("private.pem")
 
-    assert client.requested_containers == ["test-container"]
-    assert container.deleted == ["missing.txt"]
+    assert client.requested_containers == ["bucket"] * 3
+    assert container.deleted == ["missing.txt", "private.pem", "private.pem"]
+    assert container.objects == {"kept.pem"}
 
 
-def test_delete_propagates_non_missing_sdk_failures() -> None:
-    container = _AzureContainer(HttpResponseError("forbidden"))
-    storage = _TestAzureBlobStorage(_AzureClient(container))
+def test_delete_propagates_non_missing_sdk_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    container = _AzureContainer("retry.txt", error=HttpResponseError("forbidden"))
+    client = _AzureClient(container)
+    storage = _delete_storage(monkeypatch, client, "test-container")
 
     with pytest.raises(HttpResponseError, match="forbidden"):
         storage.delete("retry.txt")
 
+    assert client.requested_containers == ["test-container"]
     assert container.deleted == ["retry.txt"]

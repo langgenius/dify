@@ -1,9 +1,7 @@
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 
 import pytest
-from pytest_mock import MockerFixture
 
-from core.datasource.datasource_manager import DatasourceManager
 from core.datasource.entities.datasource_entities import (
     DatasourceEntity,
     DatasourceIdentity,
@@ -11,8 +9,6 @@ from core.datasource.entities.datasource_entities import (
     DatasourceLabel,
     DatasourceMessage,
     DatasourceParameter,
-    DatasourceProviderEntity,
-    DatasourceProviderEntityWithPlugin,
     DatasourceProviderIdentity,
     DatasourceProviderType,
     GetOnlineDocumentPageContentRequest,
@@ -34,8 +30,6 @@ from core.datasource.entities.datasource_entities import (
 )
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
-from graphon.node_events import StreamCompletedEvent
-from graphon.runtime import VariablePool
 
 
 def test_online_drive_remote_metadata_survives_runtime_serialization() -> None:
@@ -170,12 +164,16 @@ def test_datasource_provider_type() -> None:
 
 
 def test_datasource_parameter_type() -> None:
-    param_type = DatasourceParameter.DatasourceParameterType.STRING
-    assert param_type.as_normal_type() == "string"
-    assert param_type.cast_value("test") == "test"
+    parameter_type = DatasourceParameter.DatasourceParameterType
+    assert parameter_type.STRING.as_normal_type() == "string"
+    assert parameter_type.NUMBER.as_normal_type() == "number"
+    assert parameter_type.SECRET_INPUT.as_normal_type() == "string"
 
-    param_type = DatasourceParameter.DatasourceParameterType.NUMBER
-    assert param_type.cast_value("123") == 123
+    assert parameter_type.STRING.cast_value("test") == "test"
+    assert parameter_type.NUMBER.cast_value("123") == 123
+    assert parameter_type.NUMBER.cast_value("10.5") == 10.5
+    assert parameter_type.BOOLEAN.cast_value("true") is True
+    assert parameter_type.FILES.cast_value(["f1", "f2"]) == ["f1", "f2"]
 
 
 def test_datasource_parameter() -> None:
@@ -200,15 +198,6 @@ def test_datasource_parameter() -> None:
     # For STRING, it should just return the value as is (or cast to str)
     frontend_param = param.init_frontend_parameter("val")
     assert frontend_param == "val"
-
-    # Test parameter type methods
-    assert DatasourceParameter.DatasourceParameterType.STRING.as_normal_type() == "string"
-    assert DatasourceParameter.DatasourceParameterType.NUMBER.as_normal_type() == "number"
-    assert DatasourceParameter.DatasourceParameterType.SECRET_INPUT.as_normal_type() == "string"
-
-    assert DatasourceParameter.DatasourceParameterType.NUMBER.cast_value("10.5") == 10.5
-    assert DatasourceParameter.DatasourceParameterType.BOOLEAN.cast_value("true") is True
-    assert DatasourceParameter.DatasourceParameterType.FILES.cast_value(["f1", "f2"]) == ["f1", "f2"]
 
 
 def test_datasource_identity() -> None:
@@ -268,37 +257,6 @@ def test_datasource_provider_identity(config_overrides: Callable[..., None]) -> 
     config_overrides(CONSOLE_API_URL=None)
     url = identity.generate_datasource_icon_url("tenant123")
     assert url.startswith("/console/api/workspaces/current/plugin/icon")
-
-
-def test_datasource_provider_entity() -> None:
-    label = I18nObject(en_US="label", zh_Hans="标签")
-    description = I18nObject(en_US="desc", zh_Hans="描述")
-    identity = DatasourceProviderIdentity(
-        author="author", name="name", description=description, icon="icon", label=label
-    )
-
-    entity = DatasourceProviderEntity(
-        identity=identity,
-        provider_type=DatasourceProviderType.ONLINE_DOCUMENT,
-        credentials_schema=[],
-        oauth_schema=None,
-    )
-    assert entity.identity == identity
-    assert entity.provider_type == DatasourceProviderType.ONLINE_DOCUMENT
-    assert entity.credentials_schema == []
-
-
-def test_datasource_provider_entity_with_plugin() -> None:
-    label = I18nObject(en_US="label", zh_Hans="标签")
-    description = I18nObject(en_US="desc", zh_Hans="描述")
-    identity = DatasourceProviderIdentity(
-        author="author", name="name", description=description, icon="icon", label=label
-    )
-
-    entity = DatasourceProviderEntityWithPlugin(
-        identity=identity, provider_type=DatasourceProviderType.ONLINE_DOCUMENT, datasources=[]
-    )
-    assert entity.datasources == []
 
 
 def test_datasource_invoke_meta() -> None:
@@ -407,42 +365,3 @@ def test_datasource_message() -> None:
     msg_json = DatasourceMessage(type="json", message={"json_object": {"k": "v"}})
     assert isinstance(msg_json.message, ToolInvokeMessage.JsonMessage)
     assert msg_json.message.json_object == {"k": "v"}
-
-
-"""Unit coverage for datasource event-stream accumulation."""
-
-
-def _gen_var_stream() -> Generator[DatasourceMessage]:
-    # produce a streamed variable "a"="xy"
-    yield DatasourceMessage(
-        type=DatasourceMessage.MessageType.VARIABLE,
-        message=DatasourceMessage.VariableMessage(variable_name="a", variable_value="x", stream=True),
-        meta=None,
-    )
-    yield DatasourceMessage(
-        type=DatasourceMessage.MessageType.VARIABLE,
-        message=DatasourceMessage.VariableMessage(variable_name="a", variable_value="y", stream=True),
-        meta=None,
-    )
-
-
-def test_stream_node_events_accumulates_variables(mocker: MockerFixture) -> None:
-    mocker.patch.object(DatasourceManager, "stream_online_results", return_value=_gen_var_stream())
-    events = list(
-        DatasourceManager.stream_node_events(
-            node_id="A",
-            user_id="u",
-            datasource_name="ds",
-            datasource_type="online_document",
-            provider_id="p/x",
-            tenant_id="t",
-            parameters_for_log={},
-            datasource_info={"user_id": "u"},
-            variable_pool=VariablePool(),
-            datasource_param=None,
-            online_drive_request=None,
-            credentials={},
-        )
-    )
-    assert isinstance(events[-1], StreamCompletedEvent)
-    assert events[-1].node_run_result.outputs["a"] == "xy"

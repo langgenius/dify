@@ -114,50 +114,6 @@ def test_connection_refusal_requires_typed_error_without_echo(failure: Exception
     assert "secret" not in json.dumps(records)
 
 
-def test_cas_emission_and_reload_preserve_additive_safe_diagnostics(
-    repo: SqlDifyBuilderRepository, monkeypatch: pytest.MonkeyPatch, diagnostic_model: DiagnosticFactory
-) -> None:
-    from core.dify_builder.contract import AssistantTurnItem, ExecutionProgress
-    from core.dify_builder.models import Action, DifyBuilderContext, Turn
-    from core.dify_builder.state import PcState
-    from services.dify_builder.application.runner import Runner, StepResult
-    from tests.unit_tests.core.dify_builder.test_runner import _actor
-
-    env, _ = _new_env()
-    env.repo = repo
-    agent = LlmBuilderAgent("tenant")
-    agent._model_instance = diagnostic_model(
-        failure=ConnectionRefusedError("connection refused http://internal?token=secret")
-    )
-    env.agent = agent
-    monkeypatch.setattr(
-        build, "planning_catalogue", lambda *_a, **_k: TenantResources(models=[], datasets=[], tools=[])
-    )
-    events = []
-    env.emit_item = events.append
-    session = _session()
-    repo.create_session(session, DifyBuilderContext(), [])
-
-    def handler(env: Env, _turn: Turn, session: Session, context: DifyBuilderContext) -> StepResult:
-        assert env.agent.propose_plan_v1({}, goal_text="private goal") is None
-        item = AssistantTurnItem(
-            turn_id="trace-turn",
-            stage_id=str(session.current_state),
-            execution=ExecutionProgress(status=ExecutionProgressStatus.COMPLETED),
-            reply_text="Review result",
-            reply_mode=AssistantReplyMode.COMPLETE,
-        ).to_item(seq=0, at_version=2)
-        return StepResult(next=PcState.FIX_AWAIT_APPROVAL, context=context, items=[item])
-
-    Runner(env, {PcState.FIX_DIAGNOSE: handler}).advance(
-        session.id, Turn(action=Action(kind="request_fix", base_version=1), actor=_actor())
-    )
-    assistant = repo.list_conversation(session.id)[-1]
-    assert assistant.payload["diagnostics"][0]["reason"] == "connection_refused"
-    assert assistant.payload["diagnostics"][0]["at_version"] == assistant.at_version
-    assert events[-1].item.payload["diagnostics"] == assistant.payload["diagnostics"]
-
-
 def test_context_scope_does_not_leak_between_nested_calls() -> None:
     outer: list[dict[str, object]] = []
     inner: list[dict[str, object]] = []
@@ -534,6 +490,7 @@ def test_planning_facts_survive_sql_cas_and_public_trace_export(
     )
     assistant = repo.list_conversation(session.id)[-1]
     stored = assistant.payload["diagnostics"]
+    assert stored[0]["at_version"] == assistant.at_version
     assert events[-1].item.payload["diagnostics"] == stored
     history = diagnostics.from_history([assistant], session_id=session.id, version=2)
     http = dump_response(

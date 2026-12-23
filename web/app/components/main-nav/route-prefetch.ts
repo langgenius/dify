@@ -2,7 +2,7 @@ import type { ConsoleSystemFeatureResponse } from '@dify/contracts/api/console/s
 import type { QueryClient } from '@tanstack/react-query'
 import type { Params } from 'react-router'
 import type { Locale } from '@/i18n/locale'
-import type { PrefetchPolicy, PrefetchQuery } from '@/service/prefetch-query'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { noop } from '@tanstack/react-query'
 import { matchRoutes } from 'react-router'
 import { getStudioRouteQueries } from '@/app/components/apps/queries'
@@ -135,15 +135,11 @@ export async function requestPageQueries(
   queryClient: QueryClient,
   route: PageDataRoute,
   context: PageContext,
-  policy?: PrefetchPolicy,
 ) {
   const request = (queries: PrefetchQuery[]) =>
     Promise.all(
       queries.map((query) =>
-        prefetchQuery(queryClient, query, {
-          ...policy,
-          meta: { ...query.meta, errorToast: false },
-        }),
+        prefetchQuery(queryClient, query, { meta: { ...query.meta, errorToast: false } }),
       ),
     )
   const requestFeatureQueries = async () => {

@@ -6,7 +6,7 @@ Content must not move because it finished loading. A loading state that changes 
 
 Check in order and stop at the first that fits:
 
-1. **None.** Open the page with its data through the route loader, prefetch it on intent, or show what the cache or the list already holds.
+1. **None.** Keep the startup screen through the route loader, prefetch on intent, or show what the cache or the list already holds.
 1. **The previous content.** A filter, search, page change or refresh keeps the old result on screen until the new one arrives. A background refetch never replaces content with a placeholder: read `isPending`, or `isLoading` for a query that can be disabled, never `isFetching`.
 1. **A skeleton**, when the size of the content is known before it loads.
 1. **A spinner** in an area that already has its final size, when the size of the content is unknown.
