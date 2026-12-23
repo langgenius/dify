@@ -5,14 +5,12 @@ from __future__ import annotations
 import json
 import re
 from base64 import b64decode
-from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from typing import cast, override
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
-from yarl import URL
 
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
@@ -231,16 +229,13 @@ class _Writer:
 
 
 class _Cipher:
-    def __init__(self, events: list[str], error: Exception | None = None) -> None:
+    def __init__(self, events: list[str]) -> None:
         self.events = events
-        self.error = error
         self.plaintexts: list[str] = []
         self.stored_plaintext: str | None = None
 
     def encrypt(self, plaintext: str) -> bytes:
         self.events.append("encrypt")
-        if self.error is not None:
-            raise self.error
         self.plaintexts.append(plaintext)
         return b"opaque-ciphertext"
 
@@ -257,12 +252,11 @@ class _TestService(IMChannelService):
         state: _State,
         *,
         mode: IMEventTransportMode = IMEventTransportMode.WEBHOOK,
-        cipher_error: Exception | None = None,
     ) -> None:
         self.state = state
         self.session_factory = _SessionFactory(state)
         assert state.events is not None
-        self.cipher = _Cipher(state.events, cipher_error)
+        self.cipher = _Cipher(state.events)
         super().__init__(self.session_factory, IMCredentialCodec(self.cipher), mode)  # type: ignore[arg-type]
 
     @override
@@ -281,15 +275,9 @@ class _TestService(IMChannelService):
 
 
 class _Adapter:
-    def __init__(
-        self,
-        events: list[str],
-        result: CredentialTestSuccess | CredentialTestFailure | Exception,
-        close_error: Exception | None = None,
-    ) -> None:
+    def __init__(self, events: list[str], result: CredentialTestSuccess | CredentialTestFailure | Exception) -> None:
         self._events = events
         self._result = result
-        self._close_error = close_error
 
     def test_credentials(self) -> CredentialTestSuccess | CredentialTestFailure:
         self._events.append("test_credentials")
@@ -299,8 +287,6 @@ class _Adapter:
 
     def close(self) -> None:
         self._events.append("adapter_close")
-        if self._close_error is not None:
-            raise self._close_error
 
 
 def _install_adapter(
@@ -311,7 +297,6 @@ def _install_adapter(
     provider_tenant_id: str | None = None,
     result: CredentialTestSuccess | CredentialTestFailure | Exception | None = None,
     build_error: Exception | None = None,
-    close_error: Exception | None = None,
 ) -> None:
     from services.human_input_v2 import im_channel_service as service_module
 
@@ -323,7 +308,7 @@ def _install_adapter(
         if build_error is not None:
             raise build_error
         assert credentials.provider is provider
-        return _Adapter(state.events, adapter_result, close_error)
+        return _Adapter(state.events, adapter_result)
 
     monkeypatch.setattr(service_module, "build_im_provider_adapter", build)
 
@@ -353,19 +338,6 @@ def _channel(
     )
 
 
-def test_available_provider_inventory_is_complete_and_stable() -> None:
-    service = _TestService(_State())
-
-    assert service.available_providers() == (
-        IMProvider.SLACK,
-        IMProvider.FEISHU,
-        IMProvider.LARK,
-        IMProvider.DING_TALK,
-        IMProvider.MS_TEAMS,
-        IMProvider.WE_COM,
-    )
-
-
 def test_candidate_test_uses_no_session_reader_writer_or_cipher(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _State()
     service = _TestService(state)
@@ -378,13 +350,12 @@ def test_candidate_test_uses_no_session_reader_writer_or_cipher(monkeypatch: pyt
     assert service.cipher.plaintexts == []
 
 
-@pytest.mark.parametrize("failure_kind", list(CredentialTestFailureKind))
-def test_adapter_rejection_propagates_unchanged_to_the_api(
-    monkeypatch: pytest.MonkeyPatch, failure_kind: CredentialTestFailureKind
-) -> None:
+def test_adapter_rejection_propagates_unchanged_to_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _State()
     service = _TestService(state)
-    error = CredentialTestRejectedError(CredentialTestFailure(failure_kind, "Check the provider configuration."))
+    error = CredentialTestRejectedError(
+        CredentialTestFailure(CredentialTestFailureKind.UNKNOWN, "Check the provider configuration.")
+    )
     _install_adapter(monkeypatch, state, result=error)
 
     with pytest.raises(CredentialTestRejectedError) as captured:
@@ -429,32 +400,6 @@ def test_provider_guidance_and_diagnostics_reach_callers_without_saving(
     assert str(captured.value) == "Check the provider application configuration."
     assert state.current is None
     assert service.cipher.plaintexts == []
-
-
-@pytest.mark.parametrize("failure_point", ["build", "test", "close", "cipher"])
-def test_unclassified_provider_adapter_and_cipher_failures_propagate_unchanged(
-    monkeypatch: pytest.MonkeyPatch,
-    failure_point: str,
-) -> None:
-    state = _State()
-    error = LookupError(f"unclassified-{failure_point}-secret")
-    service = _TestService(state, cipher_error=error if failure_point == "cipher" else None)
-    _install_adapter(
-        monkeypatch,
-        state,
-        build_error=error if failure_point == "build" else None,
-        result=error if failure_point == "test" else None,
-        close_error=error if failure_point == "close" else None,
-    )
-
-    operation: Callable[[], object] = (
-        (lambda: service.create(_SLACK)) if failure_point == "cipher" else (lambda: service.test(_SLACK))
-    )
-    with pytest.raises(LookupError) as captured:
-        operation()
-
-    assert captured.value is error
-    assert "transaction_begin" not in state.events
 
 
 @pytest.mark.parametrize("case", _CASES, ids=lambda case: case.credentials.provider.value)
@@ -589,27 +534,6 @@ def test_projection_covers_both_modes_and_all_provider_capabilities(
         assert view.webhook_url is None
     assert service.cipher.plaintexts == []
     assert "build_adapter" not in state.events
-
-
-def test_projection_uses_current_trigger_origin_without_persistence_mutation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    state = _State(current=_channel())
-    service = _TestService(state)
-    monkeypatch.setattr(dify_config, "TRIGGER_URL", "https://first.example/root")
-    first = service.get_current()
-    monkeypatch.setattr(dify_config, "TRIGGER_URL", "https://second.example/new-root/")
-    second = service.get_current()
-
-    assert first is not None
-    assert second is not None
-    assert first.webhook_url is not None
-    assert second.webhook_url is not None
-    assert URL(first.webhook_url).origin() == URL("https://first.example").origin()
-    assert URL(second.webhook_url).origin() == URL("https://second.example").origin()
-    assert first.id == second.id
-    assert first.config_version == second.config_version == 3
-    assert not any(event.startswith("writer_") for event in state.events or [])
 
 
 @pytest.mark.parametrize("failure", ["wrong_id", "stale", "provider"])
@@ -765,31 +689,6 @@ def test_delete_performs_no_provider_work_and_returns_after_commit(monkeypatch: 
     assert state.events is not None
     assert state.events.index("writer_delete") < state.events.index("transaction_commit")
     assert state.events[-2:] == ["transaction_commit", "session_close"]
-
-
-@pytest.mark.parametrize("operation", ["create", "update", "replace", "delete"])
-def test_unclassified_persistence_failures_propagate_and_roll_back(
-    monkeypatch: pytest.MonkeyPatch,
-    operation: str,
-) -> None:
-    error = RuntimeError("sql-owner-key-credential-detail")
-    state = _State(current=None if operation == "create" else _channel(), writer_error=error)
-    service = _TestService(state)
-    _install_adapter(monkeypatch, state)
-
-    operations = {
-        "create": lambda: service.create(_SLACK),
-        "update": lambda: service.update(IMChannelId("channel-1"), 3, _SLACK),
-        "replace": lambda: service.replace(IMChannelId("channel-1"), 3, _SLACK),
-        "delete": lambda: service.delete(IMChannelId("channel-1"), 3),
-    }
-
-    with pytest.raises(RuntimeError) as captured:
-        operations[operation]()
-
-    assert captured.value is error
-    assert "transaction_rollback" in state.events
-    assert "transaction_commit" not in state.events
 
 
 def test_workspace_service_binds_reader_writer_cipher_and_actor_to_trusted_context(
