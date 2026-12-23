@@ -28,11 +28,9 @@ from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenE
 from controllers.web.human_input_form import HumanInputUploadTokenResponse
 from core.db.session_factory import session_factory
 from core.human_input_v2.shared.values import RunGateway
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError
 from extensions.ext_application_services import application_services
-from factories.human_input_v2_form_presentation import build_form_presentation, build_service_api_form_presentation
 from fields.base import ResponseModel
 from fields.human_input_v2 import (
     HumanInputFormDefinitionResponse,
@@ -46,7 +44,7 @@ from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFor
 from services.enterprise.human_input_service import (
     AppDeployHumanInputService,
     PreparePayload,
-    load_replay_deliveries,
+    load_initiator_deliveries,
     project_prepared,
     resolve_service_api_end_user_id,
 )
@@ -142,19 +140,8 @@ class WebAppHumanInputFormV2Response(ResponseModel):
     expiration_time: int
 
 
-class WebAppHumanInputFormV1Response(ResponseModel):
-    form_version: str
-    form_content: str
-    inputs: list[FormInputConfig]
-    resolved_default_values: dict[str, str]
-    user_actions: list[UserActionConfig]
-    expiration_time: int
-
-
-class EnterpriseHumanInputFormResponse(
-    RootModel[HumanInputFormDefinitionResponse | WebAppHumanInputFormV2Response | WebAppHumanInputFormV1Response]
-):
-    """Service API callers get the public definition; Web App callers get the form for its version."""
+class EnterpriseHumanInputFormResponse(RootModel[HumanInputFormDefinitionResponse | WebAppHumanInputFormV2Response]):
+    """Service API callers get the public definition; Web App callers get the v2 form."""
 
 
 class HumanInputSubmitResponse(ResponseModel):
@@ -240,50 +227,30 @@ class ListHumanInputForms(Resource):
         200, "Enterprise forms of the run", inner_api_ns.models[HumanInputFormReplayListResponse.__name__]
     )
     def get(self, app_id: str, workflow_run_id: str):
-        """Replay Enterprise forms; v1 visibility survives submission, never the grant."""
+        """Replay Enterprise v2 forms and recover initiator grants for waiting forms."""
         _require_enterprise()
         tenant_id = _tenant_id(app_id)
         with session_factory.create_session() as session:
             forms = [
                 form
                 for form in SQLAlchemyFormRepository(session, tenant_id, app_id).get_run_forms(workflow_run_id)
-                if form.run_gateway == "enterprise"
+                if form.run_gateway == RunGateway.ENTERPRISE
             ]
-        by_form = load_replay_deliveries(tenant_id, forms)
+        by_form = load_initiator_deliveries(tenant_id, forms)
         data = []
         for form in forms:
-            deliveries = by_form.get(form.id, [])
-            prepared = recover_initiator_prepared_form(form=form, deliveries=deliveries)
-            projection = project_prepared(prepared, deliveries=deliveries)
-            node_id = form.owner_ref["node_id"] if form.owner_ref else ""
+            prepared = recover_initiator_prepared_form(form=form, delivery=by_form.get(form.id))
+            projection = project_prepared(prepared)
+            node_id = form.owner_ref.node_id if form.owner_ref and form.owner_ref.node_id else ""
             content = _restore_v2_content(prepared, workflow_run_id=workflow_run_id, node_id=node_id)
-            definition = content.form_definition
-            if definition is None:
+            if content.form_definition is None:
                 raise InternalServerError(f"Human input form {form.id} restored without a definition")
-            defaults = definition.resolved_default_values
-            visible = definition.display_in_ui
-            if form.form_version == "1":
-                defaults = build_service_api_form_presentation(form.resolved_form).resolved_default_values
-                if form.status == HumanInputFormStatus.SUBMITTED:
-                    # Only initiator deliveries are loaded for submitted forms.
-                    visible = definition.display_in_ui or bool(deliveries)
-            content = content.model_copy(
-                update={
-                    "form_definition": definition.model_copy(
-                        update={
-                            "form_version": form.form_version,
-                            "resolved_default_values": defaults,
-                            "display_in_ui": visible,
-                        }
-                    )
-                }
-            )
             data.append(
                 {
                     "form_id": form.id,
                     "node_id": node_id,
                     "status": form.status.value,
-                    "form_version": form.form_version,
+                    "form_version": "2",
                     "event": projection["event"],
                     "extra_content": content.model_dump(mode="json"),
                 }
@@ -333,15 +300,9 @@ def _form_service(app_id: str, token: str, query: FormQuery, *, record_view: boo
     return service, web_actor, form
 
 
-def _raise_form_error(error: HumanInputFormError, query: FormQuery, version: str, app_id: str) -> NoReturn:
-    """Preserve v1/Service API 412 and v2 Web App 409/410 error semantics."""
-    if error.form_id is not None:
-        tenant_id = _tenant_id(app_id)
-        with session_factory.create_session() as session:
-            form = SQLAlchemyFormRepository(session, tenant_id, app_id).get_form_by_id(error.form_id)
-        if form is not None:
-            version = form.form_version
-    if query.caller == "service_api" or version == "1":
+def _raise_form_error(error: HumanInputFormError, query: FormQuery) -> NoReturn:
+    """Preserve Service API 412 and v2 Web App 409/410 error semantics."""
+    if query.caller == FormCaller.SERVICE_API:
         if error.code == HumanInputFormErrorCode.ALREADY_SUBMITTED:
             raise FormSubmittedError(error.form_id or "") from error
         if error.code == HumanInputFormErrorCode.EXPIRED:
@@ -360,7 +321,7 @@ class GetHumanInputForm(Resource):
     @inner_api_ns.doc(params=query_params_from_model(FormQuery))
     @inner_api_ns.response(200, "Form definition", inner_api_ns.models[EnterpriseHumanInputFormResponse.__name__])
     def get(self, app_id: str, form_token: str):
-        """Return an authorized public definition; only Web App needs the version discriminator."""
+        """Return an authorized public definition for Service API or the frozen v2 Web App form."""
         _require_enterprise()
         try:
             query = FormQuery.model_validate(request.args.to_dict())
@@ -369,22 +330,12 @@ class GetHumanInputForm(Resource):
         try:
             _, _, form = _form_service(app_id, form_token, query, record_view=True)
         except HumanInputFormError as error:
-            _raise_form_error(error, query, "2", app_id)
-        if query.caller == "service_api":
+            _raise_form_error(error, query)
+        if query.caller == FormCaller.SERVICE_API:
             return build_service_api_form_definition(form).model_dump(mode="json")
-        if form.form_version == "2":
-            return {
-                "form_version": "2",
-                "resolved_form": build_resolved_form_response(form.resolved_form).model_dump(mode="json"),
-                "expiration_time": to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
-            }
-        presentation = build_form_presentation(form.resolved_form)
         return {
-            "form_version": form.form_version,
-            "form_content": presentation.form_content,
-            "inputs": [value.model_dump(mode="json") for value in presentation.inputs],
-            "resolved_default_values": presentation.resolved_default_values,
-            "user_actions": [value.model_dump(mode="json") for value in presentation.user_actions],
+            "form_version": "2",
+            "resolved_form": build_resolved_form_response(form.resolved_form).model_dump(mode="json"),
             "expiration_time": to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
         }
 
@@ -402,16 +353,14 @@ class CreateHumanInputUploadToken(Resource):
     @inner_api_ns.expect(inner_api_ns.models[FormQuery.__name__])
     @inner_api_ns.response(200, "Upload grant issued", inner_api_ns.models[HumanInputUploadTokenResponse.__name__])
     def post(self, app_id: str, form_token: str):
-        """Authorize the Enterprise caller for either projected version and issue an upload-only v2 grant."""
+        """Authorize the Enterprise caller and issue an upload-only v2 grant."""
         _require_enterprise()
         try:
             query = FormQuery.model_validate(inner_api_ns.payload or {})
         except ValidationError as error:
             raise BadRequest(str(error)) from error
-        version = "2"
         try:
-            _, actor, form = _form_service(app_id, form_token, query)
-            version = form.form_version
+            _, actor, _ = _form_service(app_id, form_token, query)
             uploads = build_file_upload_service()
             if isinstance(actor, ServiceAPIFormActor):
                 grant = uploads.issue_service_api_upload_token(
@@ -422,7 +371,7 @@ class CreateHumanInputUploadToken(Resource):
                     actor=actor, form_token=form_token, expected_run_gateway=RunGateway.ENTERPRISE
                 )
         except HumanInputFormError as error:
-            _raise_form_error(error, query, version, app_id)
+            _raise_form_error(error, query)
         except InvalidUploadTokenError as error:
             raise InvalidUploadTokenForbiddenError() from error
         return {"upload_token": grant.upload_token, "expires_at": to_timestamp(grant.expires_at)}
@@ -448,10 +397,8 @@ class SubmitHumanInputForm(Resource):
             payload = SubmitPayload.model_validate(inner_api_ns.payload or {})
         except ValidationError as error:
             raise BadRequest(str(error)) from error
-        version = "2"
         try:
             service, actor, form = _form_service(app_id, form_token, payload)
-            version = form.form_version
             if isinstance(actor, ServiceAPIFormActor):
                 service.submit_service_api_form(
                     actor=actor,
@@ -472,5 +419,5 @@ class SubmitHumanInputForm(Resource):
                     expected_run_gateway=RunGateway.ENTERPRISE,
                 )
         except HumanInputFormError as error:
-            _raise_form_error(error, payload, version, app_id)
+            _raise_form_error(error, payload)
         return {"workflow_run_id": form.workflow_run_id}

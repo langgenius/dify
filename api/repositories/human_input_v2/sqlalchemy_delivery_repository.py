@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import override
 
 import sqlalchemy as sa
@@ -54,37 +55,27 @@ class SQLAlchemyDeliveryRepository(DeliveryRepository):
         return tuple(_to_delivery(record) for record in records)
 
     @override
-    def list_replay_deliveries(
-        self, *, tenant_id: TenantId, all_targets: list[str], initiator_only: list[str]
-    ) -> dict[str, list[Delivery]]:
-        """Read authorized replay facts once; reject inconsistent targets and duplicate initiators."""
-        if not all_targets and not initiator_only:
+    def list_initiator_deliveries(self, *, tenant_id: TenantId, form_ids: Sequence[str]) -> dict[str, Delivery]:
+        """Read authorized initiator deliveries once; reject inconsistent targets and duplicates."""
+        if not form_ids:
             return {}
         records = self._session.scalars(
             self._query()
             .where(
                 HumanInputDelivery.tenant_id == tenant_id,
-                sa.or_(
-                    HumanInputDelivery.form_id.in_(all_targets),
-                    sa.and_(
-                        HumanInputDelivery.form_id.in_(initiator_only),
-                        HumanInputDelivery.target_type == DeliveryTargetType.INITIATOR,
-                    ),
-                ),
+                HumanInputDelivery.form_id.in_(form_ids),
+                HumanInputDelivery.target_type == DeliveryTargetType.INITIATOR,
             )
             .order_by(HumanInputDelivery.id)
         )
-        grouped: dict[str, list[Delivery]] = {}
-        initiators: set[str] = set()
+        deliveries: dict[str, Delivery] = {}
         for record in records:
             if record.target_type != record.target_snapshot.type:
                 raise ValueError("Delivery target does not match its snapshot")
-            if record.target_type == DeliveryTargetType.INITIATOR:
-                if record.form_id in initiators:
-                    raise MultipleResultsFound("Multiple initiator deliveries for one form")
-                initiators.add(record.form_id)
-            grouped.setdefault(record.form_id, []).append(_to_delivery(record))
-        return grouped
+            if record.form_id in deliveries:
+                raise MultipleResultsFound("Multiple initiator deliveries for one form")
+            deliveries[record.form_id] = _to_delivery(record)
+        return deliveries
 
     @override
     def get_delivery(self, *, tenant_id: TenantId, form_id: str, delivery_id: str) -> Delivery | None:

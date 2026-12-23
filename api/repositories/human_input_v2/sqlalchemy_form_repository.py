@@ -16,8 +16,7 @@ from sqlalchemy.orm import Session
 
 from core.human_input_v2.resolved_form import ResolvedForm
 from core.human_input_v2.shared.values import (
-    FormVersion,
-    FormVersionValue,
+    FormOwnerRefValue,
     RecipientId,
     RunGateway,
     RunGatewayValue,
@@ -27,12 +26,9 @@ from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInput
 from graphon.variables.segments import Segment, SerializableSegment
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
-from models.account import TenantAccountJoin, TenantAccountRole
-from models.enums import AppStatus
-from models.human_input_v2 import HumanInputDelivery, HumanInputForm, HumanInputRecipient, RecipientSubjectType
-from models.model import App, AppMode
+from models.human_input_v2 import HumanInputForm
+from models.model import App
 
-from .delivery_repository import BackstageSnapshot, DeliveryTargetType, SubmissionAuthType
 from .form_repository import (
     Form,
     FormCreateParams,
@@ -61,8 +57,7 @@ class _StoredForm(BaseModel):
     form_kind: HumanInputFormKind
     status: HumanInputFormStatus
     run_gateway: RunGatewayValue = RunGateway.DIFY
-    form_version: FormVersionValue = FormVersion.V2
-    owner_ref: dict[str, str] | None = None
+    owner_ref: FormOwnerRefValue | None = None
     resolved_form: ResolvedForm
     created_at: NaiveDatetime
     updated_at: NaiveDatetime
@@ -131,7 +126,6 @@ class _StoredForm(BaseModel):
             global_timeout_deadline=self.global_timeout_deadline,
             submission=submission,
             run_gateway=self.run_gateway,
-            form_version=self.form_version,
             owner_ref=self.owner_ref,
         )
 
@@ -159,61 +153,6 @@ class SQLAlchemyFormRepository(FormRepository):
         self._session = session
         self._tenant_id = tenant_id
         self._app_id = app_id
-
-    @staticmethod
-    def can_access_backstage(session: Session, *, tenant_id: TenantId, account_id: str) -> bool:
-        """Require current owner/admin membership for both discovery and use of AppDeploy workspace grants."""
-        role = session.scalar(
-            sa.select(TenantAccountJoin.role).where(
-                TenantAccountJoin.tenant_id == tenant_id, TenantAccountJoin.account_id == account_id
-            )
-        )
-        return TenantAccountRole.is_privileged_role(role)
-
-    @staticmethod
-    def list_backstage_grants(
-        session: Session, *, tenant_id: TenantId, account_id: str, workflow_run_id: str
-    ) -> tuple[tuple[Form, BackstageSnapshot, str], ...]:
-        """Load live grants for an admitted workspace in bulk; never synthesize grants for old forms."""
-        if not SQLAlchemyFormRepository.can_access_backstage(session, tenant_id=tenant_id, account_id=account_id):
-            return ()
-        form, recipient, delivery = HumanInputForm, HumanInputRecipient, HumanInputDelivery
-        now = naive_utc_now()
-        rows = session.execute(
-            sa.select(form, delivery.target_snapshot, delivery.token_hash)
-            .join(App, sa.and_(App.id == form.app_id, App.tenant_id == form.tenant_id))
-            .join(recipient, sa.and_(recipient.form_id == form.id, recipient.tenant_id == form.tenant_id))
-            .join(
-                delivery,
-                sa.and_(
-                    delivery.recipient_id == recipient.id,
-                    delivery.form_id == form.id,
-                    delivery.tenant_id == form.tenant_id,
-                ),
-            )
-            .where(
-                App.status == AppStatus.NORMAL,
-                App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
-                form.tenant_id == tenant_id,
-                form.workflow_run_id == workflow_run_id,
-                form.run_gateway == "enterprise",
-                form.form_version == "1",
-                form.form_kind == HumanInputFormKind.RUNTIME,
-                form.status == HumanInputFormStatus.WAITING,
-                form.expiration_time > now,
-                form.global_timeout_deadline > now,
-                recipient.subject_type == RecipientSubjectType.BACKSTAGE,
-                recipient.subject_value == sa.cast(form.app_id, sa.String(36)),
-                delivery.target_type == DeliveryTargetType.BACKSTAGE,
-                delivery.auth_type == SubmissionAuthType.CONSOLE,
-            )
-            .order_by(form.id)
-        )
-        return tuple(
-            (_form_from_record(record), snapshot, token_hash)
-            for record, snapshot, token_hash in rows
-            if isinstance(snapshot, BackstageSnapshot)
-        )
 
     @staticmethod
     def batch_enterprise_statuses(
@@ -381,8 +320,9 @@ class SQLAlchemyFormRepository(FormRepository):
             "node_execution_id": params.node_execution_id,
             "form_kind": params.form_kind,
             "run_gateway": params.run_gateway,
-            "form_version": params.form_version,
-            "owner_ref": dict(params.owner_ref) if params.owner_ref is not None else None,
+            "owner_ref": params.owner_ref.model_dump(mode="json", exclude_none=True)
+            if params.owner_ref is not None
+            else None,
             "status": HumanInputFormStatus.WAITING,
             "resolved_form": params.resolved_form,
             "expiration_time": params.expiration_time,

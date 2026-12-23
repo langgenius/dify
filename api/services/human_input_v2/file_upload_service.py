@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.human_input_v2.shared.values import RunGateway, RunGatewayValue, TenantId
+from core.human_input_v2.shared.values import FormInitiatorType, RunGateway, RunGatewayValue, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from enums.creator import CreatorUserRole
 from graphon.file import helpers as file_helpers
@@ -194,28 +194,30 @@ class HumanInputV2FileUploadService:
         return self._remote_files.upload_from_url(url=url, actor=context.owner, tenant_id=str(context.form.tenant_id))
 
     def _resolve_owner(self, form: Form) -> FileUploadActor:
-        if form.run_gateway == "enterprise":
-            reference = form.owner_ref or {}
-            subject = reference.get("file_owner_subject")
-            if subject is not None:
+        if form.run_gateway == RunGateway.ENTERPRISE:
+            reference = form.owner_ref
+            if reference is None:
+                raise InvalidUploadTokenError()
+            if reference.file_owner_subject is not None:
                 with self._sessions() as session:
                     owner = SQLAlchemyFileUploadRepository(session).get_file_grant_owner(
-                        tenant_id=str(form.tenant_id), app_id=form.app_id, subject=subject
+                        tenant_id=str(form.tenant_id), app_id=form.app_id, subject=reference.file_owner_subject
                     )
                 if owner is None:
                     raise InvalidUploadTokenError()
                 return FileUploadActor(id=owner.id, creator_role=owner.creator_role)
-            role = {
-                "end_user": CreatorUserRole.END_USER,
-                "account": CreatorUserRole.ACCOUNT,
-            }.get(reference.get("initiator_type", ""))
-            if role is None or "initiator_id" not in reference:
+            if reference.initiator_type is None or reference.initiator_id is None:
                 raise InvalidUploadTokenError()
+            role = (
+                CreatorUserRole.END_USER
+                if reference.initiator_type == FormInitiatorType.END_USER
+                else CreatorUserRole.ACCOUNT
+            )
             with self._sessions() as session:
                 owner = SQLAlchemyFileUploadRepository(session).get_owner(
                     tenant_id=str(form.tenant_id),
                     app_id=form.app_id,
-                    owner_id=reference["initiator_id"],
+                    owner_id=reference.initiator_id,
                     owner_role=role,
                 )
             if owner is None:

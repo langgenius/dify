@@ -22,7 +22,7 @@ from configs import dify_config
 from core.db.session_factory import session_factory as default_session_factory
 from core.helper import encrypter
 from core.human_input_v2.entities import DebugChannel
-from core.human_input_v2.shared.values import AccountId, ContactId, FormVersion, NormalizedEmail, RunGateway, TenantId
+from core.human_input_v2.shared.values import AccountId, ContactId, FormOwnerRef, NormalizedEmail, RunGateway, TenantId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, TimeoutUnit
 from core.workflow.nodes.human_input_v2.entities import (
@@ -49,7 +49,6 @@ from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.human_input_v2.contact import Contact as ResolvedContact
 from repositories.human_input_v2.contact import ContactQuery, ContactType
 from repositories.human_input_v2.delivery_repository import (
-    BackstageSnapshot,
     Delivery,
     DeliveryCreateParams,
     InitiatorSnapshot,
@@ -58,7 +57,6 @@ from repositories.human_input_v2.delivery_repository import (
 )
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.recipient_repository import (
-    BackstageRecipientSubject,
     ContactRecipientSubject,
     EmailRecipientSubject,
     EndUserRecipientSubject,
@@ -195,7 +193,6 @@ class CreatedForm:
     recipients: tuple[Recipient, ...]
     message_template: ResolvedMessageTemplate
     debug_channels: tuple[DebugChannel, ...] | None = None
-    backstage_delivered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,8 +226,7 @@ class FormExecutionContext:
     # must not establish a debugging identity or redirect production recipients.
     debugging_account_id: AccountId | None
     run_gateway: RunGateway = RunGateway.DIFY
-    form_version: FormVersion = FormVersion.V2
-    owner_ref: dict[str, str] | None = None
+    owner_ref: FormOwnerRef | None = None
 
 
 class HumanInputFormService:
@@ -257,7 +253,7 @@ class HumanInputFormService:
         node_data: HumanInputNodeData,
         variable_pool: ReadOnlyVariablePool,
     ) -> PreparedForm | CreatedForm:
-        """Commit form, recipients and any AppDeploy v1 backstage grant atomically; reentry only reads.
+        """Commit Form and Recipients together; reentry only reads.
 
         Execution startup and the Graph Engine establish execution eligibility
         and guarantee exclusive execution for each node execution. This operation
@@ -294,13 +290,9 @@ class HumanInputFormService:
                         node_execution_id=node_execution_id,
                         resolved_form=compile_resolved_form(node_data, variable_pool),
                         expiration_time=now + duration,
-                        # Only native legacy forms start their budget at form creation.
-                        global_timeout_deadline=now + timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS)
-                        if self._context.form_version == "1" and self._context.run_gateway == "dify"
-                        else self._context.global_timeout_deadline,
+                        global_timeout_deadline=self._context.global_timeout_deadline,
                         created_at=now,
                         run_gateway=self._context.run_gateway,
-                        form_version=self._context.form_version,
                         owner_ref=self._context.owner_ref,
                     )
                 )
@@ -314,43 +306,16 @@ class HumanInputFormService:
                     resolved_recipients = self._resolve_recipients(
                         session=session, node_data=node_data, variable_pool=variable_pool
                     )
-                    # AppDeploy always supplies a runtime invocation source, including triggers without an initiator.
-                    backstage = (
-                        form.form_kind == HumanInputFormKind.RUNTIME
-                        and form.run_gateway == "enterprise"
-                        and form.form_version == "1"
-                    )
-                    if not resolved_recipients and not backstage:
+                    if not resolved_recipients:
                         raise HumanInputDeliveryError("No one can approve this step.")
                     recipient_repo = SQLAlchemyRecipientRepository(session, self._context.tenant_id, form.id)
                     recipients = recipient_repo.create_recipients(resolved_recipients)
-                    if backstage:
-                        (recipient,) = recipient_repo.create_recipients(
-                            [
-                                RecipientCreateParams(
-                                    subject=BackstageRecipientSubject(form.app_id), sources=(), name=None
-                                )
-                            ]
-                        )
-                        token_value = generate_form_link_token().get_secret_value()
-                        SQLAlchemyDeliveryRepository(session).create_delivery(
-                            tenant_id=form.tenant_id,
-                            form_id=form.id,
-                            params=DeliveryCreateParams(
-                                recipient_id=recipient.id,
-                                token_hash=hashlib.sha256(token_value.encode()).hexdigest(),
-                                auth_type=SubmissionAuthType.CONSOLE,
-                                target_snapshot=BackstageSnapshot(
-                                    protected_form_token=encrypter.encrypt_token(str(form.tenant_id), token_value)
-                                ),
-                            ),
-                        )
-                    created = CreatedForm(form, recipients, template, debug_channels, backstage_delivered=backstage)
+                    created = CreatedForm(form, recipients, template, debug_channels)
         if created is not None:
             return created
         assert existing is not None
         # Tenant-key loading may perform I/O; it must not prolong the DB transaction.
-        return recover_initiator_prepared_form(form=existing, deliveries=(delivery,) if delivery else ())
+        return recover_initiator_prepared_form(form=existing, delivery=delivery)
 
     @staticmethod
     def _resolve_message_template(
@@ -585,20 +550,22 @@ def recover_delivery_token(tenant_id: TenantId, ciphertext: str, token_hash: str
     return SecretStr(plaintext)
 
 
-def recover_initiator_prepared_form(*, form: Form, deliveries: Sequence[Delivery]) -> PreparedForm:
+def recover_initiator_prepared_form(*, form: Form, delivery: Delivery | None) -> PreparedForm:
     """Recover a waiting form's unique initiator grant after closing the authorized read.
 
     Terminal forms and notification deliveries never yield tokens. Reject mismatched owners or hashes.
     """
-    if form.status == HumanInputFormStatus.WAITING:
-        for delivery in deliveries:
-            if isinstance(delivery.target_snapshot, InitiatorSnapshot):
-                if delivery.tenant_id != form.tenant_id or delivery.form_id != form.id:
-                    raise ValueError("Initiator delivery does not belong to this form")
-                token = recover_delivery_token(
-                    form.tenant_id, delivery.target_snapshot.protected_form_token, delivery.token_hash
-                )
-                return PreparedForm(form, token)
+    if (
+        form.status == HumanInputFormStatus.WAITING
+        and delivery is not None
+        and isinstance(delivery.target_snapshot, InitiatorSnapshot)
+    ):
+        if delivery.tenant_id != form.tenant_id or delivery.form_id != form.id:
+            raise ValueError("Initiator delivery does not belong to this form")
+        token = recover_delivery_token(
+            form.tenant_id, delivery.target_snapshot.protected_form_token, delivery.token_hash
+        )
+        return PreparedForm(form, token)
     return PreparedForm(form, None)
 
 
@@ -622,11 +589,8 @@ def load_prepared_forms(
         tenant_id = TenantId(run.tenant_id)
         repository = SQLAlchemyFormRepository(session, tenant_id, run.app_id)
         forms = repository.get_forms_by_ids(workflow_run_id=run.id, form_ids=form_ids)
-        deliveries = SQLAlchemyDeliveryRepository(session).list_replay_deliveries(
+        deliveries = SQLAlchemyDeliveryRepository(session).list_initiator_deliveries(
             tenant_id=tenant_id,
-            all_targets=[],
-            initiator_only=[form.id for form in forms if form.status == HumanInputFormStatus.WAITING],
+            form_ids=[form.id for form in forms if form.status == HumanInputFormStatus.WAITING],
         )
-    return {
-        form.id: recover_initiator_prepared_form(form=form, deliveries=deliveries.get(form.id, [])) for form in forms
-    }
+    return {form.id: recover_initiator_prepared_form(form=form, delivery=deliveries.get(form.id)) for form in forms}

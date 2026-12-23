@@ -3,7 +3,6 @@
 import json
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
-from enum import StrEnum
 from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
@@ -12,35 +11,25 @@ from sqlalchemy import select
 from configs import dify_config
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.db.session_factory import session_factory
-from core.human_input_v2.shared.values import AccountId, FormVersion, RunGateway, TenantId
-from core.workflow.human_input_policy import HumanInputSurface, disposition_for_surface
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
+from core.human_input_v2.shared.values import AccountId, FormInitiatorType, FormOwnerRef, RunGateway, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
-from factories.human_input_v2_form_presentation import (
-    build_form_presentation,
-    build_service_api_form_presentation,
-    render_filled_content,
-)
+from factories.human_input_v2_form_presentation import build_form_presentation, render_filled_content
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc, to_utc_timestamp
 from libs.helper import to_timestamp
 from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
-from models.human_input import RecipientType
 from models.model import App, EndUser
 from models.utils.file_input_compat import restore_input_files
-from repositories.human_input_v2.delivery_repository import Delivery, DeliveryTargetType, SubmissionAuthType
+from repositories.human_input_v2.delivery_repository import Delivery
 from repositories.human_input_v2.form_repository import Form
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from services.entities.file_grant_entities import FileGrantOwnerRequest, FileGrantOwnerResult
 from services.errors.file_grant import AppNotFoundError, InvalidSubjectError
 from services.file_grant_service import FileGrantService
-from services.human_input_v2.composition import (
-    build_human_input_delivery_service,
-    build_human_input_node_data_migration_service,
-)
+from services.human_input_v2.composition import build_human_input_delivery_service
 from services.human_input_v2.form_service import (
     AccountInitiator,
     EndUserInitiator,
@@ -48,7 +37,6 @@ from services.human_input_v2.form_service import (
     HumanInputFormService,
     recover_initiator_prepared_form,
 )
-from services.human_input_v2.node_data_migration import MigrationNode, NodeDataMigrationFailure
 from services.human_input_v2.runtime import DifyHumanInputRuntime
 
 _SUBMISSION_JSON_ADAPTER = TypeAdapter(dict[str, JsonValue])
@@ -62,14 +50,12 @@ class OwnerRef(BaseModel):
     revision_id: str
 
 
-class InitiatorType(StrEnum):
-    END_USER = "end_user"
-    ACCOUNT = "account"
+InitiatorType = FormInitiatorType
 
 
 class InitiatorPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    type: InitiatorType
+    type: FormInitiatorType
     id: str
     source: Literal["service_api"] | None = None
 
@@ -79,7 +65,7 @@ class PreparePayload(BaseModel):
     owner_ref: OwnerRef
     node_execution_id: str
     node_id: str
-    form_version: FormVersion
+    form_version: Literal["2"] = "2"
     node_data: dict[str, JsonValue]
     variables: dict[str, JsonValue]
     initiator: InitiatorPayload | None = None
@@ -108,13 +94,13 @@ class AppDeployHumanInputService:
         *,
         ensure_file_owner: Callable[[FileGrantOwnerRequest], FileGrantOwnerResult],
     ) -> "PreparedFormProjection":
-        """Initialize once per execution and return the worker's versioned projection.
+        """Initialize once per execution and return the worker's v2 projection.
 
         Accept validated execution facts from the authenticated Enterprise caller.
         Enterprise owns run eligibility; this operation checks App and form ownership.
         Materialize a supplied file owner inline, after rejecting conflicting replays.
-        Freeze v1 as v2 data before delivery; retries read the original snapshot.
-        Recipient resolution and provider failures retain ordinary Dify semantics.
+        Retries read the original frozen snapshot; recipient resolution and provider
+        failures retain ordinary Dify semantics.
         """
         tenant_id = self.tenant_id(app_id)
         subject = payload.file_owner_subject
@@ -124,31 +110,31 @@ class AppDeployHumanInputService:
             except InvalidSubjectError as exc:
                 raise ValueError("Invalid execution file owner subject") from exc
         if payload.initiator is not None and payload.initiator.source == "service_api":
-            if payload.initiator.type != "end_user":
+            if payload.initiator.type != FormInitiatorType.END_USER:
                 raise ValueError("Service API initiator must be an end user")
             payload = payload.model_copy(
                 update={
                     "initiator": InitiatorPayload(
-                        type=InitiatorType.END_USER,
+                        type=FormInitiatorType.END_USER,
                         id=resolve_service_api_end_user_id(
                             tenant_id=tenant_id, app_id=app_id, user=payload.initiator.id
                         ),
                     )
                 }
             )
-        owner_ref = {**payload.owner_ref.model_dump(), "node_id": payload.node_id}
-        if subject is not None:
-            owner_ref["file_owner_subject"] = subject
-        if payload.initiator is not None:
-            owner_ref.update(initiator_type=payload.initiator.type, initiator_id=payload.initiator.id)
+        owner_ref = FormOwnerRef(
+            environment_id=payload.owner_ref.environment_id,
+            deployment_id=payload.owner_ref.deployment_id,
+            revision_id=payload.owner_ref.revision_id,
+            node_id=payload.node_id,
+            file_owner_subject=subject,
+            initiator_type=payload.initiator.type if payload.initiator is not None else None,
+            initiator_id=payload.initiator.id if payload.initiator is not None else None,
+        )
         with session_factory.create_session() as session:
             repository = SQLAlchemyFormRepository(session, tenant_id, app_id)
             existing = repository.get_form(run_id, payload.node_execution_id)
-        if existing is not None and (
-            existing.run_gateway != "enterprise"
-            or existing.owner_ref != owner_ref
-            or existing.form_version != payload.form_version
-        ):
+        if existing is not None and (existing.run_gateway != RunGateway.ENTERPRISE or existing.owner_ref != owner_ref):
             raise ValueError("Human Input execution ownership does not match")
         if subject is not None:
             try:
@@ -163,24 +149,13 @@ class AppDeployHumanInputService:
             except AppNotFoundError as exc:
                 raise LookupError("App not found") from exc
         if existing is not None:
-            deliveries = load_replay_deliveries(tenant_id, [existing]).get(existing.id, [])
-            prepared = recover_initiator_prepared_form(form=existing, deliveries=deliveries)
-            return project_prepared(prepared, deliveries=deliveries)
-        if payload.form_version == "1":
-            legacy = HumanInputNodeDataFull.model_validate(payload.node_data)
-            converted = build_human_input_node_data_migration_service().migrate(
-                tenant_id=tenant_id, nodes=[MigrationNode(payload.node_id, legacy)]
-            )
-            if isinstance(converted, NodeDataMigrationFailure):
-                raise ValueError(
-                    "Legacy Human Input cannot be converted: " + ", ".join(b.code for b in converted.blockers)
-                )
-            node_data = converted.data[0].node_data
-        else:
-            node_data = HumanInputNodeData.model_validate_json(json.dumps(payload.node_data))
+            delivery = load_initiator_deliveries(tenant_id, [existing]).get(existing.id)
+            prepared = recover_initiator_prepared_form(form=existing, delivery=delivery)
+            return project_prepared(prepared)
+        node_data = HumanInputNodeData.model_validate_json(json.dumps(payload.node_data))
         initiator = None
         if payload.initiator is not None:
-            if payload.initiator.type == "account":
+            if payload.initiator.type == FormInitiatorType.ACCOUNT:
                 initiator = AccountInitiator(AccountId(payload.initiator.id))
             else:
                 with session_factory.create_session() as session:
@@ -203,7 +178,6 @@ class AppDeployHumanInputService:
             initiator=initiator,
             debugging_account_id=None,
             run_gateway=RunGateway.ENTERPRISE,
-            form_version=payload.form_version,
             owner_ref=owner_ref,
         )
         pool = VariablePool()
@@ -216,14 +190,9 @@ class AppDeployHumanInputService:
             form_service=HumanInputFormService(session_factory=sessions, context=context),
             delivery_service=build_human_input_delivery_service(tenant_id=tenant_id, session_factory=sessions),
         ).prepare_form(node_execution_id=payload.node_execution_id, node_data=node_data, variable_pool=pool)
-        if (
-            prepared.form.run_gateway != "enterprise"
-            or prepared.form.owner_ref != context.owner_ref
-            or prepared.form.form_version != payload.form_version
-        ):
+        if prepared.form.run_gateway != RunGateway.ENTERPRISE or prepared.form.owner_ref != context.owner_ref:
             raise ValueError("Human Input execution ownership does not match")
-        deliveries = load_replay_deliveries(tenant_id, [prepared.form]).get(prepared.form.id, [])
-        return project_prepared(prepared, deliveries=deliveries)
+        return project_prepared(prepared)
 
     def expire(self, app_id: str, run_id: str) -> None:
         """Expire the stopped run's existing waiting Enterprise forms for a known App.
@@ -281,38 +250,12 @@ def resolve_service_api_end_user_id(*, tenant_id: TenantId, app_id: str, user: s
         return end_user.id
 
 
-def _legacy_recipient(delivery: Delivery) -> RecipientType:
-    """Map a persisted endpoint, not its authentication method, to the legacy approval channel."""
-    match delivery.target_snapshot.type:
-        case DeliveryTargetType.BACKSTAGE:
-            return RecipientType.BACKSTAGE
-        case DeliveryTargetType.EMAIL:
-            return RecipientType.EMAIL_EXTERNAL
-        case DeliveryTargetType.IM_USER:
-            return RecipientType.INSTANT_MESSAGE
-        case DeliveryTargetType.INITIATOR:
-            return (
-                RecipientType.STANDALONE_WEB_APP
-                if delivery.auth_type == SubmissionAuthType.WEB_APP
-                else RecipientType.CONSOLE
-            )
-
-
-def load_replay_deliveries(tenant_id: TenantId, forms: Sequence[Form]) -> dict[str, list[Delivery]]:
-    """Read authorized Enterprise forms' channels or initiator facts before recovering any tokens."""
-    all_targets = []
-    initiator_only = []
-    for form in forms:
-        if form.status == HumanInputFormStatus.WAITING:
-            if form.form_version == "1":
-                all_targets.append(form.id)
-            else:
-                initiator_only.append(form.id)
-        elif form.form_version == "1" and form.status == HumanInputFormStatus.SUBMITTED:
-            initiator_only.append(form.id)
+def load_initiator_deliveries(tenant_id: TenantId, forms: Sequence[Form]) -> dict[str, Delivery]:
+    """Read authorized Enterprise waiting forms' initiator deliveries before recovering tokens."""
+    waiting_ids = [form.id for form in forms if form.status == HumanInputFormStatus.WAITING]
     with session_factory.create_session() as session:
-        return SQLAlchemyDeliveryRepository(session).list_replay_deliveries(
-            tenant_id=tenant_id, all_targets=all_targets, initiator_only=initiator_only
+        return SQLAlchemyDeliveryRepository(session).list_initiator_deliveries(
+            tenant_id=tenant_id, form_ids=waiting_ids
         )
 
 
@@ -330,36 +273,21 @@ class PreparedFormProjection(TypedDict):
     expire_reason: str | None
 
 
-def project_prepared(prepared: PreparedForm, *, deliveries: Sequence[Delivery]) -> PreparedFormProjection:
-    """Project authorized form and delivery snapshots without I/O or inventing missing channels."""
+def project_prepared(prepared: PreparedForm) -> PreparedFormProjection:
+    """Project an authorized v2 form snapshot without I/O."""
     form = prepared.form
     resolved = form.resolved_form
     assert form.owner_ref is not None
-    node_id = form.owner_ref["node_id"]
+    assert form.owner_ref.node_id is not None
+    node_id = form.owner_ref.node_id
     token = prepared.form_token.get_secret_value() if prepared.form_token is not None else None
     event: dict[str, JsonValue] | None = None
     outputs: dict[str, JsonValue] = {}
     edge = None
     if form.status == HumanInputFormStatus.WAITING:
-        channels: list[str] = []
-        if form.form_version == "1":
-            presentation = build_service_api_form_presentation(resolved)
-            disposition = disposition_for_surface(
-                [
-                    (
-                        _legacy_recipient(d),
-                        token or "" if d.target_snapshot.type == DeliveryTargetType.INITIATOR else "",
-                    )
-                    for d in deliveries
-                ],
-                surface=HumanInputSurface.SERVICE_API,
-            )
-            token = disposition.form_token
-            channels = [channel.value for channel in disposition.approval_channels]
-        else:
-            presentation = build_form_presentation(resolved)
+        presentation = build_form_presentation(resolved)
         event = HumanInputRequiredResponse.Data(
-            form_version="2" if form.form_version == FormVersion.V2 else "1",
+            form_version="2",
             form_id=form.id,
             node_id=node_id,
             node_title=resolved.title,
@@ -368,7 +296,7 @@ def project_prepared(prepared: PreparedForm, *, deliveries: Sequence[Delivery]) 
             actions=presentation.user_actions,
             display_in_ui=token is not None,
             form_token=token,
-            approval_channels=channels,
+            approval_channels=[],
             resolved_default_values=presentation.resolved_default_values,
             expiration_time=to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
         ).model_dump(mode="json")
@@ -407,7 +335,7 @@ def project_prepared(prepared: PreparedForm, *, deliveries: Sequence[Delivery]) 
         "status": form.status.value,
         "form_id": form.id,
         "global_timeout_deadline": to_utc_timestamp(form.global_timeout_deadline),
-        "session_id": form.id if form.form_version == "1" else f"hitlv2:{form.id}",
+        "session_id": f"hitlv2:{form.id}",
         "form_token": token if form.status == HumanInputFormStatus.WAITING else None,
         "event": event,
         "outputs": outputs,

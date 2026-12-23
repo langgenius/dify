@@ -20,10 +20,9 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Existing forms are backfilled as community v2 without changing their outcome.
+    # Existing forms are backfilled as community forms without changing their outcome.
     with op.batch_alter_table("hitlv2_forms", schema=None) as batch_op:
         batch_op.add_column(sa.Column("run_gateway", sa.String(20), nullable=False, server_default="dify"))
-        batch_op.add_column(sa.Column("form_version", sa.String(1), nullable=False, server_default="2"))
         batch_op.add_column(sa.Column("owner_ref", models.types.AdjustedJSON(), nullable=True))
 
     # Existing credentials stay user-managed; system-managed credentials may have no creator.
@@ -35,19 +34,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Phase II Console backstage grants are not understood by the previous model.
-    op.execute(
-        "DELETE FROM hitlv2_delivery_attempts WHERE delivery_id IN ("
-        "SELECT id FROM hitlv2_deliveries WHERE target_type = 'backstage' "
-        "OR recipient_id IN (SELECT id FROM hitlv2_recipients WHERE subject_type = 'backstage')"
-        ")"
-    )
-    op.execute(
-        "DELETE FROM hitlv2_deliveries WHERE target_type = 'backstage' "
-        "OR recipient_id IN (SELECT id FROM hitlv2_recipients WHERE subject_type = 'backstage')"
-    )
-    op.execute("DELETE FROM hitlv2_recipients WHERE subject_type = 'backstage'")
-
     # Managed tokens may have no creator and cannot survive the restored NOT NULL constraint,
     # and older code must not interpret them as ordinary tokens.
     op.execute(
@@ -62,5 +48,4 @@ def downgrade() -> None:
     # Callers must drain AppDeploy pauses first.
     with op.batch_alter_table("hitlv2_forms", schema=None) as batch_op:
         batch_op.drop_column("owner_ref")
-        batch_op.drop_column("form_version")
         batch_op.drop_column("run_gateway")

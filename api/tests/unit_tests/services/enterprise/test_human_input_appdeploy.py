@@ -5,13 +5,13 @@ from datetime import timedelta
 from typing import NoReturn
 
 import pytest
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.human_input import ButtonStyle
 from core.human_input_v2.resolved_form import MarkdownFragment, ResolvedForm, UserAction
-from core.human_input_v2.shared.values import FormVersion, RecipientId, RunGateway, TenantId
+from core.human_input_v2.shared.values import FormInitiatorType, FormOwnerRef, RecipientId, RunGateway, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from enums import DeploymentEdition
@@ -69,13 +69,44 @@ def test_trigger_prepare_without_initiator() -> None:
         }
     )
     assert payload.initiator is None
+    assert payload.form_version == "2"
+
+    omitted_version = PreparePayload.model_validate(
+        {
+            "owner_ref": {"environment_id": "env", "deployment_id": "deploy", "revision_id": "rev"},
+            "node_execution_id": "execution",
+            "node_id": "review",
+            "node_data": {},
+            "variables": {},
+            "run_created_at": "2026-11-19T00:00:00Z",
+        }
+    )
+    assert omitted_version.form_version == "2"
+
+    with pytest.raises(ValidationError):
+        PreparePayload.model_validate(
+            {
+                "owner_ref": {"environment_id": "env", "deployment_id": "deploy", "revision_id": "rev"},
+                "node_execution_id": "execution",
+                "node_id": "review",
+                "form_version": "1",
+                "node_data": {},
+                "variables": {},
+                "run_created_at": "2026-11-19T00:00:00Z",
+            }
+        )
 
 
-@pytest.mark.parametrize("version", [FormVersion.V1, FormVersion.V2])
+def test_form_owner_ref_requires_paired_initiator() -> None:
+    with pytest.raises(ValueError, match="initiator_type and initiator_id"):
+        FormOwnerRef(node_id="review", initiator_type=FormInitiatorType.END_USER)
+    with pytest.raises(ValueError, match="initiator_type and initiator_id"):
+        FormOwnerRef(node_id="review", initiator_id="end-user-1")
+
+
 @pytest.mark.parametrize("state", list(HumanInputFormStatus))
-def test_versioned_outcome_projection(
+def test_v2_outcome_projection(
     sqlite_session_factory: sessionmaker[Session],
-    version: FormVersion,
     state: HumanInputFormStatus,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -95,13 +126,12 @@ def test_versioned_outcome_projection(
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
                 run_gateway=RunGateway.ENTERPRISE,
-                form_version=version,
-                owner_ref={
-                    "node_id": "review",
-                    "environment_id": "env",
-                    "deployment_id": "deploy",
-                    "revision_id": "rev",
-                },
+                owner_ref=FormOwnerRef(
+                    node_id="review",
+                    environment_id="env",
+                    deployment_id="deploy",
+                    revision_id="rev",
+                ),
             )
         )
     submission = (
@@ -116,14 +146,14 @@ def test_versioned_outcome_projection(
         if state == HumanInputFormStatus.SUBMITTED
         else None
     )
-    projection = project_prepared(PreparedForm(replace(form, status=state, submission=submission), None), deliveries=())
-    assert projection["session_id"] == (form.id if version == FormVersion.V1 else f"hitlv2:{form.id}")
+    projection = project_prepared(PreparedForm(replace(form, status=state, submission=submission), None))
+    assert projection["session_id"] == f"hitlv2:{form.id}"
     assert projection["status"] == state.value
     assert projection["form_token"] is None
     if state == HumanInputFormStatus.WAITING:
         event = projection["event"]
         assert event is not None
-        assert event["form_version"] == version
+        assert event["form_version"] == "2"
         assert event["node_id"] == "review"
         assert event["approval_channels"] == []
     elif state == HumanInputFormStatus.TIMEOUT:
@@ -155,7 +185,7 @@ def test_file_outputs_round_trip_as_graphon_segments(sqlite_session_factory: ses
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
                 run_gateway=RunGateway.ENTERPRISE,
-                owner_ref={"node_id": "review"},
+                owner_ref=FormOwnerRef(node_id="review"),
             )
         )
     file = File(
@@ -173,7 +203,7 @@ def test_file_outputs_round_trip_as_graphon_segments(sqlite_session_factory: ses
         normalized_submission_data={"file": FileSegment(value=file), "files": ArrayFileSegment(value=[file])},
     )
     projection = project_prepared(
-        PreparedForm(replace(form, status=HumanInputFormStatus.SUBMITTED, submission=submission), None), deliveries=()
+        PreparedForm(replace(form, status=HumanInputFormStatus.SUBMITTED, submission=submission), None)
     )
     wire = _PROJECTION_ADAPTER.dump_json(projection)
     decoded = _JSON_DICT_ADAPTER.validate_json(wire)
@@ -197,7 +227,7 @@ def test_enterprise_timeout_does_not_require_a_local_workflow_run(
                 expiration_time=now - timedelta(minutes=1),
                 global_timeout_deadline=now + timedelta(days=-1 if global_timeout else 1),
                 run_gateway=RunGateway.ENTERPRISE,
-                owner_ref={"node_id": "review"},
+                owner_ref=FormOwnerRef(node_id="review"),
             )
         )
     requests = _RecordingRequest()
@@ -244,7 +274,7 @@ def test_form_status_remains_committed_if_enterprise_notification_fails(
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
                 run_gateway=RunGateway.ENTERPRISE,
-                owner_ref={"node_id": "review"},
+                owner_ref=FormOwnerRef(node_id="review"),
             )
         )
         if status == HumanInputFormStatus.SUBMITTED:
@@ -305,7 +335,7 @@ def test_expire_only_expires_waiting_enterprise_forms(
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
                 run_gateway=RunGateway.ENTERPRISE,
-                owner_ref={"node_id": "n1"},
+                owner_ref=FormOwnerRef(node_id="n1"),
             )
         )
         submitted_ent = repo.create_form(
@@ -316,7 +346,7 @@ def test_expire_only_expires_waiting_enterprise_forms(
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
                 run_gateway=RunGateway.ENTERPRISE,
-                owner_ref={"node_id": "n2"},
+                owner_ref=FormOwnerRef(node_id="n2"),
             )
         )
         repo.submit_form(
@@ -335,7 +365,7 @@ def test_expire_only_expires_waiting_enterprise_forms(
                 expiration_time=now + timedelta(hours=1),
                 global_timeout_deadline=now + timedelta(days=1),
                 run_gateway=RunGateway.DIFY,
-                owner_ref={},
+                owner_ref=None,
             )
         )
 
@@ -360,23 +390,16 @@ def test_expire_only_expires_waiting_enterprise_forms(
         service.expire(str(uuid4()), run_id)
 
 
-def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_deliveries(
+def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_recipients(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from uuid import uuid4
 
-    from cryptography.fernet import Fernet
-
-    from core.helper import encrypter
     from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
     from graphon.runtime import VariablePool
-    from models.human_input_v2 import HumanInputDelivery, HumanInputRecipient
+    from models.human_input_v2 import HumanInputRecipient
     from services.human_input_v2.form_service import CreatedForm, FormExecutionContext, HumanInputFormService
-
-    cipher = Fernet(Fernet.generate_key())
-    monkeypatch.setattr(encrypter, "encrypt_token", lambda _, token: cipher.encrypt(token.encode()).decode())
-    monkeypatch.setattr(encrypter, "decrypt_token", lambda _, token: cipher.decrypt(token.encode()).decode())
 
     tenant_id = TenantId(str(uuid4()))
     app_id = str(uuid4())
@@ -389,8 +412,7 @@ def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_deliverie
         expiration_time=now + timedelta(hours=1),
         global_timeout_deadline=now + timedelta(days=1),
         run_gateway=RunGateway.ENTERPRISE,
-        form_version=FormVersion.V1,
-        owner_ref={"node_id": "review"},
+        owner_ref=FormOwnerRef(node_id="review"),
     )
     with sqlite_session_factory.begin() as session:
         repo = SQLAlchemyFormRepository(session, tenant_id, app_id)
@@ -410,8 +432,7 @@ def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_deliverie
             initiator=None,
             debugging_account_id=None,
             run_gateway=RunGateway.ENTERPRISE,
-            form_version=FormVersion.V1,
-            owner_ref={"node_id": "review"},
+            owner_ref=FormOwnerRef(node_id="review"),
         ),
     )
     node_data = HumanInputNodeData.model_validate(
@@ -422,7 +443,7 @@ def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_deliverie
             "user_actions": [{"id": "approve", "title": "Approve"}],
             "timeout": 1,
             "timeout_unit": "hour",
-            "recipients_spec": [],
+            "recipients_spec": [{"type": "onetime_email", "email": "reviewer@example.com"}],
             "message_template": {"subject": "Approve", "body": "Review {{#url#}}"},
             "debug_mode": {"enabled": False, "channels": []},
         }
@@ -450,8 +471,4 @@ def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_deliverie
         recipients = session.scalars(
             select(HumanInputRecipient).where(HumanInputRecipient.form_id == winner.form.id)
         ).all()
-        deliveries = session.scalars(
-            select(HumanInputDelivery).where(HumanInputDelivery.form_id == winner.form.id)
-        ).all()
     assert len(recipients) == 1
-    assert len(deliveries) == 1

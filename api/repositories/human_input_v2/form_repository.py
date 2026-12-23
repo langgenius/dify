@@ -10,7 +10,7 @@ from typing import Protocol
 from pydantic import JsonValue, NaiveDatetime
 
 from core.human_input_v2.resolved_form import ResolvedForm
-from core.human_input_v2.shared.values import FormVersion, RecipientId, RunGateway, TenantId
+from core.human_input_v2.shared.values import FormOwnerRef, RecipientId, RunGateway, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from graphon.variables.segments import Segment
 
@@ -47,8 +47,7 @@ class Form:
     # WAITING, but never change an already persisted outcome.
     status: HumanInputFormStatus
     run_gateway: RunGateway = RunGateway.DIFY
-    form_version: FormVersion = FormVersion.V2
-    owner_ref: Mapping[str, str] | None = None
+    owner_ref: FormOwnerRef | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,8 +65,7 @@ class FormCreateParams:
     global_timeout_deadline: NaiveDatetime
     form_kind: HumanInputFormKind = HumanInputFormKind.RUNTIME
     run_gateway: RunGateway = RunGateway.DIFY
-    form_version: FormVersion = FormVersion.V2
-    owner_ref: Mapping[str, str] | None = None
+    owner_ref: FormOwnerRef | None = None
     created_at: NaiveDatetime | None = None
 
 

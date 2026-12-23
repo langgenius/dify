@@ -9962,7 +9962,7 @@ Verify password reset code
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /form/human-input/v2/{form_token}
-Read a frozen v2 form using a Contact or authorized workspace backstage grant.
+Read a frozen v2 form using the current Account's Contact authorization.
 
 #### Parameters
 

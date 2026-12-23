@@ -26,7 +26,6 @@ from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, S
 from libs.datetime_utils import naive_utc_now
 from repositories.human_input_v2.contact import ContactType
 from repositories.human_input_v2.delivery_repository import (
-    BackstageSnapshot,
     Delivery,
     EmailTargetSnapshot,
     IMUserTargetSnapshot,
@@ -36,7 +35,6 @@ from repositories.human_input_v2.delivery_repository import (
 from repositories.human_input_v2.form_repository import Form, FormSubmissionFailure
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.recipient_repository import (
-    BackstageRecipientSubject,
     ContactRecipientSubject,
     EmailRecipientSubject,
     EndUserRecipientSubject,
@@ -322,41 +320,22 @@ class HumanInputSubmissionService:
                 form.workflow_run_id,
             )
 
-    def get_console_form(
-        self,
-        *,
-        account_id: AccountId,
-        form_token: str,
-        ip_address: str | None = None,
-        active_tenant_id: str | None = None,
-    ) -> Form:
-        """Record and return an authorized live form; without an active workspace only Contact grants qualify."""
+    def get_console_form(self, *, account_id: AccountId, form_token: str, ip_address: str | None = None) -> Form:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
         with self._session_factory() as session:
-            form = self._authorize_console(
-                session, account_id=account_id, token_hash=token_hash, active_tenant_id=active_tenant_id
-            ).form
+            form = self._authorize_console(session, account_id=account_id, token_hash=token_hash).form
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
             raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
         self._record_form_view(form, ip_address=ip_address)
         return replace(form, resolved_form=refresh_form_file_urls(form.resolved_form))
 
     def submit_console_form(
-        self,
-        *,
-        account_id: AccountId,
-        form_token: str,
-        action: str,
-        inputs: Mapping[str, JsonValue],
-        active_tenant_id: str | None = None,
+        self, *, account_id: AccountId, form_token: str, action: str, inputs: Mapping[str, JsonValue]
     ) -> None:
-        """Recheck workspace or Contact permission on acceptance; notify the owning run only after commit."""
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
         def authorize(session: Session) -> _AuthorizedForm:
-            return self._authorize_console(
-                session, account_id=account_id, token_hash=token_hash, active_tenant_id=active_tenant_id
-            )
+            return self._authorize_console(session, account_id=account_id, token_hash=token_hash)
 
         form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
         self._enqueue_resume(form)
@@ -542,8 +521,6 @@ class HumanInputSubmissionService:
         with self._session_factory() as session:
             form = authorize(session).form
         self._ensure_run_not_stopped(form)
-        if form.form_version == "1":
-            input_validation_mode = _InputValidationMode.LEGACY_COMPATIBLE
         # File reconstruction can access storage or remote URLs. Keep it outside
         # the write transaction, then recheck authorization and terminal state.
         try:
@@ -690,10 +667,7 @@ class HumanInputSubmissionService:
         return _AuthorizedForm(form, recipient, delivery)
 
     @staticmethod
-    def _authorize_console(
-        session: Session, *, account_id: AccountId, token_hash: str, active_tenant_id: str | None = None
-    ) -> _AuthorizedForm:
-        """Require either the exact Contact or a distinct AppDeploy v1 grant and current workspace privileges."""
+    def _authorize_console(session: Session, *, account_id: AccountId, token_hash: str) -> _AuthorizedForm:
         delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
         if delivery is None or delivery.auth_type != SubmissionAuthType.CONSOLE:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
@@ -704,20 +678,6 @@ class HumanInputSubmissionService:
         if form is None:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         recipient = SQLAlchemyRecipientRepository(session, form.tenant_id, form.id).get_recipient(delivery.recipient_id)
-        if isinstance(delivery.target_snapshot, BackstageSnapshot):
-            if (
-                form.run_gateway != "enterprise"
-                or form.form_version != "1"
-                or active_tenant_id != form.tenant_id
-                or recipient is None
-                or recipient.subject != BackstageRecipientSubject(form.app_id)
-                or not SQLAlchemyFormRepository.can_access_backstage(
-                    session, tenant_id=form.tenant_id, account_id=account_id
-                )
-            ):
-                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
-            _ensure_form_waiting(form)
-            return _AuthorizedForm(form, recipient, delivery)
         if recipient is None or not isinstance(recipient.subject, ContactRecipientSubject):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         # Resolve the current Account in the delivery's workspace, not the
