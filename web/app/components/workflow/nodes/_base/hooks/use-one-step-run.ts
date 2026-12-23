@@ -70,6 +70,7 @@ import { markErrorHandled } from '@/service/handled-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars, singleNodeRun } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
+import { getErrorMessage } from '@/utils/error-message'
 import useInspectVarsCrud from '../../../hooks/use-inspect-vars-crud'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
 import { useWorkflow } from '../../../hooks/use-workflow'
@@ -584,9 +585,8 @@ const useOneStepRun = <T>({
         },
       })
       toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' }),
+        getErrorMessage(error) ??
+          t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' }),
       )
       // The failure is reported here, so `handleRun` must not report it again.
       markErrorHandled(error)
@@ -671,9 +671,8 @@ const useOneStepRun = <T>({
         if (controller.signal.aborted) return null
 
         toast.error(
-          error instanceof Error
-            ? error.message
-            : t(($) => $['common.webhookDebugRequestFailed'], { ns: 'workflow' }),
+          getErrorMessage(error) ??
+            t(($) => $['common.webhookDebugRequestFailed'], { ns: 'workflow' }),
         )
         cancelWebhookSingleRun()
         markErrorHandled(error)
@@ -715,7 +714,7 @@ const useOneStepRun = <T>({
       if (requestError) {
         if (controller.signal.aborted) return null
 
-        toast.error(requestError instanceof Error ? requestError.message : 'Unknown error')
+        toast.error(getErrorMessage(requestError) ?? 'Unknown error')
         cancelPluginSingleRun()
         markErrorHandled(requestError)
         throw requestError instanceof Error

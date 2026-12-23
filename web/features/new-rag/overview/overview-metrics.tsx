@@ -3,13 +3,14 @@
 import type { MetricChange } from './overview-format'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import ReactECharts from 'echarts-for-react/lib/core'
 import { useAtomValueRawSync } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { echarts } from './echarts'
 import { compactNumber, formatDuration, formatMetricChange } from './overview-format'
-import { EmptyInline, OverviewErrorInline, Panel, Skeleton } from './overview-panel'
+import { EmptyInline, OverviewErrorInline, Panel } from './overview-panel'
 import { buildQueryOutcomesChartOptions } from './query-outcomes-chart-options'
 import {
   overviewOutcomesDataAtom,
@@ -51,7 +52,7 @@ function MetricCard({
         )}
       </div>
       {loading ? (
-        <Skeleton className="h-5.5 w-24" />
+        <SkeletonText className="w-24 text-[28px] leading-8.5" />
       ) : (
         <div className="flex min-w-0 items-end gap-2">
           <span
@@ -231,17 +232,7 @@ export function QueryOutcomesChart() {
       </div>
       <Panel className="flex h-79.25 flex-col overflow-hidden border border-divider-subtle p-4 shadow-none">
         {loading ? (
-          <div className="space-y-6 pt-2">
-            {[
-              ['outcome-1', 100],
-              ['outcome-2', 100],
-              ['outcome-3', 100],
-              ['outcome-4', 100],
-              ['outcome-5', 55],
-            ].map(([key, width]) => (
-              <Skeleton key={key} className="h-3" style={{ width: `${width}%` }} />
-            ))}
-          </div>
+          <Skeleton className="h-71.25 rounded-lg" />
         ) : buckets?.length ? (
           <>
             <p className="sr-only">

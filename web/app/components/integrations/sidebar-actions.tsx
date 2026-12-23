@@ -8,23 +8,24 @@ import { useTranslation } from 'react-i18next'
 import DebugInfo from '@/app/components/plugins/plugin-page/debug-info'
 import InstallPluginMenu from '@/app/components/plugins/plugin-page/install-plugin-menu'
 import PluginTasks from '@/app/components/plugins/plugin-page/plugin-tasks'
+import { useMarketplace } from '@/features/marketplace/client'
 import { getPluginCategoryBySection } from './hooks/use-integration-nav'
 import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { PermissionQuickPanel } from './permission-quick-panel'
+import { buildMarketplaceUrlPathByIntegrationSection } from './routes'
 
 type IntegrationInstallActionsProps = {
   isAtLeastMd?: boolean
-  onSwitchToMarketplace: () => void
   section: IntegrationSection
 }
 
 export function IntegrationInstallActions({
   isAtLeastMd = true,
-  onSwitchToMarketplace,
   section,
 }: IntegrationInstallActionsProps) {
   const { t } = useTranslation(['plugin'])
   const { canInstallPlugin } = useIntegrationPermissions(section)
+  const marketplace = useMarketplace()
   const actionRowRef = useRef<HTMLDivElement>(null)
   if (!canInstallPlugin) return null
 
@@ -39,10 +40,8 @@ export function IntegrationInstallActions({
         triggerClassName="h-8 w-auto shrink-0 gap-1.5 px-2.5 py-0 system-xs-semibold whitespace-nowrap data-popup-open:bg-components-button-primary-bg-hover md:w-full md:min-w-0 md:justify-start md:gap-2 md:py-2 md:system-sm-medium md:transition-[width]"
         triggerLabel={installLabel}
         popupAlign={isAtLeastMd ? 'start' : 'end'}
-        popupClassName="w-50"
         installContextCategory={installContextCategory}
-        showTriggerArrow={false}
-        onSwitchToMarketplaceTab={onSwitchToMarketplace}
+        marketplaceHref={marketplace?.page(buildMarketplaceUrlPathByIntegrationSection(section))}
       />
       <PluginTasks animatedSlot anchor={() => actionRowRef.current} />
     </div>

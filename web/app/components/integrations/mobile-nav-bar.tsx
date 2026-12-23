@@ -33,14 +33,6 @@ function isPlainLinkClick(event: MouseEvent) {
   )
 }
 
-const mobileNavItemBaseClassName =
-  'flex min-h-11 w-full touch-manipulation items-center gap-2.5 rounded-xl px-3 py-2 text-start system-sm-medium outline-hidden -outline-offset-2 outline-state-accent-solid transition-colors duration-150 ease-out select-none focus-visible:outline-2 focus-visible:outline-solid motion-reduce:transition-none'
-
-const mobileNavItemActiveClassName = 'bg-state-base-active system-sm-semibold text-text-primary'
-const mobileNavItemInactiveClassName =
-  'text-components-menu-item-text hover:bg-state-base-hover hover:text-components-menu-item-text-hover'
-const mobileNavItemDisabledClassName = 'cursor-not-allowed text-components-menu-item-text-disabled'
-
 type ActiveNavItemRef = RefCallback<HTMLAnchorElement | HTMLButtonElement>
 
 type MobileIntegrationNavItemProps = {
@@ -57,25 +49,12 @@ function MobileIntegrationNavItem({
   section,
 }: MobileIntegrationNavItemProps) {
   const isActive = item.section === section
-  const icon = isActive && item.activeIcon ? item.activeIcon : item.icon
   const rowClassName = cn(
-    mobileNavItemBaseClassName,
-    isActive ? mobileNavItemActiveClassName : mobileNavItemInactiveClassName,
+    'flex min-h-11 w-full touch-manipulation items-center gap-2.5 rounded-xl px-3 py-2 text-start system-sm-medium outline-hidden -outline-offset-2 outline-state-accent-solid transition-colors duration-150 ease-out select-none focus-visible:outline-2 focus-visible:outline-solid motion-reduce:transition-none',
+    isActive
+      ? 'bg-state-base-active system-sm-semibold text-text-primary'
+      : 'text-components-menu-item-text hover:bg-state-base-hover hover:text-components-menu-item-text-hover',
   )
-
-  if (!item.section) {
-    return (
-      <div
-        className={cn(mobileNavItemBaseClassName, mobileNavItemDisabledClassName)}
-        aria-disabled="true"
-      >
-        <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">
-          <IntegrationNavIcon icon={item.icon} className={item.iconClassName} />
-        </span>
-        <span className="min-w-0 flex-1 truncate">{item.label}</span>
-      </div>
-    )
-  }
 
   const content = (
     <>
@@ -86,7 +65,7 @@ function MobileIntegrationNavItem({
           isActive ? 'text-text-accent' : 'text-text-tertiary',
         )}
       >
-        <IntegrationNavIcon icon={icon} className={item.iconClassName} />
+        <IntegrationNavIcon icon={item.icon} className={item.iconClassName} />
       </span>
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {isActive && (
@@ -105,7 +84,7 @@ function MobileIntegrationNavItem({
         type="button"
         aria-current={isActive ? 'true' : undefined}
         className={cn('border-none bg-transparent', rowClassName)}
-        onClick={() => onSelect(item.section!)}
+        onClick={() => onSelect(item.section)}
       >
         {content}
       </button>

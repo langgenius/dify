@@ -2,12 +2,13 @@
 
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocale } from '#i18n'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import Link from '@/next/link'
-import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
+import { getLinkQueries } from '../route-prefetch'
 
 export type MainNavItem = {
   href: string
@@ -42,18 +43,10 @@ const NavLink = ({
   // New-window links must preserve the Webapp URL without Console's base path.
   const LinkComponent = isExternal ? 'a' : Link
   const prefetchHandlers = usePrefetchOnIntent({
-    enabled: !isExternal && canPrefetchStaticRoute(href, pathname),
+    href,
+    enabled: !isExternal && href.split('?')[0] !== pathname,
     prefetchOnPointerDown: true,
-    onPrefetch: (prefetch, { prefetchInfinite }) => {
-      prefetchStaticRouteQueries({
-        queryClient,
-        href,
-        currentPathname: pathname,
-        locale,
-        prefetch,
-        prefetchInfinite,
-      })
-    },
+    getQueries: () => getLinkQueries(href, { queryClient, locale }),
   })
 
   const linkProps = isExternal
@@ -99,5 +92,14 @@ const MainNavLink = (props: MainNavLinkProps) =>
   ) : (
     <NavLink {...props} href={props.item.href} />
   )
+
+export function MainNavLinkSkeleton() {
+  return (
+    <div className="flex h-8 items-center gap-2 px-2">
+      <Skeleton className="size-5 rounded-md" />
+      <SkeletonText className="w-24 system-md-medium" />
+    </div>
+  )
+}
 
 export default MainNavLink

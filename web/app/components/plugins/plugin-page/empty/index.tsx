@@ -24,7 +24,6 @@ import { usePluginInstallSources } from '../install-sources'
 import { PluginUpgradeBadge } from '../plugin-upgrade-badge'
 
 const sourceIcons = {
-  marketplace: 'i-custom-vender-solid-mediaAndDevices-magic-box',
   github: 'i-custom-vender-solid-general-github',
   local: 'i-custom-vender-solid-files-file-zip',
 }
@@ -33,14 +32,12 @@ type EmptyProps = {
   canInstall?: boolean
   contentInset?: PluginPageContentInset
   installContextCategory?: PluginCategoryEnum
-  onSwitchToMarketplace?: () => void
 }
 
 const Empty = ({
   canInstall = true,
   contentInset = 'default',
   installContextCategory,
-  onSwitchToMarketplace,
 }: EmptyProps) => {
   const { t } = useTranslation(['plugin'])
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -49,7 +46,6 @@ const Empty = ({
   const [retainedFile, setRetainedFile] = useState<File | null>(null)
   if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
   const { sources, canInstallLocal, openPricing } = usePluginInstallSources()
-  const setActiveTab = usePluginPageContext((v) => v.setActiveTab)
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     if (!canInstall || !canInstallLocal) {
@@ -84,11 +80,11 @@ const Empty = ({
   )
 
   return (
-    <div className="relative z-0 w-full grow bg-components-panel-bg">
+    <div className="relative w-full grow bg-components-panel-bg">
       <div
         aria-hidden
         className={cn(
-          'pointer-events-none absolute top-0 left-1/2 z-10 grid h-full -translate-x-1/2 grid-cols-2 content-start gap-2 overflow-hidden',
+          'pointer-events-none absolute top-0 left-1/2 grid h-full -translate-x-1/2 grid-cols-2 content-start gap-2 overflow-hidden',
           contentFrameClassName,
         )}
       >
@@ -98,13 +94,13 @@ const Empty = ({
       </div>
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 z-20 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg"
+        className="pointer-events-none absolute inset-0 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg"
       />
-      <div className="relative z-30 flex h-full items-center justify-center">
+      <div className="relative flex h-full items-center justify-center">
         <div className="flex h-full w-full items-center justify-center">
           <div className="flex flex-col items-center gap-y-3">
             <div className="flex flex-col items-center gap-y-3">
-              <div className="relative -z-10 flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-deep bg-components-card-bg shadow-xl shadow-shadow-shadow-5 backdrop-blur-md">
+              <div className="relative flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-deep bg-components-card-bg shadow-xl shadow-shadow-shadow-5 backdrop-blur-md">
                 <span
                   aria-hidden
                   className="i-custom-vender-other-group size-5 text-text-tertiary"
@@ -114,7 +110,7 @@ const Empty = ({
                 <Line className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90" />
                 <Line className="absolute top-full left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90" />
               </div>
-              <div className="system-md-regular text-text-tertiary">{text}</div>
+              <div className="relative system-md-regular text-text-tertiary">{text}</div>
             </div>
             <div className="flex w-59 flex-col">
               <input
@@ -140,10 +136,6 @@ const Empty = ({
                           }
                           beginGitHubPluginIntent(queryClient)
                           if (action === 'local') fileInputRef.current?.click()
-                          else if (action === 'marketplace')
-                            onSwitchToMarketplace
-                              ? onSwitchToMarketplace()
-                              : setActiveTab('discover')
                         }}
                       >
                         <span

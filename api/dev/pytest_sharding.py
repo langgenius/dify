@@ -103,6 +103,8 @@ def main() -> None:
         return
     if args.plan:
         plan = json.loads(args.plan.read_text(encoding="utf-8"))
+        if any(target > args.shard_total for targets in plan.values() for target in targets):
+            parser.error("Plan assigns files to shards beyond --shard-total; those files would never run")
         files = [Path(name) for name, targets in sorted(plan.items()) if args.shard_index in targets]
     else:
         files = select_test_files(

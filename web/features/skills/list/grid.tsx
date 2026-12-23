@@ -8,15 +8,14 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { ResourceCardGrid } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { DeleteSkillDialogContent } from '../delete-dialog'
 import { SkillCard } from './card'
 import { SkillPlaceholderState } from './empty-state'
-import { SKILL_GRID_CLASS_NAME } from './layout'
-import { SkillCardSkeleton, SkillCardSkeletonCards } from './skeleton'
+import { SkillGridSkeleton } from './skeleton'
 
 type SkillGridRetryState = { status: 'error'; isRetrying: boolean; onRetry: () => void }
 
@@ -80,19 +79,10 @@ function SkillGridPagination({
     { kind: 'list' }
   >['pagination']
 }) {
-  const { t } = useTranslation(['common'])
-
   if (state.status === 'none') return null
   if (state.status === 'error') return <SkillGridRetryStatus state={state} />
 
-  return (
-    <div role="status" className={cn('mt-2.5', SKILL_GRID_CLASS_NAME)}>
-      <span className="sr-only col-span-full">{t(($) => $.loading)}</span>
-      <div aria-hidden="true" className="contents">
-        <SkillCardSkeletonCards />
-      </div>
-    </div>
-  )
+  return <SkillGridSkeleton className="mt-2.5" />
 }
 
 export function SkillGrid({ state }: SkillGridProps) {
@@ -114,11 +104,7 @@ export function SkillGrid({ state }: SkillGridProps) {
       aria-label={t(($) => $['skillManagement.listLabel'])}
       aria-busy={isBusy}
     >
-      {state.status === 'pending' && (
-        <div className={SKILL_GRID_CLASS_NAME}>
-          <SkillCardSkeleton />
-        </div>
-      )}
+      {state.status === 'pending' && <SkillGridSkeleton />}
       {state.status === 'error' && (
         <SkillPlaceholderState
           isRetrying={state.isRetrying}
@@ -143,8 +129,7 @@ export function SkillGrid({ state }: SkillGridProps) {
           {readyContent.refresh.status === 'error' && (
             <SkillGridRetryStatus state={readyContent.refresh} />
           )}
-          {/* Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility */}
-          <ul role="list" className={SKILL_GRID_CLASS_NAME}>
+          <ResourceCardGrid>
             {readyContent.skills.map((skill) => (
               <SkillCard
                 key={skill.id}
@@ -154,16 +139,14 @@ export function SkillGrid({ state }: SkillGridProps) {
                 onDelete={(item) =>
                   deleteSkillHandle.openWithPayload({
                     skill,
-                    adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-                      sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-                    ),
+                    adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                     fallbackFocus: { current: null },
                   })
                 }
                 onOpenTagManagement={readyContent.cardActions.onOpenTagManagement}
               />
             ))}
-          </ul>
+          </ResourceCardGrid>
           <SkillGridPagination state={readyContent.pagination} />
         </>
       )}

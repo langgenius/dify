@@ -1,5 +1,13 @@
 import type { SearchResult, SearchResultGroup } from '../../search/types'
-import { Autocomplete } from '@base-ui/react/autocomplete'
+import {
+  Autocomplete,
+  AutocompleteCollection,
+  AutocompleteGroup,
+  AutocompleteGroupLabel,
+  AutocompleteInput,
+  AutocompleteList,
+  AutocompleteStatus,
+} from '@langgenius/dify-ui/autocomplete'
 import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import * as React from 'react'
@@ -67,7 +75,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
   const groups = hasQuery ? (results ?? []) : suggestedGroups
 
   return (
-    <Autocomplete.Root
+    <Autocomplete
       items={groups}
       inline
       open
@@ -86,14 +94,13 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
     >
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-divider-subtle ps-4 pe-3">
         <span aria-hidden="true" className="i-ri-search-line size-5 shrink-0 text-text-tertiary" />
-        <Autocomplete.Input
+        <AutocompleteInput
           ref={inputRef}
           aria-label="Search documentation"
           placeholder="Search components, guides and props"
-          autoComplete="off"
           spellCheck={false}
           enterKeyHint="go"
-          className="h-full min-w-0 flex-1 bg-transparent text-base text-text-primary caret-primary-600 outline-hidden placeholder:text-text-placeholder"
+          className="h-full p-0 text-base"
           onKeyDown={(event) => {
             const item = highlightedRef.current
             if (event.key !== 'Enter' || isComposing(event)) return
@@ -114,8 +121,8 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           <span className="sm:hidden">Cancel</span>
         </DialogClose>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-        <Autocomplete.Status className="sr-only">{status}</Autocomplete.Status>
+      <div className="flex min-h-0 flex-1 scroll-pt-7.5 scroll-pb-2 flex-col overflow-y-auto overscroll-contain">
+        <AutocompleteStatus className="sr-only">{status}</AutocompleteStatus>
         {isLoadingSlow && (
           <StateMessage
             icon="i-ri-loader-4-line motion-safe:animate-spin"
@@ -139,16 +146,16 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
             </p>
           </StateMessage>
         )}
-        <Autocomplete.List className="px-2 pb-2 outline-hidden empty:hidden">
+        <AutocompleteList className="max-h-none overflow-visible px-2 pt-0 pb-2 empty:hidden">
           {(group: SearchResultGroup) => (
-            <Autocomplete.Group key={group.id} items={group.items} className="pt-2">
-              <Autocomplete.GroupLabel className="flex min-w-0 items-baseline gap-1.5 px-2 pt-1 pb-1.5 system-xs-medium text-text-tertiary">
+            <AutocompleteGroup key={group.id} items={group.items} className="pt-2">
+              <AutocompleteGroupLabel className="flex min-w-0 items-baseline gap-1.5">
                 <span className="truncate">{group.label}</span>
                 {group.meta !== '' && (
                   <span className="shrink-0 text-text-quaternary">{group.meta}</span>
                 )}
-              </Autocomplete.GroupLabel>
-              <Autocomplete.Collection>
+              </AutocompleteGroupLabel>
+              <AutocompleteCollection>
                 {(item: SearchResult) => (
                   <SearchResultItem
                     key={item.id}
@@ -157,10 +164,10 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
                     onNavigate={onNavigate}
                   />
                 )}
-              </Autocomplete.Collection>
-            </Autocomplete.Group>
+              </AutocompleteCollection>
+            </AutocompleteGroup>
           )}
-        </Autocomplete.List>
+        </AutocompleteList>
       </div>
       <div
         aria-hidden="true"
@@ -193,7 +200,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           Open in new tab
         </span>
       </div>
-    </Autocomplete.Root>
+    </Autocomplete>
   )
 }
 

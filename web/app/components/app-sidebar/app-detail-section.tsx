@@ -1,6 +1,6 @@
 'use client'
 
-import type { IntentPrefetcher } from '@/hooks/use-prefetch-on-intent'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -34,6 +34,7 @@ import { AppInfoView } from './app-info'
 import { AppInfoHeader } from './app-info/app-info-header'
 import { getAppModeLabel } from './app-info/app-mode-labels'
 import NavLink from './nav-link'
+import { NavLinkSkeleton } from './nav-link/skeleton'
 
 type AppDetailTabId =
   | 'promptEng'
@@ -83,16 +84,17 @@ function AppDetailNavLink({
   item,
   expand,
   pathname,
-  onPrefetch,
+  getTabQueries,
 }: {
   item: AppDetailNavItem
   expand: boolean
   pathname: string
-  onPrefetch: (tabId: AppDetailTabId, prefetch: IntentPrefetcher) => void
+  getTabQueries: (tabId: AppDetailTabId) => PrefetchQuery[]
 }) {
   const intentHandlers = usePrefetchOnIntent({
+    href: item.href,
     enabled: !item.disabled && pathname !== item.href,
-    onPrefetch: (prefetch) => onPrefetch(item.id, prefetch),
+    getQueries: () => getTabQueries(item.id),
   })
 
   return (
@@ -249,176 +251,102 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
     ]
   }, [appACLCapabilities, appDetail, isEvaluationVisible, systemFeatures, t])
 
-  const prefetchTab = (tabId: AppDetailTabId, prefetch: IntentPrefetcher) => {
-    if (!appDetail || !systemFeatures || !appACLCapabilities) return
+  const getTabQueries = (tabId: AppDetailTabId): PrefetchQuery[] => {
+    if (!appDetail || !systemFeatures || !appACLCapabilities) return []
 
     const resolvedAppId = appDetail.id
+    const input = { params: { app_id: resolvedAppId } }
     const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
     const planState = getCloudSandboxPlanState(
       systemFeatures.deployment_edition,
       workspaceFeatures?.subscriptionPlan,
     )
+    const { deploymentService } = consoleQuery.enterprise.appDeploy
 
     switch (tabId) {
-      case 'promptEng': {
-        if (!appACLCapabilities.canAccessLayout) return
-        if (isWorkflowApp) {
-          prefetch(appWorkflowQueryOptions(resolvedAppId))
-          return
-        }
-        prefetch(consoleQuery.files.upload.get.queryOptions())
-        return
-      }
-      case 'evaluation': {
-        if (
-          appDetail.mode !== 'workflow' ||
-          !appACLCapabilities.canViewLayout ||
-          !workspaceFeatures?.evaluationEnabled
-        )
-          return
-        prefetch(appWorkflowQueryOptions(resolvedAppId))
-        return
-      }
+      case 'promptEng':
+        if (!appACLCapabilities.canAccessLayout) return []
+        return isWorkflowApp
+          ? [appWorkflowQueryOptions(resolvedAppId)]
+          : [consoleQuery.files.upload.get.queryOptions()]
+      case 'evaluation':
+        return appDetail.mode === 'workflow' &&
+          appACLCapabilities.canViewLayout &&
+          workspaceFeatures?.evaluationEnabled
+          ? [appWorkflowQueryOptions(resolvedAppId)]
+          : []
       case 'accessPoint': {
-        if (!appACLCapabilities.canViewAccessPoint) return
-        prefetch(
-          consoleQuery.apps.byAppId.server.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
+        if (!appACLCapabilities.canViewAccessPoint) return []
+        const workspaceSummary = queryClient.getQueryData(
+          consoleQuery.workspaces.current.summary.get.queryKey(),
         )
-        if (isWorkflowApp) {
-          if (systemFeatures.deployment_edition === 'ENTERPRISE') {
-            prefetch(
-              consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-                input: { params: { app_id: resolvedAppId } },
-              }),
-            )
-          }
-          const workspaceSummary = queryClient.getQueryData(
-            consoleQuery.workspaces.current.summary.get.queryKey(),
-          )
-          const canReadWorkflow =
-            appACLCapabilities.canViewLayout &&
-            (systemFeatures.rbac_enabled ||
-              (workspaceSummary !== undefined &&
-                ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
-          if (canReadWorkflow) prefetch(appWorkflowQueryOptions(resolvedAppId))
-        }
-        if (appDetail.mode === 'workflow') {
-          prefetch(
-            consoleQuery.apps.byAppId.triggers.get.queryOptions({
-              input: { params: { app_id: resolvedAppId } },
-            }),
-          )
-        }
-        return
+        const canReadWorkflow =
+          appACLCapabilities.canViewLayout &&
+          (systemFeatures.rbac_enabled ||
+            (workspaceSummary !== undefined &&
+              ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
+        return [
+          consoleQuery.apps.byAppId.server.get.queryOptions({ input }),
+          ...(isWorkflowApp && systemFeatures.deployment_edition === 'ENTERPRISE'
+            ? [deploymentService.listAppEnvironments.queryOptions({ input })]
+            : []),
+          ...(isWorkflowApp && canReadWorkflow ? [appWorkflowQueryOptions(resolvedAppId)] : []),
+          ...(appDetail.mode === 'workflow'
+            ? [consoleQuery.apps.byAppId.triggers.get.queryOptions({ input })]
+            : []),
+        ]
       }
-      case 'deploy': {
-        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return
-        prefetch(appWorkflowQueryOptions(resolvedAppId))
-        prefetch(
-          consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        prefetch(
-          consoleQuery.enterprise.appDeploy.deploymentService.listEnvironmentDeployments.queryOptions(
-            {
-              input: { params: { app_id: resolvedAppId } },
-            },
-          ),
-        )
-        return
-      }
+      case 'deploy':
+        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return []
+        return [
+          appWorkflowQueryOptions(resolvedAppId),
+          deploymentService.listAppEnvironments.queryOptions({ input }),
+          deploymentService.listEnvironmentDeployments.queryOptions({ input }),
+        ]
       case 'logs': {
-        if (!appACLCapabilities.canAccessLogAndAnnotation || !userTimezone) return
-        if (appDetail.mode === 'workflow') {
-          prefetch(
-            getInitialWorkflowLogListQueryOptions({
-              appId: resolvedAppId,
-              timezone: userTimezone,
-              planState,
-            }),
-          )
-          return
-        }
-        if (appDetail.mode !== 'completion') {
-          prefetch(
-            getInitialChatLogListQueryOptions({
-              appId: resolvedAppId,
-              planState,
-              timezone: userTimezone,
-            }),
-          )
-        } else {
-          prefetch(
-            getInitialCompletionLogListQueryOptions({
-              appId: resolvedAppId,
-              planState,
-              timezone: userTimezone,
-            }),
-          )
-        }
-        prefetch(
-          consoleQuery.apps.byAppId.annotations.count.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        return
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !userTimezone) return []
+        const logParams = { appId: resolvedAppId, timezone: userTimezone, planState }
+        if (appDetail.mode === 'workflow') return [getInitialWorkflowLogListQueryOptions(logParams)]
+        return [
+          appDetail.mode === 'completion'
+            ? getInitialCompletionLogListQueryOptions(logParams)
+            : getInitialChatLogListQueryOptions(logParams),
+          consoleQuery.apps.byAppId.annotations.count.get.queryOptions({ input }),
+        ]
       }
       case 'annotations': {
         const supportsAnnotations = appDetail.mode !== 'workflow' && appDetail.mode !== 'completion'
-        if (!appACLCapabilities.canAccessLogAndAnnotation || !supportsAnnotations) return
-        prefetch(
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !supportsAnnotations) return []
+        return [
           consoleQuery.apps.byAppId.annotations.get.queryOptions({
-            input: {
-              params: { app_id: resolvedAppId },
-              query: { page: 1, limit: APP_PAGE_LIMIT, keyword: '' },
-            },
+            input: { ...input, query: { page: 1, limit: APP_PAGE_LIMIT, keyword: '' } },
           }),
-        )
-        prefetch(
-          consoleQuery.apps.byAppId.annotationSetting.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        return
+          consoleQuery.apps.byAppId.annotationSetting.get.queryOptions({ input }),
+        ]
       }
-      case 'overview': {
-        if (!appACLCapabilities.canMonitor) return
-        const periodQuery = getInitialOverviewPeriodQuery(systemFeatures.deployment_edition)
-        getOverviewChartQueryOptions(resolvedAppId, appDetail.mode, periodQuery).forEach(
-          (options) => {
-            prefetch(options)
-          },
-        )
-        if (appACLCapabilities.canConfigureTracing) {
-          prefetch(
-            consoleQuery.apps.byAppId.trace.get.queryOptions({
-              input: { params: { app_id: resolvedAppId } },
-            }),
-          )
-        }
-        return
-      }
+      case 'overview':
+        if (!appACLCapabilities.canMonitor) return []
+        return [
+          ...getOverviewChartQueryOptions(
+            resolvedAppId,
+            appDetail.mode,
+            getInitialOverviewPeriodQuery(systemFeatures.deployment_edition),
+          ),
+          ...(appACLCapabilities.canConfigureTracing
+            ? [consoleQuery.apps.byAppId.trace.get.queryOptions({ input })]
+            : []),
+        ]
       case 'accessConfig': {
-        if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return
-        const language = getAccessControlTemplateLanguage(locale)
-        prefetch(
-          consoleQuery.workspaces.current.rbac.apps.byAppId.accessPolicy.get.queryOptions({
-            input: { params: { app_id: resolvedAppId }, query: { language } },
+        if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return []
+        const { accessPolicy, whitelist, whitelistConfig } =
+          consoleQuery.workspaces.current.rbac.apps.byAppId
+        return [
+          accessPolicy.get.queryOptions({
+            input: { ...input, query: { language: getAccessControlTemplateLanguage(locale) } },
           }),
-        )
-        prefetch(
-          consoleQuery.workspaces.current.rbac.apps.byAppId.whitelist.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        prefetch(
-          consoleQuery.workspaces.current.rbac.apps.byAppId.whitelistConfig.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
+          whitelist.get.queryOptions({ input }),
+          whitelistConfig.get.queryOptions({ input }),
+        ]
       }
     }
   }
@@ -428,6 +356,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
   )
   const appTitle = appDetail?.name ?? t(($) => $['menus.appDetail'], { ns: 'navigation' })
 
+  const isNavigationPending = !appACLCapabilities && !failedQuery
   const hasLogsNavigation = navigation.some(isLogsNavItem)
   const hasAnnotationsNavigation = navigation.some(isAnnotationsNavItem)
 
@@ -472,8 +401,10 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       )}
       <nav
         aria-label={appTitle}
+        aria-busy={isNavigationPending}
         className={cn('flex flex-col gap-y-0.5 py-1', expand ? 'px-1' : 'px-3')}
       >
+        {isNavigationPending && <NavLinkSkeleton expand={expand} />}
         {navigation.map((item) => {
           const shouldRenderDividerBefore =
             isLogsNavItem(item) || (!hasLogsNavigation && isAnnotationsNavItem(item))
@@ -488,7 +419,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
                 item={item}
                 expand={expand}
                 pathname={pathname}
-                onPrefetch={prefetchTab}
+                getTabQueries={getTabQueries}
               />
               {shouldRenderDividerAfter && renderNavDivider(`${item.href}-after`, expand)}
             </Fragment>

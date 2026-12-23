@@ -1702,11 +1702,21 @@ def test_queries_and_related_apps_materialize_after_session_close(
     assert related["data"][0]["mode"] == "chat"
 
 
+@pytest.mark.parametrize(
+    "legacy_content",
+    [
+        "legacy text",
+        "11",
+        '[{"content_type": ["text_query"], "content": "example"}]',
+        '{"content_type": {"type": "image_query"}, "content": "example"}',
+        '[{"content_type": "text_query", "content": 11}]',
+    ],
+)
 def test_query_history_pagination_preserves_invalid_image_records(
-    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session], legacy_content: str
 ) -> None:
     contents = [
-        "legacy text",
+        legacy_content,
         json.dumps(
             [{"content_type": "text_query", "content": "example"}, {"content_type": "image_query", "content": ""}]
         ),
@@ -1733,7 +1743,9 @@ def test_query_history_pagination_preserves_invalid_image_records(
     assert [first.data[0].id, second.data[0].id] == list(reversed(ids))
     assert [item.content for item in first.data[0].queries] == ["example", ""]
     assert first.data[0].queries[1].file_info is None
-    assert second.data[0].queries[0].content == "legacy text"
+    assert [query.content for query in second.data[0].queries] == [legacy_content]
+    assert second.data[0].queries[0].content_type == "text_query"
+    assert second.data[0].queries[0].file_info is None
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(DatasetQuery.content).order_by(DatasetQuery.created_at))) == contents
 

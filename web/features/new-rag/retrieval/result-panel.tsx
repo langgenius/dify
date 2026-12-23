@@ -12,7 +12,14 @@ import { RecordTime, ResearchProcess } from './history'
 import { researchTaskCanRetry, researchTaskIsActive } from './model'
 import { RetrievalQualityWorkflow } from './quality-workflow'
 import { QueryImageThumbnail } from './query-image-thumbnail'
-import { EmptyState, EvidenceCard, FailedResult, ResearchAnswer, ResultSkeleton } from './results'
+import {
+  EmptyState,
+  EvidenceCard,
+  EvidenceCardSkeleton,
+  FailedResult,
+  ResearchAnswer,
+  ResultSkeleton,
+} from './results'
 import {
   loadMoreSelectedRetrievalEvidenceAtom,
   retrievalResultFactsAtom,
@@ -283,15 +290,7 @@ function RetrievalResultSession() {
                   index={index}
                 />
               ))}
-              {selectedResearchTask && selectedResearchActive && (
-                <div className="h-16.5 animate-pulse rounded-xl bg-components-panel-bg px-3 py-3.5 opacity-60 motion-reduce:animate-none">
-                  <div className="flex items-start justify-between">
-                    <div className="h-3 w-30 rounded-xs bg-divider-regular" />
-                    <div className="h-4 w-14 rounded-md bg-divider-subtle" />
-                  </div>
-                  <div className="mt-2.5 h-3 w-full rounded-xs bg-divider-subtle" />
-                </div>
-              )}
+              {selectedResearchTask && selectedResearchActive && <EvidenceCardSkeleton />}
             </div>
           </div>
         )}

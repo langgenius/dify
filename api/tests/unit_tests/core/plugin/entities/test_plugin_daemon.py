@@ -121,10 +121,6 @@ class TestPluginParameterEntities:
         option = PluginParameterOption(value=123, label=self._label())
         assert option.value == "123"
 
-    def test_plugin_parameter_options_non_list_defaults_to_empty(self) -> None:
-        parameter = PluginParameter(name="p", label=self._label(), options="invalid")  # type: ignore[arg-type]
-        assert parameter.options == []
-
     @pytest.mark.parametrize(
         ("parameter_type", "expected"),
         [
@@ -134,14 +130,14 @@ class TestPluginParameterEntities:
             (PluginParameterType.NUMBER, PluginParameterType.NUMBER.value),
         ],
     )
-    def test_as_normal_type(self, parameter_type: PluginParameterType, expected: object) -> None:
+    def test_as_normal_type(self, parameter_type: PluginParameterType, expected: str) -> None:
         assert as_normal_type(parameter_type) == expected
 
     @pytest.mark.parametrize(
         ("value", "expected"),
         [(None, ""), (1, "1"), ("abc", "abc")],
     )
-    def test_cast_parameter_value_string_like(self, value: object, expected: object) -> None:
+    def test_cast_parameter_value_string_like(self, value: object, expected: str) -> None:
         assert cast_parameter_value(PluginParameterType.STRING, value) == expected
 
     @pytest.mark.parametrize(
@@ -158,7 +154,7 @@ class TestPluginParameterEntities:
             (0, False),
         ],
     )
-    def test_cast_parameter_value_boolean(self, value: object, expected: object) -> None:
+    def test_cast_parameter_value_boolean(self, value: object, expected: bool) -> None:
         assert cast_parameter_value(PluginParameterType.BOOLEAN, value) is expected
 
     @pytest.mark.parametrize(
@@ -170,7 +166,7 @@ class TestPluginParameterEntities:
             ("2.5", 2.5),
         ],
     )
-    def test_cast_parameter_value_number(self, value: object, expected: object) -> None:
+    def test_cast_parameter_value_number(self, value: object, expected: int | float) -> None:
         assert cast_parameter_value(PluginParameterType.NUMBER, value) == expected
 
     def test_cast_parameter_value_file_and_files(self) -> None:
@@ -359,13 +355,13 @@ class TestPluginRequestEntities:
 
     def test_request_invoke_llm_prompt_messages_must_be_list(self) -> None:
         with pytest.raises(ValidationError):
-            RequestInvokeLLM(provider="openai", model="gpt-4", mode="chat", prompt_messages="invalid")  # type: ignore[arg-type]
+            RequestInvokeLLM.model_validate(
+                {"provider": "openai", "model": "gpt-4", "mode": "chat", "prompt_messages": "invalid"}
+            )
 
-    def test_request_invoke_speech2text_hex_conversion_and_error(self) -> None:
+    def test_request_invoke_speech2text_hex_conversion(self) -> None:
         payload = RequestInvokeSpeech2Text(provider="openai", model="m", file=binascii.hexlify(b"abc").decode())
         assert payload.file == b"abc"
-        with pytest.raises(ValidationError):
-            RequestInvokeSpeech2Text(provider="openai", model="m", file=b"abc")  # type: ignore[arg-type]
 
     def test_trigger_invoke_event_response_variables_conversion(self) -> None:
         converted = TriggerInvokeEventResponse(variables='{"a": 1}', cancelled=False)

@@ -203,7 +203,14 @@ const WebsiteCrawl = ({
       </div>
       {!isInit && (
         <div className="relative flex flex-col">
-          {isRunning && <Crawling crawledNum={crawledNum} totalNum={totalNum} />}
+          {isRunning && (
+            <Crawling
+              className="mt-2"
+              crawledNum={crawledNum}
+              totalNum={totalNum}
+              isMultipleChoice={supportBatchUpload}
+            />
+          )}
           {showError && (
             <ErrorMessage
               className="mt-2"

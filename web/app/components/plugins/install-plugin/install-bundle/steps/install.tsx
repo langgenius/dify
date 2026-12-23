@@ -44,6 +44,7 @@ const Install = ({
     getVersionInfo,
     installableIndexes,
     installedInfo,
+    isLoadedAllData,
   } = useInstallMultiState({ allPlugins, isFromMarketPlace })
   const canInstall = installedInfo !== undefined
   const installableKeys = installableIndexes.map(String)
@@ -134,6 +135,7 @@ const Install = ({
   return (
     <CheckboxGroup
       aria-labelledby={summaryId}
+      aria-busy={!isLoadedAllData}
       className="flex min-h-0 flex-1 flex-col self-stretch overflow-hidden"
       value={selectedKeys}
       onValueChange={setSelection}

@@ -1,5 +1,17 @@
 # @langgenius/dify-ui
 
+## 0.5.0
+
+- **Breaking**: `DialogContent` and `AlertDialogContent` no longer take `backdropProps`. Compose `DialogPortal`, `DialogBackdrop` and `DialogPopup` for a custom backdrop.
+- **Breaking**: `CheckboxSkeleton`, `RadioSkeleton`, `SwitchSkeleton`, `StatusDotSkeleton` and `PaginationSkeleton` are always hidden from assistive technology and no longer take `children`, `style`, `role`, `tabIndex` or ARIA props. Size them with `className`, and name the loading region instead. The checkbox, radio and switch skeletons render a `<span>` instead of a `<div>`, and `PaginationSkeleton` no longer takes `render`.
+- **Breaking**: `SheetContent` wraps its children in one element, so `gap-*` in its `className` no longer spaces them. Put the gap on an element of your own inside it.
+- Added `Skeleton` and `SkeletonText` (`@langgenius/dify-ui/skeleton`), loading placeholders for a shape and for a line of text. The other skeletons are built on them and share their color and delayed pulse.
+- A `Sheet` opened from inside another on the same side stacks on top of it, and the sheets underneath step back to show an even edge.
+- Nested modal overlays decide for themselves whether to draw a backdrop: they share the one below inside `DialogContent`, `AlertDialogContent`, and a modal `SheetContent` or `DrawerPopup`, and draw their own elsewhere, such as inside a bare `DialogPopup`. Most `forceRender` overrides can go.
+- A parent dialog or sheet dims more while a dialog is open on top of it, and no longer turns lighter in dark mode.
+- Fixed a thin line at the docked edge of a `Drawer` while dragging it past its open position.
+- Updated the packaged docs under `docs/` with a `Skeleton` page, nested `Dialog` and `Sheet` examples, `Drawer` snap points and shorter component guidelines.
+
 ## 0.4.0
 
 - **Breaking**: Requires `@base-ui/react` `~1.10.0`.

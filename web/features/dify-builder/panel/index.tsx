@@ -9,11 +9,11 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ErrorBoundary from '@/app/components/base/error-boundary'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
 import { DifyBuilderAttachmentScope } from '../composer/attachment-scope'
 import { DifyBuilderConversation } from '../conversation'
@@ -136,7 +136,7 @@ const DifyBuilderPanelContent = ({ minimumEditorWidth }: DifyBuilderPanelProps) 
 
         <div
           ref={scrollRef}
-          className="relative z-10 min-h-0 grow overflow-y-auto"
+          className="relative isolate min-h-0 grow overflow-y-auto"
           onScroll={handleScroll}
         >
           {hasSession ? (
@@ -156,15 +156,17 @@ const DifyBuilderPanelContent = ({ minimumEditorWidth }: DifyBuilderPanelProps) 
               <ErrorBoundary key={sessionId}>
                 <Suspense
                   fallback={
-                    <SkeletonContainer
+                    <div
                       role="status"
                       aria-label={t(($) => $.loading, { ns: 'common' })}
-                      className="gap-3 px-4 py-4"
+                      className="flex flex-col gap-3 px-4 py-4"
                     >
-                      <SkeletonRectangle aria-hidden className="h-4 w-1/2" />
-                      <SkeletonRectangle aria-hidden className="h-4 w-full" />
-                      <SkeletonRectangle aria-hidden className="h-4 w-3/4" />
-                    </SkeletonContainer>
+                      <SkeletonText className="w-1/2 text-sm leading-5" />
+                      <div>
+                        <SkeletonText className="w-full text-sm leading-5" />
+                        <SkeletonText className="w-3/4 text-sm leading-5" />
+                      </div>
+                    </div>
                   }
                 >
                   <DifyBuilderConversation

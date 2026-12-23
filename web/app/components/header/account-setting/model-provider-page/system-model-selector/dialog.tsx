@@ -1,16 +1,44 @@
 'use client'
 
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense } from 'react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
+import { useIsMutating, useQueryClient } from '@tanstack/react-query'
+import { Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { systemModelDialog } from './handle'
-
-const SystemModelSession = lazy(() => import('./session'))
+import { SystemModelSession } from './lazy-session'
+import { SystemModelLoading } from './loading'
 
 const saveFilter = {
   mutationKey: consoleQuery.workspaces.current.defaultModel.post.mutationKey(),
   exact: true,
+}
+
+function SystemModelHeader() {
+  const { t } = useTranslation(['common', 'modelProvider'])
+  const isSaving = useIsMutating(saveFilter) > 0
+
+  return (
+    <DialogHeader>
+      <DialogTitle>
+        {t(($) => $['modelProvider.systemModelSettingsTitle'], { ns: 'modelProvider' })}
+      </DialogTitle>
+      <DialogDescription>
+        {t(($) => $['modelProvider.systemModelSettingsDesc'], { ns: 'modelProvider' })}
+      </DialogDescription>
+      <DialogHeaderCloseButton
+        disabled={isSaving}
+        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+      />
+    </DialogHeader>
+  )
 }
 
 export function SystemModelDialog() {
@@ -25,11 +53,12 @@ export function SystemModelDialog() {
           details.cancel()
       }}
     >
-      <Suspense fallback={null}>
-        <DialogContent>
+      <DialogContent>
+        <SystemModelHeader />
+        <Suspense fallback={<SystemModelLoading />}>
           <SystemModelSession />
-        </DialogContent>
-      </Suspense>
+        </Suspense>
+      </DialogContent>
     </Dialog>
   )
 }

@@ -14,7 +14,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
@@ -43,6 +42,7 @@ import { DifyBuilderProvider } from '@/features/dify-builder/editor'
 import { DifyBuilderNodeDecoration } from '@/features/dify-builder/editor/node-decoration'
 import { useWorkflowDifyBuilderEnabled } from '@/features/dify-builder/editor/use-enabled'
 import { useDifyBuilderViewportInteraction } from '@/features/dify-builder/editor/use-viewport-interaction'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -280,13 +280,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&
         collaborationManager.getIsLeader()
       ) {
-        let syncSucceeded = false
-        await doSyncWorkflowDraft(false, {
-          onSuccess: () => {
-            syncSucceeded = true
-          },
-        })
-        if (syncSucceeded)
+        const saved = await doSyncWorkflowDraft(false, undefined, { forceLocal: true })
+        if (saved)
           varsUpdateCompletedSyncRef.current = Math.max(
             varsUpdateCompletedSyncRef.current,
             snapshot.syncRequest,
@@ -411,7 +406,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         return
       }
 
-      collaborationManager.refreshGraphSynchronously()
       void doSyncWorkflowDraft(false, undefined, { forceLocal: true })
         .then((result) => {
           acknowledge(

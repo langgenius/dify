@@ -10,8 +10,6 @@ import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import ResizeHandle from '@/app/components/base/resize-handle'
 import { useStore } from '@/app/components/workflow/store/workflow'
-import { useEdgesInteractionsWithoutSync } from '../../hooks/use-edges-interactions-without-sync'
-import { useNodesInteractionsWithoutSync } from '../../hooks/use-nodes-interactions-without-sync'
 import { useWorkflowInteractions } from '../../hooks/use-workflow-panel-interactions'
 import { useResizePanel } from '../../nodes/_base/hooks/use-resize-panel'
 import { useSetDebugPreviewPanelWidth } from '../../persistence/local-storage-options'
@@ -34,8 +32,6 @@ const DebugAndPreview = () => {
     isResponding: false,
   })
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
-  const { handleNodeCancelRunningStatus } = useNodesInteractionsWithoutSync()
-  const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
   const [expanded, setExpanded] = useState(true)
   const nodes = useNodes<StartNodeType>()
   const selectedNode = nodes.find((node) => node.data.selected)
@@ -50,8 +46,6 @@ const DebugAndPreview = () => {
 
   const handleRestartChat = () => {
     connections.onOpenChange(false)
-    handleNodeCancelRunningStatus()
-    handleEdgeCancelRunningStatus()
     chatRef.current.handleRestart()
   }
 

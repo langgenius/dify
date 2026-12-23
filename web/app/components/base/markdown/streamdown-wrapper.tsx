@@ -1,7 +1,6 @@
 import type { ComponentType } from 'react'
 import type { Components, ExtraProps, StreamdownProps } from 'streamdown'
 import { createMathPlugin } from '@streamdown/math'
-import dynamic from 'next/dynamic'
 import { memo, useMemo } from 'react'
 import RemarkBreaks from 'remark-breaks'
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from 'streamdown'
@@ -16,6 +15,7 @@ import { PluginParagraph } from '@/app/components/base/markdown-blocks/plugin-pa
 import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
 import VideoBlock from '@/app/components/base/markdown-blocks/video-block'
 import { ALLOW_INLINE_STYLES, ENABLE_SINGLE_DOLLAR_LATEX } from '@/config'
+import dynamic from '@/next/dynamic'
 import { customUrlTransform } from './markdown-utils'
 import 'katex/dist/katex.min.css'
 

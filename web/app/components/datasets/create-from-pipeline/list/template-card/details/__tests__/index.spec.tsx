@@ -3,6 +3,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChunkingMode } from '@/models/datasets'
+import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import Details from '../index'
@@ -71,4 +72,18 @@ it.each([
   })
   await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.useTemplate' }))
   expect(apply).toHaveBeenCalledOnce()
+})
+
+it('explains a failed request and loads the template after a retry', async () => {
+  const user = userEvent.setup()
+  getTemplate
+    .mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 403 }), { message: 'Denied' }),
+    )
+    .mockResolvedValueOnce(template)
+  show()
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(await screen.findByRole('dialog', { name: 'Test Pipeline' })).toBeInTheDocument()
 })
