@@ -24,6 +24,7 @@
     "lint:tss": "tsslint --project tsconfig.json",
     "prebuild": "pnpm --filter @dify/openapi-content-mapper build",
     "prebuild:cloudflare": "pnpm --filter @dify/openapi-content-mapper build",
+    "precompress": "node ./scripts/precompress.ts",
     "preinstall": "npx only-allow pnpm",
     "preview:cloudflare": "vp preview --config vite.cloudflare.config.ts",
     "start": "node ./dist/server/index.mjs",
