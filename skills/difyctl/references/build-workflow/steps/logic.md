@@ -17,10 +17,10 @@ People change these steps on the canvas without reading code. Look here before y
 | Join, format or shorten text; a sum or count to show    | `template-transform` (Jinja2: `if`, `for`, `length`, `sum`, `round`) |
 | Get fields out of free text                             | `parameter-extractor`, or an `llm` step with structured output       |
 | Filter, sort or cut a list; its first or last item      | `list-operator`                                                      |
-| Bring branches back together                            | `variable-aggregator`                                                |
-| Do the same for every item                              | `iteration`                                                          |
-| Repeat until something is true                          | `loop`                                                               |
-| Remember, count or add up across messages or loop turns | `assigner` on a conversation or loop variable                        |
+| Bring branches back together                            | `variable-aggregator`: the first in its list that ran                |
+| Do the same for every item                              | [`iteration`](repeat.md)                                             |
+| Repeat until something is true                          | [`loop`](repeat.md)                                                  |
+| Remember, count or add up across messages or loop turns | [`assigner`](remember.md) on a conversation or loop variable         |
 | Read a file's text                                      | `document-extractor`                                                 |
 
 ## A test an if-else can't do

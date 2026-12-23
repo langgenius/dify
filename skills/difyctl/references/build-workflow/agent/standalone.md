@@ -31,7 +31,7 @@ Follow the hand-over steps with these differences:
 
 ## Versions
 
-`difyctl get roster_agent version` lists them. `difyctl restore roster_agent version` copies one into the draft, and you publish again to make it live. The draft keeps its shared skills: check them before you publish.
+`difyctl get roster_agent version` lists them. `difyctl restore roster_agent version` copies one into the draft, and you publish again to make it live. The draft keeps its shared skills: check them before you publish. Your `app/` is out of date after a restore: export again. Use either a restore or an import of `before/` to go back, not both.
 
 ## Shared skills
 

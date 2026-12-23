@@ -8,6 +8,10 @@
 - [`placeholders.md`](placeholders.md): every `{{#…#}}` and `[§…§]` you can write in a text.
 - [`steps/fields.md`](steps/fields.md): the fields and outputs of a step type.
 - [`steps/logic.md`](steps/logic.md): which step does a job without code. Read it before you write a `code` step.
+- [`steps/start.md`](steps/start.md): input variables, files, a webhook or a schedule.
+- [`steps/repeat.md`](steps/repeat.md): an iteration or a loop.
+- [`steps/remember.md`](steps/remember.md): keep values between messages.
+- [`steps/human-input.md`](steps/human-input.md): wait for a person's decision.
 - [`steps/tool.md`](steps/tool.md): add a tool step, or choose the account a step uses.
 
 ## Workflow or Chatflow
@@ -22,7 +26,7 @@
 | Kept between messages | nothing                                                               | conversation variables, an LLM step's `memory`               |
 | A new app             | empty                                                                 | `start` → `llm` (no model yet) → `answer` (`{{#llm.text#}}`) |
 
-The check refuses a step type of the other kind. It does not notice `sys.query`, `sys.conversation_id`, `sys.dialogue_count` or a conversation variable in a Workflow, so look for those yourself.
+The check refuses a step type of the other kind. It does not notice `sys.query`, `sys.conversation_id`, `sys.dialogue_count` or a conversation variable in a Workflow, or `sys.timestamp` in a Chatflow: they give empty text, so look for them yourself.
 
 ## Example
 
@@ -88,6 +92,6 @@ An edge from a step with branches needs `sourceHandle`:
 - if-else: the case's `case_id`, or `'false'` for else;
 - question classifier: the class's `id`;
 - human input: the `user_actions` id, or `__timeout`;
-- a step with `error_strategy: fail-branch`: `fail-branch` for the failure.
+- a step with [`error_strategy: fail-branch`](steps/failure.md): `fail-branch` for the failure.
 
 Give every branch an edge, including `'false'` and `__timeout`.
