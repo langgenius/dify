@@ -692,7 +692,45 @@ def _print_auto_tool_category(label: str, values: dict[str, str | None]) -> None
         click.echo(f"- {_format_tool_name_id(name, identifier)}")
 
 
+def _load_api_tool_options(session: Session, tenant_id: str) -> list[tuple[str, str, str]]:
+    """Return the tenant's API tools in name order, using names as selection keys."""
+    stmt = (
+        sa.select(ApiToolProvider.name, ApiToolProvider.id)
+        .where(ApiToolProvider.tenant_id == tenant_id)
+        .order_by(ApiToolProvider.name)
+    )
+    return [(name, name, tool_id) for name, tool_id in session.execute(stmt)]
+
+
+def _load_workflow_tool_options(session: Session, tenant_id: str) -> list[tuple[str, str, str]]:
+    """Return the tenant's workflow tools in name order, using IDs for selection and display."""
+    stmt = (
+        sa.select(WorkflowToolProvider.id, WorkflowToolProvider.name)
+        .where(WorkflowToolProvider.tenant_id == tenant_id)
+        .order_by(WorkflowToolProvider.name)
+    )
+    return [(tool_id, name, tool_id) for tool_id, name in session.execute(stmt)]
+
+
+def _load_mcp_tool_options(session: Session, tenant_id: str) -> list[tuple[str, str, str]]:
+    """Return the tenant's MCP tools in name order, selecting by ID and displaying the server identifier."""
+    stmt = (
+        sa.select(MCPToolProvider.id, MCPToolProvider.name, MCPToolProvider.server_identifier)
+        .where(MCPToolProvider.tenant_id == tenant_id)
+        .order_by(MCPToolProvider.name)
+    )
+    return [(tool_id, name, identifier) for tool_id, name, identifier in session.execute(stmt)]
+
+
+_MANUAL_TOOL_CATEGORIES = (
+    ("api_tools", "Custom API tools", _load_api_tool_options),
+    ("workflow_tools", "Workflow tools", _load_workflow_tool_options),
+    ("mcp_tools", "MCP tools", _load_mcp_tool_options),
+)
+
+
 def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> WizardToolSelection:
+    """Show tenant options alongside discovered tools and close each read session before prompting."""
     selections: WizardToolSelection = {"api_tools": [], "workflow_tools": [], "mcp_tools": []}
     _print_wizard_step("Additional Tools")
     if not click.confirm(
@@ -703,92 +741,25 @@ def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> Wizar
         _print_final_tool_selection(auto_tools, selections, {})
         return selections
     manual_labels: dict[str, str] = {}
-    api_tool_options = [
-        (tool.name, tool.name, tool.id)
-        for tool in db.session.scalars(
-            sa.select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id).order_by(ApiToolProvider.name)
-        ).all()
-    ]
-    selections["api_tools"] = _prompt_tool_category(
-        "Custom API tools",
-        api_tool_options,
-        auto_tools=auto_tools["api_tools"],
-    )
-    manual_labels.update(_selected_tool_labels(api_tool_options, selections["api_tools"]))
-    workflow_tool_options = [
-        (tool.id, tool.name, tool.id)
-        for tool in db.session.scalars(
-            sa.select(WorkflowToolProvider)
-            .where(WorkflowToolProvider.tenant_id == tenant_id)
-            .order_by(WorkflowToolProvider.name)
-        ).all()
-    ]
-    selections["workflow_tools"] = _prompt_tool_category(
-        "Workflow tools",
-        workflow_tool_options,
-        auto_tools=auto_tools["workflow_tools"],
-    )
-    manual_labels.update(_selected_tool_labels(workflow_tool_options, selections["workflow_tools"]))
-    mcp_tool_options = [
-        (tool.id, tool.name, tool.server_identifier)
-        for tool in db.session.scalars(
-            sa.select(MCPToolProvider).where(MCPToolProvider.tenant_id == tenant_id).order_by(MCPToolProvider.name)
-        ).all()
-    ]
-    selections["mcp_tools"] = _prompt_tool_category(
-        "MCP tools",
-        mcp_tool_options,
-        auto_tools=auto_tools["mcp_tools"],
-    )
-    manual_labels.update(_selected_tool_labels(mcp_tool_options, selections["mcp_tools"]))
+    for category, label, load_options in _MANUAL_TOOL_CATEGORIES:
+        with session_factory.create_session() as session:
+            options = load_options(session, tenant_id)
+        selections[category] = _prompt_tool_category(label, options, auto_tools=auto_tools[category])
+        manual_labels.update(_selected_tool_labels(options, selections[category]))
     _print_final_tool_selection(auto_tools, selections, manual_labels)
     return selections
 
 
 def _selected_tool_labels_for_tenant(tenant_id: str, selected_tools: WizardToolSelection) -> dict[str, str]:
+    """Refresh labels for selected tools still visible to the tenant before confirming the export."""
+    if not any(selected_tools.values()):
+        return {}
+
     labels: dict[str, str] = {}
-    if selected_tools["api_tools"]:
-        labels.update(
-            _selected_tool_labels(
-                [
-                    (tool.name, tool.name, tool.id)
-                    for tool in db.session.scalars(
-                        sa.select(ApiToolProvider)
-                        .where(ApiToolProvider.tenant_id == tenant_id)
-                        .order_by(ApiToolProvider.name)
-                    ).all()
-                ],
-                selected_tools["api_tools"],
-            )
-        )
-    if selected_tools["workflow_tools"]:
-        labels.update(
-            _selected_tool_labels(
-                [
-                    (tool.id, tool.name, tool.id)
-                    for tool in db.session.scalars(
-                        sa.select(WorkflowToolProvider)
-                        .where(WorkflowToolProvider.tenant_id == tenant_id)
-                        .order_by(WorkflowToolProvider.name)
-                    ).all()
-                ],
-                selected_tools["workflow_tools"],
-            )
-        )
-    if selected_tools["mcp_tools"]:
-        labels.update(
-            _selected_tool_labels(
-                [
-                    (tool.id, tool.name, tool.server_identifier)
-                    for tool in db.session.scalars(
-                        sa.select(MCPToolProvider)
-                        .where(MCPToolProvider.tenant_id == tenant_id)
-                        .order_by(MCPToolProvider.name)
-                    ).all()
-                ],
-                selected_tools["mcp_tools"],
-            )
-        )
+    with session_factory.create_session() as session:
+        for category, _, load_options in _MANUAL_TOOL_CATEGORIES:
+            if selected := selected_tools[category]:
+                labels.update(_selected_tool_labels(load_options(session, tenant_id), selected))
     return labels
 
 
