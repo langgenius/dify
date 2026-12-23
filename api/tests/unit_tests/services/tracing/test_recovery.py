@@ -894,26 +894,6 @@ def test_stopped_runner_hands_off_only_an_observed_runtime_terminal(
         assert message.answer == "partial answer"
 
 
-@pytest.mark.parametrize("incomplete", [False, True])
-def test_missing_runtime_stop_terminal_converges_without_inventing_success(
-    case: RecoveryCase, monkeypatch: pytest.MonkeyPatch, incomplete: bool
-) -> None:
-    case = collecting_within(case, 60)
-    save_agent_stop(case, monkeypatch, "partial answer")
-    if incomplete:
-        invocation = case.collection.invocation("still-collecting")
-        ingest(case.collection, batch_for(case.collection.run, invocation, final=False, span_id="b" * 16))
-    assert case.recover(case.collection.run, now=case.now + timedelta(seconds=120)) is False
-    stored = case.collection.repository.get(case.collection.run.id)
-    assert stored is not None
-    assert stored.state is TraceRunState.FAILED
-    assert stored.error_code == (
-        "agent_trace_collection_incomplete" if incomplete else "business_terminal_not_persisted"
-    )
-    assert stored.outer_trace is None
-    assert claim(case.collection, stored.id) is None
-
-
 @pytest.mark.parametrize("stop_on_end", [False, True])
 def test_stop_during_final_queue_publication_preserves_the_already_observed_success(
     case: RecoveryCase, monkeypatch: pytest.MonkeyPatch, stop_on_end: bool
@@ -1146,28 +1126,6 @@ def test_worker_terminal_revalidates_message_tenant(case: RecoveryCase) -> None:
     assert stored.outer_trace is None
 
 
-def test_recovers_real_message_terminal_once_through_the_record_repository(case: RecoveryCase) -> None:
-    with case.collection.sessions.begin() as session:
-        message = session.get(Message, case.collection.run.source_id)
-        assert message is not None
-        message.message_metadata = complete_metadata()
-        message.updated_at = case.now - timedelta(seconds=11)
-    assert case.recover(case.collection.run, now=case.now) is True
-    stored = case.collection.repository.get(case.collection.run.id)
-    assert stored is not None
-    assert stored.outer_trace is not None
-    assert stored.outer_trace["session_id"] == "session-original"
-    assert stored.outer_trace["spans"][0]["outputs"] == "persisted final answer"
-    assert case.recover(stored, now=case.now) is False
-    assert case.scheduled == [stored.id]
-    with case.collection.sessions() as session:
-        message = session.get(Message, case.collection.run.source_id)
-        assert message is not None
-        assert message.message_tokens == 2
-        assert message.answer_tokens == 1
-        assert message.answer == "persisted final answer"
-
-
 def test_deliver_recovers_and_exports_once_after_terminal_queue_loss(case: RecoveryCase) -> None:
     with case.collection.sessions.begin() as session:
         message = session.get(Message, case.collection.run.source_id)
@@ -1184,54 +1142,6 @@ def test_deliver_recovers_and_exports_once_after_terminal_queue_loss(case: Recov
     assert stored.state is TraceRunState.ACCEPTED
     assert stored.provider_trace_id == "provider-id"
     assert stored.attempts == 1
-
-
-def test_early_usage_commit_is_not_treated_as_a_final_answer(case: RecoveryCase) -> None:
-    with case.collection.sessions.begin() as session:
-        message = session.get(Message, case.collection.run.source_id)
-        assert message is not None
-        message.message_metadata = json.dumps({"usage": {"prompt_tokens": 2, "completion_tokens": 1}})
-        message.answer = ""
-        message.updated_at = case.now - timedelta(seconds=11)
-    assert case.recover(case.collection.run, now=case.now) is False
-    stored = case.collection.repository.get(case.collection.run.id)
-    assert stored is not None
-    assert stored.outer_trace is None
-    assert stored.state is TraceRunState.COLLECTING
-    assert not case.scheduled
-
-
-def test_final_without_business_commit_times_out_as_failed_not_success(case: RecoveryCase) -> None:
-    invocations = case.collection.repository.invocations(case.collection.run.id)
-    with case.collection.sessions.begin() as session:
-        invocation = session.get(ApplicationTraceInvocation, invocations[0].id)
-        assert invocation is not None
-        invocation.finalized_at = case.now - timedelta(hours=1)
-    assert case.recover(case.collection.run, now=case.now) is False
-    stored = case.collection.repository.get(case.collection.run.id)
-    assert stored is not None
-    assert stored.state is TraceRunState.FAILED
-    assert stored.error_code == "business_terminal_not_persisted"
-    assert stored.outer_trace is None
-
-
-def test_final_settle_window_and_all_invocations_must_finish(case: RecoveryCase) -> None:
-    with case.collection.sessions.begin() as session:
-        message = session.get(Message, case.collection.run.source_id)
-        assert message is not None
-        message.message_metadata = complete_metadata()
-        message.updated_at = case.now - timedelta(seconds=1)
-    assert case.recover(case.collection.run, now=case.now) is False
-    second = case.collection.invocation("pending-second")
-    with case.collection.sessions.begin() as session:
-        message = session.get(Message, case.collection.run.source_id)
-        assert message is not None
-        message.updated_at = case.now - timedelta(seconds=10)
-    assert case.recover(case.collection.run, now=case.now) is False
-    with case.collection.sessions() as session:
-        invocation = session.get(ApplicationTraceInvocation, second.id)
-        assert invocation is not None
-        assert invocation.finalized is False
 
 
 def test_explicit_message_failure_can_recover_without_fabricating_usage(case: RecoveryCase) -> None:

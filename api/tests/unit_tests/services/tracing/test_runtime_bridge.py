@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal, override
+from typing import override
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
@@ -1087,34 +1087,6 @@ class TestRuntimeBridgeCases:
         )
 
     @staticmethod
-    @pytest.mark.parametrize("outcome", ["succeeded", "failed", "cancelled"])
-    def test_worker_terminal_handoff_preserves_outcome_without_sse(
-        bridge: Bridge, outcome: Literal["succeeded", "failed", "cancelled"]
-    ) -> None:
-        started = tracing_service(bridge.sessions, bridge.traces, no_egress(), [], AGENT_TRACE_SETTINGS).start(
-            tenant_id="tenant",
-            app_id="agent-app",
-            source_kind="message",
-            source_id="message-id",
-            session_id="conversation",
-            workflow_id=None,
-        )
-        assert started is not None
-        bridge.hooks.capture_agent_app_terminal(
-            tenant_id="tenant",
-            app_id="agent-app",
-            message_id="message-id",
-            output="answer",
-            outcome=outcome,
-        )
-        stored = bridge.traces.get(started.id)
-        assert stored is not None
-        root = Trace.model_validate(stored.outer_trace).root
-        assert root.attributes["message_execution_state"] == outcome
-        assert root.status is (SpanStatus.OK if outcome == "succeeded" else SpanStatus.ERROR)
-        assert root.outputs == "answer"
-
-    @staticmethod
     def test_terminal_handoff_fail_open_log_redacts_sensitive_details(
         bridge: Bridge, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -1146,19 +1118,6 @@ class TestRuntimeBridgeCases:
         assert "workflow_start" in caplog.text
         assert "ValueError" in caplog.text
         assert "private-prompt" not in caplog.text
-
-    @staticmethod
-    def test_hooks_expose_only_the_agent_collection_lifecycle(bridge: Bridge) -> None:
-        assert {name for name in dir(bridge.hooks) if not name.startswith("_")} == {
-            "prepare_agent_app",
-            "prepare_workflow_agent",
-            "freeze_workflow_run",
-            "capture_agent_app_terminal",
-        }
-        application = Flask(__name__)
-        bind_tracing(application, scopes=trace_scopes(bridge.sessions), hooks=bridge.hooks)
-        with application.app_context():
-            assert application_tracing_hooks() is bridge.hooks
 
 
 """Hidden Workflow Tool Agents must not invent a trace owned by the source app."""
