@@ -84,7 +84,8 @@ class TestRateLimit:
             10,
         )
 
-    def test_should_create_different_instances_for_different_client_ids(self, redis_patch: MagicMock) -> None:
+    @pytest.mark.usefixtures("redis_patch")
+    def test_should_create_different_instances_for_different_client_ids(self) -> None:
         """Test different instances for different client IDs."""
         rate_limit1 = RateLimit("client1", 5)
         rate_limit2 = RateLimit("client2", 10)
@@ -422,7 +423,8 @@ class TestRateLimitGenerator:
 class TestRateLimitConcurrency:
     """Concurrent access safety tests."""
 
-    def test_should_handle_concurrent_instance_creation(self, redis_patch: MagicMock) -> None:
+    @pytest.mark.usefixtures("redis_patch")
+    def test_should_handle_concurrent_instance_creation(self) -> None:
         """Test thread-safe singleton instance creation."""
         instances = []
         errors = []
