@@ -228,38 +228,72 @@ const createWorkflowGraphQueries = (
   }
 }
 
+// Pointer interactions write these fields to node data. No graph query depends on them.
+const INTERACTION_DATA_KEYS = new Set(['selected', '_isEntering', '_isBundled', '_dimmed'])
+
+const isSameNodeData = (a: Node['data'], b: Node['data']) => {
+  if (a === b) return true
+
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])].every(
+    (key) => INTERACTION_DATA_KEYS.has(key) || Object.is(left[key], right[key]),
+  )
+}
+
 const isSameGraphNode = (a: Node, b: Node) =>
   a === b ||
   (a.id === b.id &&
     a.type === b.type &&
     a.parentId === b.parentId &&
-    a.data === b.data &&
     a.width === b.width &&
     a.height === b.height &&
-    // A drag moves the node on every frame. Its final position arrives when the drag ends.
-    (!!b.dragging || (a.position.x === b.position.x && a.position.y === b.position.y)))
+    isSameNodeData(a.data, b.data))
+
+const isSameGraphEdge = (a: Edge, b: Edge) =>
+  a === b ||
+  (a.id === b.id &&
+    a.source === b.source &&
+    a.target === b.target &&
+    a.sourceHandle === b.sourceHandle &&
+    a.targetHandle === b.targetHandle)
+
+const isSameList = <T>(a: T[], b: T[], isSame: (a: T, b: T) => boolean) =>
+  a === b || (a.length === b.length && a.every((item, index) => isSame(item, b[index]!)))
+
+// Available variables are listed by the horizontal order of their nodes.
+const getHorizontalOrder = (nodes: Node[]) =>
+  [...nodes].sort((a, b) => a.position.x - b.position.x).map((node) => node.id)
 
 const isSameWorkflowGraph = (a: WorkflowGraph, b: WorkflowGraph) =>
-  a.edges === b.edges &&
+  isSameList(a.edges, b.edges, isSameGraphEdge) &&
+  isSameList(a.nodes, b.nodes, isSameGraphNode) &&
   (a.nodes === b.nodes ||
-    (a.nodes.length === b.nodes.length &&
-      a.nodes.every((node, index) => isSameGraphNode(node, b.nodes[index]!))))
+    isSameList(getHorizontalOrder(a.nodes), getHorizontalOrder(b.nodes), Object.is))
 
-// Every subscriber selects on each store change, including every frame of a pan. The node map is
-// replaced only when nodes change, so subscribers share one list per map.
-const nodeLists = new WeakMap<ReactFlowState['nodeInternals'], Node[]>()
-const selectWorkflowGraph = (state: ReactFlowState): WorkflowGraph => {
-  let nodes = nodeLists.get(state.nodeInternals)
-  if (!nodes) {
-    nodes = state.getNodes()
-    nodeLists.set(state.nodeInternals, nodes)
-  }
-  return { nodes, edges: state.edges }
+type PublishedGraph = Pick<ReactFlowState, 'nodeInternals' | 'edges'> & { graph: WorkflowGraph }
+
+// Every subscriber selects on each store change, including every frame of a pan or a drag. They
+// share one comparison per change. `getNodes` is created once per store, so it identifies the store.
+const publishedGraphs = new WeakMap<ReactFlowState['getNodes'], PublishedGraph>()
+const selectWorkflowGraph = ({ getNodes, nodeInternals, edges }: ReactFlowState): WorkflowGraph => {
+  const published = publishedGraphs.get(getNodes)
+  if (published?.nodeInternals === nodeInternals && published.edges === edges)
+    return published.graph
+
+  const next: WorkflowGraph = { nodes: getNodes(), edges }
+  const graph = published && isSameWorkflowGraph(published.graph, next) ? published.graph : next
+  publishedGraphs.set(getNodes, { nodeInternals, edges, graph })
+  return graph
 }
 
-/** The graph for rendering, without the node metadata that branch queries need. */
-export const useWorkflowGraphSnapshot = () =>
-  useReactFlowStore(selectWorkflowGraph, isSameWorkflowGraph)
+/**
+ * The graph for rendering, without the node metadata that branch queries need.
+ *
+ * It ignores pointer interactions, so moving, hovering or selecting a node does not update it. Node
+ * positions can be out of date: read them from the React Flow store when they are needed.
+ */
+export const useWorkflowGraphSnapshot = () => useReactFlowStore(selectWorkflowGraph)
 
 /**
  * Graph queries for rendering. They read a subscribed snapshot, so the component updates with the
@@ -271,10 +305,7 @@ export const useWorkflowGraph = () => {
   const graph = useWorkflowGraphSnapshot()
   const { nodesMap } = useNodesMetaData()
 
-  return useMemo(
-    () => ({ ...graph, ...createWorkflowGraphQueries(() => graph, nodesMap) }),
-    [graph, nodesMap],
-  )
+  return useMemo(() => createWorkflowGraphQueries(() => graph, nodesMap), [graph, nodesMap])
 }
 
 /**

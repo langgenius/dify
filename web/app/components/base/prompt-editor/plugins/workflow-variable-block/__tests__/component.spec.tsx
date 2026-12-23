@@ -110,6 +110,27 @@ describe('WorkflowVariableBlockComponent', () => {
     await waitFor(() => expect(flowStore.getState().transform).toEqual([0, 140, 2]))
   })
 
+  it.each([
+    { variables: ['node-1', 'output'], key: 'node-1', type: BlockEnum.LLM },
+    { variables: ['sys', 'user_id'], key: 'sys', type: BlockEnum.Start },
+  ])('jumps to where the $key node was moved', async ({ variables, key, type }) => {
+    const user = userEvent.setup()
+    const { flowStore } = renderVariables([
+      {
+        variables,
+        workflowNodesMap: { [key]: { ...nodeMap['node-1']!, type } },
+        availableVariables,
+      },
+    ])
+    act(() =>
+      flowStore
+        .getState()
+        .setNodes([{ id: 'node-1', data: { type }, position: { x: 150, y: 180 } }]),
+    )
+    await user.click(await screen.findByText(new RegExp(variables[1]!)))
+    await waitFor(() => expect(flowStore.getState().transform).toEqual([-200, -60, 2]))
+  })
+
   it('updates every rendered variable after a workflow node-map broadcast', async () => {
     const user = userEvent.setup()
     const { editor } = renderVariables([
