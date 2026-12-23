@@ -23,7 +23,7 @@ import {
 } from '@/test/console/external-agents'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, networkError, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { AgentCallAgents } from '..'
 
 vi.unmock('react-i18next')
@@ -616,6 +616,55 @@ it('opens read-only details from a disabled row and keeps Remove a separate acti
     kind: disabledAgent.kind,
   })
   await expect.element(details).not.toBeInTheDocument()
+})
+
+it('keeps Connect visible while switching to External but hides it on Dify', async () => {
+  const { add, picker } = await setup()
+  const connect = picker.getByRole('button', { name: 'Connect external agent' })
+  await add.click()
+  await expect.element(connect).toBeEnabled()
+  await picker.getByRole('tab', { name: 'Dify' }).click()
+  await expect.element(connect).not.toBeInTheDocument()
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+
+  const next = hold(fake.console.agent.byAgentId.composer.callAgents.get)
+  await picker.getByRole('tab', { name: 'External' }).click()
+  await next.arrived
+  await expect.element(picker.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect.element(picker.getByText(publishedAgent.name)).not.toBeInTheDocument()
+  await expect.element(connect).toBeVisible()
+  await expect.element(connect).toBeDisabled()
+  next.resolve({ items: [externalAgent], has_more: false, can_connect_external: true })
+  await expect.element(picker.getByText(externalAgent.name)).toBeVisible()
+  await expect.element(connect).toBeEnabled()
+})
+
+it('keeps Connect visible during an All search until the server withdraws permission', async () => {
+  const { add, picker } = await setup()
+  const connect = picker.getByRole('button', { name: 'Connect external agent' })
+  await add.click()
+  await expect.element(connect).toBeEnabled()
+  const next = hold(fake.console.agent.byAgentId.composer.callAgents.get)
+  await userEvent.keyboard('research')
+  await next.arrived
+  await expect.element(picker.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect.element(connect).toBeVisible()
+  next.resolve({ items: [publishedAgent], has_more: false, can_connect_external: false })
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  await expect.element(connect).not.toBeInTheDocument()
+})
+
+it('does not infer permission to connect from the workspace capability', async () => {
+  const next = hold(fake.console.agent.byAgentId.composer.callAgents.get)
+  const { add, picker } = await setup()
+  const connect = picker.getByRole('button', { name: 'Connect external agent' })
+  await add.click()
+  await next.arrived
+  await expect.element(picker.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect.element(connect).not.toBeInTheDocument()
+  next.resolve({ items: [externalAgent], has_more: false, can_connect_external: false })
+  await expect.element(picker.getByText(externalAgent.name)).toBeVisible()
+  await expect.element(connect).not.toBeInTheDocument()
 })
 
 it('opens the connection dialog from the picker and restores its anchor when the dialog closes', async () => {
