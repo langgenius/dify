@@ -17,7 +17,6 @@ from graphon.nodes.tool.entities import ToolNodeData
 from graphon.nodes.variable_aggregator.entities import VariableAggregatorNodeData
 from services.workflow.node_defaults import generated_node_defaults
 
-
 # ---- what the engine says about each default -------------------------------
 #
 # Pinned in both directions: the fields the engine still reports missing from a
