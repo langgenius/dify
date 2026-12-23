@@ -89,13 +89,13 @@ class Storage:
     def save(self, filename: str, data: bytes):
         self.storage_runner.save(filename, data)
 
-    def save_from_path(self, key: str, source: Path) -> None:
-        """Save the contents of a local file to a storage key."""
-        self.storage_runner.save_from_path(key, source)
-
     def save_if_absent(self, filename: str, data: bytes) -> bool:
         """Require backend atomic creation; preserve existing bytes and return whether this call created them."""
         return self.storage_runner.save_if_absent(filename, data)
+
+    def save_from_path(self, key: str, source: Path) -> None:
+        """Save the contents of a local file to a storage key."""
+        self.storage_runner.save_from_path(key, source)
 
     @overload
     def load(self, filename: str, /, *, stream: Literal[False] = False) -> bytes: ...
