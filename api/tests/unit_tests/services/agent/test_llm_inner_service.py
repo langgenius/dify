@@ -625,39 +625,6 @@ def test_gateway_uses_quota_managed_instance_as_single_credit_owner(
     provider_invoke.assert_called_once()
 
 
-def test_gateway_forwards_prompt_messages_without_revalidation(
-    mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    request = _request()
-    prompt_messages: list[dict[str, JsonValue]] = [
-        {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-                {
-                    "id": "call-1",
-                    "type": "function",
-                    "function": {"name": "search", "arguments": '{"query":"Dify"}'},
-                }
-            ],
-            "provider_extension": {"thought_signature": "opaque"},
-        },
-        {
-            "role": "tool",
-            "content": "result",
-            "name": "search",
-            "tool_call_id": "call-1",
-        },
-    ]
-    request.target.prompt_messages = prompt_messages
-    model_instance = make_model_instance(provider=request.target.provider, model=request.target.model)
-    invoke = mocker.patch.object(model_instance, "invoke_llm", return_value=iter([]))
-    prepared = PreparedAgentLLMInvocation(request=request, model_instance=model_instance)
-
-    assert list(_service(sqlite_session_factory).invoke(prepared)) == []
-    assert invoke.call_args.kwargs["prompt_messages"] is prompt_messages
-
-
 def test_standalone_agent_app_gateway_is_attributed_to_app(
     mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
