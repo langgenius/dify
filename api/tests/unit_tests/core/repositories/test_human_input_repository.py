@@ -824,9 +824,15 @@ class TestHumanInputRepositoryCases:
             event.remove(engine, "before_cursor_execute", record_statement)
 
     @staticmethod
-    def test_mark_submitted_raises_when_form_missing(repository_session: Session) -> None:
+    def test_mark_submitted_stores_each_submission_after_a_missing_form(
+        repository_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fixed_now = datetime(2024, 1, 1, 0, 0, 0)
+        monkeypatch.setattr("core.repositories.human_input_repository.naive_utc_now", lambda: fixed_now)
+        repo = HumanInputFormSubmissionRepository()
+
         with pytest.raises(FormNotFoundError, match="form not found"):
-            HumanInputFormSubmissionRepository().mark_submitted(
+            repo.mark_submitted(
                 form_id="missing",
                 recipient_id=None,
                 selected_action_id="a",
@@ -834,14 +840,6 @@ class TestHumanInputRepositoryCases:
                 submission_user_id=None,
                 submission_end_user_id=None,
             )
-
-    @staticmethod
-    def test_mark_submitted_stores_each_submission(
-        repository_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        fixed_now = datetime(2024, 1, 1, 0, 0, 0)
-        monkeypatch.setattr("core.repositories.human_input_repository.naive_utc_now", lambda: fixed_now)
-        repo = HumanInputFormSubmissionRepository()
 
         for number, workflow_run_id, recipient_type, action, data in (
             ("1", "run", RecipientType.STANDALONE_WEB_APP, "approve", {"field": "value"}),

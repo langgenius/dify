@@ -1097,6 +1097,15 @@ class TestWorkflowNodeExecutionConflictHandlingCases:
             assert len(conflicts.rollbacks) == 1
             assert conflict_database.session.get(WorkflowNodeExecutionModel, execution.id) is None
 
+            # The same repository still reports the next, different error.
+            caplog.clear()
+            with _raise_on_execution_insert(conflict_database.engine):
+                with pytest.raises(RuntimeError, match="forced execution INSERT"):
+                    repository.save(_conflict_execution(execution_id="unexpected"))
+            assert caplog.record_tuples == [
+                (REPOSITORY_LOGGER, logging.ERROR, "Failed to save workflow node execution after all retries")
+            ]
+
 
 @pytest.mark.parametrize(
     ("offload_types", "inputs_truncated", "process_data_truncated", "outputs_truncated"),
