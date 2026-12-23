@@ -11,6 +11,7 @@ Primary collaborators include ``PipelineRunner``,
 ``UserFrom``, and real ORM, graph, and runtime dependencies used by the runner.
 """
 
+import json
 from collections.abc import Generator, Mapping
 from unittest.mock import create_autospec
 
@@ -188,6 +189,22 @@ def test_init_rag_pipeline_graph_invalid_config(
             workflow=workflow,
             graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
         )
+
+
+def test_init_rag_pipeline_graph_reads_a_changed_graph(runner: PipelineRunner) -> None:
+    workflow = _workflow(graph={})
+
+    for graph, message in (
+        ({}, "nodes or edges not found in workflow graph"),
+        ({"nodes": "bad", "edges": []}, "nodes in workflow graph must be a list"),
+        ({"nodes": [], "edges": "bad"}, "edges in workflow graph must be a list"),
+    ):
+        workflow.graph = json.dumps(graph)
+        with pytest.raises(ValueError, match=message):
+            runner._init_rag_pipeline_graph(
+                workflow=workflow,
+                graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
+            )
 
 
 def test_init_rag_pipeline_graph_honors_canonical_root_ownership(runner: PipelineRunner) -> None:
