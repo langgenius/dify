@@ -22,7 +22,14 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from '@langgenius/dify-ui/number-field'
-import { Slider } from '@langgenius/dify-ui/slider'
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderLabel,
+  SliderThumb,
+  SliderTrack,
+} from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -258,7 +265,7 @@ export function RetrievalSettingsSection() {
             />
           </div>
 
-          <div className="flex flex-col gap-4 sm:flex-row">
+          <div className="flex flex-col gap-4 lg:flex-row">
             <div className="min-w-0 flex-1">
               <label
                 htmlFor="knowledge-top-k"
@@ -288,13 +295,22 @@ export function RetrievalSettingsSection() {
                   </NumberFieldGroup>
                 </NumberField>
                 <Slider
-                  aria-label={t(($) => $['settings.topKLabel'], { ns: 'knowledgeSpace' })}
                   min={TOP_K_MIN}
                   max={TOP_K_MAX}
                   value={current.topK}
                   disabled={retrievalFieldsDisabled}
                   onValueChange={(topK) => updateRetrievalDraft({ topK })}
-                />
+                >
+                  <SliderLabel className="sr-only">
+                    {t(($) => $['settings.topKLabel'], { ns: 'knowledgeSpace' })}
+                  </SliderLabel>
+                  <SliderControl>
+                    <SliderTrack>
+                      <SliderIndicator />
+                      <SliderThumb />
+                    </SliderTrack>
+                  </SliderControl>
+                </Slider>
               </div>
               <p className="mt-1 system-xs-regular text-text-tertiary">
                 {t(($) => $['settings.topKMinimum'], { ns: 'knowledgeSettings' })}
@@ -343,7 +359,6 @@ export function RetrievalSettingsSection() {
                   </NumberFieldGroup>
                 </NumberField>
                 <Slider
-                  aria-label={tAppDebug(($) => $['datasetConfig.score_threshold'])}
                   min={SCORE_THRESHOLD_MIN}
                   max={SCORE_THRESHOLD_MAX}
                   step={0.01}
@@ -352,7 +367,17 @@ export function RetrievalSettingsSection() {
                   onValueChange={(scoreThreshold) => {
                     if (current.scoreThresholdEnabled) updateRetrievalDraft({ scoreThreshold })
                   }}
-                />
+                >
+                  <SliderLabel className="sr-only">
+                    {tAppDebug(($) => $['datasetConfig.score_threshold'])}
+                  </SliderLabel>
+                  <SliderControl>
+                    <SliderTrack>
+                      <SliderIndicator />
+                      <SliderThumb />
+                    </SliderTrack>
+                  </SliderControl>
+                </Slider>
               </div>
               <p className="mt-1 system-xs-regular text-text-tertiary">
                 {t(($) => $['settings.scoreRange'], { ns: 'knowledgeSettings' })}
