@@ -295,7 +295,18 @@ class TestCompletionAppRunner:
 
         runner.run(app_generate_entity, queue_manager, message, sqlite_session)
 
-        assert len(direct_output.calls) == 1
+        assert direct_output.calls == [
+            RecordedCall(
+                args=(),
+                kwargs={
+                    "queue_manager": queue_manager,
+                    "app_generate_entity": app_generate_entity,
+                    "prompt_messages": [],
+                    "text": "blocked",
+                    "stream": True,
+                },
+            )
+        ]
         assert handle_invoke_result.calls == []
 
     def test_run_dataset_and_external_tools_flow(
@@ -337,9 +348,9 @@ class TestCompletionAppRunner:
         runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
             result=(None, app_generate_entity.inputs, "query")
         )
-        runner.fill_in_inputs_from_external_data_tools = CallRecorder(  # type: ignore[method-assign]
-            result=app_generate_entity.inputs
-        )
+        filled_inputs = {"qvar": "query_from_input", "tool": "tool-result"}
+        fill_in_inputs = CallRecorder(result=filled_inputs)
+        runner.fill_in_inputs_from_external_data_tools = fill_in_inputs  # type: ignore[method-assign]
         runner.recalc_llm_max_tokens = CallRecorder()  # type: ignore[method-assign]
         handle_invoke_result = CallRecorder()
         runner._handle_invoke_result = handle_invoke_result  # type: ignore[method-assign]
@@ -352,11 +363,28 @@ class TestCompletionAppRunner:
 
         runner.run(app_generate_entity, queue_manager, message, sqlite_session)
 
+        assert fill_in_inputs.calls == [
+            RecordedCall(
+                args=(),
+                kwargs={
+                    "tenant_id": TENANT_ID,
+                    "app_id": APP_ID,
+                    "external_data_tools": app_config.external_data_variables,
+                    "inputs": app_generate_entity.inputs,
+                    "query": "query",
+                },
+            )
+        ]
         assert len(knowledge_retrieval.requests) == 1
         request, _ = knowledge_retrieval.requests[0]
         assert request.query == "query_from_input"
         assert request.tenant_id == TENANT_ID
         assert request.dataset_ids == [dataset.id]
+        assert [call.kwargs["image_detail_config"] for call in organize_prompt_messages.calls] == [
+            ImagePromptMessageContent.DETAIL.HIGH,
+            ImagePromptMessageContent.DETAIL.HIGH,
+        ]
+        assert organize_prompt_messages.calls[-1].kwargs["inputs"] == filled_inputs
         assert organize_prompt_messages.calls[-1].kwargs["context"] == "ctx"
         assert organize_prompt_messages.calls[-1].kwargs["context_files"] == []
         assert len(handle_invoke_result.calls) == 1
