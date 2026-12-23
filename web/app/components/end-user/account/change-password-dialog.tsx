@@ -20,7 +20,7 @@ export default function ChangePasswordDialog({
   isPasswordSet: boolean
   authSession: number
 }) {
-  const { t } = useTranslation(['accountSettings', 'login'])
+  const { t } = useTranslation(['accountSettings', 'common', 'login'])
   const actionsRef = useRef<DialogActions>(null)
   const updatePassword = useMutation(
     webAppQuery.account.password.post.mutationOptions({
@@ -71,7 +71,12 @@ export default function ChangePasswordDialog({
           isPasswordSet={isPasswordSet}
           isPending={updatePassword.isPending}
           onSave={save}
-          error={errorField ? undefined : getErrorMessage(updatePassword.error)}
+          error={
+            updatePassword.error && !errorField
+              ? (getErrorMessage(updatePassword.error) ??
+                t(($) => $['api.actionFailed'], { ns: 'common' }))
+              : undefined
+          }
           errors={
             errorField && updatePassword.error
               ? { [errorField]: updatePassword.error.message }

@@ -263,10 +263,10 @@ describe('streamEvents', () => {
     const onCompleted = run(() => Promise.resolve(failing()), { onError })
 
     await vi.waitFor(() =>
-      expect(onCompleted).toHaveBeenCalledWith(true, 'TypeError: network error'),
+      expect(onCompleted).toHaveBeenCalledWith(true, 'requestErrors.generic.network'),
     )
     expect(onError).toHaveBeenCalledWith(
-      'TypeError: network error',
+      'requestErrors.generic.network',
       'stream_read_error',
       expect.anything(),
     )
@@ -385,7 +385,7 @@ describe('streamEvents', () => {
   it('reports network errors and stays quiet about aborts', async () => {
     const onError = vi.fn()
     streamEvents(() => Promise.reject(new TypeError('Failed to fetch')), { onError })
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('TypeError: Failed to fetch'))
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('requestErrors.generic.network'))
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
       id: 'connection-failed',
     })

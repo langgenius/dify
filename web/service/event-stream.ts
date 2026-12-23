@@ -32,6 +32,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError, withRequestErrorMessage } from '@/app/query-error-toast'
 import { isAppAccessError } from '@/features/app-access-error/state'
 import { getErrorMessage } from '@/utils/error-message'
+import { isNetworkError, isTimeoutError } from './client-error'
 import { CLIENT_STREAM_ERROR_CODES } from './stream-error'
 import { resolveWebAppAddress } from './webapp-address'
 import { captureWebAppAuthSession, getWebAppLoginMode } from './webapp-auth'
@@ -235,6 +236,11 @@ const notify = (callbacks: StreamCallbacks, message: string, code?: string) => {
   else toast.error(message)
 }
 
+/** What the callbacks get for a failure in the browser. Every other error keeps its name in front. */
+const browserFailureText = (error: unknown) =>
+  (isNetworkError(error) || isTimeoutError(error) ? getErrorMessage(error) : undefined) ??
+  String(error)
+
 /** A failure in the browser, whose own text is not for users. */
 const notifyBrowserFailure = (callbacks: StreamCallbacks, error: unknown, code?: string) => {
   if (!shouldNotifyStreamError(error)) return
@@ -272,7 +278,7 @@ const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
     return
   }
   notifyBrowserFailure(callbacks, error)
-  onError?.(String(error))
+  onError?.(browserFailureText(error))
 }
 
 const consumeFrames = async (
@@ -302,7 +308,7 @@ const consumeFrames = async (
   }
 
   const failInBrowser = (error: unknown, moreInfo: IOnDataMoreInfo) => {
-    const errorMessage = String(error)
+    const errorMessage = browserFailureText(error)
     callbacks.onError?.(errorMessage, moreInfo.errorCode, { ...moreInfo, errorMessage })
     notifyBrowserFailure(callbacks, error, moreInfo.errorCode)
     void onCompleted?.(true, errorMessage)
@@ -480,7 +486,7 @@ export function streamGeneratorEvents<TPlan, TResult>(
   const fail = (error: unknown) => {
     // Aborts are intentional (modal close / regenerate), so they are never surfaced.
     if (isAbortError(error)) return
-    onError?.(getErrorMessage(error) ?? String(error))
+    onError?.(browserFailureText(error))
   }
 
   const run = async () => {

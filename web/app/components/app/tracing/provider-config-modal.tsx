@@ -172,7 +172,7 @@ export function ProviderConfigModal({
     >
       {saveError && (
         <p role="alert" className="mt-4 system-sm-regular text-text-destructive">
-          {saveError.message}
+          {getErrorMessage(saveError)}
         </p>
       )}
     </ProviderConfigForm>
