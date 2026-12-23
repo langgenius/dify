@@ -14,14 +14,6 @@ import {
 
 export type RequestErrorTranslator = TFunction<['requestErrors']>
 
-/** Where a resolved message came from, for owners that treat a generic message differently. */
-type RequestErrorMessageSource = 'catalog' | 'server' | 'fallback' | 'generic'
-
-export type ResolvedRequestErrorMessage = {
-  message: string
-  source: RequestErrorMessageSource
-}
-
 type DescribeRequestErrorOptions = {
   t: RequestErrorTranslator
   /** The caller's translated text for what failed, such as "Failed to delete the app". */
@@ -104,19 +96,15 @@ function getTemplateValues(code: string | undefined, message: string | undefined
  * `forbidden` carries its reason in the text: a known plan limit or fixed reason is translated,
  * a bare or default denial gets the generic permission text, and any other text is shown as is.
  */
-function resolveForbidden(
-  serverMessage: string | undefined,
-  t: RequestErrorTranslator,
-): ResolvedRequestErrorMessage {
+function resolveForbidden(serverMessage: string | undefined, t: RequestErrorTranslator): string {
   const planLimit = getPlanLimit('forbidden', serverMessage)
-  if (planLimit) return { message: t(($) => $[`planLimit.${planLimit}`]), source: 'catalog' }
+  if (planLimit) return t(($) => $[`planLimit.${planLimit}`])
   if (serverMessage && Object.hasOwn(forbiddenMessages, serverMessage)) {
     const reason = forbiddenMessages[serverMessage as keyof typeof forbiddenMessages]
-    return { message: t(($) => $[`forbidden.${reason}`]), source: 'catalog' }
+    return t(($) => $[`forbidden.${reason}`])
   }
-  if (serverMessage && serverMessage !== defaultForbiddenDescription)
-    return { message: serverMessage, source: 'server' }
-  return { message: t(($) => $['code.forbidden']), source: 'catalog' }
+  if (serverMessage && serverMessage !== defaultForbiddenDescription) return serverMessage
+  return t(($) => $['code.forbidden'])
 }
 
 function withCredentialValidationDetails(
@@ -196,35 +184,27 @@ function genericMessage(error: unknown, t: RequestErrorTranslator) {
  * caller's translated fallback; the server's message for a code the catalog does not know (such as
  * a framework `not_found`); a generic translated message for the kind of failure.
  */
-export function resolveRequestErrorMessage(
+export function describeRequestError(
   error: unknown,
   { t, fallback }: DescribeRequestErrorOptions,
-): ResolvedRequestErrorMessage {
+): string {
   const code = getRequestErrorCode(error)
   const template = getTemplateValues(code, getRequestErrorMessage(error))
   if (template) {
-    return {
-      message: templateMessages[template.code](t, template.values),
-      source: 'catalog',
-    }
+    return templateMessages[template.code](t, template.values)
   }
   const serverMessage = getRequestErrorMessage(error)
   if (code === 'forbidden') return resolveForbidden(serverMessage, t)
   if (isCatalogedCode(code) && error instanceof ORPCError) {
     const values = getInterpolationValues(error)
-    if (isDetailedCode(code))
-      return { message: detailedMessages[code](t, values), source: 'catalog' }
-    return {
-      message: t(($) => $[`code.${code}`], { ...values }),
-      source: 'catalog',
-    }
+    if (isDetailedCode(code)) return detailedMessages[code](t, values)
+    return t(($) => $[`code.${code}`], { ...values })
   }
-  if (serverMessage && code !== undefined && passthrough.has(code))
-    return { message: serverMessage, source: 'server' }
-  if (isUnansweredRequest(error)) return { message: genericMessage(error, t), source: 'generic' }
-  if (fallback) return { message: fallback, source: 'fallback' }
-  if (serverMessage) return { message: serverMessage, source: 'server' }
-  return { message: genericMessage(error, t), source: 'generic' }
+  if (serverMessage && code !== undefined && passthrough.has(code)) return serverMessage
+  if (isUnansweredRequest(error)) return genericMessage(error, t)
+  if (fallback) return fallback
+  if (serverMessage) return serverMessage
+  return genericMessage(error, t)
 }
 
 /**
@@ -240,9 +220,4 @@ export function isExplainedRequestError(error: unknown) {
     getPlanLimit(code, serverMessage) !== undefined ||
     !!serverMessage
   )
-}
-
-/** The text shown for a failed request; see `resolveRequestErrorMessage` for the order. */
-export function describeRequestError(error: unknown, options: DescribeRequestErrorOptions) {
-  return resolveRequestErrorMessage(error, options).message
 }

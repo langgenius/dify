@@ -173,7 +173,7 @@ describe('App user callback owner', () => {
       ),
     )
     render(content())
-    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Expired login code')
     expect(getWebAppAccessToken()).toBe('')
     await user.click(screen.getByRole('button', { name: 'share.login.backToHome' }))
     expect(replace).toHaveBeenCalledWith(target)
@@ -227,7 +227,7 @@ describe('App user callback owner', () => {
         </QueryClientProvider>,
       )
 
-      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
       await user.click(screen.getByRole('button', { name: 'share.login.backToHome' }))
 
       expect(replace).toHaveBeenCalledWith('/')
