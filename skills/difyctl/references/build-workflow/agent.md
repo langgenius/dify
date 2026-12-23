@@ -43,7 +43,7 @@ config_files: [{ name: prices.csv }]
 - **Knowledge base:** ids come from `difyctl get dataset`.
 - **Own skill:** a folder `skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`, plus `{ name: <name> }` in `config_skills`. You need both; to remove it, take it out of both and out of the prompt.
 - **File:** the file in `files/`, plus `{ name: <file name> }` in `config_files`. You need both; remove it the same way.
-- Name a skill or file in the prompt as `[§skill:<name>§]` or `[§file:<name>§]`, so the Agent knows when to use it. The check of a standalone Agent warns when the name does not exist; on an Agent step, its node test lists what it found under `mentioned_skill_names` and `mentioned_file_names`. When you add one, also change any prompt rule that forbids using it, such as "answer only from the file".
+- Name a skill or file in the prompt as `[§skill:<name>§]` or `[§file:<name>§]`, so the Agent knows when to use it. [Other mentions](placeholders.md#mentions-in-an-agents-system-prompt) work the same way. The check of a standalone Agent warns when the name does not exist; on an Agent step, its node test lists what it found under `mentioned_skill_names` and `mentioned_file_names`. When you add one, also change any prompt rule that forbids using it, such as "answer only from the file".
 - A command-line tool can need a person's approval in Dify. Changing its command takes the approval away.
 
 ## Shared skills

@@ -10,7 +10,7 @@
 ## Any step
 
 - `difyctl describe node_type --node-type <type>` gives a step type's fields and its `version`. Follow its `schema`, not the names in `default_config`. A field it calls required can still be left out when it has a default: the check says what is really missing.
-- Read another step's output as `{{#<node_id>.<var>#}}` in text, and `[<node_id>, <var>]` in a selector.
+- Read another step's output as `{{#<node_id>.<var>#}}` in text, and `[<node_id>, <var>]` in a selector. [All placeholders](../placeholders.md).
 - End output names must be unique across all End steps.
 - Don't use `datasource` or `knowledge-index` steps. They belong to knowledge pipelines.
 

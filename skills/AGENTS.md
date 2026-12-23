@@ -16,6 +16,7 @@ Agents read this skill page by page while they work, so every word costs them. K
 - When you add a rule, look for one it replaces.
 - Keep the four phases of the build guide, their approval gates and "never work around a problem". Changing them needs the maintainers' agreement.
 - Name no agent product. Any file in `skills/difyctl/` ships, and files starting with `#!` are installed executable.
+- `references/build-workflow/placeholders.md` is the one list of the placeholders an app's texts can hold. The server's lists are `MentionKind` in `api/services/agent/prompt_mentions.py` and `SystemVariableKey` in `api/core/workflow/system_variables.py`; `test_skill_placeholders_page.py` fails when the page and those differ.
 
 ## Check
 
