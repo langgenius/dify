@@ -7,6 +7,11 @@ import logging
 from celery import shared_task
 
 from core.db.session_factory import session_factory
+from extensions.celery_beat import (
+    KNOWLEDGE_FS_UPGRADE_FILE_CLEANUP_TASK,
+    KNOWLEDGE_FS_UPGRADE_QUEUE,
+    KNOWLEDGE_FS_UPGRADE_RECOVERY_TASK,
+)
 from extensions.ext_application_services import application_services
 from services.dataset_knowledge_fs_upgrade_file_lease import cleanup_deferred_upgrade_files
 from services.dataset_knowledge_fs_upgrade_service import (
@@ -18,7 +23,6 @@ from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeSnapshotService,
 )
 
-KNOWLEDGE_FS_UPGRADE_QUEUE = "knowledge_fs_upgrade"
 logger = logging.getLogger(__name__)
 
 
@@ -123,14 +127,20 @@ def _dispatch_reconciliations(*, job_id: str | None = None) -> int:
     return len(deliveries)
 
 
-@shared_task(queue=KNOWLEDGE_FS_UPGRADE_QUEUE)
+@shared_task(
+    name=KNOWLEDGE_FS_UPGRADE_FILE_CLEANUP_TASK.name,
+    queue=KNOWLEDGE_FS_UPGRADE_FILE_CLEANUP_TASK.queue,
+)
 def cleanup_deferred_knowledge_fs_upgrade_files() -> int:
     """Delete orphaned source files after abandoned upgrade leases expire."""
 
     return cleanup_deferred_upgrade_files(session_factory.get_session_maker())
 
 
-@shared_task(queue=KNOWLEDGE_FS_UPGRADE_QUEUE)
+@shared_task(
+    name=KNOWLEDGE_FS_UPGRADE_RECOVERY_TASK.name,
+    queue=KNOWLEDGE_FS_UPGRADE_RECOVERY_TASK.queue,
+)
 def recover_stalled_knowledge_fs_upgrades() -> int:
     """Redispatch abandoned checkpoints and publisher claims from durable state."""
     from services.knowledge.datasets.upgrades import enqueue_upgrade_job

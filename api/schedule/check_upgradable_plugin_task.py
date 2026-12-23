@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.db.session_factory import session_factory
 from core.helper.marketplace import fetch_global_plugin_manifest
+from extensions.celery_beat import CHECK_UPGRADABLE_PLUGIN_TASK
 from models.account import TenantPluginAutoUpgradeStrategy, TenantPluginAutoUpgradeStrategySetting
 from tasks import process_tenant_plugin_autoupgrade_check_task as check_task
 from tasks.plugin_autoupgrade_coordination import MAX_CONCURRENT_CHECK_TASKS, get_upgrade_check_coordinator
@@ -28,7 +29,13 @@ CACHE_REDIS_TTL = check_task.CACHE_REDIS_TTL
 
 
 @shared_task(
-    bind=True, queue="plugin", max_retries=3, default_retry_delay=30, acks_late=True, reject_on_worker_lost=True
+    name=CHECK_UPGRADABLE_PLUGIN_TASK.name,
+    bind=True,
+    queue=CHECK_UPGRADABLE_PLUGIN_TASK.queue,
+    max_retries=3,
+    default_retry_delay=30,
+    acks_late=True,
+    reject_on_worker_lost=True,
 )
 def check_upgradable_plugin_task(self: Task) -> None:
     """Dispatch the scheduled window once per strategy, preserving its original anchor on retry.

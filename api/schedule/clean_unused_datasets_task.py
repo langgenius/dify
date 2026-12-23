@@ -11,6 +11,7 @@ from configs import dify_config
 from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from enums import CloudPlan
+from extensions.celery_beat import CLEAN_UNUSED_DATASETS_TASK
 from extensions.ext_redis import redis_client
 from libs.pagination import paginate_query
 from models.dataset import Dataset, DatasetAutoDisableLog, DatasetQuery, Document
@@ -24,7 +25,7 @@ class CleanupConfig(TypedDict):
     add_logs: bool
 
 
-@app.celery.task(queue="dataset")
+@app.celery.task(name=CLEAN_UNUSED_DATASETS_TASK.name, queue=CLEAN_UNUSED_DATASETS_TASK.queue)
 def clean_unused_datasets_task():
     click.echo(click.style("Start clean unused datasets indexes.", fg="green"))
     start_at = time.perf_counter()

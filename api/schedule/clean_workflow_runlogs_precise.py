@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import app
 from configs import dify_config
+from extensions.celery_beat import CLEAN_WORKFLOW_RUNLOGS_PRECISE_TASK
 from extensions.ext_database import db
 from models.model import (
     AppAnnotationHitHistory,
@@ -40,7 +41,7 @@ def _get_specific_workflow_ids() -> list[str]:
     return [wid.strip() for wid in workflow_ids_str.split(",") if wid.strip()]
 
 
-@app.celery.task(queue="retention")
+@app.celery.task(name=CLEAN_WORKFLOW_RUNLOGS_PRECISE_TASK.name, queue=CLEAN_WORKFLOW_RUNLOGS_PRECISE_TASK.queue)
 def clean_workflow_runlogs_precise() -> None:
     """Clean expired workflow run logs with retry mechanism and complete message cascade"""
 

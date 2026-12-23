@@ -7,6 +7,7 @@ from redis import Redis
 
 import app
 from configs import dify_config
+from extensions.celery_beat import DATASETS_QUEUE_MONITOR_TASK
 from extensions.ext_database import db
 from libs.email_i18n import EmailType, get_email_i18n_service
 
@@ -30,7 +31,7 @@ celery_redis = Redis(
 logger = logging.getLogger(__name__)
 
 
-@app.celery.task(queue="monitor")
+@app.celery.task(name=DATASETS_QUEUE_MONITOR_TASK.name, queue=DATASETS_QUEUE_MONITOR_TASK.queue)
 def queue_monitor_task():
     queue_name = "dataset"
     threshold = dify_config.QUEUE_MONITOR_THRESHOLD

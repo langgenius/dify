@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import app
 from configs import dify_config
 from core.db.session_factory import session_factory
+from extensions.celery_beat import CLEAN_OAUTH_ACCESS_TOKENS_TASK
 from models.oauth import OAuthAccessToken
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ def clean_oauth_access_tokens(
     return total
 
 
-@app.celery.task(queue="retention")
+@app.celery.task(name=CLEAN_OAUTH_ACCESS_TOKENS_TASK.name, queue=CLEAN_OAUTH_ACCESS_TOKENS_TASK.queue)
 def clean_oauth_access_tokens_task():
     """Delete revoked and expired-but-never-revoked tokens older than the retention window.
 

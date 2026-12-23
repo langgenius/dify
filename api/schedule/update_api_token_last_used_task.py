@@ -19,6 +19,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.db.session_factory import session_factory
+from extensions.celery_beat import UPDATE_API_TOKEN_LAST_USED_TASK
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from models.model import ApiToken
 from services.api_token_service import ACTIVE_TOKEN_KEY_PREFIX
@@ -129,7 +130,7 @@ def update_api_token_last_used(
     return ApiTokenLastUsedUpdateResult(scanned=scanned_count, updated=updated_count, had_entries=True)
 
 
-@shared_task(queue="api_token")
+@shared_task(name=UPDATE_API_TOKEN_LAST_USED_TASK.name, queue=UPDATE_API_TOKEN_LAST_USED_TASK.queue)
 def batch_update_api_token_last_used() -> None:
     """
     Batch update last_used_at for all recently active API tokens.

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.db.session_factory import session_factory
+from extensions.celery_beat import CREATE_TIDB_SERVERLESS_TASK
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
 
@@ -63,7 +64,7 @@ def _create_tidb_cluster_batch(
     return [ProvisionedTidbCluster.model_validate(cluster) for cluster in raw_clusters]
 
 
-@shared_task(queue="dataset")
+@shared_task(name=CREATE_TIDB_SERVERLESS_TASK.name, queue=CREATE_TIDB_SERVERLESS_TASK.queue)
 def create_tidb_serverless_task() -> None:
     click.echo(click.style("Start create tidb serverless task.", fg="green"))
     if not dify_config.CREATE_TIDB_SERVICE_JOB_ENABLED:

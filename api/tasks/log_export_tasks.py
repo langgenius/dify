@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from celery import shared_task
 
+from extensions.celery_beat import LOG_EXPORT_QUEUE_RECOVERY_TASK
 from extensions.ext_redis import redis_client
 from services.retention.log_export_task import LogExportKind, LogExportLeaseBusyError
 from services.retention.log_export_task_cache import (
@@ -77,7 +78,11 @@ def prepare_log_export_task(*, tenant_id: str, app_id: str, task_id: str, export
         logger.exception("Could not queue log export email: tenant=%s app=%s task=%s", tenant_id, app_id, task_id)
 
 
-@shared_task(name="tasks.log_export_tasks.recover_log_export_queues", queue="retention", ignore_result=True)
+@shared_task(
+    name=LOG_EXPORT_QUEUE_RECOVERY_TASK.name,
+    queue=LOG_EXPORT_QUEUE_RECOVERY_TASK.queue,
+    ignore_result=True,
+)
 def recover_log_export_queues() -> None:
     """Retry dispatch for workspace heads whose delivery or worker acknowledgment was lost."""
     for tenant in iter_log_export_queue_tenants(redis_client):

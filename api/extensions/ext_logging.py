@@ -1,17 +1,26 @@
 """Logging extension for Dify Flask application."""
 
+from __future__ import annotations
+
 import logging
 import os
 import sys
 from logging.handlers import RotatingFileHandler
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from configs import dify_config
-from dify_app import DifyApp
+
+if TYPE_CHECKING:
+    from dify_app import DifyApp
 
 
-def init_app(app: DifyApp):
-    """Initialize logging with support for text or JSON format."""
+def configure_logging() -> None:
+    """Initialize process logging with support for text or JSON format.
+
+    Preconditions: ``dify_config`` is loaded.
+    Postconditions: root logging handlers, filters, level, and formatter match
+    ``dify_config`` settings without requiring a Flask application instance.
+    """
     log_handlers: list[logging.Handler] = []
 
     # File handler
@@ -56,6 +65,15 @@ def init_app(app: DifyApp):
     # Apply timezone if specified (only for text format)
     if dify_config.LOG_OUTPUT_FORMAT == "text":
         _apply_timezone(log_handlers)
+
+
+def init_app(app: DifyApp) -> None:
+    """Initialize logging with support for text or JSON format.
+
+    Preconditions: ``app`` is a ``DifyApp`` instance.
+    Postconditions: delegates to ``configure_logging()``.
+    """
+    configure_logging()
 
 
 def _create_formatter() -> logging.Formatter:

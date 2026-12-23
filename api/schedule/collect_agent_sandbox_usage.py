@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 
 from configs import dify_config
 from core.helper import ssrf_proxy
+from extensions.celery_beat import COLLECT_AGENT_SANDBOX_USAGE_TASK
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +19,7 @@ class _CollectionResponse(BaseModel):
 
 
 @shared_task(
-    name="schedule.collect_agent_sandbox_usage.collect_agent_sandbox_usage",
+    name=COLLECT_AGENT_SANDBOX_USAGE_TASK.name,
     soft_time_limit=270,
     time_limit=300,
     ignore_result=True,

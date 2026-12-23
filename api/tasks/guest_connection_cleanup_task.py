@@ -5,9 +5,10 @@ from celery import shared_task
 from configs import dify_config
 from core.db.session_factory import session_factory
 from extensions.application_services.end_user_connections import build_guest_connection_expiry
+from extensions.celery_beat import GUEST_CONNECTION_CLEANUP_TASK
 
 
-@shared_task(queue="retention")
+@shared_task(name=GUEST_CONNECTION_CLEANUP_TASK.name, queue=GUEST_CONNECTION_CLEANUP_TASK.queue)
 def cleanup_guest_connections() -> None:
     """Use server-side settings only; committed rows remain settled on redelivery."""
     if dify_config.ENABLE_GUEST_CONNECTION_CLEANUP_TASK:

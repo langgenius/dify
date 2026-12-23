@@ -10,6 +10,10 @@ from celery import shared_task
 
 from configs import dify_config
 from core.db.session_factory import session_factory
+from extensions.celery_beat import (
+    KNOWLEDGE_FS_LIFECYCLE_WORKER_TASK,
+    KNOWLEDGE_FS_STAGED_UPLOAD_CLEANUP_TASK,
+)
 from extensions.ext_application_services import application_services
 from libs.datetime_utils import naive_utc_now
 from services.knowledge_fs.lifecycle_readiness import get_configured_knowledge_fs_lifecycle_worker_readiness
@@ -25,7 +29,7 @@ class KnowledgeFSLifecycleWorkerResult(TypedDict):
     reconciled: int
 
 
-@shared_task(queue="knowledge_fs_lifecycle")
+@shared_task(name=KNOWLEDGE_FS_LIFECYCLE_WORKER_TASK.name, queue=KNOWLEDGE_FS_LIFECYCLE_WORKER_TASK.queue)
 def run_knowledge_fs_lifecycle_worker() -> KnowledgeFSLifecycleWorkerResult:
     readiness = get_configured_knowledge_fs_lifecycle_worker_readiness()
     if not readiness.ready:
@@ -56,7 +60,7 @@ def run_knowledge_fs_lifecycle_worker() -> KnowledgeFSLifecycleWorkerResult:
     return {"status": "ok", "dispatched": dispatched, "completed": completed, "reconciled": reconciled}
 
 
-@shared_task(queue="knowledge_fs_lifecycle")
+@shared_task(name=KNOWLEDGE_FS_STAGED_UPLOAD_CLEANUP_TASK.name, queue=KNOWLEDGE_FS_STAGED_UPLOAD_CLEANUP_TASK.queue)
 def cleanup_knowledge_fs_staged_uploads() -> int:
     readiness = get_configured_knowledge_fs_lifecycle_worker_readiness()
     if not readiness.ready:

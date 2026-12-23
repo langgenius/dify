@@ -13,6 +13,7 @@ from typing import Any
 from celery import shared_task
 from dify_trace_sdk.events import TraceEvent
 
+from extensions.celery_beat import TRACE_PAYLOAD_SWEEP_TASK
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from services.tracing.adapters import PAYLOAD_PREFIX
@@ -97,7 +98,7 @@ def retry_trace_export(job_key: str) -> None:
         _delete_quietly(job_key)
 
 
-@shared_task
+@shared_task(name=TRACE_PAYLOAD_SWEEP_TASK.name)
 def sweep_trace_payloads() -> None:
     """Delete expired new-pipeline payloads; legacy workers still own their payloads during an upgrade."""
     cutoff = (datetime.now(UTC) - PAYLOAD_RETENTION).date()
