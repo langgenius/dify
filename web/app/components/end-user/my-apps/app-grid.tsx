@@ -1,6 +1,6 @@
 import type { EndUserApp } from './model'
 import { useTranslation } from 'react-i18next'
-import { AppCardSkeleton } from '@/app/components/apps/app-card-skeleton'
+import { AppCardSkeleton } from '@/app/components/explore/published-apps/app-card-skeleton'
 import EndUserAppCard from './app-card'
 
 type Props = {

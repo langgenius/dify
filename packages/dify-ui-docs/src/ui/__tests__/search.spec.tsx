@@ -131,6 +131,22 @@ describe('SearchDialog', () => {
     expect(results.violations.map((violation) => violation.id)).toEqual([])
   })
 
+  it('keeps the group label in view when the highlight moves up to the first result of a group', async () => {
+    await page.viewport(1280, 360)
+    await renderShell()
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
+    await expectHighlighted(page.getByRole('option', { name: 'Overview' }))
+
+    const label = page.getByText('Popular components', { exact: true })
+    await userEvent.keyboard('{ArrowUp}')
+    await expectHighlighted(page.getByRole('option', { name: 'Forms' }))
+    await expect.element(label).not.toBeInViewport()
+
+    await userEvent.keyboard('{ArrowUp>6/}')
+    await expectHighlighted(page.getByRole('option', { name: 'Button' }))
+    await expect.element(label).toBeInViewport({ ratio: 1 })
+  })
+
   it('searches, moves the highlight with arrows and opens the result on Enter', async () => {
     const { router } = await renderShell()
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')

@@ -614,7 +614,7 @@ def _queue_message(event: AppQueueEvent) -> MessageQueueMessage:
 
 
 def _unknown_queue_message() -> MessageQueueMessage:
-    return MessageQueueMessage.model_construct(
+    return MessageQueueMessage(
         task_id="task",
         app_mode=AppMode.CHAT.value,
         message_id="msg",
@@ -1873,7 +1873,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             _set_method(
                 pipeline._message_cycle_manager, "get_message_event_type", lambda message_id: StreamEvent.MESSAGE
             )
-            _set_queue_events(pipeline, [_queue_message(QueueLLMChunkEvent.model_construct(chunk=chunk))])
+            _set_queue_events(pipeline, [_queue_message(QueueLLMChunkEvent(chunk=chunk))])
 
             responses = list(pipeline._process_stream_response(publisher=None))
 

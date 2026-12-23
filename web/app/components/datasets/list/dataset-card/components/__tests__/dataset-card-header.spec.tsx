@@ -1,10 +1,13 @@
 import { render, screen } from '@testing-library/react'
+import { ResourceCard } from '@/app/components/base/resource-card'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import DatasetCardHeader from '../dataset-card-header'
 
 describe('DatasetCardHeader', () => {
   it('shows the dataset name and indexing mode', () => {
-    render(<DatasetCardHeader dataset={createDatasetFixture({ name: 'Product docs' })} />)
+    render(<DatasetCardHeader dataset={createDatasetFixture({ name: 'Product docs' })} />, {
+      wrapper: ResourceCard,
+    })
 
     expect(screen.getByText('Product docs')).toBeInTheDocument()
     expect(screen.getByText('dataset.chunkingMode.general')).toBeInTheDocument()
@@ -16,13 +19,17 @@ describe('DatasetCardHeader', () => {
   })
 
   it('identifies an external knowledge base', () => {
-    render(<DatasetCardHeader dataset={createDatasetFixture({ provider: 'external' })} />)
+    render(<DatasetCardHeader dataset={createDatasetFixture({ provider: 'external' })} />, {
+      wrapper: ResourceCard,
+    })
 
     expect(screen.getByText('dataset.externalKnowledgeBase')).toBeInTheDocument()
   })
 
   it('identifies a multimodal dataset', () => {
-    render(<DatasetCardHeader dataset={createDatasetFixture({ is_multimodal: true })} />)
+    render(<DatasetCardHeader dataset={createDatasetFixture({ is_multimodal: true })} />, {
+      wrapper: ResourceCard,
+    })
 
     expect(screen.getByText('dataset.multimodal')).toBeInTheDocument()
   })
@@ -35,6 +42,7 @@ describe('DatasetCardHeader', () => {
           is_published: false,
         })}
       />,
+      { wrapper: ResourceCard },
     )
 
     expect(screen.getByText('dataset.cornerLabel.pipeline')).toBeInTheDocument()

@@ -9,13 +9,13 @@ import {
   AUTO_UPDATE_STRATEGY,
 } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import commonTranslations from '@/i18n/locales/en-US/common.json'
 import pluginTagsTranslations from '@/i18n/locales/en-US/plugin-tags.json'
 import pluginTranslations from '@/i18n/locales/en-US/plugin.json'
 import timeTranslations from '@/i18n/locales/en-US/time.json'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import { UpdateSettingDialog } from '../update-setting-dialog'
 
 vi.unmock('react-i18next')

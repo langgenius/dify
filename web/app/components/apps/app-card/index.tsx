@@ -3,13 +3,26 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListDialogHandles } from '../app-list-dialogs'
 import type { WorkflowOnlineUser } from '@/models/app'
-import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useId, useMemo, useRef } from 'react'
+import { memo, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppCardSummary from '@/app/components/app/app-card-summary'
+import { AppTypeIcon } from '@/app/components/app/type-selector'
+import AppIcon from '@/app/components/base/app-icon'
+import {
+  ResourceCard,
+  ResourceCardButton,
+  ResourceCardDescription,
+  ResourceCardFooter,
+  ResourceCardFooterSeparator,
+  ResourceCardFooterText,
+  ResourceCardHeader,
+  ResourceCardHeading,
+  ResourceCardLink,
+  ResourceCardTags,
+  ResourceCardTitle,
+} from '@/app/components/base/resource-card'
 import { CollaboratorAvatarStack } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -122,87 +135,66 @@ export const AppCard = memo(
         (user) => user.id,
       )
     }, [app.id, onlineUsers])
-    const appNameId = useId()
-    const appDescriptionId = useId()
-    const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
-    const describedBy =
-      [publishStatusId, app.description && appDescriptionId].filter(Boolean).join(' ') || undefined
-
     const appHref = getRedirectionPath(app, maintainerPermissionOptions)
-    const appCardClassName = cn(
-      'inline-flex h-full w-full touch-manipulation flex-col rounded-xl outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
-    )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
     const intentHandlers = usePrefetchOnIntent({
+      href: appHref,
       enabled: !isPreviewOnly && Boolean(app.id),
-      onPrefetch: (prefetch) => {
-        prefetch(
-          consoleQuery.apps.byAppId.get.queryOptions({
-            input: { params: { app_id: app.id } },
-          }),
-        )
-      },
+      getQueries: () => [
+        consoleQuery.apps.byAppId.get.queryOptions({
+          input: { params: { app_id: app.id } },
+        }),
+      ],
     })
-    const appCardContent = (
+    const entryContent = (
       <>
-        <AppCardSummary
-          app={app}
-          headerClassName={
-            publishStatusId && !isPreviewOnly ? '[@media(hover:none)]:pe-22' : undefined
+        <ResourceCardHeader
+          className={
+            showsAppPublishStatus(app) && !isPreviewOnly ? '[@media(hover:none)]:pe-22' : undefined
           }
-          nameId={appNameId}
-          descriptionId={appDescriptionId}
-          typeLabel={appModeLabel}
         >
-          {onlinePresenceUsers.length > 0 && (
-            <div className="ms-3 flex shrink-0 items-start">
-              <CollaboratorAvatarStack
-                collaborators={onlinePresenceUsers}
-                size="xxs"
-                maxVisible={3}
-              />
-            </div>
-          )}
-        </AppCardSummary>
-        <div className="mt-auto flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-8.5 pb-3 system-xs-regular text-text-tertiary">
-          <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
-            {app.author_name && (
-              <>
-                <div className="min-w-0 truncate">{app.author_name}</div>
-                <div className="shrink-0">·</div>
-              </>
-            )}
-            <div className="min-w-0 truncate">{editTimeText}</div>
+          <div className="relative shrink-0">
+            <AppIcon size="large" icon={app} />
+            <AppTypeIcon
+              type={app.mode}
+              wrapperClassName="absolute -end-0.5 -bottom-0.5 size-4 shadow-sm"
+              className="size-3"
+            />
           </div>
-        </div>
+          <ResourceCardHeading className="gap-1">
+            <ResourceCardTitle render={<h3>{app.name}</h3>} />
+            <p className="truncate system-2xs-medium-uppercase text-text-tertiary">
+              {appModeLabel}
+            </p>
+          </ResourceCardHeading>
+          {onlinePresenceUsers.length > 0 && (
+            <CollaboratorAvatarStack
+              collaborators={onlinePresenceUsers}
+              size="xxs"
+              maxVisible={3}
+            />
+          )}
+        </ResourceCardHeader>
+        <ResourceCardDescription>{app.description}</ResourceCardDescription>
       </>
     )
 
     return (
-      <li
-        ref={itemRef}
-        className={cn(
-          "group relative isolate col-span-1 min-h-41.5 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
-          !isPreviewOnly &&
-            'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
-        )}
-      >
-        {publishStatusId && <AppPublishStatus id={publishStatusId} />}
+      <ResourceCard ref={itemRef} interactive={!isPreviewOnly}>
         {isPreviewOnly ? (
-          <button
-            type="button"
-            aria-labelledby={appNameId}
-            aria-describedby={describedBy}
-            data-step-by-step-tour-target={stepByStepTourCardTarget}
-            data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-            className={cn(appCardClassName, 'text-start')}
-            onClick={showPreviewOnlyAccessWarning}
-          >
-            {appCardContent}
-          </button>
+          <>
+            <ResourceCardButton
+              data-step-by-step-tour-target={stepByStepTourCardTarget}
+              data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
+              className="cursor-not-allowed bg-background-section-burn"
+              onClick={showPreviewOnlyAccessWarning}
+            >
+              {entryContent}
+            </ResourceCardButton>
+            <AppPublishStatus app={app} />
+          </>
         ) : (
           <AppCardInteractions
             app={app}
@@ -211,20 +203,17 @@ export const AppCard = memo(
             stepByStepTourActionMenuOpen={stepByStepTourActionMenuOpen}
             stepByStepTourActionMenuHighlightPart={stepByStepTourActionMenuHighlightPart}
           >
-            <StudioListLink
-              href={appHref}
-              aria-labelledby={appNameId}
-              aria-describedby={describedBy}
+            <ResourceCardLink
+              render={<StudioListLink href={appHref} />}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={appCardClassName}
               {...intentHandlers}
             >
-              {appCardContent}
-            </StudioListLink>
+              {entryContent}
+            </ResourceCardLink>
           </AppCardInteractions>
         )}
-        <div className="absolute inset-s-3 inset-e-3 bottom-9 flex h-6.5 min-w-0 items-start">
+        <ResourceCardTags>
           <TagSelector
             type="app"
             targetId={app.id}
@@ -233,8 +222,17 @@ export const AppCard = memo(
             canBindOrUnbindTags={canBindOrUnbindTags}
             onOpenTagManagement={onOpenTagManagement}
           />
-        </div>
-      </li>
+        </ResourceCardTags>
+        <ResourceCardFooter className="gap-1">
+          {app.author_name && (
+            <>
+              <ResourceCardFooterText>{app.author_name}</ResourceCardFooterText>
+              <ResourceCardFooterSeparator className="text-text-tertiary" />
+            </>
+          )}
+          <ResourceCardFooterText>{editTimeText}</ResourceCardFooterText>
+        </ResourceCardFooter>
+      </ResourceCard>
     )
   },
 )

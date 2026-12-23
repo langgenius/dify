@@ -843,17 +843,17 @@ function SkillBuilderSession({
     >
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 z-0 bg-linear-to-b from-background-gradient-bg-fill-chat-bg-1 to-background-gradient-bg-fill-chat-bg-2"
+        className="pointer-events-none absolute inset-0 bg-linear-to-b from-background-gradient-bg-fill-chat-bg-1 to-background-gradient-bg-fill-chat-bg-2"
       />
       <SkillBuilderGridTexture
         aria-hidden
-        className="pointer-events-none absolute inset-s-0 top-0 z-2"
+        className="pointer-events-none absolute inset-s-0 bottom-0 origin-center scale-y-[-1]"
       />
       <SkillBuilderGridTexture
         aria-hidden
-        className="pointer-events-none absolute inset-s-0 bottom-0 z-1 origin-center scale-y-[-1]"
+        className="pointer-events-none absolute inset-s-0 top-0"
       />
-      <div className="relative z-10 flex h-12 shrink-0 items-center justify-between gap-2 ps-4 pe-3">
+      <div className="relative flex h-12 shrink-0 items-center justify-between gap-2 ps-4 pe-3">
         <h2 id={titleId} className="system-xs-semibold-uppercase text-text-secondary">
           {t(($) => $['skillManagement.detail.builder.title'])}
         </h2>
@@ -881,7 +881,7 @@ function SkillBuilderSession({
       </div>
       <div
         className={cn(
-          'relative z-10 flex min-h-0 flex-1 flex-col',
+          'relative flex min-h-0 flex-1 flex-col',
           messages.length === 0 && 'justify-center',
         )}
       >

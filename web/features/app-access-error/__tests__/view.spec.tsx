@@ -116,6 +116,17 @@ it.each([
   },
 )
 
+it.each([
+  { name: 'the whole window for a page', embedded: false, startupScreens: 1 },
+  { name: 'only its own area in a dialog', embedded: true, startupScreens: 0 },
+])('covers $name while its texts load', async ({ embedded, startupScreens }) => {
+  const { container } = render(<AppNotAccessible embedded={embedded} />)
+
+  expect(container.querySelectorAll('[data-app-loading]')).toHaveLength(startupScreens)
+  expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+  expect(await screen.findByRole('heading')).toBeInTheDocument()
+})
+
 it('keeps an embedded error language and its portaled menus local to the dialog', async () => {
   const user = userEvent.setup()
   render(

@@ -1,13 +1,17 @@
 'use client'
 
+import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import { useTranslation } from 'react-i18next'
-import { CardStatus } from '@/app/components/base/card-status'
+import { ResourceCardStatus } from '@/app/components/base/resource-card'
+import { showsAppPublishStatus } from './app-type'
 
-export function AppPublishStatus({ id }: { id: string }) {
+export function AppPublishStatus({ app }: { app: AppPartial }) {
   const { t } = useTranslation(['workflow'])
+  if (!showsAppPublishStatus(app)) return null
+
   return (
-    <CardStatus id={id} data-testid="app-publish-status">
+    <ResourceCardStatus data-testid="app-publish-status">
       {t(($) => $['common.unpublished'], { ns: 'workflow' })}
-    </CardStatus>
+    </ResourceCardStatus>
   )
 }

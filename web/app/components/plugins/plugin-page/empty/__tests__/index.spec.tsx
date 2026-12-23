@@ -1,9 +1,7 @@
 import type { ComponentProps } from 'react'
-import type { PluginPageTab } from '../../context'
 import type { FilterState } from '../../filter-management'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useMemo, useState } from 'react'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -39,53 +37,31 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 function renderEmpty({
   filters = {},
-  marketplace = true,
   cloudSandbox = false,
   restricted = false,
-  customNavigation = false,
   ...props
 }: Partial<ComponentProps<typeof Empty>> & {
   filters?: Partial<FilterState>
-  marketplace?: boolean
   cloudSandbox?: boolean
   restricted?: boolean
-  customNavigation?: boolean
 } = {}) {
   const initialFilters: FilterState = { categories: [], tags: [], searchQuery: '', ...filters }
-  function Caller() {
-    const [activeTab, setActiveTab] = useState<PluginPageTab>('plugins')
-    const [customOpen, setCustomOpen] = useState(false)
-    const value = useMemo(
-      () => ({
-        selectedItem: undefined,
-        setSelectedItem: () => {},
-        filters: initialFilters,
-        setFilters: () => {},
-        activeTab,
-        setActiveTab,
-        options: [],
-      }),
-      [activeTab],
-    )
-    return (
-      <ContextSelectorProvider context={PluginPageContext} value={value}>
-        {activeTab === 'discover' && <section aria-label="Discover marketplace" />}
-        {customOpen && <section aria-label="Caller marketplace" />}
-        <Empty
-          {...props}
-          onSwitchToMarketplace={
-            customNavigation ? () => setCustomOpen(true) : props.onSwitchToMarketplace
-          }
-        />
-      </ContextSelectorProvider>
-    )
-  }
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   const onUrlUpdate = vi.fn()
   renderWithConsoleQuery(
     <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
-      <Caller />
+      <ContextSelectorProvider
+        context={PluginPageContext}
+        value={{
+          selectedItem: undefined,
+          setSelectedItem: () => {},
+          filters: initialFilters,
+          setFilters: () => {},
+        }}
+      >
+        <Empty {...props} />
+      </ContextSelectorProvider>
     </QueryTestingAdapter>,
     {
       features: {
@@ -97,7 +73,7 @@ function renderEmpty({
       systemFeatures: {
         deployment_edition: cloudSandbox ? 'CLOUD' : 'COMMUNITY',
         rbac_enabled: true,
-        enable_marketplace: marketplace,
+        enable_marketplace: false,
         plugin_installation_permission: {
           plugin_installation_scope: 'all',
           restrict_to_marketplace_only: restricted,
@@ -136,22 +112,14 @@ it.each([{ categories: ['model'] }, { tags: ['tag1'] }, { searchQuery: 'test que
 )
 
 it.each([
-  { marketplace: true, restricted: false, methods: ['marketplace', 'github', 'local'] },
-  { marketplace: true, restricted: true, methods: ['marketplace'] },
-  { marketplace: false, restricted: false, methods: ['github', 'local'] },
-  { marketplace: false, restricted: true, methods: [] },
-])(
-  'offers $methods with marketplace=$marketplace and restricted=$restricted',
-  ({ marketplace, restricted, methods }) => {
-    renderEmpty({ marketplace, restricted })
-    for (const method of methods)
-      expect(screen.getByRole('button', { name: `plugin.source.${method}` })).toBeInTheDocument()
-    for (const method of ['marketplace', 'github', 'local'].filter((m) => !methods.includes(m)))
-      expect(
-        screen.queryByRole('button', { name: `plugin.source.${method}` }),
-      ).not.toBeInTheDocument()
-  },
-)
+  { restricted: false, methods: ['github', 'local'] },
+  { restricted: true, methods: [] },
+])('offers $methods with restricted=$restricted', ({ restricted, methods }) => {
+  renderEmpty({ restricted })
+  expect(screen.queryAllByRole('button').map((button) => button.textContent)).toEqual(
+    methods.map((method) => `plugin.source.${method}`),
+  )
+})
 
 it('hides installation actions and ignores file changes without install permission', () => {
   renderEmpty({ canInstall: false })
@@ -159,21 +127,6 @@ it('hides installation actions and ignores file changes without install permissi
   fireEvent.change(getFileInput(), { target: { files: [createFile('blocked.difypkg')] } })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(requests.upload).not.toHaveBeenCalled()
-})
-
-it('opens the discovery tab from the marketplace action', async () => {
-  const user = userEvent.setup()
-  renderEmpty()
-  await user.click(screen.getByRole('button', { name: 'plugin.source.marketplace' }))
-  expect(screen.getByRole('region', { name: 'Discover marketplace' })).toBeInTheDocument()
-})
-
-it('uses the supplied marketplace navigation instead of switching tabs', async () => {
-  const user = userEvent.setup()
-  renderEmpty({ customNavigation: true })
-  await user.click(screen.getByRole('button', { name: 'plugin.source.marketplace' }))
-  expect(screen.getByRole('region', { name: 'Caller marketplace' })).toBeInTheDocument()
-  expect(screen.queryByRole('region', { name: 'Discover marketplace' })).not.toBeInTheDocument()
 })
 
 it('opens pricing from the Cloud upgrade button without activating the GitHub dialog trigger', async () => {

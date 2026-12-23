@@ -27,21 +27,13 @@ import {
   AlertDialogTitle,
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbSeparator,
-} from '@langgenius/dify-ui/breadcrumb'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
-import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
@@ -54,20 +46,19 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { ORPCError } from '@orpc/client'
-import { matchesKeyboardEvent, useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { parseAsBoolean, useQueryState } from 'nuqs'
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
-import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
-import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
+import { DetailSidebarReturnLink } from '@/app/components/detail-sidebar/return-link'
+import { DetailSidebarSearchButton } from '@/app/components/detail-sidebar/search-button'
 import AccountSection from '@/app/components/main-nav/components/account-section'
 import ContactSupport from '@/app/components/main-nav/components/contact-support'
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
 import { toast } from '@/app/notifications'
-import Link from '@/next/link'
 import { isAbortError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -177,9 +168,7 @@ export function SkillFileTree({
   selectedPath: string | undefined
   skillId: string
 }) {
-  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['skill', 'common'])
-  const { t: tApp } = useTranslation(['app'])
   const { t: tCommon } = useTranslation(['common', 'navigation'])
   const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
@@ -1190,65 +1179,11 @@ export function SkillFileTree({
               />
             </div>
           )}
-          <div
-            data-testid="skill-detail-sidebar-header"
-            className="flex h-12 shrink-0 items-center py-2 ps-1 pe-2"
-          >
-            <Breadcrumb
-              aria-label={tCommon(($) => $['mainNav.skills'], { ns: 'navigation' })}
-              className="flex-1"
-            >
-              <BreadcrumbList className="gap-px">
-                <BreadcrumbItem className="shrink-0">
-                  <BreadcrumbLink
-                    render={<Link href="/skills" />}
-                    className="gap-0 rounded-lg py-2 ps-0.5 pe-1.5 hover:bg-background-default-hover"
-                    aria-label={t(($) => $['skillManagement.detail.back'])}
-                  >
-                    <span aria-hidden className="i-ri-arrow-left-s-line size-4" />
-                    <span aria-hidden className="i-custom-vender-main-nav-app-home size-4" />
-                  </BreadcrumbLink>
-                </BreadcrumbItem>
-                <BreadcrumbSeparator className="system-md-regular" />
-                <BreadcrumbItem className="shrink-0">
-                  <BreadcrumbLink
-                    render={<Link href="/skills" />}
-                    className="rounded-lg px-1.5 py-2 system-sm-semibold-uppercase text-text-secondary hover:bg-background-default-hover hover:text-text-primary"
-                  >
-                    SKILLS
-                  </BreadcrumbLink>
-                </BreadcrumbItem>
-              </BreadcrumbList>
-            </Breadcrumb>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <DialogTrigger
-                    handle={gotoAnythingDialogHandle}
-                    render={
-                      <button
-                        type="button"
-                        aria-label={tApp(($) => $['gotoAnything.searchTitle'])}
-                        className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-[10px] text-text-tertiary transition-colors hover:bg-state-base-hover hover:text-text-secondary"
-                      >
-                        <span
-                          aria-hidden
-                          className="i-custom-vender-main-nav-quick-search size-4"
-                        />
-                      </button>
-                    }
-                  />
-                }
-              />
-              <TooltipContent side="bottom" className="flex items-center gap-1">
-                <span className="px-0.5">{tApp(($) => $['gotoAnything.quickAction'])}</span>
-                <KbdGroup>
-                  {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).map((key) => (
-                    <Kbd key={key}>{key}</Kbd>
-                  ))}
-                </KbdGroup>
-              </TooltipContent>
-            </Tooltip>
+          <div data-testid="skill-detail-sidebar-header" className="flex shrink-0 items-center p-2">
+            <DetailSidebarReturnLink href="/skills">
+              {tCommon(($) => $['mainNav.skills'], { ns: 'navigation' })}
+            </DetailSidebarReturnLink>
+            <DetailSidebarSearchButton />
             <Tooltip>
               <TooltipTrigger
                 render={
