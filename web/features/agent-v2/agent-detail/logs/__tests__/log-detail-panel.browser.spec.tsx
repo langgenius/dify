@@ -574,6 +574,26 @@ it('orders recorded calls with thoughts and tools, isolates turns and pages exch
     .not.toBeInTheDocument()
 })
 
+it('renders the recorded task and reply as read-only Markdown', async () => {
+  const screen = await renderDetailPanel(
+    createMessageList([createLogMessage({ id: MESSAGE_ID_1 })]),
+    ({ query }) =>
+      query?.call_id
+        ? {
+            detail: {
+              ...firstCall,
+              input: { task: 'Check the **discount**.' },
+              output: { text: '- Apply `0.5%` to the order.' },
+            },
+          }
+        : { page: { items: [firstCall] } },
+  )
+  await screen.getByRole('button', { name: 'Thinking · 1s' }).click()
+  await screen.getByRole('button', { name: /Delivery analyst/ }).click()
+  await expect.element(screen.getByRole('strong')).toHaveTextContent('discount')
+  await expect.element(screen.getByRole('listitem').getByRole('code')).toHaveTextContent('0.5%')
+})
+
 // spec: agent-v2-conversation-runtime/locate-an-authorized-target-message
 it('opens a bookmarked conversation outside the list and scrolls to its delegated message on the next page', async () => {
   await page.viewport(1100, 720)

@@ -20,8 +20,8 @@ const call = {
   reply_state: 'received',
   status: 'succeeded',
   status_details: { lifecycle_status: 'succeeded' },
-  input: { task: 'Check stock for order PO-2048.' },
-  output: '42 boxes in stock.',
+  input: { task: 'Check stock for order **PO-2048**.' },
+  output: '- In stock: `42` boxes\n- On hold: 3 boxes',
 }
 
 // The deployed history response includes agent_calls ahead of the generated schema.
@@ -75,5 +75,7 @@ it('shows Thinking for a reopened preview answer containing only a call from the
   await expect.element(thinking).toHaveAttribute('aria-expanded', 'false')
   await thinking.click()
   await page.getByRole('button', { name: /stock/i }).click()
-  await expect.element(page.getByText(call.output)).toBeVisible()
+  await expect.element(page.getByRole('strong')).toHaveTextContent('PO-2048')
+  const stock = page.getByRole('listitem').filter({ hasText: 'In stock' })
+  await expect.element(stock.getByRole('code')).toHaveTextContent('42')
 })
