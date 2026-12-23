@@ -29,15 +29,19 @@ export function AccessPointIcon({
   active,
   accessPoint,
   href,
+  paused = false,
 }: {
   active: boolean
   accessPoint: AccessPoint
   href?: string
+  paused?: boolean
 }) {
-  const { t } = useTranslation(['agentV2'])
+  const { t } = useTranslation(['agentV2', 'deployments'])
   const labels = useAccessPointLabels()
   const status = active
-    ? t(($) => $['agentDetail.access.status.inService'])
+    ? paused
+      ? t(($) => $['studio.suspended'], { ns: 'deployments' })
+      : t(($) => $['agentDetail.access.status.inService'])
     : t(($) => $['agentDetail.access.status.outOfService'])
   const label = `${labels[accessPoint]} · ${status}`
   const linkHref = active ? href : undefined

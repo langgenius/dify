@@ -53,6 +53,7 @@ class AgentFileDownloadRequestPayload(BaseModel):
         "debugger",
         "published",
         "validation",
+        "mcp",
     ]
     file: RequestDownloadFileMapping
     for_frontend: bool = True

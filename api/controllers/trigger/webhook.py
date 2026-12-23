@@ -12,7 +12,11 @@ from controllers.trigger.webhook_request import WebhookRequestParser, WebhookReq
 from enums import QuotaType
 from extensions.ext_application_services import application_services
 from models.utils.trigger_endpoint import generate_webhook_trigger_endpoint
-from services.errors.app import QuotaExceededError
+from services.errors.app import (
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionCheckError,
+    QuotaExceededError,
+)
 from services.trigger.debug_events import WebhookDebugEvent
 from services.trigger.webhook_service import WebhookContext, WebhookNotFoundError, build_webhook_workflow_inputs
 
@@ -66,6 +70,22 @@ def handle_webhook(webhook_id: str) -> Response | tuple[Response, int]:
         response_data, status_code = parser.generate_webhook_response(context.node_config)
         return jsonify(response_data), status_code
 
+    except AppDeploymentSuspendedError as error:
+        return jsonify(
+            {
+                "code": error.error_code,
+                "message": str(error),
+                "status": HTTPStatus.FORBIDDEN,
+            }
+        ), HTTPStatus.FORBIDDEN
+    except AppDeploymentSuspensionCheckError as error:
+        return jsonify(
+            {
+                "code": error.error_code,
+                "message": str(error),
+                "status": HTTPStatus.SERVICE_UNAVAILABLE,
+            }
+        ), HTTPStatus.SERVICE_UNAVAILABLE
     except QuotaExceededError as error:
         return jsonify(
             {

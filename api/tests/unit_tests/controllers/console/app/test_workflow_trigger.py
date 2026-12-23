@@ -14,6 +14,7 @@ from redis import Redis
 from sqlalchemy import Connection, Engine, event, select, text
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
+from yarl import URL
 
 from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.console.app import workflow_trigger
@@ -33,6 +34,7 @@ from models.engine import db
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
+from models.utils import trigger_endpoint
 from models.utils.trigger_endpoint import base_url
 from tests.helpers.unit.config_override import config_overrides_context
 
@@ -277,6 +279,11 @@ def test_list_empty_triggers(harness: _Harness) -> None:
 
 def test_list_orders_and_serializes_triggers_without_leaking_other_owners(harness: _Harness) -> None:
     app_id = harness.create_app()
+    webhook_id = harness.create_webhook(app_id)
+    with harness.session_factory() as session:
+        webhook = session.get(WorkflowWebhookTrigger, webhook_id)
+        assert webhook is not None
+        external_webhook_id = webhook.webhook_id
     older = harness.create_trigger(app_id, created_at=datetime(2025, 1, 1))
     same_time = [
         harness.create_trigger(app_id, trigger_type=trigger_type, status=status)
@@ -301,6 +308,7 @@ def test_list_orders_and_serializes_triggers_without_leaking_other_owners(harnes
             "provider_name",
             "icon",
             "status",
+            "webhook_url",
             "created_at",
             "updated_at",
         }
@@ -315,9 +323,33 @@ def test_list_orders_and_serializes_triggers_without_leaking_other_owners(harnes
             )
         else:
             assert item["icon"] == ""
+        if item["trigger_type"] == AppTriggerType.TRIGGER_WEBHOOK:
+            assert item["webhook_url"] == f"{str(base_url).rstrip('/')}/triggers/webhook/{external_webhook_id}"
+        else:
+            assert item["webhook_url"] == ""
         if item["id"] in same_time:
             assert item["created_at"] == "2026-01-02T03:04:05"
             assert item["updated_at"] == "2026-01-02T03:04:05"
+
+
+@pytest.mark.parametrize("raw_base_url", ["", "http://", "https://", "/prefix"])
+def test_triggers_omit_webhook_url_when_trigger_base_url_has_no_host(harness: _Harness, raw_base_url: str) -> None:
+    app_id = harness.create_app()
+    harness.create_webhook(app_id)
+    trigger_id = harness.create_trigger(app_id, trigger_type=AppTriggerType.TRIGGER_WEBHOOK)
+
+    previous = trigger_endpoint.base_url
+    trigger_endpoint.base_url = URL(raw_base_url)
+    try:
+        listed = harness.call(_ENDPOINTS[1], app_id)
+        updated = harness.enable(app_id, {"trigger_id": trigger_id, "enable_trigger": False})
+    finally:
+        trigger_endpoint.base_url = previous
+
+    assert listed.status_code == HTTPStatus.OK
+    assert listed.get_json()["data"][0]["webhook_url"] == ""
+    assert updated.status_code == HTTPStatus.OK
+    assert updated.get_json()["webhook_url"] == ""
 
 
 @pytest.mark.parametrize("role", [TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR])

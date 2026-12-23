@@ -20,6 +20,7 @@ export function PublisherEnvironmentSummarySection({
   environmentTabs,
   isEnvironmentInUse,
   latestVersion,
+  suspensionNotice,
   onDeployLatest,
   onDeployOtherVersion,
   onGoToPublish,
@@ -30,6 +31,7 @@ export function PublisherEnvironmentSummarySection({
   environmentTabs: ReactNode
   isEnvironmentInUse: boolean
   latestVersion?: DeploymentVersion | null
+  suspensionNotice?: ReactNode
   onDeployLatest: () => void
   onDeployOtherVersion: () => void
   onGoToPublish: () => void
@@ -72,6 +74,7 @@ export function PublisherEnvironmentSummarySection({
     return (
       <div className="flex flex-col gap-3 p-4">
         {environmentTabs}
+        {suspensionNotice}
         <div className="flex items-start gap-1 px-1 py-0.5">
           <PublisherTimelineMarker position="top" />
           <div className="min-w-0 flex-1">
@@ -126,6 +129,7 @@ export function PublisherEnvironmentSummarySection({
   return (
     <div className="flex flex-col gap-3 p-4">
       {environmentTabs}
+      {suspensionNotice}
       <div className="flex items-start gap-1 px-1 py-0.5">
         <PublisherTimelineMarker position="top" />
         <div className="flex min-w-0 flex-1 flex-col">

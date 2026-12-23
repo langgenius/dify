@@ -19,7 +19,13 @@ api = ExternalApi(
             "in": "header",
             "name": "X-Inner-Api-Key",
             "description": "INNER_API_KEY for enterprise callers; INNER_API_KEY_FOR_PLUGIN for plugin/agent callers.",
-        }
+        },
+        "AppDeployBearer": {
+            "type": "apiKey",
+            "in": "header",
+            "name": "Authorization",
+            "description": "Bearer <AppDeploy RAT>",
+        },
     },
     security="InnerApiKey",
 )
@@ -34,14 +40,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     from . import account, datasource_credentials, mail, model_credentials, runtime_credentials
     from .agent import files, knowledge, llm, runtime_usage, tools, tracing
-    from .app import app, dsl, file_grants
+    from .app import app, dsl, human_input
     from .human_input_v2 import contact as human_input_contact
     from .human_input_v2 import im_channel as human_input_channel
     from .human_input_v2 import im_sync as human_input_sync
     from .knowledge import retrieval
     from .knowledge_fs import background, storage, texts, tidb_binding, vectors
     from .plugin import agent_config, plugin, skills
-    from .workspace import workspace
+    from .workspace import access_token, workspace
 
     return (
         account,
@@ -57,7 +63,10 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         tracing,
         app,
         dsl,
-        file_grants,
+        human_input,
+        human_input_contact,
+        human_input_channel,
+        human_input_sync,
         retrieval,
         background,
         storage,
@@ -67,10 +76,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         agent_config,
         plugin,
         skills,
+        access_token,
         workspace,
-        human_input_contact,
-        human_input_channel,
-        human_input_sync,
     )
 
 
@@ -88,7 +95,10 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _agent_tracing,
     _app_app,
     _app_dsl,
-    _app_file_grants,
+    _app_human_input,
+    _human_input_contact,
+    _human_input_channel,
+    _human_input_sync,
     _knowledge_retrieval,
     _knowledge_fs_background,
     _knowledge_fs_storage,
@@ -98,15 +108,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _agent_config,
     _plugin,
     _skills,
+    _access_token,
     _workspace,
-    _human_input_contact,
-    _human_input_channel,
-    _human_input_sync,
 ) = _register_controllers()
 
 api.add_namespace(inner_api_ns)
 
 __all__ = [
+    "_access_token",
     "_account",
     "_agent_config",
     "_agent_files",
@@ -116,8 +125,11 @@ __all__ = [
     "_agent_tools",
     "_app_app",
     "_app_dsl",
-    "_app_file_grants",
+    "_app_human_input",
     "_datasource_credentials",
+    "_human_input_channel",
+    "_human_input_contact",
+    "_human_input_sync",
     "_knowledge_fs_background",
     "_knowledge_fs_storage",
     "_knowledge_fs_texts",

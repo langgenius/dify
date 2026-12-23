@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import override
 
 import sqlalchemy as sa
+from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import Session
 
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
@@ -51,6 +52,39 @@ class SQLAlchemyDeliveryRepository(DeliveryRepository):
             .order_by(HumanInputDelivery.id)
         )
         return tuple(_to_delivery(record) for record in records)
+
+    @override
+    def list_replay_deliveries(
+        self, *, tenant_id: TenantId, all_targets: list[str], initiator_only: list[str]
+    ) -> dict[str, list[Delivery]]:
+        """Read authorized replay facts once; reject inconsistent targets and duplicate initiators."""
+        if not all_targets and not initiator_only:
+            return {}
+        records = self._session.scalars(
+            self._query()
+            .where(
+                HumanInputDelivery.tenant_id == tenant_id,
+                sa.or_(
+                    HumanInputDelivery.form_id.in_(all_targets),
+                    sa.and_(
+                        HumanInputDelivery.form_id.in_(initiator_only),
+                        HumanInputDelivery.target_type == DeliveryTargetType.INITIATOR,
+                    ),
+                ),
+            )
+            .order_by(HumanInputDelivery.id)
+        )
+        grouped: dict[str, list[Delivery]] = {}
+        initiators: set[str] = set()
+        for record in records:
+            if record.target_type != record.target_snapshot.type:
+                raise ValueError("Delivery target does not match its snapshot")
+            if record.target_type == DeliveryTargetType.INITIATOR:
+                if record.form_id in initiators:
+                    raise MultipleResultsFound("Multiple initiator deliveries for one form")
+                initiators.add(record.form_id)
+            grouped.setdefault(record.form_id, []).append(_to_delivery(record))
+        return grouped
 
     @override
     def get_delivery(self, *, tenant_id: TenantId, form_id: str, delivery_id: str) -> Delivery | None:

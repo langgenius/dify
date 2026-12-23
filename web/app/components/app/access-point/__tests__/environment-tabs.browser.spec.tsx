@@ -13,10 +13,11 @@ import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { setupFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AccessPoint from '..'
+import { EnvironmentWebAppCard } from '../deployed-environment-access-points/environment-web-app-card'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
 
 const builtInName = 'workflow.nodes.common.memories.builtIn'
@@ -58,18 +59,16 @@ async function renderAccessPoint(names = ['test-1'], edition: DeploymentEdition 
     status: EnvironmentStatus.ENVIRONMENT_STATUS_READY,
     in_use: true,
   }))
-  if (environments.length > 0) {
-    queryClient.setQueryData(
-      consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryKey({
-        input: { params: { app_id: TEST_APP_ID } },
-      }),
-      { data: environments },
-    )
-  }
   seedAccessPointQueries(
     queryClient,
     TEST_APP_ID,
     environments.map(({ id }) => id),
+  )
+  queryClient.setQueryData(
+    consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryKey({
+      input: { params: { app_id: TEST_APP_ID } },
+    }),
+    { data: environments },
   )
   const onUrlUpdate = vi.fn()
   const screen = await render(
@@ -88,6 +87,7 @@ it('moves focus and activates the focused environment only with Enter', async ()
   const { screen, onUrlUpdate } = await renderAccessPoint()
   const builtIn = screen.getByRole('tab', { name: builtInName })
   const deployed = screen.getByRole('tab', { name: 'test-1' })
+  await expect.element(deployed).toBeVisible()
   await userEvent.tab()
   await expect.element(builtIn).toHaveFocus()
 
@@ -106,15 +106,8 @@ it('moves focus and activates the focused environment only with Enter', async ()
   await userEvent.keyboard('{Enter}')
   await expect.element(deployed).toHaveAttribute('aria-selected', 'true')
   await expect
-    .element(
-      screen.getByRole('heading', { name: 'agentV2.agentDetail.access.webApp.title', level: 2 }),
-    )
-    .toBeVisible()
-  await expect
-    .element(
-      screen.getByText('deployments.studio.accessPoint.unsupportedInDeployedEnvironment').nth(0),
-    )
-    .toBeVisible()
+    .element(screen.getByRole('link', { name: 'deployments.studio.accessPoint.open' }))
+    .toHaveAttribute('href', 'https://environment-0.example.com/environment/workflow/site-code')
   expect(onUrlUpdate).toHaveBeenCalledWith(
     expect.objectContaining({ queryString: '?environment=environment-0' }),
   )
@@ -127,9 +120,10 @@ it('focuses the first and last tabs with Home and End without activating them', 
     'Canary',
     'Production with long name',
   ])
+  const lastTab = screen.getByRole('tab', { name: 'Production with long name' })
+  await expect.element(lastTab).toBeVisible()
   await userEvent.tab()
   await userEvent.keyboard('{End}')
-  const lastTab = screen.getByRole('tab', { name: 'Production with long name' })
   await expect.element(lastTab).toHaveFocus()
   await expect.element(lastTab).toHaveAttribute('aria-selected', 'false')
   expect(onUrlUpdate).not.toHaveBeenCalled()
@@ -153,3 +147,52 @@ it.each(['CLOUD', 'COMMUNITY'] as const)(
     ).not.toHaveBeenCalled()
   },
 )
+
+it('rules out access control for trigger-only Web Apps without treating suspension as unavailability', async () => {
+  const queryClient = createTestQueryClient()
+  seedSystemFeatures(queryClient, { webapp_auth: { enabled: true } })
+  seedAccessPointQueries(queryClient, TEST_APP_ID, ['staging'])
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: TEST_APP_ID } } }),
+    createAppDetailFixture({ id: TEST_APP_ID, mode: 'workflow', site: createAppSiteFixture() }),
+  )
+  const card = (servesTriggers: boolean) => (
+    <QueryClientTestProvider queryClient={queryClient}>
+      <EnvironmentWebAppCard
+        appId={TEST_APP_ID}
+        environmentId="staging"
+        canManageAccessPoint
+        paused
+        servesTriggers={servesTriggers}
+      />
+    </QueryClientTestProvider>
+  )
+  const screen = await render(card(true))
+  const accessControl = screen.getByRole('button', {
+    name: /app\.accessControlDialog\.accessItems\.specific/,
+  })
+
+  await expect
+    .element(screen.getByRole('region', { name: 'agentV2.agentDetail.access.webApp.title' }))
+    .not.toHaveAttribute('aria-busy', 'true')
+  await expect.element(accessControl).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('status', { name: 'common.loading' }))
+    .not.toBeInTheDocument()
+  await expect.element(screen.getByRole('button', { name: 'common.operation.copy' })).toBeDisabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'deployments.studio.accessPoint.open' }))
+    .toBeDisabled()
+  // An existing URL is environment data, even when the serving workflow cannot use it.
+  await expect
+    .element(screen.getByText('https://staging.example.com/environment/workflow/site-code'))
+    .toBeVisible()
+
+  await screen.rerender(card(false))
+
+  // A suspended, supported Web App can still be configured, as in Built-in.
+  await expect.element(accessControl).toBeEnabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'navigation.settings.settings' }))
+    .toBeEnabled()
+})

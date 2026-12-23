@@ -25,11 +25,11 @@ import {
 } from './zod.gen.ts'
 
 /**
- * Read a frozen v2 form using the current Account's Contact authorization.
+ * Read a frozen v2 form using a Contact or authorized workspace backstage grant.
  */
 export const get = oc
   .route({
-    description: "Read a frozen v2 form using the current Account's Contact authorization.",
+    description: 'Read a frozen v2 form using a Contact or authorized workspace backstage grant.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getFormHumanInputV2ByFormToken',

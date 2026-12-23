@@ -16,6 +16,8 @@ from controllers.console.app.wraps import with_session
 from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
     AgentNotPublishedError,
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionUnavailableError,
     AppUnavailableError,
     CompletionRequestError,
     ConversationCompletedError,
@@ -51,6 +53,12 @@ from models.model import App, AppMode, EndUser
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.conversation_service import ConversationService
+from services.errors.app import (
+    AppDeploymentSuspendedError as AppDeploymentSuspendedServiceError,
+)
+from services.errors.app import (
+    AppDeploymentSuspensionCheckError as AppDeploymentSuspensionCheckServiceError,
+)
 from services.errors.app import (
     IsDraftWorkflowError,
     PinnedWorkflowVersionNotAllowedError,
@@ -179,6 +187,8 @@ register_response_schema_models(
 @service_api_ns.route("/completion-messages")
 class CompletionApi(Resource):
     @error_responses(
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         AppUnavailableError,
         CompletionRequestError,
         InvokeRateLimitHttpError,
@@ -271,6 +281,10 @@ class CompletionApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except services.errors.conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
         except services.errors.conversation.ConversationCompletedError as caught_error:
@@ -347,6 +361,8 @@ class CompletionStopApi(Resource):
 class ChatApi(Resource):
     @error_responses(
         AgentNotPublishedError,
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         AppUnavailableError,
         CompletionRequestError,
         InvokeRateLimitHttpError,
@@ -466,6 +482,10 @@ class ChatApi(Resource):
             raise BadRequest(str(ex)) from ex
         except WorkflowIdFormatError as ex:
             raise BadRequest(str(ex)) from ex
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except services.errors.conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
         except services.errors.conversation.ConversationCompletedError as caught_error:

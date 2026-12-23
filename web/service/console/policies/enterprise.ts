@@ -3,6 +3,51 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { addCreatedKeyToLists } from './shared'
 
 export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['enterprise'] {
+  const deploymentKeys = ({
+    app_id,
+    environment_id,
+  }: {
+    app_id: string
+    environment_id: string
+  }) => {
+    const deployments = consoleQuery.enterprise.appDeploy.deploymentService
+    return [
+      deployments.listEnvironmentDeployments.queryKey({ input: { params: { app_id } } }),
+      deployments.getEnvironmentDeployment.queryKey({
+        input: { params: { app_id, environment_id } },
+      }),
+    ]
+  }
+  const mcpServerKey = ({
+    app_id,
+    environment_id,
+  }: {
+    app_id: string
+    environment_id: string
+  }) =>
+    consoleQuery.enterprise.appDeploy.accessService.getEnvironmentMcpServer.queryOptions({
+      input: { params: { app_id, environment_id } },
+    }).queryKey
+  const builtInSuspensionKeys = ({ app_id }: { app_id: string }) => {
+    const deployments = consoleQuery.enterprise.appDeploy.deploymentService
+    return [
+      deployments.listAppEnvironments.queryKey({ input: { params: { app_id } } }),
+      deployments.getBuiltInSuspension.queryKey({ input: { params: { app_id } } }),
+    ]
+  }
+  const deploymentSuspensionKeys = ({
+    app_id,
+    environment_id,
+  }: {
+    app_id: string
+    environment_id: string
+  }) => [
+    ...deploymentKeys({ app_id, environment_id }),
+    consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryKey({
+      input: { params: { app_id } },
+    }),
+  ]
+
   return {
     appDeploy: {
       accessService: {
@@ -64,6 +109,47 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
               )
               void invalidateQueryKeys(context.client, [list.queryKey, detail.queryKey])
             },
+          },
+        },
+        createEnvironmentMcpServer: {
+          mutationOptions: {
+            onSuccess: async (created, { params }, _result, { client }) => {
+              const queryKey = mcpServerKey(params)
+              await client.cancelQueries({ queryKey, exact: true })
+              client.setQueryData(queryKey, created)
+            },
+          },
+        },
+        updateEnvironmentMcpServer: {
+          mutationOptions: {
+            onSuccess: async (updated, { params }, _result, { client }) => {
+              const queryKey = mcpServerKey(params)
+              await client.cancelQueries({ queryKey, exact: true })
+              client.setQueryData(queryKey, updated)
+              return invalidateQueryKeys(client, deploymentKeys(params))
+            },
+          },
+        },
+        refreshEnvironmentMcpServer: {
+          mutationOptions: {
+            onSuccess: async (refreshed, { params }, _result, { client }) => {
+              const queryKey = mcpServerKey(params)
+              await client.cancelQueries({ queryKey, exact: true })
+              client.setQueryData(queryKey, refreshed)
+            },
+          },
+        },
+        updateEnvironmentTriggerNode: {
+          mutationOptions: {
+            onSuccess: (_updated, { params }, _result, { client }) =>
+              invalidateQueryKeys(client, [
+                ...deploymentKeys(params),
+                consoleQuery.enterprise.appDeploy.accessService.listEnvironmentTriggers.queryKey({
+                  input: {
+                    params: { app_id: params.app_id, environment_id: params.environment_id },
+                  },
+                }),
+              ]),
           },
         },
         updateEnvironmentSite: {
@@ -202,6 +288,30 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
                 ),
               ])
             },
+          },
+        },
+        suspendBuiltInApp: {
+          mutationOptions: {
+            onSuccess: (_data, { params }, _result, { client }) =>
+              invalidateQueryKeys(client, builtInSuspensionKeys(params)),
+          },
+        },
+        resumeBuiltInApp: {
+          mutationOptions: {
+            onSuccess: (_data, { params }, _result, { client }) =>
+              invalidateQueryKeys(client, builtInSuspensionKeys(params)),
+          },
+        },
+        suspendDeployment: {
+          mutationOptions: {
+            onSuccess: (_data, { params }, _result, { client }) =>
+              invalidateQueryKeys(client, deploymentSuspensionKeys(params)),
+          },
+        },
+        resumeDeployment: {
+          mutationOptions: {
+            onSuccess: (_data, { params }, _result, { client }) =>
+              invalidateQueryKeys(client, deploymentSuspensionKeys(params)),
           },
         },
         undeployWorkflow: {

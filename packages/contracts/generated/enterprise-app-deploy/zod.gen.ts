@@ -34,6 +34,7 @@ export const zAppRunnerLogSource = z.enum([
   'APP_RUNNER_LOG_SOURCE_DEBUGGER',
   'APP_RUNNER_LOG_SOURCE_VALIDATION',
   'APP_RUNNER_LOG_SOURCE_OPENAPI',
+  'APP_RUNNER_LOG_SOURCE_MCP',
 ])
 
 export const zEnvironmentMode = z.enum([
@@ -46,12 +47,51 @@ export const zPluginCategory = z.enum([
   'PLUGIN_CATEGORY_UNSPECIFIED',
   'PLUGIN_CATEGORY_MODEL',
   'PLUGIN_CATEGORY_TOOL',
+  'PLUGIN_CATEGORY_MCP',
+  'PLUGIN_CATEGORY_API',
+])
+
+export const zAppType = z.enum([
+  'APP_TYPE_UNSPECIFIED',
+  'APP_TYPE_CHAT',
+  'APP_TYPE_AGENT_CHAT',
+  'APP_TYPE_COMPLETION',
+  'APP_TYPE_ADVANCED_CHAT',
+  'APP_TYPE_WORKFLOW',
+  'APP_TYPE_AGENT',
+])
+
+export const zAppDeploymentStatus = z.enum([
+  'APP_DEPLOYMENT_STATUS_UNSPECIFIED',
+  'APP_DEPLOYMENT_STATUS_RUNNING',
+  'APP_DEPLOYMENT_STATUS_DEPLOYING',
+  'APP_DEPLOYMENT_STATUS_UNDEPLOYING',
+  'APP_DEPLOYMENT_STATUS_FAILED',
+  'APP_DEPLOYMENT_STATUS_ABNORMAL',
+  'APP_DEPLOYMENT_STATUS_PAUSED',
+])
+
+export const zDashboardAppTriggerType = z.enum([
+  'DASHBOARD_APP_TRIGGER_TYPE_UNSPECIFIED',
+  'DASHBOARD_APP_TRIGGER_TYPE_WEBHOOK',
+  'DASHBOARD_APP_TRIGGER_TYPE_SCHEDULE',
+  'DASHBOARD_APP_TRIGGER_TYPE_PLUGIN',
+])
+
+export const zDashboardAppTriggerStatus = z.enum([
+  'DASHBOARD_APP_TRIGGER_STATUS_UNSPECIFIED',
+  'DASHBOARD_APP_TRIGGER_STATUS_ENABLED',
+  'DASHBOARD_APP_TRIGGER_STATUS_DISABLED',
+  'DASHBOARD_APP_TRIGGER_STATUS_UNAUTHORIZED',
+  'DASHBOARD_APP_TRIGGER_STATUS_RATE_LIMITED',
 ])
 
 export const zDeploymentOperationType = z.enum([
   'DEPLOYMENT_OPERATION_TYPE_UNSPECIFIED',
   'DEPLOYMENT_OPERATION_TYPE_DEPLOY',
   'DEPLOYMENT_OPERATION_TYPE_UNDEPLOY',
+  'DEPLOYMENT_OPERATION_TYPE_SUSPEND',
+  'DEPLOYMENT_OPERATION_TYPE_RESUME',
 ])
 
 export const zDeploymentOperationOutcome = z.enum([
@@ -82,6 +122,9 @@ export const zDeploymentOperationFailureCode = z.enum([
   'DEPLOYMENT_OPERATION_FAILURE_CODE_INTERNAL_ERROR',
   'DEPLOYMENT_OPERATION_FAILURE_CODE_ENVIRONMENT_CPU_POOL_EXHAUSTED',
   'DEPLOYMENT_OPERATION_FAILURE_CODE_APP_RUNNER_ENV_CPU_LIMIT_EXCEEDED',
+  'DEPLOYMENT_OPERATION_FAILURE_CODE_NOTHING_TO_SUSPEND',
+  'DEPLOYMENT_OPERATION_FAILURE_CODE_DEPLOYMENT_SUSPENDED',
+  'DEPLOYMENT_OPERATION_FAILURE_CODE_DEPLOYMENT_NOT_SUSPENDED',
 ])
 
 export const zDeploymentOperationStatus = z.enum([
@@ -137,12 +180,10 @@ export const zRouteTargetKind = z.enum([
   'ROUTE_TARGET_KIND_DIRECT_UPSTREAM',
 ])
 
-export const zAppEnvironment = z.object({
-  id: z.string(),
-  display_name: z.string(),
-  description: z.string(),
-  status: zEnvironmentStatus,
-  in_use: z.boolean(),
+export const zAppIcon = z.object({
+  type: z.string().optional(),
+  value: z.string().optional(),
+  background: z.string().optional(),
 })
 
 export const zBatchGetSourceVersionDeploymentsRequest = z.object({
@@ -169,9 +210,9 @@ export const zCheckSourceVersionDeletableResponse = z.object({
   reason: z.string().optional(),
 })
 
-export const zCreateDockerComposeBundleRequest = z.object({
-  environmentId: z.string().optional(),
-  dockerNetwork: z.string(),
+export const zCompleteAppDeletionRequest = z.object({
+  tenantId: z.string().optional(),
+  appId: z.string().optional(),
 })
 
 export const zCreateEnvironmentRequest = z.object({
@@ -184,6 +225,11 @@ export const zCreateEnvironmentRequest = z.object({
     .max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
   namespace: z.string().optional(),
   maxMemoryMib: z.string().optional(),
+})
+
+export const zCreateRunnerRegistrationRequest = z.object({
+  environmentId: z.string().optional(),
+  rotateJoinToken: z.boolean().optional(),
 })
 
 export const zCredentialCandidate = z.object({
@@ -199,6 +245,111 @@ export const zCredentialSelectionInput = z.object({
   category: zPluginCategory,
   credential_id: z.string(),
 })
+
+export const zDashboardAppChannel = z.object({
+  enabled: z.boolean(),
+  endpoint: z.string(),
+})
+
+export const zDashboardAppEnvironmentActivity = z.object({
+  environmentId: z.string().optional(),
+  builtIn: z.boolean(),
+  invocationCount: z.string(),
+  errorCount: z.string(),
+  lastInvokedAt: z.iso.datetime().optional(),
+})
+
+/**
+ * The server code in an MCP URL is its credential, so the console only ever
+ * sees the URL with that code masked.
+ */
+export const zDashboardAppMcpChannel = z.object({
+  enabled: z.boolean(),
+  maskedEndpoint: z.string(),
+})
+
+export const zDashboardAppTrigger = z.object({
+  type: zDashboardAppTriggerType,
+  title: z.string(),
+  providerName: z.string().optional(),
+  status: zDashboardAppTriggerStatus,
+})
+
+/**
+ * Enabled when any trigger can start the app. Webhook URLs are credentials
+ * and are deliberately not carried.
+ */
+export const zDashboardAppTriggerChannel = z.object({
+  enabled: z.boolean(),
+  triggers: z.array(zDashboardAppTrigger),
+})
+
+export const zDashboardAppAccess = z.object({
+  webApp: zDashboardAppChannel,
+  serviceApi: zDashboardAppChannel,
+  mcp: zDashboardAppMcpChannel,
+  trigger: zDashboardAppTriggerChannel,
+})
+
+/**
+ * Webhook URLs carry credentials, so Dashboard only receives the masked form.
+ */
+export const zDashboardEnvironmentTrigger = z.object({
+  nodeId: z.string().optional(),
+  triggerType: z.string().optional(),
+  status: z.string().optional(),
+  maskedWebhookUrl: z.string().optional(),
+  nextRunAt: z.string().optional(),
+  nativeEnabled: z.boolean().optional(),
+  title: z.string().optional(),
+  providerName: z.string().optional(),
+})
+
+export const zDashboardEnvironmentTriggerNodeUpdate = z.object({
+  status: z.string().optional(),
+})
+
+export const zDashboardListEnvironmentTriggersResponse = z.object({
+  data: z.array(zDashboardEnvironmentTrigger),
+})
+
+export const zDashboardRerunTriggerLogRequest = z.object({
+  appId: z.string(),
+  environmentId: z.string(),
+  logId: z.string(),
+})
+
+export const zDashboardRerunTriggerLogResponse = z.object({
+  eventId: z.string().optional(),
+})
+
+export const zDashboardTriggerRunResult = z.object({
+  status: z.string().optional(),
+  duration: z.number().optional(),
+  tokens: z.string().optional(),
+  error: z.string().optional(),
+})
+
+export const zDashboardTriggerLogEntry = z.object({
+  id: z.string().optional(),
+  nodeId: z.string().optional(),
+  triggerType: z.string().optional(),
+  status: z.string().optional(),
+  failureReason: z.string().optional(),
+  workflowRunId: z.string().optional(),
+  createdAt: z.string().optional(),
+  run: zDashboardTriggerRunResult.optional(),
+  rerunOf: z.string().optional(),
+  createdBy: z.string().optional(),
+})
+
+export const zDashboardListTriggerLogsResponse = z.object({
+  data: z.array(zDashboardTriggerLogEntry).optional(),
+  nextCursor: z.string().optional(),
+  hasMore: z.boolean().optional(),
+})
+
+export const zDashboardUpdateEnvironmentTriggerNodeResponse = z.record(z.string(), z.unknown())
 
 export const zDeleteEnvironmentApiKeyResponse = z.record(z.string(), z.unknown())
 
@@ -228,15 +379,12 @@ export const zDeployWorkflowResponse = z.object({
   operation: zDeploymentOperationReceipt,
 })
 
-export const zDockerComposeBundle = z.object({
-  filename: z.string(),
-  archive: z.string(),
-  composeYaml: z.string(),
-  configYaml: z.string(),
-})
-
-export const zCreateDockerComposeBundleResponse = z.object({
-  bundle: zDockerComposeBundle,
+export const zDispatchPluginTriggerRequest = z.object({
+  tenantId: z.string().optional(),
+  subscriptionId: z.string().optional(),
+  providerId: z.string().optional(),
+  events: z.array(z.string()).optional(),
+  requestId: z.string().optional(),
 })
 
 export const zEnvironmentApi = z.object({
@@ -255,6 +403,8 @@ export const zEnvironmentApiUpdate = z.object({
 export const zEnvironmentAccess = z.object({
   enable_site: z.boolean(),
   enable_api: z.boolean(),
+  enable_mcp: z.boolean(),
+  enable_trigger: z.boolean(),
 })
 
 /**
@@ -287,7 +437,27 @@ export const zEnvironmentDeployedAppAttempt = z.object({
   finalizedAt: z.iso.datetime().optional(),
 })
 
-export const zEnvironmentMcpServer = z.record(z.string(), z.unknown())
+export const zEnvironmentMcpServerInput = z.object({
+  variable: z.string().optional(),
+  type: z.string().optional(),
+  required: z.boolean().optional(),
+})
+
+export const zEnvironmentMcpServer = z.object({
+  server_code: z.string().optional(),
+  url: z.string().optional(),
+  enabled: z.boolean().optional(),
+  description: z.string().optional(),
+  parameters: z.record(z.string(), z.string()).optional(),
+  inputs: z.array(zEnvironmentMcpServerInput).optional(),
+  trigger_workflow: z.boolean().optional(),
+})
+
+export const zEnvironmentMcpServerUpdate = z.object({
+  enabled: z.boolean().optional(),
+  description: z.string().optional(),
+  parameters: z.record(z.string(), z.string()).optional(),
+})
 
 export const zEnvironmentPoolUsage = z.object({
   occupiedCpuMillicores: z
@@ -311,7 +481,20 @@ export const zEnvironmentSiteUpdate = z.object({
   enabled: z.boolean(),
 })
 
-export const zEnvironmentTrigger = z.record(z.string(), z.unknown())
+export const zEnvironmentTrigger = z.object({
+  node_id: z.string().optional(),
+  trigger_type: z.string().optional(),
+  status: z.string().optional(),
+  webhook_url: z.string().optional(),
+  next_run_at: z.string().optional(),
+  native_enabled: z.boolean().optional(),
+  title: z.string().optional(),
+  provider_name: z.string().optional(),
+})
+
+export const zEnvironmentTriggerNodeUpdate = z.object({
+  status: z.string().optional(),
+})
 
 export const zEnvironmentVariableInput = z.object({
   key: z.string(),
@@ -397,6 +580,7 @@ export const zError = z.object({
       'APPDEPLOY_APP_RUNNER_INVALID_JOIN_TOKEN',
       'APPDEPLOY_APP_RUNNER_INVALID_CONTROL_TOKEN',
       'APPDEPLOY_WEB_APP_ACCESS_DENIED',
+      'APPDEPLOY_RUN_TOKEN_INVALID',
       'APPDEPLOY_ENVIRONMENT_NOT_FOUND',
       'APPDEPLOY_DEPLOYMENT_NOT_FOUND',
       'APPDEPLOY_REVISION_NOT_FOUND',
@@ -453,9 +637,10 @@ export const zError = z.object({
       'APPDEPLOY_ENVIRONMENT_CPU_POOL_EXHAUSTED',
       'APPDEPLOY_RESOURCE_NOT_APPLICABLE_FOR_MODE',
       'APPDEPLOY_ENVIRONMENT_CPU_POOL_BELOW_ALLOCATED',
-      'APPDEPLOY_CHAT_CONTEXT_TOO_LARGE',
-      'APPDEPLOY_REVISION_RETIRED',
       'APPDEPLOY_CREDENTIAL_DENIED_BY_POLICY',
+      'APPDEPLOY_NOTHING_TO_SUSPEND',
+      'APPDEPLOY_DEPLOYMENT_SUSPENDED',
+      'APPDEPLOY_DEPLOYMENT_NOT_SUSPENDED',
       'APPDEPLOY_FILE_GRANT_UNAVAILABLE',
       'APPDEPLOY_APP_RUNNER_CONTROL_NOT_CONFIGURED',
       'APPDEPLOY_RUNTIME_ASSIGNMENT_FAILED',
@@ -482,10 +667,20 @@ export const zError = z.object({
   detailCode: z.string().optional(),
 })
 
+export const zGetAppActivityResponse = z.object({
+  since: z.iso.datetime(),
+  environments: z.array(zDashboardAppEnvironmentActivity),
+})
+
 export const zGetAppRunnerLogSummaryResponse = z.object({
   totalCount: z.string(),
   failedCount: z.string(),
   lookbackStart: z.iso.datetime(),
+})
+
+export const zGetBuiltInSuspensionInnerResponse = z.object({
+  suspended: z.boolean().optional(),
+  suspendedAt: z.iso.datetime().optional(),
 })
 
 export const zGetEnvironmentActivityResponse = z.object({
@@ -502,6 +697,12 @@ export const zGetEnvironmentCapabilitiesResponse = z.object({
     ]),
   ),
   namespaceRequired: z.boolean(),
+  workersPerCore: z
+    .int()
+    .min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' })
+    .max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
+    .readonly()
+    .optional(),
 })
 
 export const zGetEnvironmentWebAppSubjectsResponse = z.object({
@@ -521,10 +722,6 @@ export const zGetWebAppPermissionResponse = z.object({
   result: z.boolean().optional(),
 })
 
-export const zListAppEnvironmentsResponse = z.object({
-  data: z.array(zAppEnvironment),
-})
-
 export const zListEnvironmentApiKeysResponse = z.object({
   data: z.array(zEnvironmentApiKey),
 })
@@ -534,20 +731,36 @@ export const zListEnvironmentTriggersResponse = z.object({
 })
 
 export const zMintServiceApiFileGrantRequest = z.object({
-  tenantId: z.string().optional(),
-  appId: z.string().optional(),
-  environmentId: z.string().optional(),
-  user: z.string().optional(),
+  token: z.string().optional(),
 })
 
 export const zMintServiceApiFileGrantResponse = z.object({
   grant: z.string().optional(),
   expiresAt: z.string().optional(),
+  decision: z.string().optional(),
+  suspended: z.boolean().optional(),
 })
 
 export const zNamedRef = z.object({
   id: z.string(),
   displayName: z.string(),
+})
+
+export const zDashboardAppEnvironment = z.object({
+  environment: zNamedRef.optional(),
+  builtIn: z.boolean(),
+  status: zAppDeploymentStatus,
+})
+
+export const zDashboardAppEnvironmentInvocations = z.object({
+  environment: zNamedRef.optional(),
+  builtIn: z.boolean(),
+  count: z.string(),
+})
+
+export const zDashboardAppInvocations = z.object({
+  total: z.string(),
+  environments: z.array(zDashboardAppEnvironmentInvocations),
 })
 
 export const zEnvironmentPoolShare = z.object({
@@ -589,6 +802,68 @@ export const zOperator = z.object({
   display_name: z.string(),
 })
 
+export const zAppEnvironment = z.object({
+  id: z.string(),
+  display_name: z.string(),
+  description: z.string(),
+  status: zEnvironmentStatus,
+  in_use: z.boolean(),
+  suspended_at: z.number().optional(),
+  suspended_by: zOperator.optional(),
+})
+
+export const zBuiltInSuspension = z.object({
+  suspended: z.boolean(),
+  suspended_at: z.number().optional(),
+  suspended_by: zOperator.optional(),
+})
+
+export const zDashboardBuiltInSuspension = z.object({
+  suspended: z.boolean(),
+  suspendedAt: z.iso.datetime().optional(),
+  suspendedBy: zOperator.optional(),
+})
+
+export const zDashboardResumeBuiltInAppResponse = z.object({
+  suspension: zDashboardBuiltInSuspension,
+})
+
+export const zDashboardSuspendBuiltInAppResponse = z.object({
+  suspension: zDashboardBuiltInSuspension,
+})
+
+export const zGetBuiltInSuspensionResponse = z.object({
+  suspension: zBuiltInSuspension,
+})
+
+export const zListAppEnvironmentsResponse = z.object({
+  data: z.array(zAppEnvironment),
+  built_in_suspension: zBuiltInSuspension.optional(),
+})
+
+export const zPluginTriggerResultsRequest = z.object({
+  tenantId: z.string().optional(),
+  triggerId: z.string().optional(),
+  revisionId: z.string().optional(),
+  eventKey: z.string().optional(),
+  variables: z.record(z.string(), z.unknown()).optional(),
+  error: z.string().optional(),
+  cancelled: z.boolean().optional(),
+  admission_epoch: z.string().optional(),
+})
+
+export const zPluginTriggerTarget = z.object({
+  trigger_id: z.string().optional(),
+  revision_id: z.string().optional(),
+  event_key: z.string().optional(),
+  node: z.record(z.string(), z.unknown()).optional(),
+  admission_epoch: z.string().optional(),
+})
+
+export const zPluginTriggerTargetsResponse = z.object({
+  data: z.array(zPluginTriggerTarget).optional(),
+})
+
 export const zPrepareAppDeletionRequest = z.object({
   tenantId: z.string().optional(),
   appId: z.string().optional(),
@@ -606,6 +881,16 @@ export const zRenameWebAppConversationRequest = z.object({
   conversationId: z.string(),
   name: z.string().optional(),
   autoGenerate: z.boolean().optional(),
+})
+
+export const zRerunTriggerLogRequest = z.object({
+  app_id: z.string().optional(),
+  environment_id: z.string().optional(),
+  log_id: z.string().optional(),
+})
+
+export const zRerunTriggerLogResponse = z.object({
+  event_id: z.string().optional(),
 })
 
 export const zResolveApiTokenRouteRequest = z.object({
@@ -627,8 +912,17 @@ export const zResolveApiTokenRouteResponse = z.object({
   servingRevisionId: z.string().optional(),
   targetKind: zRouteTargetKind.optional(),
   directUpstream: z.string().optional(),
-  assignmentGeneration: z.string().optional(),
   decision: z.string().optional(),
+  suspended: z.boolean().optional(),
+  admissionEpoch: z.string().optional(),
+})
+
+export const zGetMcpServerRouteResponse = z.object({
+  route: zResolveApiTokenRouteResponse.optional(),
+  appMode: z.string().optional(),
+  endUserId: z.string().optional(),
+  toolName: z.string().optional(),
+  codeVersion: z.string().optional(),
 })
 
 export const zResolveWebAppRouteRequest = z.object({
@@ -652,12 +946,25 @@ export const zResolveWebAppRouteResponse = z.object({
   servingRevisionId: z.string().optional(),
   targetKind: zRouteTargetKind.optional(),
   directUpstream: z.string().optional(),
-  assignmentGeneration: z.string().optional(),
   userId: z.string().optional(),
   userFrom: z.string().optional(),
   userAuthType: z.string().optional(),
   fileGrant: z.string().optional(),
   fileGrantExpiresAt: z.string().optional(),
+  suspended: z.boolean().optional(),
+  admissionEpoch: z.string().optional(),
+})
+
+export const zResumeBuiltInAppResponse = z.object({
+  suspension: zBuiltInSuspension,
+})
+
+export const zResumeDeploymentResponse = z.object({
+  operation: zDeploymentOperationReceipt.optional(),
+})
+
+export const zResumeEnvironmentAppResponse = z.object({
+  operationId: z.string().optional(),
 })
 
 export const zRetryEnvironmentBootstrapRequest = z.object({
@@ -707,6 +1014,18 @@ export const zRetryEnvironmentBootstrapResponse = z.object({
   environment: zEnvironment,
 })
 
+export const zRunnerRegistration = z.object({
+  runnerId: z.string(),
+  joinToken: z.string(),
+  controlEndpoint: z.string(),
+  configYaml: z.string(),
+  envVars: z.record(z.string(), z.string()).optional(),
+})
+
+export const zCreateRunnerRegistrationResponse = z.object({
+  registration: zRunnerRegistration,
+})
+
 /**
  * RunnerSizing describes a runner an app owns outright, so it is present only
  * in an isolated environment; elsewhere the runner belongs to the environment.
@@ -729,6 +1048,18 @@ export const zSimpleAccount = z.object({
   email: z.string().optional(),
 })
 
+export const zDashboardApp = z.object({
+  appId: z.string(),
+  name: z.string(),
+  type: zAppType,
+  icon: zAppIcon,
+  workspace: zNamedRef,
+  creator: zSimpleAccount.optional(),
+  createdAt: z.iso.datetime(),
+  environments: z.array(zDashboardAppEnvironment),
+  invocations: zDashboardAppInvocations.optional(),
+})
+
 export const zSourceVersionDeploymentEnvironment = z.object({
   id: z.string().optional(),
   name: z.string().optional(),
@@ -743,6 +1074,18 @@ export const zBatchGetSourceVersionDeploymentsResponse = z.object({
   items: z.array(zSourceVersionDeployment).optional(),
 })
 
+export const zSuspendBuiltInAppResponse = z.object({
+  suspension: zBuiltInSuspension,
+})
+
+export const zSuspendDeploymentResponse = z.object({
+  operation: zDeploymentOperationReceipt.optional(),
+})
+
+export const zSuspendEnvironmentAppResponse = z.object({
+  operationId: z.string().optional(),
+})
+
 export const zTestConnectionRequest = z.object({
   environmentId: z.string().optional(),
 })
@@ -750,6 +1093,52 @@ export const zTestConnectionRequest = z.object({
 export const zTestConnectionResponse = z.object({
   reachable: z.boolean().optional(),
   message: z.string().optional(),
+})
+
+export const zTriggerRunResult = z.object({
+  status: z.string().optional(),
+  duration: z.number().optional(),
+  tokens: z.string().optional(),
+  error: z.string().optional(),
+})
+
+export const zTriggerLogEntry = z.object({
+  id: z.string().optional(),
+  node_id: z.string().optional(),
+  trigger_type: z.string().optional(),
+  status: z.string().optional(),
+  failure_reason: z.string().optional(),
+  workflow_run_id: z.string().optional(),
+  created_at: z.string().optional(),
+  run: zTriggerRunResult.optional(),
+  rerun_of: z.string().optional(),
+  created_by: z.string().optional(),
+})
+
+export const zListTriggerLogsResponse = z.object({
+  data: z.array(zTriggerLogEntry).optional(),
+  next_cursor: z.string().optional(),
+  has_more: z.boolean().optional(),
+})
+
+export const zTriggerSubscriptionCandidate = z.object({
+  subscription_id: z.string(),
+  display_name: z.string(),
+})
+
+export const zTriggerSubscriptionSelectionInput = z.object({
+  node_id: z.string(),
+  subscription_id: z.string(),
+})
+
+export const zTriggerSubscriptionSlot = z.object({
+  node_id: z.string(),
+  provider_id: z.string(),
+  provider_name: z.string(),
+  event_name: z.string(),
+  title: z.string(),
+  candidates: z.array(zTriggerSubscriptionCandidate),
+  last_deployed_subscription_id: z.string().optional(),
 })
 
 export const zUndeployEnvironmentAppResponse = z.object({
@@ -810,6 +1199,8 @@ export const zUpdateEnvironmentResponse = z.object({
   environment: zEnvironment,
 })
 
+export const zUpdateEnvironmentTriggerNodeResponse = z.record(z.string(), z.unknown())
+
 export const zUpdateServiceApiConversationVariableRequest = z.object({
   conversationId: z.string(),
   variableId: z.string(),
@@ -825,6 +1216,7 @@ export const zWorkflowEnvironmentVariableInputGroup = z.object({
 export const zWorkflowDeploymentInput = z.object({
   environment_variable_groups: z.array(zWorkflowEnvironmentVariableInputGroup),
   credentials: z.array(zCredentialSelectionInput).optional(),
+  trigger_subscriptions: z.array(zTriggerSubscriptionSelectionInput).optional(),
 })
 
 export const zWorkflowReference = z.object({
@@ -881,6 +1273,7 @@ export const zEnvironmentVariableGroup = z.object({
 export const zGetWorkflowDeploymentOptionsResponse = z.object({
   environment_variable_groups: z.array(zEnvironmentVariableGroup),
   credential_slots: z.array(zCredentialSlot),
+  trigger_subscription_slots: z.array(zTriggerSubscriptionSlot),
 })
 
 export const zWorkflowVersion = z.object({
@@ -912,6 +1305,25 @@ export const zAppRunnerLog = z.object({
   version: zWorkflowVersion.optional(),
   traceId: z.string().optional(),
   error: z.string().optional(),
+  failure_stage: z.string().optional(),
+  failure_cause: z.string().optional(),
+})
+
+export const zDashboardAppDeployment = z.object({
+  environment: zNamedRef.optional(),
+  builtIn: z.boolean(),
+  status: zAppDeploymentStatus,
+  version: zWorkflowVersion.optional(),
+  versionsBehind: z
+    .int()
+    .min(0, { error: 'Invalid value: Expected uint32 to be >= 0' })
+    .max(4294967295, { error: 'Invalid value: Expected uint32 to be <= 4294967295' })
+    .optional(),
+  deployedAt: z.iso.datetime().optional(),
+  access: zDashboardAppAccess,
+  suspendedAt: z.iso.datetime().optional(),
+  suspendedBy: zOperator.optional(),
+  deploymentId: z.string().optional(),
 })
 
 export const zDeploymentOperation = z.object({
@@ -947,6 +1359,8 @@ export const zEnvironmentDeployedApp = z.object({
     .min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' })
     .max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
     .optional(),
+  suspendedAt: z.iso.datetime().optional(),
+  suspendedBy: zOperator.optional(),
 })
 
 export const zEnvironmentDeploymentOperation = z.object({
@@ -969,6 +1383,8 @@ export const zEnvironmentDeploymentState = z.object({
   deployed_at: z.number().optional(),
   deployed_by: zOperator.optional(),
   latest_operation: zEnvironmentDeploymentOperation.optional(),
+  suspended_at: z.number().optional(),
+  suspended_by: zOperator.optional(),
 })
 
 export const zEnvironmentDeployment = z.object({
@@ -976,6 +1392,11 @@ export const zEnvironmentDeployment = z.object({
   deployment: zEnvironmentDeploymentState.optional(),
   access: zEnvironmentAccess,
   deployment_id: z.string(),
+})
+
+export const zGetAppResponse = z.object({
+  app: zDashboardApp,
+  deployments: z.array(zDashboardAppDeployment),
 })
 
 export const zGetEnvironmentDeploymentResponse = z.object({
@@ -1023,6 +1444,12 @@ export const zListAppRunnerLogAppsResponse = z.object({
   pagination: zPagination,
 })
 
+export const zListAppsResponse = z.object({
+  data: z.array(zDashboardApp),
+  pagination: zPagination,
+  invocationsUnavailable: z.boolean(),
+})
+
 export const zListDeploymentOperationsResponse = z.object({
   data: z.array(zDeploymentOperation),
   pagination: zPagination,
@@ -1044,15 +1471,28 @@ export const zListOperationAppsResponse = z.object({
   pagination: zPagination,
 })
 
+export const zDashboardUpdateEnvironmentTriggerNodeResponseWritable = z.record(
+  z.string(),
+  z.unknown(),
+)
+
 export const zDeleteEnvironmentApiKeyResponseWritable = z.record(z.string(), z.unknown())
 
 export const zDeleteEnvironmentResponseWritable = z.record(z.string(), z.unknown())
 
 export const zDeleteServiceApiConversationResponseWritable = z.record(z.string(), z.unknown())
 
-export const zEnvironmentMcpServerWritable = z.record(z.string(), z.unknown())
-
-export const zEnvironmentTriggerWritable = z.record(z.string(), z.unknown())
+export const zGetEnvironmentCapabilitiesResponseWritable = z.object({
+  backend: zEnvironmentBackend,
+  supportedModes: z.array(
+    z.enum([
+      'ENVIRONMENT_MODE_UNSPECIFIED',
+      'ENVIRONMENT_MODE_SHARED',
+      'ENVIRONMENT_MODE_ISOLATED',
+    ]),
+  ),
+  namespaceRequired: z.boolean(),
+})
 
 /**
  * RunnerMemory sizes one app-runner. max_mib is absent when the operator chose
@@ -1129,6 +1569,8 @@ export const zEnvironmentDeployedAppWritable = z.object({
     .min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' })
     .max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
     .optional(),
+  suspendedAt: z.iso.datetime().optional(),
+  suspendedBy: zOperator.optional(),
 })
 
 export const zListEnvironmentDeployedAppsResponseWritable = z.object({
@@ -1157,6 +1599,35 @@ export const zUpdateEnvironmentDeployedAppResourcesResponseWritable = z.object({
 export const zUpdateEnvironmentResponseWritable = z.object({
   environment: zEnvironmentWritable,
 })
+
+export const zUpdateEnvironmentTriggerNodeResponseWritable = z.record(z.string(), z.unknown())
+
+export const zConsoleDeploymentServiceGetBuiltInSuspensionPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleDeploymentServiceGetBuiltInSuspensionResponse = zGetBuiltInSuspensionResponse
+
+export const zConsoleDeploymentServiceResumeBuiltInAppPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleDeploymentServiceResumeBuiltInAppResponse = zResumeBuiltInAppResponse
+
+export const zConsoleDeploymentServiceSuspendBuiltInAppPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleDeploymentServiceSuspendBuiltInAppResponse = zSuspendBuiltInAppResponse
 
 export const zConsoleDeploymentServiceListAppEnvironmentsPath = z.object({
   app_id: z.string(),
@@ -1230,6 +1701,38 @@ export const zConsoleAccessServiceGetEnvironmentMcpServerPath = z.object({
  */
 export const zConsoleAccessServiceGetEnvironmentMcpServerResponse = zEnvironmentMcpServer
 
+export const zConsoleAccessServiceCreateEnvironmentMcpServerPath = z.object({
+  app_id: z.string(),
+  environment_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleAccessServiceCreateEnvironmentMcpServerResponse = zEnvironmentMcpServer
+
+export const zConsoleAccessServiceUpdateEnvironmentMcpServerBody = zEnvironmentMcpServerUpdate
+
+export const zConsoleAccessServiceUpdateEnvironmentMcpServerPath = z.object({
+  app_id: z.string(),
+  environment_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleAccessServiceUpdateEnvironmentMcpServerResponse = zEnvironmentMcpServer
+
+export const zConsoleAccessServiceRefreshEnvironmentMcpServerPath = z.object({
+  app_id: z.string(),
+  environment_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleAccessServiceRefreshEnvironmentMcpServerResponse = zEnvironmentMcpServer
+
 export const zConsoleAccessServiceGetEnvironmentSitePath = z.object({
   app_id: z.string(),
   environment_id: z.string(),
@@ -1262,6 +1765,43 @@ export const zConsoleAccessServiceResetEnvironmentSiteAccessTokenPath = z.object
  */
 export const zConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse = zEnvironmentSite
 
+export const zConsoleAccessServiceListTriggerLogsPath = z.object({
+  app_id: z.string(),
+  environment_id: z.string(),
+})
+
+export const zConsoleAccessServiceListTriggerLogsQuery = z.object({
+  limit: z
+    .int()
+    .min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' })
+    .max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
+    .optional(),
+  cursor: z.string().optional(),
+  node_id: z.string().optional(),
+  trigger_type: z.string().optional(),
+  status: z.string().optional(),
+  from: z.string().optional(),
+  until: z.string().optional(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleAccessServiceListTriggerLogsResponse = zListTriggerLogsResponse
+
+export const zConsoleAccessServiceRerunTriggerLogBody = zRerunTriggerLogRequest
+
+export const zConsoleAccessServiceRerunTriggerLogPath = z.object({
+  app_id: z.string(),
+  environment_id: z.string(),
+  log_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleAccessServiceRerunTriggerLogResponse = zRerunTriggerLogResponse
+
 export const zConsoleAccessServiceListEnvironmentTriggersPath = z.object({
   app_id: z.string(),
   environment_id: z.string(),
@@ -1271,6 +1811,20 @@ export const zConsoleAccessServiceListEnvironmentTriggersPath = z.object({
  * OK
  */
 export const zConsoleAccessServiceListEnvironmentTriggersResponse = zListEnvironmentTriggersResponse
+
+export const zConsoleAccessServiceUpdateEnvironmentTriggerNodeBody = zEnvironmentTriggerNodeUpdate
+
+export const zConsoleAccessServiceUpdateEnvironmentTriggerNodePath = z.object({
+  app_id: z.string(),
+  environment_id: z.string(),
+  node_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleAccessServiceUpdateEnvironmentTriggerNodeResponse =
+  zUpdateEnvironmentTriggerNodeResponse
 
 export const zConsoleAccessServiceUpdateEnvironmentWebAppAccessModeBody =
   zEnvironmentWebAppAccessModeUpdate
@@ -1341,6 +1895,28 @@ export const zConsoleDeploymentServiceDeployWorkflowPath = z.object({
  * OK
  */
 export const zConsoleDeploymentServiceDeployWorkflowResponse = zDeployWorkflowResponse
+
+export const zConsoleDeploymentServiceResumeDeploymentPath = z.object({
+  app_id: z.string(),
+  workflow_id: z.string(),
+  environment_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleDeploymentServiceResumeDeploymentResponse = zResumeDeploymentResponse
+
+export const zConsoleDeploymentServiceSuspendDeploymentPath = z.object({
+  app_id: z.string(),
+  workflow_id: z.string(),
+  environment_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleDeploymentServiceSuspendDeploymentResponse = zSuspendDeploymentResponse
 
 export const zConsoleDeploymentServiceUndeployWorkflowPath = z.object({
   app_id: z.string(),

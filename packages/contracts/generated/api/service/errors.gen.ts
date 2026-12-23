@@ -154,6 +154,14 @@ const zDatasetNotInitializedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zDeploymentSuspendedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('deployment_suspended'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zEndUserNotFoundError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -247,6 +255,14 @@ const zInvalidMetadataError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('invalid_metadata'),
       status: z.literal(400),
+    }),
+  ))()
+
+const zInvalidUploadTokenError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('invalid_upload_token'),
+      status: z.literal(403),
     }),
   ))()
 
@@ -410,6 +426,14 @@ const zRateLimitError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zServiceUnavailableError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('service_unavailable'),
+      status: z.literal(503),
+    }),
+  ))()
+
 const zSpeechToTextDisabledError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -562,11 +586,13 @@ export const post5Errors = {
   agent_not_published: { status: 400, data: zAgentNotPublishedError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   not_chat_app: { status: 400, data: zNotChatAppError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   rate_limit_error: { status: 429, data: zRateLimitError },
+  service_unavailable: { status: 503, data: zServiceUnavailableError },
   workflow_version_execution_not_allowed: {
     status: 403,
     data: zWorkflowVersionExecutionNotAllowedError,
@@ -578,10 +604,12 @@ export const post6Errors = { app_unavailable: { status: 400, data: zAppUnavailab
 export const post7Errors = {
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   rate_limit_error: { status: 429, data: zRateLimitError },
+  service_unavailable: { status: 503, data: zServiceUnavailableError },
 }
 
 export const post8Errors = {
@@ -799,12 +827,18 @@ export const get22Errors = {
   file_not_found: { status: 404, data: zFileNotFoundError },
 }
 
+export const post34Errors = {
+  human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+  human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+  invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
+}
+
 export const get23Errors = {
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
 }
 
-export const post34Errors = {
+export const post35Errors = {
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
   invalid_form_data: { status: 400, data: zInvalidFormDataError },
@@ -812,7 +846,7 @@ export const post34Errors = {
 
 export const get24Errors = { app_unavailable: { status: 400, data: zAppUnavailableError } }
 
-export const post35Errors = {
+export const post36Errors = {
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
   knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
   knowledge_fs_operation_unavailable: { status: 503, data: zKnowledgeFsOperationUnavailableError },
@@ -847,7 +881,7 @@ export const get27Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post36Errors = {
+export const post37Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -885,7 +919,7 @@ export const delete9Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post37Errors = {
+export const post38Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -970,7 +1004,7 @@ export const get35Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post38Errors = {
+export const post39Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1045,7 +1079,7 @@ export const get40Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post39Errors = {
+export const post40Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
   knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
@@ -1055,7 +1089,7 @@ export const post39Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post40Errors = {
+export const post41Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
   knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
@@ -1064,7 +1098,7 @@ export const post40Errors = {
   knowledge_fs_request_too_large: { status: 413, data: zKnowledgeFsRequestTooLargeError },
 }
 
-export const post41Errors = {
+export const post42Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
   knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
@@ -1084,7 +1118,7 @@ export const get41Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post42Errors = {
+export const post43Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1122,7 +1156,7 @@ export const get43Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post43Errors = {
+export const post44Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1163,7 +1197,7 @@ export const patch8Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post44Errors = {
+export const post45Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1181,7 +1215,7 @@ export const get46Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post45Errors = {
+export const post46Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1199,7 +1233,7 @@ export const get47Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post46Errors = {
+export const post47Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1218,7 +1252,7 @@ export const get48Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post47Errors = {
+export const post48Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1228,7 +1262,7 @@ export const post47Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post48Errors = {
+export const post49Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1255,16 +1289,6 @@ export const get50Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post49Errors = {
-  knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
-  knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
-  knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
-  knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
-  knowledge_fs_operation_unavailable: { status: 503, data: zKnowledgeFsOperationUnavailableError },
-  knowledge_fs_resource_not_found: { status: 404, data: zKnowledgeFsResourceNotFoundError },
-  knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
-}
-
 export const post50Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
@@ -1285,15 +1309,6 @@ export const post51Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const get51Errors = {
-  knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
-  knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
-  knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
-  knowledge_fs_operation_unavailable: { status: 503, data: zKnowledgeFsOperationUnavailableError },
-  knowledge_fs_resource_not_found: { status: 404, data: zKnowledgeFsResourceNotFoundError },
-  knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
-}
-
 export const post52Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
@@ -1304,7 +1319,26 @@ export const post52Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
+export const get51Errors = {
+  knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
+  knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
+  knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
+  knowledge_fs_operation_unavailable: { status: 503, data: zKnowledgeFsOperationUnavailableError },
+  knowledge_fs_resource_not_found: { status: 404, data: zKnowledgeFsResourceNotFoundError },
+  knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
+}
+
 export const post53Errors = {
+  knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
+  knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
+  knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
+  knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
+  knowledge_fs_operation_unavailable: { status: 503, data: zKnowledgeFsOperationUnavailableError },
+  knowledge_fs_resource_not_found: { status: 404, data: zKnowledgeFsResourceNotFoundError },
+  knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
+}
+
+export const post54Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1323,7 +1357,7 @@ export const get52Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post54Errors = {
+export const post55Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1352,7 +1386,7 @@ export const put3Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post55Errors = {
+export const post56Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
   knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
@@ -1361,7 +1395,7 @@ export const post55Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post56Errors = {
+export const post57Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1409,7 +1443,7 @@ export const get55Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post57Errors = {
+export const post58Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1466,7 +1500,7 @@ export const get60Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const post58Errors = {
+export const post59Errors = {
   app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
   app_api_disabled: { status: 403, data: zAppApiDisabledError },
   app_not_found: { status: 403, data: zAppNotFoundError },
@@ -1515,7 +1549,7 @@ export const get64Errors = {
   app_unavailable: { status: 400, data: zAppUnavailableError },
 }
 
-export const post59Errors = {
+export const post60Errors = {
   app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
   app_api_disabled: { status: 403, data: zAppApiDisabledError },
   app_not_found: { status: 403, data: zAppNotFoundError },
@@ -1533,28 +1567,32 @@ export const get66Errors = { not_workflow_app: { status: 400, data: zNotWorkflow
 
 export const get68Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }
 
-export const post60Errors = {
+export const post61Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   not_workflow_app: { status: 400, data: zNotWorkflowAppError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   rate_limit_error: { status: 429, data: zRateLimitError },
+  service_unavailable: { status: 503, data: zServiceUnavailableError },
   trigger_workflow_service_mode_unavailable: {
     status: 403,
     data: zTriggerWorkflowServiceModeUnavailableError,
   },
 }
 
-export const post61Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }
+export const post62Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }
 
-export const post62Errors = {
+export const post63Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   not_workflow_app: { status: 400, data: zNotWorkflowAppError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   rate_limit_error: { status: 429, data: zRateLimitError },
+  service_unavailable: { status: 503, data: zServiceUnavailableError },
   trigger_workflow_service_mode_unavailable: {
     status: 403,
     data: zTriggerWorkflowServiceModeUnavailableError,

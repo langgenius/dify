@@ -33,6 +33,7 @@ from services.human_input_v2.email_otp_service import EmailOtpError
 from services.human_input_v2.form_service import AccountInitiator
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
+    HumanInputFormErrorCode,
     HumanInputSubmissionService,
     IMFormActor,
     ServiceAPIFormActor,
@@ -233,6 +234,27 @@ def _assert_delivery_attribution(
             )
 
 
+def test_console_form_disappears_after_app_lookup(
+    context: Context,
+    console_approval: tuple[str, str],
+    submission_service: HumanInputSubmissionService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A valid delivery whose form disappears between reads must yield an opaque rejection."""
+    form_id, token = console_approval
+    initiator = context.execution.initiator
+    assert isinstance(initiator, AccountInitiator)
+
+    def missing_form(_repository: SQLAlchemyFormRepository, requested_id: str) -> None:
+        assert requested_id == form_id
+
+    monkeypatch.setattr(SQLAlchemyFormRepository, "get_form_by_id", missing_form)
+    with pytest.raises(HumanInputFormError) as exc:
+        submission_service.get_console_form(account_id=initiator.account_id, form_token=token)
+    assert exc.value.code == HumanInputFormErrorCode.NOT_FOUND
+    assert exc.value.form_id is None
+
+
 def test_console_submission_records_authenticated_delivery(
     context: Context,
     console_approval: tuple[str, str],
@@ -330,3 +352,33 @@ def test_im_submission_records_authenticated_delivery(
         fail_commit=fail_commit,
         im_retry=True,
     )
+
+
+def test_im_submission_maps_stopped_run_to_expired(
+    context: Context,
+    approval: tuple[str, IMChannelId],
+    submission_service: HumanInputSubmissionService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.human_input_v2.run_gateway import HumanInputRunStoppedError
+
+    form_id, channel_id = approval
+    with context.sessions.begin() as session:
+        session.get_one(HumanInputForm, form_id).run_gateway = "enterprise"
+
+    class _StoppedGateway:
+        def is_paused(self, _form: Form, _session: Session) -> bool:
+            raise HumanInputRunStoppedError("run stopped")
+
+    monkeypatch.setattr(
+        "services.human_input_v2.submission_service.build_run_gateway",
+        lambda *_args, **_kwargs: _StoppedGateway(),
+    )
+    with pytest.raises(HumanInputFormError) as exc_info:
+        submission_service.submit_im_form(
+            actor=IMFormActor(channel_id, IMProvider.SLACK, "T012SANITIZED", "U012SANITIZED"),
+            form_token="slack-approval-correlation-token",
+            action="approve",
+            inputs={"note": "Approved", "decision": "选项 α"},
+        )
+    assert exc_info.value.code == HumanInputFormErrorCode.EXPIRED

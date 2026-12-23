@@ -26,6 +26,10 @@ from controllers.console.explore.error import NotChatAppError, NotCompletionAppE
 from controllers.console.explore.installed_app_admission import get_installed_app
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
+from controllers.web.error import (
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionUnavailableError,
+)
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
@@ -44,6 +48,12 @@ from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
+from services.errors.app import (
+    AppDeploymentSuspendedError as AppDeploymentSuspendedServiceError,
+)
+from services.errors.app import (
+    AppDeploymentSuspensionCheckError as AppDeploymentSuspensionCheckServiceError,
+)
 from services.errors.llm import InvokeRateLimitError
 from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_generation_service import InstalledAppNotChatError, InstalledAppNotCompletionError
@@ -93,6 +103,8 @@ register_response_schema_models(console_ns, SimpleResultResponse)
 )
 class CompletionApi(Resource):
     @error_responses(
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         AppUnavailableError,
         CompletionRequestError,
         NotCompletionAppError,
@@ -128,6 +140,10 @@ class CompletionApi(Resource):
             raise NotFoundError("Installed app not found") from None
         except AccountNotFoundError:
             raise UnauthorizedError("Account no longer exists.") from None
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except services.errors.conversation.ConversationNotExistsError as caught_error:
             raise NotFoundError("Conversation Not Exists.") from caught_error
         except services.errors.conversation.ConversationCompletedError as caught_error:
@@ -181,6 +197,8 @@ class CompletionStopApi(Resource):
 )
 class ChatApi(Resource):
     @error_responses(
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         AppUnavailableError,
         CompletionRequestError,
         InvokeRateLimitHttpError,
@@ -231,6 +249,10 @@ class ChatApi(Resource):
             raise NotFoundError("Installed app not found") from None
         except AccountNotFoundError:
             raise UnauthorizedError("Account no longer exists.") from None
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except services.errors.conversation.ConversationNotExistsError as caught_error:
             raise NotFoundError("Conversation Not Exists.") from caught_error
         except services.errors.conversation.ConversationCompletedError as caught_error:

@@ -5,6 +5,8 @@ import * as z from 'zod'
 import {
   zConsoleAccessServiceCreateEnvironmentApiKeyPath,
   zConsoleAccessServiceCreateEnvironmentApiKeyResponse,
+  zConsoleAccessServiceCreateEnvironmentMcpServerPath,
+  zConsoleAccessServiceCreateEnvironmentMcpServerResponse,
   zConsoleAccessServiceDeleteEnvironmentApiKeyPath,
   zConsoleAccessServiceDeleteEnvironmentApiKeyResponse,
   zConsoleAccessServiceGetEnvironmentApiPath,
@@ -19,20 +21,36 @@ import {
   zConsoleAccessServiceListEnvironmentApiKeysResponse,
   zConsoleAccessServiceListEnvironmentTriggersPath,
   zConsoleAccessServiceListEnvironmentTriggersResponse,
+  zConsoleAccessServiceListTriggerLogsPath,
+  zConsoleAccessServiceListTriggerLogsQuery,
+  zConsoleAccessServiceListTriggerLogsResponse,
+  zConsoleAccessServiceRefreshEnvironmentMcpServerPath,
+  zConsoleAccessServiceRefreshEnvironmentMcpServerResponse,
+  zConsoleAccessServiceRerunTriggerLogBody,
+  zConsoleAccessServiceRerunTriggerLogPath,
+  zConsoleAccessServiceRerunTriggerLogResponse,
   zConsoleAccessServiceResetEnvironmentSiteAccessTokenPath,
   zConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse,
   zConsoleAccessServiceUpdateEnvironmentApiBody,
   zConsoleAccessServiceUpdateEnvironmentApiPath,
   zConsoleAccessServiceUpdateEnvironmentApiResponse,
+  zConsoleAccessServiceUpdateEnvironmentMcpServerBody,
+  zConsoleAccessServiceUpdateEnvironmentMcpServerPath,
+  zConsoleAccessServiceUpdateEnvironmentMcpServerResponse,
   zConsoleAccessServiceUpdateEnvironmentSiteBody,
   zConsoleAccessServiceUpdateEnvironmentSitePath,
   zConsoleAccessServiceUpdateEnvironmentSiteResponse,
+  zConsoleAccessServiceUpdateEnvironmentTriggerNodeBody,
+  zConsoleAccessServiceUpdateEnvironmentTriggerNodePath,
+  zConsoleAccessServiceUpdateEnvironmentTriggerNodeResponse,
   zConsoleAccessServiceUpdateEnvironmentWebAppAccessModeBody,
   zConsoleAccessServiceUpdateEnvironmentWebAppAccessModePath,
   zConsoleAccessServiceUpdateEnvironmentWebAppAccessModeResponse,
   zConsoleDeploymentServiceDeployWorkflowBody,
   zConsoleDeploymentServiceDeployWorkflowPath,
   zConsoleDeploymentServiceDeployWorkflowResponse,
+  zConsoleDeploymentServiceGetBuiltInSuspensionPath,
+  zConsoleDeploymentServiceGetBuiltInSuspensionResponse,
   zConsoleDeploymentServiceGetEnvironmentDeploymentPath,
   zConsoleDeploymentServiceGetEnvironmentDeploymentResponse,
   zConsoleDeploymentServiceGetWorkflowDeploymentOptionsPath,
@@ -43,9 +61,50 @@ import {
   zConsoleDeploymentServiceListEnvironmentDeploymentsResponse,
   zConsoleDeploymentServicePrecheckWorkflowDeploymentPath,
   zConsoleDeploymentServicePrecheckWorkflowDeploymentResponse,
+  zConsoleDeploymentServiceResumeBuiltInAppPath,
+  zConsoleDeploymentServiceResumeBuiltInAppResponse,
+  zConsoleDeploymentServiceResumeDeploymentPath,
+  zConsoleDeploymentServiceResumeDeploymentResponse,
+  zConsoleDeploymentServiceSuspendBuiltInAppPath,
+  zConsoleDeploymentServiceSuspendBuiltInAppResponse,
+  zConsoleDeploymentServiceSuspendDeploymentPath,
+  zConsoleDeploymentServiceSuspendDeploymentResponse,
   zConsoleDeploymentServiceUndeployWorkflowPath,
   zConsoleDeploymentServiceUndeployWorkflowResponse,
 } from './zod.gen.ts'
+
+export const getBuiltInSuspension = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'ConsoleDeploymentService_GetBuiltInSuspension',
+    path: '/enterprise/app-deploy/apps/{app_id}/built-in/suspension',
+    tags: ['ConsoleDeploymentService'],
+  })
+  .input(z.object({ params: zConsoleDeploymentServiceGetBuiltInSuspensionPath }))
+  .output(zConsoleDeploymentServiceGetBuiltInSuspensionResponse)
+
+export const resumeBuiltInApp = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleDeploymentService_ResumeBuiltInApp',
+    path: '/enterprise/app-deploy/apps/{app_id}/built-in:resume',
+    tags: ['ConsoleDeploymentService'],
+  })
+  .input(z.object({ params: zConsoleDeploymentServiceResumeBuiltInAppPath }))
+  .output(zConsoleDeploymentServiceResumeBuiltInAppResponse)
+
+export const suspendBuiltInApp = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleDeploymentService_SuspendBuiltInApp',
+    path: '/enterprise/app-deploy/apps/{app_id}/built-in:suspend',
+    tags: ['ConsoleDeploymentService'],
+  })
+  .input(z.object({ params: zConsoleDeploymentServiceSuspendBuiltInAppPath }))
+  .output(zConsoleDeploymentServiceSuspendBuiltInAppResponse)
 
 export const listAppEnvironments = oc
   .route({
@@ -107,6 +166,28 @@ export const deployWorkflow = oc
   )
   .output(zConsoleDeploymentServiceDeployWorkflowResponse)
 
+export const resumeDeployment = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleDeploymentService_ResumeDeployment',
+    path: '/enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:resume',
+    tags: ['ConsoleDeploymentService'],
+  })
+  .input(z.object({ params: zConsoleDeploymentServiceResumeDeploymentPath }))
+  .output(zConsoleDeploymentServiceResumeDeploymentResponse)
+
+export const suspendDeployment = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleDeploymentService_SuspendDeployment',
+    path: '/enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:suspend',
+    tags: ['ConsoleDeploymentService'],
+  })
+  .input(z.object({ params: zConsoleDeploymentServiceSuspendDeploymentPath }))
+  .output(zConsoleDeploymentServiceSuspendDeploymentResponse)
+
 export const undeployWorkflow = oc
   .route({
     inputStructure: 'detailed',
@@ -130,11 +211,16 @@ export const precheckWorkflowDeployment = oc
   .output(zConsoleDeploymentServicePrecheckWorkflowDeploymentResponse)
 
 export const deploymentService = {
+  getBuiltInSuspension,
+  resumeBuiltInApp,
+  suspendBuiltInApp,
   listAppEnvironments,
   listEnvironmentDeployments,
   getEnvironmentDeployment,
   getWorkflowDeploymentOptions,
   deployWorkflow,
+  resumeDeployment,
+  suspendDeployment,
   undeployWorkflow,
   precheckWorkflowDeployment,
 }
@@ -210,6 +296,44 @@ export const getEnvironmentMcpServer = oc
   .input(z.object({ params: zConsoleAccessServiceGetEnvironmentMcpServerPath }))
   .output(zConsoleAccessServiceGetEnvironmentMcpServerResponse)
 
+export const createEnvironmentMcpServer = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleAccessService_CreateEnvironmentMCPServer',
+    path: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server',
+    tags: ['ConsoleAccessService'],
+  })
+  .input(z.object({ params: zConsoleAccessServiceCreateEnvironmentMcpServerPath }))
+  .output(zConsoleAccessServiceCreateEnvironmentMcpServerResponse)
+
+export const updateEnvironmentMcpServer = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'ConsoleAccessService_UpdateEnvironmentMCPServer',
+    path: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server',
+    tags: ['ConsoleAccessService'],
+  })
+  .input(
+    z.object({
+      body: zConsoleAccessServiceUpdateEnvironmentMcpServerBody,
+      params: zConsoleAccessServiceUpdateEnvironmentMcpServerPath,
+    }),
+  )
+  .output(zConsoleAccessServiceUpdateEnvironmentMcpServerResponse)
+
+export const refreshEnvironmentMcpServer = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleAccessService_RefreshEnvironmentMCPServer',
+    path: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server/refresh',
+    tags: ['ConsoleAccessService'],
+  })
+  .input(z.object({ params: zConsoleAccessServiceRefreshEnvironmentMcpServerPath }))
+  .output(zConsoleAccessServiceRefreshEnvironmentMcpServerResponse)
+
 export const getEnvironmentSite = oc
   .route({
     inputStructure: 'detailed',
@@ -248,6 +372,38 @@ export const resetEnvironmentSiteAccessToken = oc
   .input(z.object({ params: zConsoleAccessServiceResetEnvironmentSiteAccessTokenPath }))
   .output(zConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse)
 
+export const listTriggerLogs = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'ConsoleAccessService_ListTriggerLogs',
+    path: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs',
+    tags: ['ConsoleAccessService'],
+  })
+  .input(
+    z.object({
+      params: zConsoleAccessServiceListTriggerLogsPath,
+      query: zConsoleAccessServiceListTriggerLogsQuery.optional(),
+    }),
+  )
+  .output(zConsoleAccessServiceListTriggerLogsResponse)
+
+export const rerunTriggerLog = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleAccessService_RerunTriggerLog',
+    path: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs/{log_id}/rerun',
+    tags: ['ConsoleAccessService'],
+  })
+  .input(
+    z.object({
+      body: zConsoleAccessServiceRerunTriggerLogBody,
+      params: zConsoleAccessServiceRerunTriggerLogPath,
+    }),
+  )
+  .output(zConsoleAccessServiceRerunTriggerLogResponse)
+
 export const listEnvironmentTriggers = oc
   .route({
     inputStructure: 'detailed',
@@ -258,6 +414,22 @@ export const listEnvironmentTriggers = oc
   })
   .input(z.object({ params: zConsoleAccessServiceListEnvironmentTriggersPath }))
   .output(zConsoleAccessServiceListEnvironmentTriggersResponse)
+
+export const updateEnvironmentTriggerNode = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PATCH',
+    operationId: 'ConsoleAccessService_UpdateEnvironmentTriggerNode',
+    path: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/triggers/{node_id}',
+    tags: ['ConsoleAccessService'],
+  })
+  .input(
+    z.object({
+      body: zConsoleAccessServiceUpdateEnvironmentTriggerNodeBody,
+      params: zConsoleAccessServiceUpdateEnvironmentTriggerNodePath,
+    }),
+  )
+  .output(zConsoleAccessServiceUpdateEnvironmentTriggerNodeResponse)
 
 export const updateEnvironmentWebAppAccessMode = oc
   .route({
@@ -293,10 +465,16 @@ export const accessService = {
   createEnvironmentApiKey,
   deleteEnvironmentApiKey,
   getEnvironmentMcpServer,
+  createEnvironmentMcpServer,
+  updateEnvironmentMcpServer,
+  refreshEnvironmentMcpServer,
   getEnvironmentSite,
   updateEnvironmentSite,
   resetEnvironmentSiteAccessToken,
+  listTriggerLogs,
+  rerunTriggerLog,
   listEnvironmentTriggers,
+  updateEnvironmentTriggerNode,
   updateEnvironmentWebAppAccessMode,
   getEnvironmentWebAppSubjects,
 }

@@ -1,8 +1,9 @@
 """Workspace machine-credential policies; storage owns sessions and transactions."""
 
+from collections.abc import Sequence
 from typing import Protocol
 
-from constants.resource_access_token import ResourceAccessTokenResourceType
+from constants.resource_access_token import ResourceAccessTokenManagedBy, ResourceAccessTokenResourceType
 from machinery.context import RequestContext
 from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenAccess,
@@ -18,6 +19,27 @@ from services.auth.resource_access_token_contracts import (
 
 
 class ResourceAccessTokenStore(Protocol):
+    """Ordinary reads, writes and authentication only see user-managed tokens."""
+
+    def create_for_enterprise(
+        self,
+        tenant_id: str,
+        created_by: str | None,
+        name: str,
+        resources: tuple[ResourceAccessTokenResource, ...],
+        managed_by: ResourceAccessTokenManagedBy,
+    ) -> ResourceAccessTokenCreateResult:
+        """Check any supplied creator's membership and bind tenant resources atomically."""
+        ...
+
+    def delete_appdeploy(self, tenant_id: str, token_id: str) -> None:
+        """Remove only the tenant's AppDeploy token and its bindings, if present."""
+        ...
+
+    def appdeploy_access(self, token: str) -> ResourceAccessTokenAccess:
+        """Return live AppDeploy bindings or reject an unknown or ordinary token."""
+        ...
+
     def create(
         self, tenant_id: str, created_by: str, name: str, resources: tuple[ResourceAccessTokenResource, ...]
     ) -> ResourceAccessTokenCreateResult: ...
@@ -46,6 +68,37 @@ class ResourceAccessTokenStore(Protocol):
 class ResourceAccessTokenService:
     def __init__(self, *, tokens: ResourceAccessTokenStore) -> None:
         self._tokens = tokens
+
+    def create_for_enterprise(
+        self,
+        *,
+        tenant_id: str,
+        managed_by: ResourceAccessTokenManagedBy,
+        name: str,
+        created_by: str | None,
+        resources: tuple[ResourceAccessTokenResource, ...],
+    ) -> ResourceAccessTokenCreateResult:
+        """Issue a scoped token for EE. Only AppDeploy may omit the accountable member."""
+        if managed_by == ResourceAccessTokenManagedBy.USER and created_by is None:
+            raise ResourceAccessTokenInputError("created_by is required for user tokens.")
+        return self._tokens.create_for_enterprise(
+            tenant_id, created_by, self._normalize_name(name), self._resources(resources), managed_by
+        )
+
+    def delete_for_enterprise(self, *, tenant_id: str, token_id: str) -> None:
+        """Revoke a tenant's AppDeploy credential; missing or unrelated IDs are no-ops."""
+        self._tokens.delete_appdeploy(tenant_id, token_id)
+
+    def authorize_appdeploy_knowledge(self, *, token: str, tenant_id: str, dataset_ids: Sequence[str]) -> None:
+        """Require every live binding in the active caller workspace; never record console usage."""
+        access = self._tokens.appdeploy_access(token)
+        if not access.workspace_active or access.tenant_id != tenant_id:
+            raise ResourceAccessTokenForbiddenError("workspace unavailable")
+        bound = {r.id for r in access.resources if r.type == ResourceAccessTokenResourceType.KNOWLEDGE and r.exists}
+        if not dataset_ids or not bound.issuperset(dataset_ids):
+            raise ResourceAccessTokenForbiddenError(
+                "Resource access token is not allowed to access this knowledge base."
+            )
 
     def create(
         self, context: RequestContext, *, name: str, resources: tuple[ResourceAccessTokenResource, ...]

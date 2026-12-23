@@ -8,7 +8,6 @@ export type ConsoleSystemFeatureResponse = {
   agent_tracing_api_collection_enabled: boolean
   branding: BrandingModel
   deployment_edition: DeploymentEdition
-  enable_app_deploy: boolean
   enable_change_email: boolean
   enable_creators_platform: boolean
   enable_email_code_login: boolean

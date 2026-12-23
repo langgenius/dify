@@ -71,19 +71,6 @@ class AwsS3Storage(BaseStorage):
         self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data)
 
     @override
-    def save_if_absent(self, filename: str, data: bytes) -> bool:
-        """Atomically create an object with the S3 conditional-write precondition."""
-        try:
-            self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data, IfNoneMatch="*")
-        except ClientError as error:
-            if error.response.get("Error", {}).get("Code") == "PreconditionFailed":
-                return False
-            raise OSError("S3 atomic creation failed") from None
-        except BotoCoreError:
-            raise OSError("S3 atomic creation failed") from None
-        return True
-
-    @override
     def save_from_path(self, key: str, source: Path) -> None:
         """Upload a completed local file with one multipart transfer at a time."""
         self.client.upload_file(
@@ -92,6 +79,19 @@ class AwsS3Storage(BaseStorage):
             key,
             Config=TransferConfig(multipart_chunksize=8 * 1024 * 1024, max_concurrency=1, use_threads=False),
         )
+
+    @override
+    def save_if_absent(self, filename: str, data: bytes) -> bool:
+        """Atomically create an object with the S3 conditional-write precondition."""
+        try:
+            self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data, IfNoneMatch="*")
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") in {"PreconditionFailed", "ConditionalRequestConflict"}:
+                return False
+            raise OSError("S3 atomic creation failed") from None
+        except BotoCoreError:
+            raise OSError("S3 atomic creation failed") from None
+        return True
 
     @override
     def load_once(self, filename: str) -> bytes:

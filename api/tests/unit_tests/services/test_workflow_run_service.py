@@ -482,7 +482,9 @@ def _request_context(*, workspace_id: str = "tenant-1") -> RequestContext:
 
 
 def test_get_pause_details_returns_none_when_run_is_not_found(
-    workflow_runs: DifyAPISQLAlchemyWorkflowRunRepository, monkeypatch: pytest.MonkeyPatch
+    workflow_runs: DifyAPISQLAlchemyWorkflowRunRepository,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     lookups: list[tuple[str, str]] = []
 
@@ -491,7 +493,12 @@ def test_get_pause_details_returns_none_when_run_is_not_found(
 
     monkeypatch.setattr(workflow_runs, "get_pause_record", missing)
 
-    result = _service(workflow_runs).get_pause_details(_request_context(), workflow_run_id="run-1")
+    service = WorkflowRunService(
+        workflow_runs=workflow_runs,
+        node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory),
+        session_factory=sqlite_session_factory,
+    )
+    result = service.get_pause_details(_request_context(), workflow_run_id="run-1")
 
     assert result is None
     assert lookups == [("tenant-1", "run-1")]

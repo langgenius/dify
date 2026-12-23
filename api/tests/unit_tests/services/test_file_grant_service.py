@@ -4,114 +4,204 @@ from unittest.mock import MagicMock
 import pytest
 
 from services.entities.file_grant_entities import (
+    FileContent,
+    FileContentRecord,
+    FileGrantClaims,
     FileGrantContext,
-    FileGrantLimits,
-    FileGrantMintRequest,
+    FileGrantOwnerRequest,
     FileGrantScope,
     FileKind,
     FileRef,
+    GatewayUploadGrantClaims,
     ResolvedFile,
 )
-from services.errors.file_grant import EndUserNotFoundError, GrantTtlTooLongError
-from services.file_grant_service import MAX_SESSION_GRANT_TTL_SECONDS, FileGrantService
+from services.errors.file_grant import AppNotFoundError, EndUserNotFoundError, InvalidSubjectError
+from services.file_grant_service import (
+    MAX_RUN_USER_BYTES,
+    RUN_CREATOR_SERVICE_API_USER,
+    FileGrantService,
+)
+
+ENV_ID = "11111111-1111-4111-8111-111111111111"
+TENANT_ID = "22222222-2222-4222-8222-222222222222"
+APP_ID = "33333333-3333-4333-8333-333333333333"
+SUBJECT = "AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAABBzZXJ2aWNlX2FwaV91c2VyAAAABWFsaWNl"
 
 
 def _service() -> tuple[FileGrantService, MagicMock, MagicMock, MagicMock, MagicMock]:
     repository = MagicMock()
     repository.get_or_create_subject.return_value = "end-user-1"
-    repository.subject_exists.return_value = True
+    repository.get_subject.return_value = "end-user-1"
     repository.resolve_owned_files.return_value = list[ResolvedFile | None]()
+    repository.get_owned_content_record.return_value = None
     files = MagicMock()
     tokens = MagicMock()
-    tokens.issue_grant.return_value = ("grant", 1600)
+    tokens.issue_content_urls.return_value = ("https://files/content", "http://files/content")
     remote_files = MagicMock()
     service = FileGrantService(
         repository=repository,
         files=files,
         tokens=tokens,
         remote_files=remote_files,
-        limits=FileGrantLimits(15, 10, 50, 100, 10, 5),
-        now=lambda: 1000,
     )
     return service, repository, files, tokens, remote_files
 
 
-def _mint_request(
-    *,
-    ttl_seconds: int = 600,
-    file_refs: tuple[FileRef, ...] = (),
-    optional_file_refs: tuple[FileRef, ...] = (),
-) -> FileGrantMintRequest:
-    return FileGrantMintRequest(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        subject="subject-1",
+def _claims(*scopes: FileGrantScope, subject: str = SUBJECT, is_anonymous: bool = False) -> FileGrantClaims:
+    return FileGrantClaims(
+        tenant_id=TENANT_ID,
+        app_id=APP_ID,
+        subject=subject,
+        is_anonymous=is_anonymous,
+        scopes=list(scopes),
+        exp=2000,
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "subject_id", "expected_encoded", "expected_session_id"),
+    [
+        (
+            "webapp_end_user",
+            "22222222-2222-4222-8222-222222222222",
+            "AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAAA93ZWJhcHBfZW5kX3VzZXIAAAAkMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIy",
+            "wDy-KneIDd7aX-yc9lJpMD87tWMspk-M-t7HEgIs7gc",
+        ),
+        (
+            "service_api_user",
+            "alice",
+            "AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAABBzZXJ2aWNlX2FwaV91c2VyAAAABWFsaWNl",
+            "hw7jZCNSLYePkzeAa6uD7N4F8sPLYsIi8iBttCdW4Uw",
+        ),
+        (
+            "service_api_user",
+            "用户/张三:测试",
+            "AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAABBzZXJ2aWNlX2FwaV91c2VyAAAAFOeUqOaIty_lvKDkuIk65rWL6K-V",
+            "_Fr5ldlcUKJN7gFupS5ADGx2ebOBeaNrDZ_uPLQ789Y",
+        ),
+        (
+            "service_api_user",
+            "  alice \t ",
+            "AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAABBzZXJ2aWNlX2FwaV91c2VyAAAACiAgYWxpY2UgCSA",
+            "KtZmUHtvVhpAxxQCAUMHkTERLABsoyjESK4kh4jriQ4",
+        ),
+        (
+            "service_api_user",
+            "a ",
+            "AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAABBzZXJ2aWNlX2FwaV91c2VyAAAAAmEg",
+            "l_dQxVaWaf034Q2GPcEyffxXDPl4y3qiJUEFWfzgKwI",
+        ),
+        (
+            "service_api_user",
+            "\x1f",
+            "AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAABBzZXJ2aWNlX2FwaV91c2VyAAAAAR8",
+            "0FBZQ7Ki7yL7ZJwhuVaE5PvcQeYvqHEHnQy0-7HtZCM",
+        ),
+    ],
+)
+def test_shared_subject_and_session_id_vectors(
+    kind: str,
+    subject_id: str,
+    expected_encoded: str,
+    expected_session_id: str,
+) -> None:
+    """Shared Go + Python golden vectors for subject encoding and session_id hashing."""
+    if kind == RUN_CREATOR_SERVICE_API_USER:
+        FileGrantService.validate_run_user(subject_id)
+    encoded = FileGrantService.encode_run_subject(environment_id=ENV_ID, kind=kind, subject_id=subject_id)
+    assert encoded == expected_encoded
+    assert FileGrantService.session_id_for_subject(encoded) == expected_session_id
+
+
+@pytest.mark.parametrize(
+    "invalid_user",
+    [
+        "",
+        "   ",
+        "\t\n",
+        "\u00a0",
+        "ali\x00ce",
+        "a" * (MAX_RUN_USER_BYTES + 1),
+        "中" * (MAX_RUN_USER_BYTES // 3 + 1),
+    ],
+)
+def test_validate_run_user_rejects_invalid_values(invalid_user: str) -> None:
+    with pytest.raises(InvalidSubjectError):
+        FileGrantService.validate_run_user(invalid_user)
+
+
+def test_validate_run_user_accepts_exact_utf8_byte_limit() -> None:
+    FileGrantService.validate_run_user("a" * MAX_RUN_USER_BYTES)
+    FileGrantService.validate_run_user("中" * (MAX_RUN_USER_BYTES // 3))
+
+
+def test_ensure_owner_materializes_and_returns_end_user_id() -> None:
+    service, repository, _files, _tokens, _remote_files = _service()
+
+    result = service.ensure_owner(
+        FileGrantOwnerRequest(tenant_id=TENANT_ID, app_id=APP_ID, subject=SUBJECT, is_anonymous=True)
+    )
+
+    assert result.end_user_id == "end-user-1"
+    repository.get_or_create_subject.assert_called_once_with(
+        tenant_id=TENANT_ID,
+        app_id=APP_ID,
+        session_id=FileGrantService.session_id_for_subject(SUBJECT),
+        external_user_id=SUBJECT[:255],
         is_anonymous=True,
-        scopes=(FileGrantScope.UPLOAD,),
-        ttl_seconds=ttl_seconds,
-        file_refs=file_refs,
-        optional_file_refs=optional_file_refs,
-        run_deadline=None,
     )
 
 
-def test_mint_rejects_an_invalid_ttl_before_persistence() -> None:
-    service, repository, _files, tokens, _remote_files = _service()
+def test_ensure_owner_raises_when_app_not_found() -> None:
+    service, repository, _files, _tokens, _remote_files = _service()
+    repository.get_or_create_subject.return_value = None
 
-    with pytest.raises(GrantTtlTooLongError):
-        service.mint(_mint_request(ttl_seconds=MAX_SESSION_GRANT_TTL_SECONDS + 1))
-
-    repository.get_or_create_subject.assert_not_called()
-    tokens.issue_grant.assert_not_called()
+    with pytest.raises(AppNotFoundError):
+        service.ensure_owner(FileGrantOwnerRequest(tenant_id=TENANT_ID, app_id=APP_ID, subject=SUBJECT))
 
 
-def test_mint_orchestrates_identity_resolution_and_token_issuance() -> None:
-    service, repository, _files, tokens, _remote_files = _service()
-
-    result = service.mint(_mint_request())
-
-    assert result.grant == "grant"
-    repository.get_or_create_subject.assert_called_once()
-    tokens.issue_grant.assert_called_once_with(
-        context=FileGrantContext("tenant-1", "app-1", "end-user-1"),
-        scopes=(FileGrantScope.UPLOAD,),
-        ttl_seconds=600,
-    )
-
-
-def test_mint_resolves_required_and_optional_files_in_one_batch() -> None:
-    service, repository, _files, tokens, _remote_files = _service()
-    required_ref = FileRef(id="upload-1", kind=FileKind.UPLOAD)
-    optional_ref = FileRef(id="tool-1", kind=FileKind.TOOL)
-    required_file = ResolvedFile("upload-1", FileKind.UPLOAD, "report.pdf", 10, "pdf", "application/pdf")
-    optional_file = ResolvedFile("tool-1", FileKind.TOOL, "chart.png", 20, "png", "image/png")
-    repository.resolve_owned_files.return_value = [required_file, optional_file]
-    tokens.issue_content_urls.return_value = ("https://files/tool-1", "http://files/tool-1")
-
-    result = service.mint(
-        _mint_request(
-            file_refs=(required_ref,),
-            optional_file_refs=(optional_ref,),
-        )
-    )
-
-    repository.resolve_owned_files.assert_called_once_with(
-        context=FileGrantContext("tenant-1", "app-1", "end-user-1"),
-        refs=(required_ref, optional_ref),
-    )
-    assert result.files == (required_file,)
-    assert result.optional_files[0] is not None
-    assert result.optional_files[0].file == optional_file
-
-
-def test_store_produced_rejects_a_deleted_subject_before_reading_the_file() -> None:
+def test_store_gateway_upload_maps_user_to_service_api_subject() -> None:
     service, repository, files, _tokens, _remote_files = _service()
-    repository.subject_exists.return_value = False
+    gateway_claims = GatewayUploadGrantClaims(
+        tenant_id=TENANT_ID,
+        app_id=APP_ID,
+        environment_id=ENV_ID,
+        scopes=[FileGrantScope.UPLOAD],
+        exp=2000,
+    )
+    stream = BytesIO(b"hello")
+
+    service.store_gateway_upload(
+        claims=gateway_claims,
+        user="用户/张三:测试",
+        filename="doc.txt",
+        stream=stream,
+        mimetype="text/plain",
+    )
+
+    expected_subject = FileGrantService.encode_run_subject(
+        environment_id=ENV_ID,
+        kind=RUN_CREATOR_SERVICE_API_USER,
+        subject_id="用户/张三:测试",
+    )
+    repository.get_or_create_subject.assert_called_once_with(
+        tenant_id=TENANT_ID,
+        app_id=APP_ID,
+        session_id=FileGrantService.session_id_for_subject(expected_subject),
+        external_user_id=expected_subject[:255],
+        is_anonymous=False,
+    )
+    files.store_upload_stream.assert_called_once()
+
+
+def test_store_produced_rejects_unknown_app_before_reading_the_file() -> None:
+    service, repository, files, _tokens, _remote_files = _service()
+    repository.get_or_create_subject.return_value = None
     stream = BytesIO(b"produced content")
 
-    with pytest.raises(EndUserNotFoundError):
+    with pytest.raises(AppNotFoundError):
         service.store_produced(
-            context=FileGrantContext("tenant-1", "app-1", "deleted-user"),
+            claims=_claims(FileGrantScope.PRODUCE),
             filename="result.txt",
             stream=stream,
             mimetype="text/plain",
@@ -121,27 +211,62 @@ def test_store_produced_rejects_a_deleted_subject_before_reading_the_file() -> N
     files.store_produced.assert_not_called()
 
 
-def test_store_remote_upload_rejects_a_deleted_subject_before_fetching() -> None:
+def test_store_remote_upload_rejects_unknown_app_before_fetching() -> None:
     service, repository, _files, _tokens, remote_files = _service()
-    repository.subject_exists.return_value = False
+    repository.get_or_create_subject.return_value = None
 
-    with pytest.raises(EndUserNotFoundError):
+    with pytest.raises(AppNotFoundError):
         service.store_remote_upload(
-            context=FileGrantContext("tenant-1", "app-1", "deleted-user"),
+            claims=_claims(FileGrantScope.UPLOAD),
             url="https://example.com/report.pdf",
         )
 
     remote_files.fetch.assert_not_called()
 
 
-def test_resolve_rejects_a_deleted_subject_before_querying_files() -> None:
+def test_resolve_never_creates_end_user_and_raises_when_missing() -> None:
     service, repository, _files, _tokens, _remote_files = _service()
-    repository.subject_exists.return_value = False
+    repository.get_subject.return_value = None
 
     with pytest.raises(EndUserNotFoundError):
-        service.resolve_files(
-            context=FileGrantContext("tenant-1", "app-1", "deleted-user"),
-            refs=(),
+        service.resolve_file_access(
+            claims=_claims(FileGrantScope.RESOLVE),
+            refs=(FileRef(id="upload-1", kind=FileKind.UPLOAD),),
         )
 
+    repository.get_or_create_subject.assert_not_called()
     repository.resolve_owned_files.assert_not_called()
+
+
+def test_load_preview_never_creates_end_user_and_opens_owned_record() -> None:
+    service, repository, files, _tokens, _remote_files = _service()
+    record = FileContentRecord(
+        name="report.pdf",
+        size=10,
+        mime_type="application/pdf",
+        storage_key="upload_files/report.pdf",
+        extension="pdf",
+    )
+    expected = FileContent(
+        name="report.pdf",
+        size=10,
+        mime_type="application/pdf",
+        stream=iter([b"0123456789"]),
+        extension="pdf",
+    )
+    repository.get_owned_content_record.return_value = record
+    files.open_content.return_value = expected
+
+    result = service.load_preview(
+        claims=_claims(FileGrantScope.RESOLVE),
+        file_id="upload-1",
+        kind=FileKind.UPLOAD,
+    )
+
+    assert result is expected
+    repository.get_or_create_subject.assert_not_called()
+    repository.get_owned_content_record.assert_called_once_with(
+        context=FileGrantContext(TENANT_ID, APP_ID, "end-user-1"),
+        file_id="upload-1",
+        kind=FileKind.UPLOAD,
+    )

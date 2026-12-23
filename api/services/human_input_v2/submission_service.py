@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum, StrEnum, auto
+from typing import Literal
 
 from kombu.exceptions import OperationalError
 from pydantic import JsonValue, TypeAdapter
@@ -26,6 +27,7 @@ from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, S
 from libs.datetime_utils import naive_utc_now
 from repositories.human_input_v2.contact import ContactType
 from repositories.human_input_v2.delivery_repository import (
+    BackstageSnapshot,
     Delivery,
     EmailTargetSnapshot,
     IMUserTargetSnapshot,
@@ -35,6 +37,7 @@ from repositories.human_input_v2.delivery_repository import (
 from repositories.human_input_v2.form_repository import Form, FormSubmissionFailure
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.recipient_repository import (
+    BackstageRecipientSubject,
     ContactRecipientSubject,
     EmailRecipientSubject,
     EndUserRecipientSubject,
@@ -57,6 +60,7 @@ from services.human_input_v2.email_otp_service import (
     OtpFailure,
     VerifiedEmail,
 )
+from services.human_input_v2.run_gateway import HumanInputRunStoppedError, build_run_gateway
 
 _STRING = TypeAdapter(str)
 _FILE = TypeAdapter(dict[str, JsonValue])
@@ -232,24 +236,44 @@ class HumanInputSubmissionService:
                             file_ids.add(file_id)
         grant_upload_file_access(file_ids)
 
+    def authorize_service_api_form(
+        self,
+        *,
+        actor: ServiceAPIFormActor,
+        form_token: str,
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+    ) -> Form:
+        """Authorize a waiting Service API form for its expected run gateway without recording a page view."""
+        token_hash = hashlib.sha256(form_token.encode()).hexdigest()
+        with self._session_factory() as session:
+            form = self._authorize_service_api(
+                session, actor=actor, token_hash=token_hash, expected_run_gateway=expected_run_gateway
+            ).form
+        self._ensure_run_not_stopped(form)
+        return form
+
     def get_service_api_form(
-        self, *, actor: ServiceAPIFormActor, form_token: str, ip_address: str | None = None
+        self,
+        *,
+        actor: ServiceAPIFormActor,
+        form_token: str,
+        ip_address: str | None = None,
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
     ) -> Form:
         """Read an authorized waiting form unless its owning run has stopped.
 
         Denied reads return no definition and record no form-view audit. Recheck
         the run in case it stopped after authorization read the form snapshot.
         """
-        token_hash = hashlib.sha256(form_token.encode()).hexdigest()
-        with self._session_factory() as session:
-            form = self._authorize_service_api(session, actor=actor, token_hash=token_hash).form
-        self._ensure_run_not_stopped(form)
+        form = self.authorize_service_api_form(
+            actor=actor, form_token=form_token, expected_run_gateway=expected_run_gateway
+        )
         self._record_form_view(form, ip_address=ip_address)
         return form
 
     def _ensure_run_not_stopped(self, form: Form) -> None:
         """Reject an already-authorized form's stopped run without changing state."""
-        if form.workflow_run_id is not None:
+        if form.workflow_run_id is not None and form.run_gateway == "dify":
             repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(self._session_factory)
             run = repository.get_workflow_run_by_id(
                 tenant_id=form.tenant_id, app_id=form.app_id, run_id=form.workflow_run_id
@@ -265,11 +289,14 @@ class HumanInputSubmissionService:
         form_token: str,
         action: str,
         inputs: Mapping[str, JsonValue],
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
     ) -> None:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
         def authorize(session: Session) -> _AuthorizedForm:
-            return self._authorize_service_api(session, actor=actor, token_hash=token_hash)
+            return self._authorize_service_api(
+                session, actor=actor, token_hash=token_hash, expected_run_gateway=expected_run_gateway
+            )
 
         def audit_submission(session: Session, form: Form, recipient: Recipient) -> None:
             SQLAlchemyAuditRepository(session, form.tenant_id, form.id).record_service_api_submission(
@@ -282,6 +309,7 @@ class HumanInputSubmissionService:
             action=action,
             inputs=inputs,
             input_validation_mode=_InputValidationMode.LEGACY_COMPATIBLE,
+            stopped_error=HumanInputFormErrorCode.EXPIRED,
             after_submission=audit_submission,
         )
         try:
@@ -295,32 +323,73 @@ class HumanInputSubmissionService:
                 form.workflow_run_id,
             )
 
-    def get_console_form(self, *, account_id: AccountId, form_token: str, ip_address: str | None = None) -> Form:
+    def get_console_form(
+        self,
+        *,
+        account_id: AccountId,
+        form_token: str,
+        ip_address: str | None = None,
+        active_tenant_id: str | None = None,
+    ) -> Form:
+        """Record and return an authorized live form; without an active workspace only Contact grants qualify."""
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
         with self._session_factory() as session:
-            form = self._authorize_console(session, account_id=account_id, token_hash=token_hash).form
+            form = self._authorize_console(
+                session, account_id=account_id, token_hash=token_hash, active_tenant_id=active_tenant_id
+            ).form
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
             raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
         self._record_form_view(form, ip_address=ip_address)
         return replace(form, resolved_form=refresh_form_file_urls(form.resolved_form))
 
     def submit_console_form(
-        self, *, account_id: AccountId, form_token: str, action: str, inputs: Mapping[str, JsonValue]
+        self,
+        *,
+        account_id: AccountId,
+        form_token: str,
+        action: str,
+        inputs: Mapping[str, JsonValue],
+        active_tenant_id: str | None = None,
     ) -> None:
+        """Recheck workspace or Contact permission on acceptance; notify the owning run only after commit."""
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
         def authorize(session: Session) -> _AuthorizedForm:
-            return self._authorize_console(session, account_id=account_id, token_hash=token_hash)
+            return self._authorize_console(
+                session, account_id=account_id, token_hash=token_hash, active_tenant_id=active_tenant_id
+            )
 
         form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
         self._enqueue_resume(form)
 
-    def get_web_app_form(self, *, actor: WebAppFormActor, form_token: str, ip_address: str | None = None) -> Form:
+    def authorize_web_app_form(
+        self,
+        *,
+        actor: WebAppFormActor,
+        form_token: str,
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+    ) -> Form:
+        """Authorize a waiting Web App form for its expected run gateway without recording a page view."""
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
         with self._session_factory() as session:
-            form = self._authorize_web_app(session, actor=actor, token_hash=token_hash).form
+            form = self._authorize_web_app(
+                session, actor=actor, token_hash=token_hash, expected_run_gateway=expected_run_gateway
+            ).form
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
-            raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
+            raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED, form_id=form.id)
+        return form
+
+    def get_web_app_form(
+        self,
+        *,
+        actor: WebAppFormActor,
+        form_token: str,
+        ip_address: str | None = None,
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+    ) -> Form:
+        form = self.authorize_web_app_form(
+            actor=actor, form_token=form_token, expected_run_gateway=expected_run_gateway
+        )
         self._record_form_view(form, ip_address=ip_address)
         return form
 
@@ -378,12 +447,20 @@ class HumanInputSubmissionService:
             return form
 
     def submit_web_app_form(
-        self, *, actor: WebAppFormActor, form_token: str, action: str, inputs: Mapping[str, JsonValue]
+        self,
+        *,
+        actor: WebAppFormActor,
+        form_token: str,
+        action: str,
+        inputs: Mapping[str, JsonValue],
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
     ) -> None:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
         def authorize(session: Session) -> _AuthorizedForm:
-            return self._authorize_web_app(session, actor=actor, token_hash=token_hash)
+            return self._authorize_web_app(
+                session, actor=actor, token_hash=token_hash, expected_run_gateway=expected_run_gateway
+            )
 
         form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
         self._enqueue_resume(form)
@@ -435,7 +512,12 @@ class HumanInputSubmissionService:
             return authorized
 
         try:
-            form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
+            form = self._submit_form(
+                authorize=authorize,
+                action=action,
+                inputs=inputs,
+                stopped_error=HumanInputFormErrorCode.EXPIRED,
+            )
             self._enqueue_resume(form)
         except HumanInputFormError as error:
             if error.code is not HumanInputFormErrorCode.ALREADY_SUBMITTED:
@@ -450,6 +532,7 @@ class HumanInputSubmissionService:
         inputs: Mapping[str, JsonValue],
         after_submission: Callable[[Session, Form, Recipient], None] | None = None,
         input_validation_mode: _InputValidationMode = _InputValidationMode.STRICT,
+        stopped_error: HumanInputFormErrorCode = HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE,
     ) -> Form:
         """Validate authorized inputs, then accept once under the run/form locks.
 
@@ -460,6 +543,8 @@ class HumanInputSubmissionService:
         with self._session_factory() as session:
             form = authorize(session).form
         self._ensure_run_not_stopped(form)
+        if form.form_version == "1":
+            input_validation_mode = _InputValidationMode.LEGACY_COMPATIBLE
         # File reconstruction can access storage or remote URLs. Keep it outside
         # the write transaction, then recheck authorization and terminal state.
         try:
@@ -467,10 +552,22 @@ class HumanInputSubmissionService:
         except ValueError as exc:
             raise HumanInputFormError(HumanInputFormErrorCode.INVALID_INPUT, form_id=form.id) from exc
 
+        # Enterprise owns its checkpoint. Finish its network preflight before
+        # opening the local form-write transaction; terminal races make resume
+        # an idempotent no-op in Enterprise.
+        if form.run_gateway == "enterprise":
+            with self._session_factory() as session:
+                try:
+                    paused = build_run_gateway(form, self._session_factory).is_paused(form, session)
+                except HumanInputRunStoppedError as exc:
+                    raise HumanInputFormError(stopped_error, form_id=form.id) from exc
+                if not paused:
+                    raise HumanInputFormError(HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE)
+
         with self._session_factory() as session, session.begin():
             authorized = authorize(session)
             form = authorized.form
-            if form.workflow_run_id is not None:
+            if form.workflow_run_id is not None and form.run_gateway == "dify":
                 # Keep the run-before-form lock order shared with expiration.
                 workflow_run_repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(
                     self._session_factory
@@ -536,12 +633,9 @@ class HumanInputSubmissionService:
                 form.id,
             )
 
-    @staticmethod
-    def _enqueue_resume(form: Form) -> None:
+    def _enqueue_resume(self, form: Form) -> None:
         if form.workflow_run_id is not None:
-            from tasks.app_generate.workflow_execute_task import resume_app_execution
-
-            resume_app_execution.apply_async(kwargs={"payload": {"workflow_run_id": form.workflow_run_id}})
+            build_run_gateway(form, self._session_factory).request_resume(form)
 
     @staticmethod
     def _authorize_openapi(session: Session, *, actor: AccountId | WebAppFormActor, token_hash: str) -> _AuthorizedForm:
@@ -564,6 +658,7 @@ class HumanInputSubmissionService:
         *,
         actor: ServiceAPIFormActor,
         token_hash: str,
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
     ) -> _AuthorizedForm:
         delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
         if (
@@ -581,7 +676,7 @@ class HumanInputSubmissionService:
         if repository is None:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         form = repository.get_form_by_id(delivery.form_id)
-        if form is None or form.app_id != actor.app_id:
+        if form is None or form.app_id != actor.app_id or form.run_gateway != expected_run_gateway:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         recipient = SQLAlchemyRecipientRepository(session, actor.tenant_id, form.id).get_recipient(
             delivery.recipient_id
@@ -596,7 +691,10 @@ class HumanInputSubmissionService:
         return _AuthorizedForm(form, recipient, delivery)
 
     @staticmethod
-    def _authorize_console(session: Session, *, account_id: AccountId, token_hash: str) -> _AuthorizedForm:
+    def _authorize_console(
+        session: Session, *, account_id: AccountId, token_hash: str, active_tenant_id: str | None = None
+    ) -> _AuthorizedForm:
+        """Require either the exact Contact or a distinct AppDeploy v1 grant and current workspace privileges."""
         delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
         if delivery is None or delivery.auth_type != SubmissionAuthType.CONSOLE:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
@@ -604,8 +702,23 @@ class HumanInputSubmissionService:
         if app_id is None:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         form = SQLAlchemyFormRepository(session, delivery.tenant_id, app_id).get_form_by_id(delivery.form_id)
-        assert form is not None
+        if form is None:
+            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         recipient = SQLAlchemyRecipientRepository(session, form.tenant_id, form.id).get_recipient(delivery.recipient_id)
+        if isinstance(delivery.target_snapshot, BackstageSnapshot):
+            if (
+                form.run_gateway != "enterprise"
+                or form.form_version != "1"
+                or active_tenant_id != form.tenant_id
+                or recipient is None
+                or recipient.subject != BackstageRecipientSubject(form.app_id)
+                or not SQLAlchemyFormRepository.can_access_backstage(
+                    session, tenant_id=form.tenant_id, account_id=account_id
+                )
+            ):
+                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+            _ensure_form_waiting(form)
+            return _AuthorizedForm(form, recipient, delivery)
         if recipient is None or not isinstance(recipient.subject, ContactRecipientSubject):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         # Resolve the current Account in the delivery's workspace, not the
@@ -617,7 +730,13 @@ class HumanInputSubmissionService:
         return _AuthorizedForm(form, recipient, delivery)
 
     @staticmethod
-    def _authorize_web_app(session: Session, *, actor: WebAppFormActor, token_hash: str) -> _AuthorizedForm:
+    def _authorize_web_app(
+        session: Session,
+        *,
+        actor: WebAppFormActor,
+        token_hash: str,
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+    ) -> _AuthorizedForm:
         delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
         if (
             delivery is None
@@ -626,7 +745,7 @@ class HumanInputSubmissionService:
         ):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         form = SQLAlchemyFormRepository(session, actor.tenant_id, actor.app_id).get_form_by_id(delivery.form_id)
-        if form is None:
+        if form is None or form.run_gateway != expected_run_gateway:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         recipient = SQLAlchemyRecipientRepository(session, actor.tenant_id, form.id).get_recipient(
             delivery.recipient_id
@@ -857,12 +976,14 @@ class HumanInputSubmissionService:
             ):
                 raise HumanInputFormError(HumanInputFormErrorCode.ALREADY_SUBMITTED)
             should_resume = False
-            if form.workflow_run_id is not None:
+            if form.workflow_run_id is not None and form.run_gateway == "dify":
                 repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(self._session_factory)
                 run = repository.get_workflow_run_by_id_for_update(
                     session, tenant_id=form.tenant_id, app_id=form.app_id, run_id=form.workflow_run_id
                 )
                 should_resume = run is not None and run.status == WorkflowExecutionStatus.PAUSED
+            elif form.run_gateway == "enterprise":
+                should_resume = True
         # A callback redelivery can also repair card publication after resume.
         self._enqueue_card_updates(form)
         if should_resume:

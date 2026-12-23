@@ -24,6 +24,7 @@ from models.engine import db
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppModelConfig, EndUser, IconType
 from models.workflow import Workflow, WorkflowType
+from services.errors.app import AppDeploymentSuspensionCheckError
 from tests.helpers.unit.model_factories import make_end_user
 
 
@@ -830,6 +831,10 @@ class TestMCPProtocolVersionNegotiationApi:
         result = response.get_json()["result"]
         assert result["structuredContent"] == {"answer": "test answer"}
         assert result["content"][0]["text"] == "test answer"
+        invocation = application_services.return_value.app_generation.generate.call_args.kwargs
+        assert invocation["invoke_from"] == module.InvokeFrom.MCP
+        assert isinstance(invocation["user"], EndUser)
+        assert invocation["streaming"] is False
 
     @patch("extensions.ext_application_services.application_services")
     def test_tools_call_json_omits_structured_content_for_legacy_client(
@@ -849,6 +854,7 @@ class TestMCPProtocolVersionNegotiationApi:
         result = response.get_json()["result"]
         assert "structuredContent" not in result
         assert result["content"][0]["text"] == "test answer"
+        assert application_services.return_value.app_generation.generate.call_args.kwargs["invoke_from"] == "mcp"
 
 
 class TestForwardedMCPIdentity:
@@ -863,12 +869,35 @@ class TestForwardedMCPIdentity:
         return app.test_client()
 
     @pytest.fixture(autouse=True)
-    def enterprise_edition(self, config_overrides: Callable[..., None]) -> None:
+    def enterprise_edition(
+        self, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+        monkeypatch.setattr(module, "ensure_built_in_not_suspended", MagicMock())
 
     @pytest.fixture
     def headers(self) -> dict[str, str]:
         return {module.FORWARDED_IDENTITY_HEADER: "id.token.jwt"}
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_tool_call_rechecks_suspension_and_preserves_jsonrpc_error(
+        self, application_services: MagicMock, client: FlaskClient
+    ) -> None:
+        url = "/mcp/server/server-1/mcp"
+        assert "result" in client.post(url, json=_initialize_payload()).get_json()
+        payload = _tools_call_payload()
+        application_services.return_value.app_generation.generate.side_effect = AppDeploymentSuspensionCheckError(
+            "enterprise down"
+        )
+
+        response = client.post(url, json=payload)
+
+        assert response.status_code == 503
+        assert response.get_json() == {
+            "jsonrpc": "2.0",
+            "id": payload["id"],
+            "error": {"code": module.mcp_types.INTERNAL_ERROR, "message": "enterprise down"},
+        }
 
     @patch("extensions.ext_application_services.application_services")
     def test_runs_as_verified_user(

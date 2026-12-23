@@ -37,6 +37,7 @@ class SubmissionAuthType(StrEnum):
 
 
 class DeliveryTargetType(StrEnum):
+    BACKSTAGE = "backstage"
     IM_USER = "im_user"
     EMAIL = "email"
     INITIATOR = "initiator"
@@ -80,8 +81,16 @@ class InitiatorSnapshot(BaseModel):
     protected_form_token: str = Field(repr=False)
 
 
+class BackstageSnapshot(BaseModel):
+    """An encrypted Console grant, never recoverable as an initiator token."""
+
+    model_config = ConfigDict(frozen=True, strict=True, validate_default=True)
+    type: Literal[DeliveryTargetType.BACKSTAGE] = DeliveryTargetType.BACKSTAGE
+    protected_form_token: str = Field(repr=False)
+
+
 type TargetSnapshot = Annotated[
-    IMUserTargetSnapshot | EmailTargetSnapshot | InitiatorSnapshot,
+    IMUserTargetSnapshot | EmailTargetSnapshot | InitiatorSnapshot | BackstageSnapshot,
     Field(discriminator="type"),
 ]
 
@@ -126,6 +135,15 @@ class DeliveryRepository(Protocol):
 
     def list_deliveries(self, *, tenant_id: TenantId, form_id: str) -> tuple[Delivery, ...]:
         """Read the form's owner-scoped deliveries, ordered by ID."""
+        ...
+
+    def list_replay_deliveries(
+        self, *, tenant_id: TenantId, all_targets: list[str], initiator_only: list[str]
+    ) -> dict[str, list[Delivery]]:
+        """Group authorized form IDs' deliveries in ID order, rejecting ambiguous initiators.
+
+        Only all_targets forms need notification channels. Omit absent or foreign forms.
+        """
         ...
 
     def get_delivery(self, *, tenant_id: TenantId, form_id: str, delivery_id: str) -> Delivery | None:

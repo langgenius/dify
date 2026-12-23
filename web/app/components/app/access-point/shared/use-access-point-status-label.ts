@@ -9,6 +9,7 @@ export function useAccessPointStatusLabel(status: AccessPointStatus) {
     disabled: t(($) => $['overview.status.disable'], { ns: 'appOverview' }),
     inService: t(($) => $['agentDetail.access.status.inService'], { ns: 'agentV2' }),
     loading: t(($) => $.loading, { ns: 'common' }),
+    paused: t(($) => $['studio.suspended'], { ns: 'deployments' }),
     unavailable: t(($) => $['health.ENVIRONMENT_STATUS_FAILED'], { ns: 'deployments' }),
     unsupported: t(($) => $['studio.accessPoint.notSupported'], { ns: 'deployments' }),
   }

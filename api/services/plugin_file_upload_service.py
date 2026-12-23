@@ -1,12 +1,10 @@
 """Application service for signed plugin file uploads."""
 
 from dataclasses import dataclass
-from typing import IO, Literal, Protocol
+from typing import IO, Protocol
 
-from core.tools.signature import verify_plugin_file_signature
+from core.tools.signature import PluginUploadUserFrom, verify_plugin_file_signature
 from services.errors.file import FileTooLargeError
-
-PluginUploadUserFrom = Literal["account", "end-user"] | None
 
 
 class PluginFileUploadAccessDeniedError(PermissionError):
@@ -78,6 +76,8 @@ class PluginFileUploadService:
         sign: str,
         max_size: int | None,
     ) -> PluginFileUploadResult:
+        """Store bytes only after verifying the exact signed identity and its tenant membership."""
+        # Verify the wire spelling verbatim; both end-user spellings use the same owner lookup.
         if not verify_plugin_file_signature(
             filename=filename,
             mimetype=mimetype,

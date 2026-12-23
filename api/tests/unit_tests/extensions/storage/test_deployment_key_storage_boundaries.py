@@ -141,8 +141,8 @@ def boundary(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) ->
         storage = BaiduObsStorage()
         missing = BceServerError("Missing object", status_code=404, code="NoSuchKey")
         failure = BceServerError("Access denied", status_code=403, code="AccessDenied")
-        existing = BceServerError("Existing object", status_code=409, code="ObjectAlreadyExists")
-        condition = {"user_headers": {"x-bce-forbid-overwrite": "true"}}
+        existing = None
+        condition = None
     elif request.param == "cos":
         apply_config_overrides(
             monkeypatch,
@@ -228,6 +228,24 @@ def test_creation_conflicts_are_distinct_from_backend_faults(boundary: _Boundary
         with pytest.raises(NotImplementedError, match="atomic creation"):
             boundary.storage.save_if_absent("private.pem", b"candidate")
         assert boundary.write.requests == []
+
+
+@pytest.mark.parametrize("storage_cls", [AwsS3Storage, OracleOCIStorage])
+def test_s3_compatible_conditional_request_conflict_reports_existing(
+    storage_cls: type[AwsS3Storage | OracleOCIStorage],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _StorageClient()
+    client.write.error = ClientError({"Error": {"Code": "ConditionalRequestConflict"}}, "PutObject")
+
+    def connect(*_args: object, **_options: object) -> _StorageClient:
+        return client
+
+    apply_config_overrides(monkeypatch, S3_BUCKET_NAME="keys", S3_USE_AWS_MANAGED_IAM=False, OCI_BUCKET_NAME="keys")
+    monkeypatch.setattr("boto3.client", connect)
+    storage = AwsS3Storage() if storage_cls is AwsS3Storage else OracleOCIStorage()
+
+    assert not storage.save_if_absent("private.pem", b"candidate")
 
 
 @pytest.mark.parametrize(
