@@ -1,9 +1,10 @@
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from pydantic import JsonValue
 
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
 from factories import variable_factory
@@ -37,61 +38,76 @@ from graphon.variables.segments import (
 )
 from graphon.variables.types import SegmentType
 
-_REMOTE_IMAGE = File(
-    file_id="image_id",
-    tenant_id="test_tenant_id",
-    file_type=FileType.IMAGE,
-    transfer_method=FileTransferMethod.REMOTE_URL,
-    remote_url="https://test.example.com/image.png",
-    filename="image",
-    extension=".png",
-    mime_type="image/png",
-    size=1000,
-)
-_REMOTE_DOCUMENT = File(
-    file_id="remote_document_id",
-    tenant_id="test_tenant_id",
-    file_type=FileType.DOCUMENT,
-    transfer_method=FileTransferMethod.REMOTE_URL,
-    remote_url="https://test.example.com/document.txt",
-    filename="document",
-    extension=".txt",
-    mime_type="text/plain",
-    size=500,
-)
-_LOCAL_DOCUMENT = File(
-    file_id="document_id",
-    tenant_id="test_tenant_id",
-    file_type=FileType.DOCUMENT,
-    transfer_method=FileTransferMethod.LOCAL_FILE,
-    related_id="document_relation_id",
-    filename="document",
-    extension=".txt",
-    mime_type="text/plain",
-    size=500,
-)
-_LOCAL_VIDEO = File(
-    file_id="video_id",
-    tenant_id="test_tenant_id",
-    file_type=FileType.VIDEO,
-    transfer_method=FileTransferMethod.LOCAL_FILE,
-    related_id="video_relation_id",
-    filename="video",
-    extension=".mp4",
-    mime_type="video/mp4",
-    size=5000,
-)
-_LOCAL_AUDIO = File(
-    file_id="audio_id",
-    tenant_id="test_tenant_id",
-    file_type=FileType.AUDIO,
-    transfer_method=FileTransferMethod.LOCAL_FILE,
-    related_id="audio_relation_id",
-    filename="audio",
-    extension=".mp3",
-    mime_type="audio/mpeg",
-    size=3000,
-)
+
+def _remote_image() -> File:
+    return File(
+        file_id="image_id",
+        tenant_id="test_tenant_id",
+        file_type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.REMOTE_URL,
+        remote_url="https://test.example.com/image.png",
+        filename="image",
+        extension=".png",
+        mime_type="image/png",
+        size=1000,
+        storage_key="test_storage_key",
+    )
+
+
+def _remote_document() -> File:
+    return File(
+        file_id="remote_document_id",
+        tenant_id="test_tenant_id",
+        file_type=FileType.DOCUMENT,
+        transfer_method=FileTransferMethod.REMOTE_URL,
+        remote_url="https://test.example.com/document.txt",
+        filename="document",
+        extension=".txt",
+        mime_type="text/plain",
+        size=500,
+    )
+
+
+def _local_document() -> File:
+    return File(
+        file_id="document_id",
+        tenant_id="test_tenant_id",
+        file_type=FileType.DOCUMENT,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        related_id="document_relation_id",
+        filename="document",
+        extension=".txt",
+        mime_type="text/plain",
+        size=500,
+    )
+
+
+def _local_video() -> File:
+    return File(
+        file_id="video_id",
+        tenant_id="test_tenant_id",
+        file_type=FileType.VIDEO,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        related_id="video_relation_id",
+        filename="video",
+        extension=".mp4",
+        mime_type="video/mp4",
+        size=5000,
+    )
+
+
+def _local_audio() -> File:
+    return File(
+        file_id="audio_id",
+        tenant_id="test_tenant_id",
+        file_type=FileType.AUDIO,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        related_id="audio_relation_id",
+        filename="audio",
+        extension=".mp3",
+        mime_type="audio/mpeg",
+        size=3000,
+    )
 
 
 @pytest.mark.parametrize(
@@ -108,7 +124,7 @@ _LOCAL_AUDIO = File(
         ("array[object]", [{"key1": "text", "key2": 1}, {"key1": "other", "key2": 2}], ArrayObjectVariable),
     ],
 )
-def test_build_conversation_variable(value_type: str, value: object, expected_class: type[Segment]) -> None:
+def test_build_conversation_variable(value_type: str, value: JsonValue, expected_class: type[Segment]) -> None:
     result = variable_factory.build_conversation_variable_from_mapping(
         {
             "id": "variable-id",
@@ -215,7 +231,6 @@ def test_conversation_variable_description_cannot_exceed_255_chars() -> None:
         (0, IntegerSegment, SegmentType.INTEGER),
         (0.0, FloatSegment, SegmentType.FLOAT),
         ("", StringSegment, SegmentType.STRING),
-        (_REMOTE_IMAGE, FileSegment, SegmentType.FILE),
         ({"key1": None}, ObjectSegment, SegmentType.OBJECT),
         ([], ArrayAnySegment, SegmentType.ARRAY_ANY),
         ([None], ArrayAnySegment, SegmentType.ARRAY_ANY),
@@ -223,17 +238,12 @@ def test_conversation_variable_description_cannot_exceed_255_chars() -> None:
         (["string", 42, 2.5, {"key": "value"}, None], ArrayAnySegment, SegmentType.ARRAY_ANY),
         ([["nested", "array"], [1, 2, 3], "string"], ArrayAnySegment, SegmentType.ARRAY_ANY),
         ([{"nested": {"deep": [1, 2, 3]}}, [{"inner": "value"}], "mixed"], ArrayAnySegment, SegmentType.ARRAY_ANY),
-        ([_REMOTE_IMAGE, "string", 42], ArrayAnySegment, SegmentType.ARRAY_ANY),
-        ([_REMOTE_IMAGE], ArrayFileSegment, SegmentType.ARRAY_FILE),
-        ([_REMOTE_IMAGE, _LOCAL_DOCUMENT], ArrayFileSegment, SegmentType.ARRAY_FILE),
-        ([_REMOTE_IMAGE, _LOCAL_VIDEO, _LOCAL_AUDIO], ArrayFileSegment, SegmentType.ARRAY_FILE),
     ],
     ids=[
         "none",
         "integer",
         "float",
         "string",
-        "file",
         "object-with-none",
         "empty-list",
         "single-none",
@@ -241,17 +251,37 @@ def test_conversation_variable_description_cannot_exceed_255_chars() -> None:
         "mixed",
         "mixed-with-arrays",
         "mixed-with-nested-structures",
-        "mixed-with-file",
-        "single-file",
-        "remote-and-local-files",
-        "files-of-different-types",
     ],
 )
-def test_build_segment_infers_type(value: object, expected_class: type[Segment], expected_type: SegmentType) -> None:
+def test_build_segment_infers_type(value: JsonValue, expected_class: type[Segment], expected_type: SegmentType) -> None:
     segment = build_segment(value)
 
     assert isinstance(segment, expected_class)
     assert segment.value == value
+    assert segment.value_type == expected_type
+
+
+@pytest.mark.parametrize(
+    ("build_value", "expected_class", "expected_type"),
+    [
+        (_remote_image, FileSegment, SegmentType.FILE),
+        (lambda: [_remote_image(), "string", 42], ArrayAnySegment, SegmentType.ARRAY_ANY),
+        (lambda: [_remote_image()], ArrayFileSegment, SegmentType.ARRAY_FILE),
+        (lambda: [_remote_image(), _local_document()], ArrayFileSegment, SegmentType.ARRAY_FILE),
+        (lambda: [_remote_image(), _local_video(), _local_audio()], ArrayFileSegment, SegmentType.ARRAY_FILE),
+    ],
+    ids=["file", "mixed-with-file", "single-file", "remote-and-local-files", "files-of-different-types"],
+)
+def test_build_segment_infers_type_of_files(
+    build_value: Callable[[], File | list[File | str | int]],
+    expected_class: type[Segment],
+    expected_type: SegmentType,
+) -> None:
+    segment = build_segment(build_value())
+
+    assert isinstance(segment, expected_class)
+    # The expected files are built separately, so a change to the input files is detected.
+    assert segment.value == build_value()
     assert segment.value_type == expected_type
 
 
@@ -282,12 +312,13 @@ def test_build_segment_none_type_properties() -> None:
 
 def test_build_segment_array_file_properties() -> None:
     """Test ArrayFileSegment properties and methods."""
-    segment = variable_factory.build_segment([_REMOTE_IMAGE, _REMOTE_DOCUMENT])
+    image, document = _remote_image(), _remote_document()
+    segment = variable_factory.build_segment([image, document])
 
     assert segment.text == ""
     assert segment.log == ""
-    assert segment.markdown == f"{_REMOTE_IMAGE.markdown}\n{_REMOTE_DOCUMENT.markdown}"
-    assert segment.to_object() == [_REMOTE_IMAGE, _REMOTE_DOCUMENT]
+    assert segment.markdown == f"{image.markdown}\n{document.markdown}"
+    assert segment.to_object() == [image, document]
 
 
 def test_build_segment_array_any_properties() -> None:
@@ -387,7 +418,6 @@ def test_build_segment_and_extract_values_for_array_types(values: list[int | flo
         (SegmentType.FLOAT, 2.5, FloatSegment, SegmentType.FLOAT),
         (SegmentType.OBJECT, {}, ObjectSegment, SegmentType.OBJECT),
         (SegmentType.OBJECT, {"key": "value", "nested": {"inner": 123}}, ObjectSegment, SegmentType.OBJECT),
-        (SegmentType.FILE, _REMOTE_IMAGE, FileSegment, SegmentType.FILE),
         (SegmentType.NONE, None, NoneSegment, SegmentType.NONE),
         (SegmentType.ARRAY_STRING, [], ArrayStringSegment, SegmentType.ARRAY_STRING),
         (SegmentType.ARRAY_NUMBER, [], ArrayNumberSegment, SegmentType.ARRAY_NUMBER),
@@ -400,13 +430,22 @@ def test_build_segment_and_extract_values_for_array_types(values: list[int | flo
     ],
 )
 def test_build_segment_with_type(
-    segment_type: SegmentType, value: object, expected_class: type[Segment], expected_type: SegmentType
+    segment_type: SegmentType, value: JsonValue, expected_class: type[Segment], expected_type: SegmentType
 ) -> None:
     result = build_segment_with_type(segment_type, value)
 
     assert isinstance(result, expected_class)
     assert result.value == value
     assert result.value_type == expected_type
+
+
+def test_build_segment_with_file_type() -> None:
+    result = build_segment_with_type(SegmentType.FILE, _remote_image())
+
+    assert isinstance(result, FileSegment)
+    assert result.value == _remote_image()
+    assert result.value.storage_key == "test_storage_key"
+    assert result.value_type == SegmentType.FILE
 
 
 @pytest.mark.parametrize(
@@ -422,7 +461,7 @@ def test_build_segment_with_type(
         (SegmentType.NUMBER, None),
     ],
 )
-def test_build_segment_with_type_rejects_mismatches(segment_type: SegmentType, value: object) -> None:
+def test_build_segment_with_type_rejects_mismatches(segment_type: SegmentType, value: JsonValue) -> None:
     with pytest.raises(TypeMismatchError):
         build_segment_with_type(segment_type, value)
 

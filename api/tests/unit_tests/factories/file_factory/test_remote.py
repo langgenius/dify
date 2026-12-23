@@ -1,9 +1,9 @@
 import re
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import httpx
 import pytest
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -16,22 +16,18 @@ from graphon.file import FileTransferMethod, FileType
 from models import UploadFile
 
 
-@dataclass(eq=False, repr=False)
-class _FakeResponse:
-    status_code: int
-    headers: dict[str, str]
-
-
 def _mock_head(monkeypatch: pytest.MonkeyPatch, url: str, headers: dict[str, str]) -> None:
-    expected_url = url
+    """Serve the headers only for a HEAD request to this URL that follows redirects."""
+    served_url = url
 
-    def _fake_head(method: str, url: str, follow_redirects: bool = False) -> _FakeResponse:
-        assert method == "HEAD"
-        assert url == expected_url
-        assert follow_redirects is True
-        return _FakeResponse(status_code=200, headers=headers)
+    def _offline_request(method: str, url: str, follow_redirects: bool = False) -> httpx.Response:
+        if method != "HEAD" or url != served_url:
+            return httpx.Response(status_code=404)
+        if not follow_redirects:
+            return httpx.Response(status_code=302)
+        return httpx.Response(status_code=200, headers=headers)
 
-    monkeypatch.setattr("factories.file_factory.remote.remote_fetcher.make_request", _fake_head)
+    monkeypatch.setattr("factories.file_factory.remote.remote_fetcher.make_request", _offline_request)
 
 
 @pytest.mark.parametrize(
@@ -92,12 +88,17 @@ def test_get_remote_file_info(
 
 def test_get_remote_file_info_generates_filename_when_url_and_header_have_none(monkeypatch: pytest.MonkeyPatch) -> None:
     url = "http://example.com/test/"
-    _mock_head(monkeypatch, url, {"Content-Disposition": "inline", "Content-Type": "application/octet-stream"})
+    _mock_head(
+        monkeypatch,
+        url,
+        {"Content-Disposition": "inline", "Content-Type": "application/octet-stream", "Content-Length": "7"},
+    )
 
-    mime_type, filename, _ = get_remote_file_info(url)
+    mime_type, filename, file_size = get_remote_file_info(url)
 
     assert re.match(r"^[0-9a-f]{32}\.bin$", filename) is not None
     assert mime_type == "application/octet-stream"
+    assert file_size == 7
 
 
 @pytest.mark.parametrize(

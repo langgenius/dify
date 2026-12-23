@@ -28,8 +28,7 @@ def _validate(
     [
         # round-1 happy path: literal "custom" mapping, ext whitelisted
         ("custom", ".png", [FileType.CUSTOM], [".png"], True),
-        # round-2 replay: MessageFile.type is the resolved type, but config still allows CUSTOM,
-        # so a file that passed round 1 must pass again under the same config
+        # round-2 replay: MessageFile.type is the resolved type, but config still allows CUSTOM
         ("image", ".png", [FileType.CUSTOM], [".png"], True),
         ("document", ".pdf", [FileType.CUSTOM], [".pdf"], True),
         # mixed bucket [IMAGE, CUSTOM]: document falls into CUSTOM bucket via extension
@@ -115,6 +114,16 @@ def test_transfer_method_gate_for_non_image() -> None:
         )
         is False
     )
+
+
+def test_history_replay_matches_round_1_outcome_under_unchanged_config() -> None:
+    """A file that passes round 1 must pass history replay when config is unchanged."""
+    config = FileUploadConfig(
+        allowed_file_types=[FileType.CUSTOM],
+        allowed_file_extensions=[".png"],
+    )
+    assert _validate(input_file_type="custom", file_extension=".png", config=config) is True
+    assert _validate(input_file_type="image", file_extension=".png", config=config) is True
 
 
 def test_normalize_handles_whitespace_and_empty_consistently() -> None:
