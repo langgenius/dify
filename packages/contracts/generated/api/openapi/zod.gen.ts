@@ -577,6 +577,7 @@ export const zDatasetIndexingTechnique = z.enum(['economy', 'high_quality'])
  * DatasetListQuery
  */
 export const zDatasetListQuery = z.object({
+  for_workflow: z.boolean().optional().default(false),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).optional().default(1),
   query: z.string().optional().default(''),
@@ -636,6 +637,27 @@ export const zDatasetResponse = z.object({
   provider: z.string(),
   retrieval_model: z.record(z.string(), z.unknown()).nullable(),
   updated_at: z.int(),
+})
+
+/**
+ * DatasetRow
+ */
+export const zDatasetRow = z.object({
+  created_at: z.int(),
+  description: z.string().nullable(),
+  document_count: z.int(),
+  embedding_model: z.string().nullable(),
+  embedding_model_provider: z.string().nullable(),
+  external_knowledge_api_id: z.string().nullable(),
+  external_knowledge_id: z.string().nullable(),
+  id: z.string(),
+  indexing_technique: z.string().nullable(),
+  name: z.string(),
+  permission: z.string(),
+  provider: z.string(),
+  retrieval_model: z.record(z.string(), z.unknown()).nullable(),
+  updated_at: z.int(),
+  usable: z.boolean(),
 })
 
 /**
@@ -1167,18 +1189,6 @@ export const zCredentialWriteResponse = z.object({
   hints: z.array(zHint).optional(),
   id: z.string(),
   name: z.string().nullable(),
-})
-
-/**
- * DatasetListResponse
- */
-export const zDatasetListResponse = z.object({
-  data: z.array(zDatasetResponse),
-  has_more: z.boolean(),
-  hints: z.array(zHint).optional(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
 })
 
 /**
@@ -2008,6 +2018,40 @@ export const zKnowledgeRetrievalFragment = z.object({
   dataset_ids: z.array(z.string()),
   multiple_retrieval_config: zMultipleRetrievalFragment.optional(),
   retrieval_mode: z.literal('multiple').optional().default('multiple'),
+})
+
+/**
+ * DatasetWorkflowRow
+ */
+export const zDatasetWorkflowRow = z.object({
+  created_at: z.int(),
+  description: z.string().nullable(),
+  document_count: z.int(),
+  embedding_model: z.string().nullable(),
+  embedding_model_provider: z.string().nullable(),
+  external_knowledge_api_id: z.string().nullable(),
+  external_knowledge_id: z.string().nullable(),
+  id: z.string(),
+  indexing_technique: z.string().nullable(),
+  name: z.string(),
+  node_data: zKnowledgeRetrievalFragment,
+  permission: z.string(),
+  provider: z.string(),
+  retrieval_model: z.record(z.string(), z.unknown()).nullable(),
+  updated_at: z.int(),
+  usable: z.boolean(),
+})
+
+/**
+ * DatasetListResponse
+ */
+export const zDatasetListResponse = z.object({
+  data: z.array(z.union([zDatasetWorkflowRow, zDatasetRow])),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
 })
 
 /**
@@ -4906,6 +4950,7 @@ export const zGetWorkspacesByWorkspaceIdDatasetsPath = z.object({
 })
 
 export const zGetWorkspacesByWorkspaceIdDatasetsQuery = z.object({
+  for_workflow: z.boolean().optional().default(false),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).optional().default(1),
   query: z.string().optional().default(''),

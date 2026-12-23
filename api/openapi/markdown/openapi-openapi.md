@@ -1988,6 +1988,7 @@ names no provider and 400 for invalid input.
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| for_workflow | query | Add each row's `node_data`, for a workflow's knowledge step | No | boolean |
 | limit | query |  | No | integer, <br>**Default:** 20 |
 | page | query |  | No | integer, <br>**Default:** 1 |
 | query | query | Words to match in the knowledge base name | No | string |
@@ -4252,6 +4253,7 @@ How a knowledge base indexes its documents.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| for_workflow | boolean | Add each row's `node_data`, for a workflow's knowledge step | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 | page | integer, <br>**Default:** 1 |  | No |
 | query | string | Words to match in the knowledge base name | No |
@@ -4260,7 +4262,7 @@ How a knowledge base indexes its documents.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| data | [ [DatasetResponse](#datasetresponse) ] |  | Yes |
+| data | [ [DatasetWorkflowRow](#datasetworkflowrow)<br>[DatasetRow](#datasetrow) ] |  | Yes |
 | has_more | boolean |  | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | limit | integer |  | Yes |
@@ -4307,6 +4309,26 @@ Whether the knowledge base indexes locally or proxies an external knowledge API.
 | retrieval_model | object |  | Yes |
 | updated_at | integer |  | Yes |
 
+#### DatasetRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | Yes |
+| description | string |  | Yes |
+| document_count | integer |  | Yes |
+| embedding_model | string |  | Yes |
+| embedding_model_provider | string |  | Yes |
+| external_knowledge_api_id | string |  | Yes |
+| external_knowledge_id | string |  | Yes |
+| id | string |  | Yes |
+| indexing_technique | string |  | Yes |
+| name | string |  | Yes |
+| permission | string |  | Yes |
+| provider | string |  | Yes |
+| retrieval_model | object |  | Yes |
+| updated_at | integer |  | Yes |
+| usable | boolean | false when its embedding model isn't available in this workspace | Yes |
+
 #### DatasetUpdatePayload
 
 Patchable knowledge-base settings.
@@ -4327,6 +4349,27 @@ they are absent here and rejected as unknown fields.
 | permission | [DatasetPermission](#datasetpermission) |  | No |
 | retrieval_model | object | Retrieval model configuration as a JSON object. | No |
 | summary_index_setting | object | Summary index settings as a JSON object. | No |
+
+#### DatasetWorkflowRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | Yes |
+| description | string |  | Yes |
+| document_count | integer |  | Yes |
+| embedding_model | string |  | Yes |
+| embedding_model_provider | string |  | Yes |
+| external_knowledge_api_id | string |  | Yes |
+| external_knowledge_id | string |  | Yes |
+| id | string |  | Yes |
+| indexing_technique | string |  | Yes |
+| name | string |  | Yes |
+| node_data | [KnowledgeRetrievalFragment](#knowledgeretrievalfragment) | Merge into a knowledge-retrieval node's data and set query_variable_selector; to search several bases, join their dataset_ids. For rerank or weights read describe node_type | Yes |
+| permission | string |  | Yes |
+| provider | string |  | Yes |
+| retrieval_model | object |  | Yes |
+| updated_at | integer |  | Yes |
+| usable | boolean | false when its embedding model isn't available in this workspace | Yes |
 
 #### DefaultModelPayload
 
