@@ -158,7 +158,13 @@ class TestQAIndexProcessor:
         document_count: int,
     ) -> None:
         app = Flask(__name__)
-        model = _QAResponses(app, {f"Chunk {i}": f"Q1: Question {i}?\nA1: Answer {i}." for i in range(document_count)})
+        model = _QAResponses(
+            app,
+            {
+                f"Chunk {i}": f"Q1: Question {i}?\nA1: Answer {i}.\nQ2: Same question?\nA2: Same answer."
+                for i in range(document_count)
+            },
+        )
         monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
 
         with app.app_context():
@@ -175,7 +181,12 @@ class TestQAIndexProcessor:
             )
 
         assert [(doc.page_content, doc.metadata["answer"], doc.metadata["document_id"]) for doc in result] == [
-            (f"Question {i}?", f"Answer {i}.", f"doc-{i}") for i in range(document_count)
+            pair
+            for i in range(document_count)
+            for pair in (
+                (f"Question {i}?", f"Answer {i}.", f"doc-{i}"),
+                ("Same question?", "Same answer.", f"doc-{i}"),
+            )
         ]
 
     def test_transform_skips_chunks_left_blank_by_symbol_removal(

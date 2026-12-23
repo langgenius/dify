@@ -65,14 +65,14 @@ class TestParentChildIndexProcessor:
 
     @staticmethod
     def _process_rule(parent_mode: str) -> dict[str, object]:
-        return {
-            "mode": "hierarchical",
-            "rules": {
-                "parent_mode": parent_mode,
-                "segmentation": {"max_tokens": 200, "chunk_overlap": 10, "separator": "\n"},
-                "subchunk_segmentation": {"max_tokens": 200, "chunk_overlap": 10, "separator": ";"},
-            },
+        rules: dict[str, object] = {
+            "parent_mode": parent_mode,
+            "subchunk_segmentation": {"max_tokens": 200, "chunk_overlap": 10, "separator": ";"},
         }
+        # Full-doc mode needs no parent segmentation.
+        if parent_mode == "paragraph":
+            rules["segmentation"] = {"max_tokens": 200, "chunk_overlap": 10, "separator": "\n"}
+        return {"mode": "hierarchical", "rules": rules}
 
     def _add_segment(
         self, *, tenant_id: str, dataset_id: str, node_id: str, child_node_ids: list[str]
@@ -115,7 +115,7 @@ class TestParentChildIndexProcessor:
     def test_transform_paragraph_builds_parent_and_child_docs(self, processor: ParentChildIndexProcessor) -> None:
         # Cleaning rewrites "<|" and "|>"; the blank line becomes a chunk that must be dropped.
         source_document = Document(
-            page_content=".parent <|one|>;two\n ", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"}
+            page_content=".parent <|one|>;two\n..\n ", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"}
         )
         on_file_created = Mock()
 
@@ -131,8 +131,9 @@ class TestParentChildIndexProcessor:
                 on_upload_file_created=on_file_created,
             )
 
-        assert len(result) == 1
-        assert result[0].page_content == "parent <one>;two"
+        assert [document.page_content for document in result] == ["parent <one>;two", "."]
+        # A parent stays even if none of its children has text.
+        assert result[1].children == []
         assert result[0].attachments == [AttachmentDocument(page_content="image", metadata={})]
         children = result[0].children or []
         assert [child.page_content for child in children] == ["parent <one>", "two"]
@@ -225,13 +226,18 @@ class TestParentChildIndexProcessor:
         assert all(isinstance(doc, Document) for doc in formatted_docs)
         vector.create_multimodal.assert_called_once_with(multimodal_docs)
 
-    def test_clean_with_precomputed_child_ids(self, processor: ParentChildIndexProcessor, dataset: Dataset) -> None:
-        self._add_segment(
-            tenant_id="tenant-1",
-            dataset_id="dataset-1",
-            node_id="node-1",
-            child_node_ids=["child-1", "child-2", "child-3"],
-        )
+    # The rows are usually deleted before this cleanup runs, but the vectors must still go.
+    @pytest.mark.parametrize("segment_exists", [True, False])
+    def test_clean_with_precomputed_child_ids(
+        self, processor: ParentChildIndexProcessor, dataset: Dataset, segment_exists: bool
+    ) -> None:
+        if segment_exists:
+            self._add_segment(
+                tenant_id="tenant-1",
+                dataset_id="dataset-1",
+                node_id="node-1",
+                child_node_ids=["child-1", "child-2", "child-3"],
+            )
         self._add_segment(
             tenant_id="tenant-2", dataset_id="dataset-2", node_id="node-1", child_node_ids=["child-1", "child-2"]
         )
@@ -247,11 +253,10 @@ class TestParentChildIndexProcessor:
             )
 
         vector.delete_by_ids.assert_called_once_with(["child-1", "child-2"])
-        assert self._stored_child_nodes() == {
-            ("dataset-1", "child-3"),
-            ("dataset-2", "child-1"),
-            ("dataset-2", "child-2"),
-        }
+        expected = {("dataset-2", "child-1"), ("dataset-2", "child-2")}
+        if segment_exists:
+            expected.add(("dataset-1", "child-3"))
+        assert self._stored_child_nodes() == expected
 
     @pytest.mark.parametrize("delete_child_chunks", [False, True])
     def test_clean_queries_child_ids_when_not_precomputed(
@@ -276,9 +281,11 @@ class TestParentChildIndexProcessor:
 
         with patch("core.rag.index_processor.processor.parent_child_index_processor.Vector") as mock_vector_cls:
             vector = mock_vector_cls.return_value
-            processor.clean(dataset, None, delete_child_chunks=True, session=self.session)
+            # The second call finds no child rows and must still delete the vectors.
+            for _ in range(2):
+                processor.clean(dataset, None, delete_child_chunks=True, session=self.session)
 
-        vector.delete.assert_called_once()
+        assert vector.delete.call_count == 2
         assert self._stored_child_nodes() == {
             ("dataset-2", "child-1"),
             ("dataset-2", "child-2"),
