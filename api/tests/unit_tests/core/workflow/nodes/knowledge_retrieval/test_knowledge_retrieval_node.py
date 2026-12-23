@@ -1,5 +1,7 @@
 import time
+from collections.abc import Mapping
 from decimal import Decimal
+from typing import override
 
 import pytest
 
@@ -34,14 +36,43 @@ from services.knowledge.entities.retrieval_settings import (
     VectorSetting,
     WeightedScoreConfig,
 )
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import RecordingKnowledgeRetriever
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import (
+    EmptyKnowledgeRetriever,
+    RecordingKnowledgeRetriever,
+)
 from tests.workflow_test_utils import build_test_graph_init_params
+
+
+class _SingleAnswerRetriever(EmptyKnowledgeRetriever):
+    """Answer one known request, once. Any other or repeated request fails, and the node reports that failure."""
+
+    def __init__(self) -> None:
+        self._answer: tuple[KnowledgeRetrievalRequest, KnowledgeRetrievalResult] | None = None
+
+    def set_answer(self, request: KnowledgeRetrievalRequest, result: KnowledgeRetrievalResult) -> None:
+        self._answer = (request, result)
+
+    @override
+    def retrieve(
+        self,
+        request: KnowledgeRetrievalRequest,
+        *,
+        request_metadata: Mapping[str, object] | None,
+    ) -> KnowledgeRetrievalResult:
+        if self._answer is None:
+            raise LookupError("the request was already answered")
+        known_request, result = self._answer
+        if request != known_request or request_metadata != {"app_id": known_request.app_id, "app_type": "unknown"}:
+            raise LookupError(f"no answer for {request!r} with {request_metadata!r}")
+        self._answer = None
+        return result
 
 
 def _make_node(
     data: KnowledgeRetrievalNodeData,
     pool: VariablePool,
-    retriever: RecordingKnowledgeRetriever,
+    retriever: KnowledgeRetriever,
     init_params: InitParams | None = None,
 ) -> KnowledgeRetrievalNode:
     """Build a node from data that went through the same dump and validation as a stored graph."""
@@ -317,7 +348,7 @@ def test_run_sends_configured_request_and_returns_sources(
     data: KnowledgeRetrievalNodeData, user_from: UserFrom, expected_request: KnowledgeRetrievalRequest
 ) -> None:
     pool = VariablePool()
-    retriever = RecordingKnowledgeRetriever()
+    retriever = _SingleAnswerRetriever()
     init_params = build_test_graph_init_params(
         tenant_id=expected_request.tenant_id,
         app_id=expected_request.app_id,
@@ -326,29 +357,27 @@ def test_run_sends_configured_request_and_returns_sources(
     )
     node = _make_node(data, pool, retriever, init_params)
 
-    # One node runs twice, so a query, source or usage kept from the first run is detected.
-    for query, source, total_tokens, total_price in [
-        ("What is Python?", _source("Python"), 12, Decimal("0.003")),
-        ("What is Rust?", _source("Rust"), 34, Decimal("0.005")),
+    # One node runs three times, so a query, source or usage kept from an earlier run is detected.
+    for query, sources, total_tokens, total_price in [
+        ("What is Python?", [_source("Python")], 12, Decimal("0.003")),
+        ("What is Rust?", [_source("Rust")], 34, Decimal("0.005")),
+        ("What is unknown?", [], 56, Decimal("0.007")),
     ]:
         pool.add(["start", "query"], StringSegment(value=query))
         usage = LLMUsage.empty_usage().model_copy(update={"total_tokens": total_tokens, "total_price": total_price})
-        retriever.requests.clear()
-        retriever.result = KnowledgeRetrievalResult(sources=[source], usage=usage)
+        retriever.set_answer(
+            expected_request.model_copy(update={"query": query}), KnowledgeRetrievalResult(sources=sources, usage=usage)
+        )
 
         result = node._run()
 
-        assert retriever.requests == [
-            (
-                expected_request.model_copy(update={"query": query}),
-                {"app_id": expected_request.app_id, "app_type": "unknown"},
-            )
-        ]
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED, result.error
         assert result.inputs == {"query": query}
-        assert result.outputs == {"result": ArrayObjectSegment(value=[source.model_dump(by_alias=True)])}
+        assert result.outputs == {
+            "result": ArrayObjectSegment(value=[source.model_dump(by_alias=True) for source in sources])
+        }
         # Citations read the serialized alias, not the field name.
-        assert result.outputs["result"].value[0]["metadata"]["_source"] == "knowledge"
+        assert [item["metadata"]["_source"] for item in result.outputs["result"].value] == ["knowledge"] * len(sources)
         assert result.llm_usage == usage
         assert result.metadata == {
             WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: total_tokens,
@@ -375,7 +404,7 @@ def test_run_sends_configured_request_and_returns_sources(
     ],
 )
 def test_run_rejects_invalid_variable_type(
-    data: KnowledgeRetrievalNodeData, value: object, expected_error: str
+    data: KnowledgeRetrievalNodeData, value: list[int] | str, expected_error: str
 ) -> None:
     pool = VariablePool()
     pool.add(["start", "input"], value)
@@ -476,23 +505,36 @@ def test_run_sends_metadata_conditions_with_templates_resolved(logical_operator:
     data.metadata_filtering_conditions = conditions("{{#start.name#}}")
     pool = VariablePool()
     pool.add(["start", "query"], StringSegment(value="hi"))
-    retriever = RecordingKnowledgeRetriever()
-    node = _make_node(data, pool, retriever)
+    retriever = _SingleAnswerRetriever()
+    init_params = build_test_graph_init_params(
+        tenant_id="tenant-1", app_id="app-1", user_id="user-1", user_from=UserFrom.ACCOUNT
+    )
+    node = _make_node(data, pool, retriever, init_params)
 
     # The second run must resolve the original template again, not reuse the first value.
     for name in ["readme", "changelog"]:
         pool.add(["start", "name"], StringSegment(value=name))
-        retriever.requests.clear()
+        retriever.set_answer(
+            KnowledgeRetrievalRequest(
+                tenant_id="tenant-1",
+                user_id="user-1",
+                app_id="app-1",
+                user_from="account",
+                dataset_ids=["dataset-1"],
+                query="hi",
+                retrieval_mode=RetrievalMode.MULTIPLE,
+                top_k=4,
+                score_threshold=0.0,
+                reranking_mode="reranking_model",
+                reranking_enable=True,
+                reranking_model={"reranking_provider_name": "cohere", "reranking_model_name": "rerank-v2"},
+                metadata_filtering_mode="manual",
+                metadata_filtering_conditions=conditions(name),
+            ),
+            KnowledgeRetrievalResult(sources=[], usage=LLMUsage.empty_usage()),
+        )
 
-        node._run()
+        result = node._run()
 
-        [(request, _)] = retriever.requests
-        assert request.metadata_filtering_mode == "manual"
-        assert request.metadata_filtering_conditions == conditions(name)
-        assert request.top_k == 4
-        assert request.score_threshold == 0.0
-        assert request.reranking_enable is True
-        assert request.reranking_model == {
-            "reranking_provider_name": "cohere",
-            "reranking_model_name": "rerank-v2",
-        }
+        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED, result.error
+        assert result.outputs == {"result": ArrayObjectSegment(value=[])}
