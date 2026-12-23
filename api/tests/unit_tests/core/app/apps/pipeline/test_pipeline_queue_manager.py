@@ -20,7 +20,6 @@ from core.app.entities.queue_entities import (
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 
-
 TERMINAL_EVENTS: list[AppQueueEvent] = [
     QueueErrorEvent(error=ValueError("bad")),
     QueueMessageEndEvent(
