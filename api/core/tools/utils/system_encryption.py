@@ -14,7 +14,6 @@ from configs import dify_config
 logger = logging.getLogger(__name__)
 
 _DICT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
-_MAPPING_ADAPTER: TypeAdapter[Mapping[str, Any]] = TypeAdapter(Mapping[str, Any])
 
 
 class EncryptionError(Exception):
@@ -121,7 +120,7 @@ class SystemEncrypter:
             unpadded_data = unpad(decrypted_data, AES.block_size)
 
             # Parse JSON
-            params: Mapping[str, Any] = _MAPPING_ADAPTER.validate_json(unpadded_data)
+            params: Mapping[str, Any] = _DICT_ADAPTER.validate_json(unpadded_data)
 
             if not isinstance(params, dict):
                 raise ValueError("Decrypted data is not a valid dictionary")
