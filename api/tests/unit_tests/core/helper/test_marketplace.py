@@ -151,6 +151,7 @@ def test_record_install_plugin_event_posts_identifier(marketplace_post: _Marketp
     assert response.request.method == "POST"
 
 
+@pytest.mark.parametrize("status_code", [302, 404, 500])
 @pytest.mark.parametrize(
     "send",
     [
@@ -160,8 +161,10 @@ def test_record_install_plugin_event_posts_identifier(marketplace_post: _Marketp
     ],
     ids=["by-ids", "manifests", "install-event"],
 )
-def test_marketplace_error_status_is_raised(marketplace_post: _MarketplaceStub, send: Callable[[], object]) -> None:
-    marketplace_post(lambda _request: httpx.Response(500, json={"data": {"plugins": [{"id": "p1"}]}}))
+def test_marketplace_error_status_is_raised(
+    marketplace_post: _MarketplaceStub, send: Callable[[], object], status_code: int
+) -> None:
+    marketplace_post(lambda _request: httpx.Response(status_code, json={"data": {"plugins": [{"id": "p1"}]}}))
 
     with pytest.raises(httpx.HTTPStatusError):
         send()
