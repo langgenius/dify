@@ -1,6 +1,6 @@
 import type { CredentialDialogPayload } from '../handle'
 import { onlineManager } from '@tanstack/react-query'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createErrorToastCaches } from '@/app/query-error-toast'
@@ -13,6 +13,7 @@ import {
   credential,
   customModel,
 } from '../../__tests__/credential-test-env'
+import { FormTypeEnum } from '../../declarations'
 import { ModelCredentialDialog } from '../dialog'
 import { modelCredentialDialog } from '../handle'
 
@@ -407,4 +408,57 @@ it('asks for a credential when a known model is submitted without one', async ()
   await selector.click()
   await screen.getByRole('button', { name: 'Key 1' }).click()
   await expect.element(screen.getByRole('button', { name: 'Key 1' })).toBeValid()
+})
+
+it('shows why a long form was rejected without scrolling', async () => {
+  await page.viewport(414, 420)
+  providers().models.credentials.post.mockRejectedValueOnce(
+    apiError({ status: 400, code: 'invalid_param', message: 'Invalid API key' }),
+  )
+  const screen = await setup({
+    type: 'model-credential',
+    provider: createCredentialProvider({
+      model_credential_schema: {
+        model: createCredentialProvider().model_credential_schema!.model,
+        credential_form_schemas: ['API key', 'Endpoint', 'Region', 'Project', 'Proxy'].map(
+          (label) => ({
+            name: label,
+            variable: label,
+            label: { en_US: label, zh_Hans: label },
+            type: FormTypeEnum.textInput,
+            required: false,
+            show_on: [],
+          }),
+        ),
+      },
+    }),
+    model: customModel,
+  })
+  await screen.getByLabelText('API key').fill('wrong')
+  await userEvent.keyboard('{Enter}')
+  // The last field stays scrolled away, so the message is not at the end of the form.
+  await expect.element(screen.getByRole('alert')).toBeInViewport({ ratio: 1 })
+  await expect.element(screen.getByLabelText('Proxy')).not.toBeInViewport()
+})
+
+it('forgets a rejected submission when another credential is chosen', async () => {
+  providers().models.credentials.post.mockRejectedValueOnce(
+    apiError({ status: 400, code: 'invalid_param', message: 'Invalid API key' }),
+  )
+  const screen = await setup({
+    type: 'known-model',
+    provider: createCredentialProvider(),
+    model: customModel,
+  })
+  await screen.getByRole('button', { name: /selectModelCredential/ }).click()
+  await screen.getByRole('button', { name: /addNewModelCredential/ }).click()
+  await screen.getByLabelText(/API key/).fill('wrong')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(screen.getByRole('alert')).toHaveTextContent('Invalid API key')
+  await screen.getByRole('button', { name: /addNewModelCredential/ }).click()
+  await screen.getByRole('button', { name: 'Key 1' }).click()
+  await screen.getByRole('button', { name: 'Key 1' }).click()
+  await screen.getByRole('button', { name: /addNewModelCredential/ }).click()
+  await expect.element(screen.getByLabelText(/API key/)).toHaveValue('')
+  await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
 })

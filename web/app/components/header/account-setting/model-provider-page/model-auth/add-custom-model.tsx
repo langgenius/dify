@@ -34,7 +34,7 @@ export default function AddCustomModel({ provider, open, onOpenChange }: AddCust
               onClick={(event) => {
                 if (models.length) return
                 event.preventBaseUIHandler()
-                if (canCreate) openNewModelForm()
+                openNewModelForm()
               }}
               onPointerEnter={preloadModelCredentialDialog}
               onFocus={preloadModelCredentialDialog}
@@ -42,10 +42,9 @@ export default function AddCustomModel({ provider, open, onOpenChange }: AddCust
                 <Button
                   variant="ghost"
                   size="sm"
-                  className={cn(
-                    'text-text-tertiary data-popup-open:bg-components-button-ghost-bg-hover',
-                    isBlocked && 'cursor-not-allowed opacity-50',
-                  )}
+                  disabled={isBlocked}
+                  focusableWhenDisabled
+                  className="text-text-tertiary data-popup-open:bg-components-button-ghost-bg-hover"
                 />
               }
             />
@@ -58,7 +57,7 @@ export default function AddCustomModel({ provider, open, onOpenChange }: AddCust
           {t(($) => $['auth.credentialUnavailable'], { ns: 'plugin' })}
         </TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" sideOffset={4} className="w-80">
+      <PopoverContent align="end" sideOffset={4} className="w-80 bg-components-panel-bg-blur">
         <PopoverTitle className="sr-only">
           {t(($) => $['modelProvider.addModel'], { ns: 'modelProvider' })}
         </PopoverTitle>

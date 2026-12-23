@@ -2,6 +2,7 @@ import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ModelProvider } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { preloadModelCredentialDialog } from '../model-modal/handle'
 import {
@@ -23,6 +24,8 @@ export default function ManageCustomModelCredentials({
   onOpenChange,
 }: ManageCustomModelCredentialsProps) {
   const { t } = useTranslation(['modelProvider'])
+  // Nothing here can be chosen, so focus starts on the titled menu instead of an unnamed action.
+  const contentRef = useRef<HTMLDivElement>(null)
   const customModels = getCustomModels(provider)
 
   if (!customModels.length) return null
@@ -42,7 +45,7 @@ export default function ManageCustomModelCredentials({
       >
         {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}
       </PopoverTrigger>
-      <CredentialMenuContent>
+      <CredentialMenuContent ref={contentRef} initialFocus={contentRef}>
         <CredentialMenuTitle>
           {t(($) => $['modelProvider.auth.customModelCredentials'], { ns: 'modelProvider' })}
         </CredentialMenuTitle>

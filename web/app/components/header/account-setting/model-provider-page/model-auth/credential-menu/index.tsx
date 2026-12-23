@@ -141,7 +141,7 @@ export function CredentialMenuContent({
   align = 'end',
   children,
   ...props
-}: Pick<PopoverContentProps, 'align' | 'aria-label' | 'children'>) {
+}: Pick<PopoverContentProps, 'align' | 'aria-label' | 'children' | 'initialFocus' | 'ref'>) {
   return (
     <PopoverContent
       {...props}

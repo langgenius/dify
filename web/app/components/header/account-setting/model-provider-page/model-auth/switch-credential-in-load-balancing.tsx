@@ -58,18 +58,19 @@ export default function SwitchCredentialInLoadBalancing({
               onClick={(event) => {
                 if (!isEmpty) return
                 event.preventBaseUIHandler()
-                if (canCreate) openModelSettingsCredential({ provider, model, onSave: onUpdate })
+                openModelSettingsCredential({ provider, model, onSave: onUpdate })
               }}
               onPointerEnter={preloadModelCredentialDialog}
               onFocus={preloadModelCredentialDialog}
               render={
                 <Button
                   variant="secondary"
+                  disabled={isBlocked}
+                  focusableWhenDisabled
                   className={cn(
                     'shrink-0',
                     (isRemoved || isUnavailable) &&
                       'text-components-button-destructive-secondary-text',
-                    isBlocked && 'cursor-not-allowed opacity-50',
                   )}
                 />
               }

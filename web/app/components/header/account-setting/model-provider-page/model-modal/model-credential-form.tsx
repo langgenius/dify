@@ -70,29 +70,17 @@ export function ModelCredentialForm({ payload }: { payload: ModelCredentialPaylo
   const handleSubmit = (submitted: ParserCredentialCreate) => {
     if (isPending || !canSubmit) return
     const body = { ...submitted, ...model }
+    const handleSaved = () => {
+      toast.success(t(($) => $['modelProvider.auth.credentialSaved'], { ns: 'modelProvider' }))
+      if (!credential) revealProviderModels(provider)
+      modelCredentialDialog.close()
+    }
     if (credential)
       update.mutate(
         { params, body: { ...body, credential_id: credential.credential_id } },
-        {
-          onSuccess: () => {
-            // The page can look the same after an edit, so say that it was saved.
-            toast.success(
-              t(($) => $['modelProvider.auth.credentialUpdated'], { ns: 'modelProvider' }),
-            )
-            modelCredentialDialog.close()
-          },
-        },
+        { onSuccess: handleSaved },
       )
-    else
-      creation.mutate(
-        { params, body },
-        {
-          onSuccess: () => {
-            revealProviderModels(provider)
-            modelCredentialDialog.close()
-          },
-        },
-      )
+    else creation.mutate({ params, body }, { onSuccess: handleSaved })
   }
 
   return (
@@ -105,8 +93,8 @@ export function ModelCredentialForm({ payload }: { payload: ModelCredentialPaylo
         ) : (
           <AuthFormSkeleton {...fields} />
         )}
-        <CredentialSubmitError error={credential ? update.error : creation.error} />
       </DialogBody>
+      <CredentialSubmitError error={credential ? update.error : creation.error} />
       <CredentialFooter payload={payload} form={formId} disabled={!isReady || !canSubmit}>
         {credential && canManageCredential && Object.values(saved ?? {}).some(Boolean) && (
           <DeleteCredential

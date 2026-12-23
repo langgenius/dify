@@ -4,6 +4,7 @@ import { DialogBody } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
 import { useRevealProviderModels } from '../atoms'
@@ -42,6 +43,7 @@ export function KnownModelForm({ payload }: { payload: KnownModelPayload }) {
   const isPending = activation.isPending || creation.isPending
   const fields = useCredentialFields(payload)
   const finish = () => {
+    toast.success(t(($) => $['modelProvider.auth.modelAdded'], { ns: 'modelProvider' }))
     revealProviderModels(provider)
     modelCredentialDialog.close()
   }
@@ -73,6 +75,7 @@ export function KnownModelForm({ payload }: { payload: KnownModelPayload }) {
                 setSelection(next)
                 setIsSelectionMissing(false)
                 activation.reset()
+                creation.reset()
               }}
               selection={selection}
               disabled={isPending}
@@ -110,8 +113,8 @@ export function KnownModelForm({ payload }: { payload: KnownModelPayload }) {
             />
           </>
         )}
-        <CredentialSubmitError error={selection === 'new' ? creation.error : activation.error} />
       </DialogBody>
+      <CredentialSubmitError error={selection === 'new' ? creation.error : activation.error} />
       <CredentialFooter
         payload={payload}
         form={selection === 'new' ? credentialFormId : selectionFormId}

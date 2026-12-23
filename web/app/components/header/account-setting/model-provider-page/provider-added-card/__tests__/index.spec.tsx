@@ -352,8 +352,8 @@ it('loads custom model credentials only when their management surface opens', as
   ).toBeInTheDocument()
   expect(screen.getByText('custom-gpt')).toBeInTheDocument()
   expect(screen.getByText('Production key')).toBeInTheDocument()
-  // The menu focuses its first action, whose tooltip takes the first Escape.
-  expect(screen.getByRole('button', { name: 'common.operation.edit' })).toHaveFocus()
-  await user.keyboard('{Escape}{Escape}')
+  // Focus on an action would open its tooltip, which takes the first Escape.
+  expect(screen.getByRole('dialog', { name: /customModelCredentials/ })).toHaveFocus()
+  await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByText('Production key')).not.toBeInTheDocument())
 })

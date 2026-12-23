@@ -267,7 +267,8 @@ it('shows a skeleton without a spinner while loading existing credentials for ad
 const press = async (user: ReturnType<typeof userEvent.setup>, name: string | RegExp) =>
   user.click(await screen.findByRole('button', { name }))
 
-it('adds a model with a new credential for that model', async () => {
+it('adds a model with a new credential for that model, and says so', async () => {
+  const success = vi.spyOn(toast, 'success').mockReturnValue('')
   const user = userEvent.setup()
   renderModal({ type: 'known-model', provider: createCredentialProvider(), model: customModel })
   await press(user, /selectModelCredential/)
@@ -284,9 +285,12 @@ it('adds a model with a new credential for that model', async () => {
       },
     }),
   )
+  await waitFor(() =>
+    expect(success).toHaveBeenCalledExactlyOnceWith('modelProvider.modelProvider.auth.modelAdded'),
+  )
 })
 
-it('shows the provider’s models after adding a credential, without a toast', async () => {
+it('says that a new credential was saved and shows the provider’s models', async () => {
   const success = vi.spyOn(toast, 'success').mockReturnValue('')
   const user = userEvent.setup()
   renderModal()
@@ -295,10 +299,12 @@ it('shows the provider’s models after adding a credential, without a toast', a
   await press(user, 'common.operation.save')
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(screen.getByText('Models of OpenAI')).toBeInTheDocument()
-  expect(success).not.toHaveBeenCalled()
+  expect(success).toHaveBeenCalledExactlyOnceWith(
+    'modelProvider.modelProvider.auth.credentialSaved',
+  )
 })
 
-it('names what was saved after an edit, which can leave the page looking the same', async () => {
+it('says that an edit was saved and leaves the provider’s models collapsed', async () => {
   const success = vi.spyOn(toast, 'success').mockReturnValue('')
   requests.providerGet.mockResolvedValue({ credentials: { api_key: 'masked' } })
   const user = userEvent.setup()
@@ -307,7 +313,7 @@ it('names what was saved after an edit, which can leave the page looking the sam
   await press(user, 'common.operation.save')
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(success).toHaveBeenCalledExactlyOnceWith(
-    'modelProvider.modelProvider.auth.credentialUpdated',
+    'modelProvider.modelProvider.auth.credentialSaved',
   )
   expect(screen.queryByText('Models of OpenAI')).not.toBeInTheDocument()
 })
