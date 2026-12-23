@@ -1,6 +1,6 @@
 'use client'
 
-import type { ComponentProps, ReactElement } from 'react'
+import type { ComponentProps, Dispatch, ReactElement, SetStateAction } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useRender } from '@langgenius/dify-ui/use-render'
 import { createContext, use, useId, useLayoutEffect, useMemo, useState } from 'react'
@@ -18,12 +18,14 @@ export function ResourceCardGrid({ className, ...props }: ComponentProps<'ul'>) 
   )
 }
 
+type SetRegisteredId = Dispatch<SetStateAction<string | undefined>>
+
 type ResourceCardContextValue = {
   titleId: string
   statusId: string | undefined
   descriptionId: string | undefined
-  setStatusId: (id: string | undefined) => void
-  setDescriptionId: (id: string | undefined) => void
+  setStatusId: SetRegisteredId
+  setDescriptionId: SetRegisteredId
 }
 
 const ResourceCardContext = createContext<ResourceCardContextValue | undefined>(undefined)
@@ -34,13 +36,13 @@ function useResourceCardContext() {
   return context
 }
 
-function useRegisteredId(setId: (id: string | undefined) => void, enabled = true) {
+function useRegisteredId(setId: SetRegisteredId, enabled = true) {
   const id = useId()
 
   useLayoutEffect(() => {
     if (!enabled) return
     setId(id)
-    return () => setId(undefined)
+    return () => setId((currentId) => (currentId === id ? undefined : currentId))
   }, [enabled, id, setId])
 
   return id
@@ -184,22 +186,23 @@ export function ResourceCardHeading({ className, ...props }: ComponentProps<'div
   return <div className={cn('flex min-w-0 grow flex-col gap-0.5 py-px', className)} {...props} />
 }
 
+/** Renders an `<h2>`. Use `render` to pick the level that fits the page outline. */
 export function ResourceCardTitle({
+  render,
   className,
-  children,
   ...props
-}: Omit<ComponentProps<'h2'>, 'id'>) {
+}: Omit<useRender.ComponentProps<'h2'>, 'id'>) {
   const { titleId } = useResourceCardContext()
 
-  return (
-    <h2
-      id={titleId}
-      className={cn('truncate system-md-semibold text-text-secondary', className)}
-      {...props}
-    >
-      {children}
-    </h2>
-  )
+  return useRender({
+    render,
+    defaultTagName: 'h2',
+    props: {
+      ...props,
+      id: titleId,
+      className: cn('truncate system-md-semibold text-text-secondary', className),
+    },
+  })
 }
 
 export function ResourceCardSubtitle({ className, ...props }: ComponentProps<'p'>) {
@@ -263,7 +266,7 @@ export function ResourceCardStatus({
 }
 
 type ResourceCardActionsProps = ComponentProps<'div'> & {
-  /** Keeps the actions shown while something outside the card controls the menu. */
+  /** Keeps the actions shown while their menu is opened from elsewhere or an action is running. */
   open?: boolean
 }
 

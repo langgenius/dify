@@ -102,7 +102,7 @@ export const StarredAppCard = memo(
           />
         </div>
         <ResourceCardHeading>
-          <ResourceCardTitle>{app.name}</ResourceCardTitle>
+          <ResourceCardTitle render={<h3>{app.name}</h3>} />
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
             {app.author_name && (
               <span

@@ -229,16 +229,13 @@ function AppListCatalogContent({
             aria-busy={isFetching}
             className={cn('relative grow', !hasAnyApp && 'overflow-hidden')}
           >
+            {hasAnyApp && starredApps.length === 0 && (
+              <h2 id={ALL_APPS_HEADING_ID} className="sr-only">
+                {t(($) => $['studio.allApps'], { ns: 'app' })}
+              </h2>
+            )}
             {hasAnyApp ? (
-              <ResourceCardGrid
-                aria-label={
-                  starredApps.length === 0
-                    ? t(($) => $['studio.allApps'], { ns: 'app' })
-                    : undefined
-                }
-                aria-labelledby={starredApps.length > 0 ? ALL_APPS_HEADING_ID : undefined}
-                className="px-8 pt-2"
-              >
+              <ResourceCardGrid aria-labelledby={ALL_APPS_HEADING_ID} className="px-8 pt-2">
                 {apps.map((app, index) => (
                   <AppCard
                     key={app.id}
@@ -293,7 +290,7 @@ function AppListCatalogContent({
               <>
                 {isFetchNextPageError && (
                   <div
-                    className="absolute inset-x-0 bottom-0 flex h-40 items-center justify-center gap-2 bg-background-body system-xs-regular text-text-tertiary"
+                    className="absolute inset-x-0 bottom-0 flex h-41.5 items-center justify-center gap-2 bg-background-body system-xs-regular text-text-tertiary"
                     role="alert"
                   >
                     <span>{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>

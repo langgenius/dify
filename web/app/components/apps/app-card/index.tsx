@@ -164,7 +164,7 @@ export const AppCard = memo(
             />
           </div>
           <ResourceCardHeading className="gap-1">
-            <ResourceCardTitle>{app.name}</ResourceCardTitle>
+            <ResourceCardTitle render={<h3>{app.name}</h3>} />
             <p className="truncate system-2xs-medium-uppercase text-text-tertiary">
               {appModeLabel}
             </p>
