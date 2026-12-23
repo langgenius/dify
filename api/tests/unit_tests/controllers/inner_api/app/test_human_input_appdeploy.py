@@ -382,7 +382,7 @@ def test_prepare_rejects_v1_form_version_without_writes(
     headers = {"X-Inner-Api-Key": "hitl-contract-key"}
     run_id = str(uuid4())
     base = f"/inner/api/enterprise/apps/{app.id}/workflow-runs/{run_id}/human-input-forms"
-    payload = {
+    payload: dict[str, object] = {
         "owner_ref": {"environment_id": "env", "deployment_id": "deploy", "revision_id": "rev"},
         "node_execution_id": str(uuid4()),
         "node_id": "approval",
