@@ -53,7 +53,12 @@ type NamedByTitle = {
   'aria-labelledby'?: never
 }
 
-type ResourceCardMedia = 'icon' | 'avatar'
+const mediaClassNames = {
+  icon: 'h-41.5 [--resource-card-media-inset:--spacing(4)]',
+  avatar: 'h-43 [--resource-card-media-inset:--spacing(3.5)]',
+} as const
+
+type ResourceCardMedia = keyof typeof mediaClassNames
 
 type ResourceCardProps = Omit<ComponentProps<'li'>, keyof NamedByTitle> &
   NamedByTitle & {
@@ -68,8 +73,15 @@ type ResourceCardProps = Omit<ComponentProps<'li'>, keyof NamedByTitle> &
      * @default true
      */
     interactive?: boolean
-    /** Fades the content parts while the status badge and actions stay legible. */
+    /**
+     * Fades the content parts while the status badge and actions stay legible.
+     * @default false
+     */
     dimmed?: boolean
+    /**
+     * Points out a card that just appeared or changed.
+     * @default false
+     */
     highlighted?: boolean
   }
 
@@ -80,6 +92,9 @@ type ResourceCardProps = Omit<ComponentProps<'li'>, keyof NamedByTitle> &
  * `ResourceCardTitle` names the card and its entry. The status, then the description, describe the
  * entry. The entry fills the card and the other parts sit on top of it. Only links and buttons in
  * the tags and footer take clicks; everything else there belongs to the entry.
+ *
+ * Props cover only what several lists share. Build a card's own structure from the parts it needs
+ * and their children, and change a part's size or spacing through its `className`.
  */
 export function ResourceCard({
   media = 'icon',
@@ -101,10 +116,10 @@ export function ResourceCard({
     <ResourceCardContext value={context}>
       <li
         aria-labelledby={titleId}
-        data-media={media}
         data-dimmed={dimmed || undefined}
         className={cn(
-          "group/resource-card relative isolate col-span-1 flex h-41.5 min-w-0 flex-col overflow-hidden rounded-xl bg-components-card-bg transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>[data-resource-card-entry]:focus-visible]:after:outline-2 has-[>[data-resource-card-entry]:focus-visible]:after:-outline-offset-2 has-[>[data-resource-card-entry]:focus-visible]:after:outline-state-accent-solid has-[>[data-resource-card-entry]:focus-visible]:after:outline-solid data-[media=avatar]:h-43 motion-reduce:transition-none",
+          "group/resource-card relative isolate col-span-1 flex min-w-0 flex-col overflow-hidden rounded-xl bg-components-card-bg transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>[data-resource-card-entry]:focus-visible]:after:outline-2 has-[>[data-resource-card-entry]:focus-visible]:after:-outline-offset-2 has-[>[data-resource-card-entry]:focus-visible]:after:outline-state-accent-solid has-[>[data-resource-card-entry]:focus-visible]:after:outline-solid motion-reduce:transition-none",
+          mediaClassNames[media],
           highlighted
             ? 'border-2 border-state-accent-solid shadow-[0_0_12px_4px_rgba(21,94,239,0.18)]'
             : 'border-[0.5px] border-solid border-components-card-border shadow-xs shadow-shadow-shadow-3',
@@ -167,19 +182,14 @@ export function ResourceCardButton({
 }
 
 const dimmedContentClassName = 'group-data-dimmed/resource-card:opacity-30'
-const overEntryClassName = 'pointer-events-none [&_:is(a,button)]:pointer-events-auto'
+const overEntryClassName =
+  'pointer-events-none [&_:is(a,button)]:pointer-events-auto group-data-dimmed/resource-card:has-focus-visible:opacity-100'
+
+const headerClassName =
+  'flex items-center gap-3 ps-(--resource-card-media-inset) pe-4 pt-(--resource-card-media-inset) pb-2'
 
 export function ResourceCardHeader({ className, ...props }: ComponentProps<'div'>) {
-  return (
-    <div
-      className={cn(
-        'flex items-center gap-3 px-4 pt-4 pb-2 group-data-[media=avatar]/resource-card:ps-3.5 group-data-[media=avatar]/resource-card:pt-3.5',
-        dimmedContentClassName,
-        className,
-      )}
-      {...props}
-    />
-  )
+  return <div className={cn(headerClassName, dimmedContentClassName, className)} {...props} />
 }
 
 export function ResourceCardHeading({ className, ...props }: ComponentProps<'div'>) {
@@ -266,7 +276,10 @@ export function ResourceCardStatus({
 }
 
 type ResourceCardActionsProps = ComponentProps<'div'> & {
-  /** Keeps the actions shown while their menu is opened from elsewhere or an action is running. */
+  /**
+   * Keeps the actions shown while their menu is opened from elsewhere or an action is running.
+   * @default false
+   */
   open?: boolean
 }
 
@@ -307,8 +320,8 @@ export function ResourceCardTags({ className, ...props }: ComponentProps<'div'>)
     <div
       className={cn(
         'absolute inset-x-3 bottom-9 flex h-6.5 min-w-0 items-start',
-        overEntryClassName,
         dimmedContentClassName,
+        overEntryClassName,
         className,
       )}
       {...props}
@@ -321,8 +334,8 @@ export function ResourceCardFooter({ className, ...props }: ComponentProps<'div'
     <div
       className={cn(
         'absolute inset-x-0 bottom-0 flex min-w-0 items-center gap-1.5 px-4 pt-2 pb-3 system-xs-regular whitespace-nowrap text-text-tertiary',
-        overEntryClassName,
         dimmedContentClassName,
+        overEntryClassName,
         className,
       )}
       {...props}
@@ -374,28 +387,25 @@ type ResourceCardSkeletonProps = {
   media?: ResourceCardMedia
 }
 
+/** Placeholder for cards with a header, description, tags and footer. */
 export function ResourceCardSkeleton({
   count = 6,
   subtitle = false,
   media = 'icon',
 }: ResourceCardSkeletonProps) {
-  const avatar = media === 'avatar'
-
   return Array.from({ length: count }, (_, index) => (
     <div
       key={index}
       className={cn(
         'flex flex-col rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3',
-        avatar ? 'h-43' : 'h-41.5',
+        mediaClassNames[media],
       )}
     >
-      <div
-        className={cn('flex items-center gap-3 pe-4 pb-2', avatar ? 'ps-3.5 pt-3.5' : 'ps-4 pt-4')}
-      >
+      <div className={headerClassName}>
         <SkeletonRectangle
           className={cn(
             'my-0 shrink-0 opacity-20',
-            avatar ? 'size-12 rounded-full' : 'size-10 rounded-[10px]',
+            media === 'avatar' ? 'size-12 rounded-full' : 'size-10 rounded-[10px]',
           )}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">

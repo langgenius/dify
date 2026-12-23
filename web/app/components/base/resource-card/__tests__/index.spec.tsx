@@ -37,3 +37,21 @@ it('describes the link with the status and description that are currently render
   rerender(<Card />)
   expect(link).not.toHaveAttribute('aria-describedby')
 })
+
+it('keeps the status that is still rendered when another one goes away', () => {
+  const card = (statuses: string[]) => (
+    <ul>
+      <ResourceCard>
+        <ResourceCardLink href="#">
+          <ResourceCardTitle>Handbook</ResourceCardTitle>
+        </ResourceCardLink>
+        {statuses.map((status) => (
+          <ResourceCardStatus key={status}>{status}</ResourceCardStatus>
+        ))}
+      </ResourceCard>
+    </ul>
+  )
+  const { rerender } = render(card(['Old', 'New']))
+  rerender(card(['New']))
+  expect(screen.getByRole('link', { name: 'Handbook' })).toHaveAccessibleDescription('New')
+})
