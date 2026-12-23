@@ -1610,11 +1610,18 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.keyboard('{ArrowRight}')
     expect(topKInput).toHaveValue('4')
 
-    await user.click(screen.getByRole('switch', { name: 'appDebug.datasetConfig.score_threshold' }))
+    const thresholdSwitch = screen.getByRole('switch', {
+      name: 'appDebug.datasetConfig.score_threshold',
+    })
+    await user.click(thresholdSwitch)
     expect(thresholdSlider).toBeEnabled()
     act(() => thresholdSlider.focus())
     await user.keyboard('{ArrowRight}')
     expect(thresholdInput).toHaveValue('0.51')
+    await user.keyboard('{PageUp}')
+    expect(thresholdInput).toHaveValue('0.61')
+    await user.click(thresholdSwitch)
+    expect(thresholdSlider).toBeDisabled()
 
     await user.clear(topKInput)
     await user.type(topKInput, '8')

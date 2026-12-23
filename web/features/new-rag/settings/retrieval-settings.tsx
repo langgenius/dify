@@ -301,7 +301,7 @@ export function RetrievalSettingsSection() {
                   disabled={retrievalFieldsDisabled}
                   onValueChange={(topK) => updateRetrievalDraft({ topK })}
                 >
-                  <SliderLabel className="sr-only">
+                  <SliderLabel className="sr-only w-px p-0">
                     {t(($) => $['settings.topKLabel'], { ns: 'knowledgeSpace' })}
                   </SliderLabel>
                   <SliderControl>
@@ -362,13 +362,14 @@ export function RetrievalSettingsSection() {
                   min={SCORE_THRESHOLD_MIN}
                   max={SCORE_THRESHOLD_MAX}
                   step={0.01}
+                  largeStep={0.1}
                   value={current.scoreThreshold}
                   disabled={retrievalFieldsDisabled || !current.scoreThresholdEnabled}
                   onValueChange={(scoreThreshold) => {
                     if (current.scoreThresholdEnabled) updateRetrievalDraft({ scoreThreshold })
                   }}
                 >
-                  <SliderLabel className="sr-only">
+                  <SliderLabel className="sr-only w-px p-0">
                     {tAppDebug(($) => $['datasetConfig.score_threshold'])}
                   </SliderLabel>
                   <SliderControl>
