@@ -2,7 +2,7 @@ import type { Memory, MoreInfo, ValueSelector, Var } from '../../types'
 import type { Param, ParameterExtractorNodeType, ReasoningModeType } from './types'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { checkHasQueryBlock } from '@/app/components/base/prompt-editor/constants'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
@@ -16,7 +16,7 @@ import { supportFunctionCall } from '@/utils/tool-call'
 import useConfigVision from '../../hooks/use-config-vision'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
 import { useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import { ChangeType, VarType } from '../../types'
 
 const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
@@ -33,6 +33,10 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
   })
   const { inputs, setInputs: doSetInputs } = useNodeCrud<ParameterExtractorNodeType>(id, payload)
   const inputRef = useRef(inputs)
+
+  useEffect(() => {
+    inputRef.current = inputs
+  }, [inputs])
 
   const setInputs = useCallback(
     (newInputs: ParameterExtractorNodeType) => {
@@ -127,7 +131,7 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
   } = useConfigVision(model, {
     payload: inputs.vision,
     onChange: (newPayload) => {
-      const newInputs = produce(inputs, (draft) => {
+      const newInputs = produce(inputRef.current, (draft) => {
         draft.vision = newPayload
       })
       setInputs(newInputs)
@@ -147,7 +151,11 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
     [isChatModel],
   )
 
-  const [modelChanged, setModelChanged] = useState(false)
+  const pendingVisionSyncModelRef = useRef<{
+    provider: string
+    name: string
+    mode?: string
+  } | null>(null)
   const { currentProvider, currentModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -163,7 +171,11 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
           appendDefaultPromptConfig(draft, defaultConfig, model.mode === 'chat')
       })
       setInputs(newInputs)
-      setModelChanged(true)
+      pendingVisionSyncModelRef.current = {
+        provider: model.provider,
+        name: model.modelId,
+        mode: model.mode,
+      }
     },
     [setInputs, defaultConfig, appendDefaultPromptConfig],
   )
@@ -178,12 +190,23 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
     }
   }, [model?.provider, currentProvider, currentModel, handleModelChanged])
 
+  const syncVisionConfigAfterModelChanged = useEffectEvent(() => {
+    handleVisionConfigAfterModelChanged()
+  })
+
   // change to vision model to set vision enabled, else disabled
   useEffect(() => {
-    if (!modelChanged) return
-    setModelChanged(false)
-    handleVisionConfigAfterModelChanged()
-  }, [isVisionModel, modelChanged])
+    const pendingModel = pendingVisionSyncModelRef.current
+    if (
+      !pendingModel ||
+      model.provider !== pendingModel.provider ||
+      model.name !== pendingModel.name ||
+      model.mode !== pendingModel.mode
+    )
+      return
+    pendingVisionSyncModelRef.current = null
+    syncVisionConfigAfterModelChanged()
+  }, [isVisionModel, model.provider, model.name, model.mode])
 
   const { currentModel: currModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: model.provider,

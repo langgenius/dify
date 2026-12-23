@@ -1,6 +1,3 @@
-'use client'
-
-import type { FC } from 'react'
 import type { AppIconType } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { resolveEmoji } from '@/utils/emoji'
@@ -12,7 +9,7 @@ type AnswerIconProps = {
   imageUrl?: string | null
 }
 
-const AnswerIcon: FC<AnswerIconProps> = ({ iconType, icon, background, imageUrl }) => {
+const AnswerIcon = ({ iconType, icon, background, imageUrl }: AnswerIconProps) => {
   const wrapperClassName = cn(
     'flex',
     'items-center',

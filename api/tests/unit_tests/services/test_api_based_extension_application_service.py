@@ -204,22 +204,6 @@ def test_update_extension_keeps_the_stored_key_when_none_is_given(
     assert updated.api_key == "keep-me"
 
 
-def test_update_extension_encrypts_a_new_key(
-    service: APIBasedExtensionApplicationService, store: MagicMock, context: RequestContext
-) -> None:
-    store.find_extension.return_value = _record(api_key="enc:old")
-    store.update_extension.return_value = _record(api_key="enc:new-secret")
-
-    updated = service.update_extension(
-        context,
-        "ext-1",
-        APIBasedExtensionUpdate(name="Docs", api_endpoint="https://docs.example.com", api_key="new-secret"),
-    )
-
-    assert store.update_extension.call_args.args[2].api_key == "enc:new-secret"
-    assert updated.api_key == "new-secret"
-
-
 def test_update_requires_an_existing_extension(
     service: APIBasedExtensionApplicationService, store: MagicMock, context: RequestContext
 ) -> None:

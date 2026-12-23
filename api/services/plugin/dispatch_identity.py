@@ -29,6 +29,7 @@ def plugin_dispatch_headers(plugin_id: str, identifier: str | None) -> dict[str,
 
 
 def prepare_dispatch_identity(path: str, headers: dict[str, str], identifier: str | None) -> None:
+    """Bind matching identities for tenant dispatch without installation lookup."""
     parts = path.split("/")
     if len(parts) < 4 or parts[0] != "plugin" or parts[2] != "dispatch":
         return

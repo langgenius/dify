@@ -1,4 +1,3 @@
-'use client'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -25,6 +24,7 @@ export function AgentApiKeyDialogContent(props: AgentApiKeyDialogContentProps) {
   const { t } = useTranslation(['appApi'])
   return (
     <ApiKeyDialogContent
+      allowCopy
       closeDisabled={props.isCreating || props.isDeleting}
       limitDescription={t(($) => $['apiKeyModal.keyLimit'], { limit: API_KEY_LIMIT })}
     >

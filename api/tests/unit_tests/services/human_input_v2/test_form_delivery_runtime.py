@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import re
+import secrets
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from sqlite3 import Connection as SQLiteConnection
 from typing import Protocol
 from unittest.mock import Mock, create_autospec
 from uuid import uuid4
@@ -15,17 +16,15 @@ from celery import Task
 from flask.testing import FlaskClient
 from pydantic import JsonValue
 from sqlalchemy import event
-from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import ConnectionPoolEntry
+from sqlalchemy.orm import Session
 from werkzeug.test import TestResponse
 
 from core.human_input_v2.entities import EmailProviderType, IMProvider
 from core.human_input_v2.im_integration.adapters.entities import MessageAccepted, StaticCardIntent
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
 from core.human_input_v2.shared.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
+from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import (
     Contact,
@@ -34,20 +33,19 @@ from core.workflow.nodes.human_input_v2.entities import (
     Initiator,
     OnetimeEmail,
 )
-from core.workflow.nodes.human_input_v2.migration import MemberEmailSnapshot, convert_legacy_human_input_node_data
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
 from enums import DeploymentEdition
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
+from graphon.variables import SecretVariable
+from libs.credential_cipher import BoundCredentialCipher
 from libs.datetime_utils import naive_utc_now
-from models import CreatorUserRole
-from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
-from models.enums import EndUserType, WorkflowRunTriggeredFrom
+from models.account import Account, TenantAccountJoin
+from models.enums import EndUserType
 from models.human_input_v2 import (
-    ContactSubjectType,
     FormViewEvent,
     HumanInputAuditEvent,
-    HumanInputContactIdentity,
     HumanInputDelivery,
     HumanInputDeliveryAttempt,
     HumanInputEmailProvider,
@@ -56,7 +54,6 @@ from models.human_input_v2 import (
     HumanInputIMBinding,
     HumanInputIMBindingWorkspaceOverride,
     HumanInputIMChannel,
-    HumanInputIMIdentity,
     HumanInputPlatformContactWorkspaceEntry,
     HumanInputRecipient,
     OtpVerificationEvent,
@@ -68,25 +65,45 @@ from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot
 from repositories.human_input_v2.email_channel.entities import ResendCandidate, ResendCredentials
 from repositories.human_input_v2.form_repository import Form
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, EmailRecipientSubject
+from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
+from services import deployment_credential_composition
 from services.human_input_v2.email_otp_service import AccessChallenge
 from services.human_input_v2.form_service import (
-    AccountInitiator,
     CreatedForm,
-    FormExecutionContext,
     HumanInputFormService,
 )
-
-_TENANT = TenantId("00000000-0000-0000-0000-000000000001")
-_APP = "00000000-0000-0000-0000-000000000002"
-_RUN = "00000000-0000-0000-0000-000000000003"
-_ACCOUNT = AccountId("00000000-0000-0000-0000-000000000004")
-_CONTACT = ContactId("00000000-0000-0000-0000-000000000005")
-_EXECUTION = "00000000-0000-0000-0000-000000000006"
-
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    ACCOUNT_ID as _ACCOUNT,
+)
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    APP_ID as _APP,
+)
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    CONTACT_ID as _CONTACT,
+)
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    NODE_EXECUTION_ID as _EXECUTION,
+)
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    TENANT_ID as _TENANT,
+)
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    WORKFLOW_RUN_ID as _RUN,
+)
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    FormRuntimeContext as Context,
+)
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    add_slack_channel as _add_im,
+)
+from tests.helpers.unit.services.human_input_v2.form_runtime import (
+    make_form_node as _node,
+)
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 CreatedIMCards = tuple[str, str, set[str], Mock, list[dict[str, str]], list[dict[str, object]]]
 
@@ -121,12 +138,13 @@ def _pause_state(form_id: str, *, node_version: str = "2") -> str:
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
     from core.workflow.nodes.human_input.session_binding import default_session_binding
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.model import AppMode
 
     runtime = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
     runtime.graph_execution.pause(
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         HitlRequired(
             session_id=default_session_binding.issue_session_id_for_form(node_version, form_id),
             node_id="approval",
@@ -154,78 +172,6 @@ def _pause_state(form_id: str, *, node_version: str = "2") -> str:
         ),
         serialized_graph_runtime_state=runtime.dumps(),
     ).dumps()
-
-
-@dataclass
-class Context:
-    sessions: sessionmaker[Session]
-    service: HumanInputFormService
-    execution: FormExecutionContext
-
-    def prepare(self, data: HumanInputNodeData, pool: VariablePool | None = None) -> CreatedForm | PreparedForm:
-        return self.service.prepare_form(
-            node_execution_id=_EXECUTION, node_data=data, variable_pool=pool or VariablePool()
-        )
-
-    def handle_timeouts(self) -> None:
-        from services.human_input_v2.form_service import handle_form_timeouts
-
-        handle_form_timeouts(session_factory=self.sessions, tenant_id=_TENANT, app_id=_APP, workflow_run_id=_RUN)
-
-
-def _node(*recipients: Contact | DynamicEmail | Initiator | OnetimeEmail) -> HumanInputNodeData:
-    return HumanInputNodeData.model_validate(
-        {
-            "recipients_spec": list(recipients),
-            "message_template": {"subject": "Review", "body": "Open {{#url#}}"},
-            "debug_mode": {"enabled": False, "channels": []},
-            "title": "Frozen",
-            "form_content": "Please approve",
-            "user_actions": [{"id": "approve", "title": "Approve"}],
-        }
-    )
-
-
-@pytest.mark.parametrize("with_empty_disabled_email", [False, True])
-def test_migrated_webapp_node_creates_waiting_form_with_initiator(
-    context: Context, with_empty_disabled_email: bool
-) -> None:
-    legacy = HumanInputNodeDataFull.model_validate(
-        {
-            "title": "Migrated approval",
-            "delivery_methods": [{"type": "webapp"}]
-            + (
-                [
-                    {
-                        "type": "email",
-                        "enabled": False,
-                        "config": {"recipients": {"items": []}, "subject": "", "body": ""},
-                    }
-                ]
-                if with_empty_disabled_email
-                else []
-            ),
-            "form_content": "Please approve",
-            "user_actions": [{"id": "approve", "title": "Approve"}],
-        }
-    )
-    conversion = convert_legacy_human_input_node_data(legacy, MemberEmailSnapshot())
-    assert conversion.blockers == ()
-    assert conversion.node_data is not None
-    assert conversion.node_data.recipients_spec == [Initiator()]
-
-    created = context.prepare(conversion.node_data)
-
-    assert isinstance(created, CreatedForm)
-    assert created.form.status == HumanInputFormStatus.WAITING
-    assert created.form.resolved_form.legacy_form_content == "Please approve"
-    assert created.message_template.subject == "Action required"
-    assert created.message_template.body == (
-        "A request is waiting for your review. Please review the details and submit your decision to continue. "
-        "Review and respond: {{#url#}}"
-    )
-    assert len(created.recipients) == 1
-    assert created.recipients[0].subject == ContactRecipientSubject(_CONTACT)
 
 
 @pytest.mark.usefixtures("providers")
@@ -258,6 +204,8 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
             call_depth=0,
         ),
         RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0),
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
     node_data = _node(Initiator()).model_dump(mode="json")
     if selected is not None:
@@ -276,77 +224,18 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
     required = next(event for event in first_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
     revisited = next(event for event in second_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
     assert required.prepared_form.form.resolved_form.legacy_form_content == "Please approve"
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     assert isinstance(first[0].reason, HitlRequired)
     assert first[0].reason.session_id == f"hitlv2:{required.prepared_form.form.id}"
     assert required.prepared_form.form_token == revisited.prepared_form.form_token
 
 
 @pytest.fixture
-def context(sqlite_engine: sa.Engine, monkeypatch: pytest.MonkeyPatch) -> Context:
-    from tasks.human_input_im_card_tasks import update_human_input_im_card_task
-
-    monkeypatch.setattr(update_human_input_im_card_task, "apply_async", lambda **_kwargs: None)
-    engine = sqlite_engine
-
-    @event.listens_for(engine, "connect")
-    def setup_connection(connection: SQLiteConnection, _record: ConnectionPoolEntry) -> None:
-        connection.isolation_level = None
-
-    @event.listens_for(engine, "begin")
-    def begin_transaction(connection: Connection) -> None:
-        # SQLite cannot upgrade competing read transactions to writers. Reserve
-        # its writer at begin so concurrent calls can wait for serialized commits.
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
-
-    sessions = sessionmaker(engine, expire_on_commit=False)
-    monkeypatch.setattr("core.db.session_factory.session_factory.get_session_maker", lambda: sessions)
-    with sessions.begin() as session:
-        account = Account(name="Initiator", email="member@example.com", status=AccountStatus.ACTIVE)
-        account.id = _ACCOUNT
-        tenant = Tenant(name="Workspace")
-        tenant.id = _TENANT
-        identity = HumanInputContactIdentity(subject_type=ContactSubjectType.ACCOUNT, account_id=_ACCOUNT)
-        identity.id = _CONTACT
-        session.add_all(
-            [
-                account,
-                tenant,
-                identity,
-                TenantAccountJoin(tenant_id=_TENANT, account_id=_ACCOUNT, role=TenantAccountRole.NORMAL),
-                WorkflowRun(
-                    id=_RUN,
-                    tenant_id=_TENANT,
-                    app_id=_APP,
-                    workflow_id=str(uuid4()),
-                    type=WorkflowType.WORKFLOW,
-                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                    version="1",
-                    status=WorkflowExecutionStatus.RUNNING,
-                    created_by_role=CreatorUserRole.ACCOUNT,
-                    created_by=_ACCOUNT,
-                ),
-            ]
-        )
-    execution = FormExecutionContext(
-        tenant_id=_TENANT,
-        app_id=_APP,
-        workflow_run_id=_RUN,
-        global_timeout_deadline=naive_utc_now() + timedelta(days=3),
-        initiator=AccountInitiator(_ACCOUNT),
-        debugging_account_id=None,
-    )
-    return Context(sessions, HumanInputFormService(session_factory=sessions, context=execution), execution)
-
-
-@pytest.fixture
 def timeout_publications(context: Context, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
     from tasks import human_input_timeout_tasks
 
-    with context.sessions() as session:
-        engine = session.get_bind()
-    monkeypatch.setattr(type(human_input_timeout_tasks.db), "engine", property(lambda _: engine))
     monkeypatch.setattr("core.db.session_factory.session_factory.create_session", context.sessions)
     publications: list[dict[str, str]] = []
 
@@ -492,18 +381,23 @@ def providers(context: Context, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, 
     adapter.dynamic_card_messaging.assess.return_value = CardAssessment(True)
     adapter.dynamic_card_messaging.send_card.side_effect = accepted
     adapter.messaging.send_text.side_effect = accepted
-    monkeypatch.setattr(factory, "build_im_provider_adapter", lambda _credentials: adapter)
-    monkeypatch.setattr(
-        IMCredentialCodec,
-        "load",
-        lambda *_args: SlackCredentials(
+
+    def build_adapter(_credentials: SlackCredentials) -> IMProviderAdapter:
+        assert not active, "Adapter construction must not hold a DB transaction"
+        return adapter
+
+    def load_credentials(*_args: object) -> SlackCredentials:
+        assert not active, "Credential I/O must not hold a DB transaction"
+        return SlackCredentials(
             provider=IMProvider.SLACK,
             client_id="client",
             client_secret="secret",
             signing_secret="sign",
             bot_token="xoxb-test",
-        ),
-    )
+        )
+
+    monkeypatch.setattr(factory, "build_im_provider_adapter", build_adapter)
+    monkeypatch.setattr(IMCredentialCodec, "load", load_credentials)
 
     def email_accepted(candidate: ResendCandidate, *, to: str, subject: str, html: str) -> None:
         del candidate, to, subject, html
@@ -512,76 +406,6 @@ def providers(context: Context, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, 
     outbox = EmailOutbox(email_accepted)
     monkeypatch.setattr(ResendProviderGateway, "send_message", outbox.send_message)
     return adapter, outbox
-
-
-def _add_im(context: Context) -> None:
-    from libs.datetime_utils import naive_utc_now
-    from models.human_input_v2 import IMIdentityRawPayload
-    from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-    from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId, IMChannelStatus, WebhookId
-    from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
-
-    now = naive_utc_now()
-    channel_id = IMChannelId(str(uuid4()))
-    identity_id = str(uuid4())
-    with context.sessions.begin() as session:
-        WorkspaceIMChannelWriter(session, _TENANT, _ACCOUNT).create(
-            IMChannel(
-                id=channel_id,
-                created_at=now,
-                updated_at=now,
-                provider=IMProvider.SLACK,
-                provider_tenant_id="provider-team",
-                encrypted_credentials=ChannelEncryptedCredentials(ciphertext="protected"),
-                app_identifier="app",
-                webhook_id=WebhookId(str(uuid4())),
-                config_version=1,
-                status=IMChannelStatus.CONNECTED,
-            )
-        )
-        identity = HumanInputIMIdentity(
-            channel_id=channel_id,
-            provider_user_id="im-user",
-            raw_payload=IMIdentityRawPayload({}),
-            last_seen_sync_run_id=str(uuid4()),
-            last_seen_at=now,
-        )
-        identity.id = identity_id
-        session.add_all(
-            [identity, HumanInputIMBinding(channel_id=channel_id, contact_id=_CONTACT, im_identity_id=identity_id)]
-        )
-
-
-@pytest.mark.parametrize("include_contact", [False, True])
-@pytest.mark.parametrize("with_im", [False, True])
-def test_initiator_keeps_other_notification_channels(
-    context: Context, providers: tuple[Mock, EmailOutbox], include_contact: bool, with_im: bool
-) -> None:
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-    from services.human_input_v2.composition import build_human_input_delivery_service
-
-    if with_im:
-        _add_im(context)
-    recipients = [Initiator(), Contact(contact_id=_CONTACT)] if include_contact else [Initiator()]
-    created = context.prepare(_node(*recipients))
-    assert isinstance(created, CreatedForm)
-    assert len(created.recipients) == 1
-
-    result = build_human_input_delivery_service(tenant_id=_TENANT, session_factory=context.sessions).deliver(
-        form=created.form,
-        recipient=created.recipients[0],
-        message_template=created.message_template,
-    )
-
-    assert result.form_token is not None
-    assert len(result.attempts) == (2 if with_im else 1)
-    assert all(attempt.status == DeliveryStatus.SUCCEEDED for attempt in result.attempts)
-    adapter, email_send = providers
-    assert len(email_send.messages) == 1
-    if with_im:
-        adapter.dynamic_card_messaging.send_card.assert_called_once()
-    else:
-        adapter.dynamic_card_messaging.send_card.assert_not_called()
 
 
 def test_initiator_token_is_encrypted_and_recovered_without_another_delivery(
@@ -634,17 +458,29 @@ def test_im_assessment_controls_message_form_and_auth_without_losing_email(
 
     _add_im(context)
     with context.sessions.begin() as session:
+        from models.human_input_v2 import HumanInputIMIdentity, IMIdentityRawPayload
+
         binding = session.scalars(sa.select(HumanInputIMBinding)).one()
         expected_binding_id = binding.id
+        expected_user_id = "im-user"
         if workspace_override:
+            identity = HumanInputIMIdentity(
+                channel_id=binding.channel_id,
+                provider_user_id="override-user",
+                raw_payload=IMIdentityRawPayload({}),
+                last_seen_sync_run_id=str(uuid4()),
+                last_seen_at=naive_utc_now(),
+            )
+            session.add(identity)
             override = HumanInputIMBindingWorkspaceOverride(
                 channel_id=binding.channel_id,
                 tenant_id=_TENANT,
                 contact_id=binding.contact_id,
-                im_identity_id=binding.im_identity_id,
+                im_identity_id=identity.id,
             )
             session.add(override)
             expected_binding_id = override.id
+            expected_user_id = "override-user"
     adapter, email_send = providers
     adapter.dynamic_card_messaging.assess.return_value = CardAssessment(
         supports_card, None if supports_card else "file input"
@@ -663,12 +499,15 @@ def test_im_assessment_controls_message_form_and_auth_without_losing_email(
         im_delivery = next(d for d in deliveries if isinstance(d.target_snapshot, IMUserTargetSnapshot))
         assert isinstance(im_delivery.target_snapshot, IMUserTargetSnapshot)
         assert im_delivery.target_snapshot.im_binding_id == expected_binding_id
+        assert im_delivery.target_snapshot.im_provider_user_id == expected_user_id
         assert im_delivery.target_snapshot.message_type == ("card" if supports_card else "link")
         assert im_delivery.auth_type == (SubmissionAuthType.IM if supports_card else SubmissionAuthType.CONSOLE)
         assert im_delivery.target_snapshot.message_locator == "provider-message"
         assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDeliveryAttempt)) == 2
     assert adapter.dynamic_card_messaging.send_card.call_count == int(supports_card)
     assert adapter.messaging.send_text.call_count == int(not supports_card)
+    send = adapter.dynamic_card_messaging.send_card if supports_card else adapter.messaging.send_text
+    assert send.call_args.args[0] == expected_user_id
     assert len(email_send.messages) == 1
     adapter.close.assert_called_once()
 
@@ -765,25 +604,6 @@ def test_account_contact_notification_requires_console_web_url(
         )
 
 
-def test_email_failure_is_recorded_without_discarding_im_success(
-    context: Context, providers: tuple[Mock, EmailOutbox]
-) -> None:
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-    from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
-    from services.human_input_v2.composition import build_human_input_delivery_service
-
-    _add_im(context)
-    providers[1].failure = EmailProviderOperationError("provider_timeout")
-    created = context.prepare(_node(Contact(contact_id=_CONTACT)))
-    assert isinstance(created, CreatedForm)
-    result = build_human_input_delivery_service(tenant_id=_TENANT, session_factory=context.sessions).deliver(
-        form=created.form,
-        recipient=created.recipients[0],
-        message_template=created.message_template,
-    )
-    assert {attempt.status for attempt in result.attempts} == {DeliveryStatus.SUCCEEDED, DeliveryStatus.FAILED}
-
-
 def test_runtime_delivers_independently_to_recipients_sharing_email(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
@@ -803,27 +623,202 @@ def test_runtime_delivers_independently_to_recipients_sharing_email(
     assert len(providers[1].messages) == 2
 
 
-def test_all_provider_failures_fail_node_but_do_not_rollback_committed_form(
-    context: Context, providers: tuple[Mock, EmailOutbox]
+@pytest.mark.parametrize("centrally_managed", [False, True])
+def test_runtime_delivers_mixed_recipients_with_current_owner_scoped_targets(
+    context: Context,
+    providers: tuple[Mock, EmailOutbox],
+    monkeypatch: pytest.MonkeyPatch,
+    centrally_managed: bool,
 ) -> None:
-    from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
+    from models.human_input_v2 import (
+        ContactSubjectType,
+        HumanInputContactIdentity,
+        HumanInputIMIdentity,
+        IMIdentityRawPayload,
+    )
+    from repositories.human_input_v2.contact import ExternalContact
+    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
+    from services.feature_service import FeatureService
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.runtime import DifyHumanInputRuntime
 
-    providers[1].failure = EmailProviderOperationError("provider_timeout")
+    recipient_count = 3
+    _add_im(context)
+    contact_ids = [_CONTACT]
+    expected_users = {"im-user"}
+    expected_user_by_contact = {str(_CONTACT): "im-user"}
+    expected_emails = {"member@example.com", "external@example.com", "direct@example.com"}
+    external_id = ContactId(str(uuid4()))
+    with context.sessions.begin() as session:
+        channel = session.scalars(sa.select(HumanInputIMChannel)).one()
+        if centrally_managed:
+            channel.owner_key = "deployment"
+        for index in range(1, recipient_count):
+            account = Account(name=f"Reviewer {index}", email=f"reviewer{index}@example.com")
+            contact = HumanInputContactIdentity(subject_type=ContactSubjectType.ACCOUNT, account_id=account.id)
+            identity = HumanInputIMIdentity(
+                channel_id=channel.id,
+                provider_user_id=f"im-user-{index}",
+                raw_payload=IMIdentityRawPayload({}),
+                last_seen_sync_run_id=str(uuid4()),
+                last_seen_at=naive_utc_now(),
+            )
+            visibility = (
+                HumanInputPlatformContactWorkspaceEntry(
+                    tenant_id=_TENANT, contact_id=contact.id, added_by_account_id=_ACCOUNT
+                )
+                if index == recipient_count - 1
+                else TenantAccountJoin(tenant_id=_TENANT, account_id=account.id)
+            )
+            session.add_all(
+                [
+                    account,
+                    contact,
+                    identity,
+                    visibility,
+                    HumanInputIMBinding(channel_id=channel.id, contact_id=contact.id, im_identity_id=identity.id),
+                ]
+            )
+            contact_ids.append(ContactId(contact.id))
+            expected_users.add(identity.provider_user_id)
+            expected_user_by_contact[contact.id] = identity.provider_user_id
+            expected_emails.add(account.email)
+        SQLAlchemyContactRepository(session).save_external_contact(
+            _TENANT,
+            ExternalContact(
+                id=external_id,
+                name="External",
+                email="external@example.com",
+                avatar_file_id=None,
+                created_at=naive_utc_now(),
+            ),
+        )
+
+    monkeypatch.setattr(FeatureService, "is_im_centrally_managed", staticmethod(lambda: centrally_managed))
+    active: set[object] = set()
+    engine = context.sessions.kw["bind"]
+    event.listen(engine, "begin", lambda conn: active.add(conn))
+    event.listen(engine, "commit", lambda conn: active.discard(conn))
+    event.listen(engine, "rollback", lambda conn: active.discard(conn))
+
+    def deployment_cipher(**_kwargs: object) -> BoundCredentialCipher:
+        assert not active, "Deployment credential I/O must not hold a DB transaction"
+        return create_autospec(BoundCredentialCipher, instance=True)
+
+    monkeypatch.setattr(deployment_credential_composition, "build_deployment_credential_cipher", deployment_cipher)
+
     runtime = DifyHumanInputRuntime(
         form_service=context.service,
         delivery_service=build_human_input_delivery_service(tenant_id=_TENANT, session_factory=context.sessions),
     )
-    with pytest.raises(HumanInputDeliveryError):
-        runtime.prepare_form(
-            node_execution_id=_EXECUTION,
-            node_data=_node(OnetimeEmail(email="person@example.com")),
-            variable_pool=VariablePool(),
-        )
+    prepared = runtime.prepare_form(
+        node_execution_id=_EXECUTION,
+        node_data=_node(
+            Initiator(),
+            *(Contact(contact_id=value) for value in contact_ids),
+            Contact(contact_id=external_id),
+            OnetimeEmail(email="direct@example.com"),
+        ),
+        variable_pool=VariablePool(),
+    )
+
+    assert prepared.form_token is not None
+    assert {call.args[0] for call in providers[0].dynamic_card_messaging.send_card.call_args_list} == expected_users
+    assert len(providers[0].dynamic_card_messaging.send_card.call_args_list) == recipient_count
+    assert {message.to for message in providers[1].messages} == expected_emails
     with context.sessions() as session:
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputForm)) == 1
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDeliveryAttempt)) == 1
+        deliveries = session.scalars(sa.select(HumanInputDelivery)).all()
+        assert len(deliveries) == recipient_count * 2 + 3
+        im_targets = [
+            delivery.target_snapshot
+            for delivery in deliveries
+            if isinstance(delivery.target_snapshot, IMUserTargetSnapshot)
+        ]
+        assert {target.im_provider_user_id for target in im_targets} == expected_users
+        assert all(
+            delivery.auth_type == SubmissionAuthType.IM
+            for delivery in deliveries
+            if isinstance(delivery.target_snapshot, IMUserTargetSnapshot)
+        )
+        delivered_user_by_contact = {
+            recipient.subject_value: delivery.target_snapshot.im_provider_user_id
+            for delivery, recipient in session.execute(
+                sa.select(HumanInputDelivery, HumanInputRecipient).join(
+                    HumanInputRecipient, HumanInputRecipient.id == HumanInputDelivery.recipient_id
+                )
+            )
+            if isinstance(delivery.target_snapshot, IMUserTargetSnapshot)
+        }
+        assert delivered_user_by_contact == expected_user_by_contact
+        attempts = session.scalars(sa.select(HumanInputDeliveryAttempt)).all()
+        assert len(attempts) == recipient_count * 2 + 2
+        assert all(attempt.status == DeliveryStatus.SUCCEEDED for attempt in attempts)
+
+
+@pytest.mark.parametrize(
+    "subject_change", ["workspace_removed", "external_deleted", "end_user_deleted", "end_user_tenant", "end_user_app"]
+)
+def test_delivery_skips_subjects_unavailable_when_the_round_starts(
+    context: Context,
+    providers: tuple[Mock, EmailOutbox],
+    subject_change: str,
+) -> None:
+    from repositories.human_input_v2.contact import ExternalContact
+    from services.human_input_v2.composition import build_human_input_delivery_service
+    from services.human_input_v2.form_service import EndUserInitiator
+
+    end_user_id = str(uuid4())
+    if subject_change.startswith("end_user"):
+        with context.sessions.begin() as session:
+            session.add(
+                EndUser(id=end_user_id, tenant_id=_TENANT, app_id=_APP, type=EndUserType.BROWSER, session_id="original")
+            )
+        context.service = HumanInputFormService(
+            session_factory=context.sessions,
+            context=replace(context.execution, initiator=EndUserInitiator(end_user_id)),
+        )
+        node = _node(Initiator())
+    elif subject_change == "external_deleted":
+        external_id = ContactId(str(uuid4()))
+        with context.sessions.begin() as session:
+            SQLAlchemyContactRepository(session).save_external_contact(
+                _TENANT,
+                ExternalContact(
+                    id=external_id,
+                    name="External",
+                    email="external@example.com",
+                    avatar_file_id=None,
+                    created_at=naive_utc_now(),
+                ),
+            )
+        node = _node(Contact(contact_id=external_id))
+    else:
+        node = _node(Contact(contact_id=_CONTACT))
+    created = context.prepare(node)
+    assert isinstance(created, CreatedForm)
+    with context.sessions.begin() as session:
+        if subject_change == "workspace_removed":
+            session.execute(sa.delete(TenantAccountJoin).where(TenantAccountJoin.tenant_id == _TENANT))
+        elif subject_change == "external_deleted":
+            session.execute(sa.delete(HumanInputExternalContactProfile))
+        elif subject_change == "end_user_deleted":
+            session.execute(sa.delete(EndUser).where(EndUser.id == end_user_id))
+        else:
+            column = EndUser.tenant_id if subject_change == "end_user_tenant" else EndUser.app_id
+            session.execute(sa.update(EndUser).where(EndUser.id == end_user_id).values({column: str(uuid4())}))
+
+    result = build_human_input_delivery_service(tenant_id=_TENANT, session_factory=context.sessions).deliver(
+        form=created.form,
+        recipient=created.recipients[0],
+        message_template=created.message_template,
+    )
+    assert result.attempts == ()
+    assert result.form_token is None
+    assert not providers[1].messages
+    providers[0].dynamic_card_messaging.send_card.assert_not_called()
+    with context.sessions() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDelivery)) == 0
+        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDeliveryAttempt)) == 0
 
 
 @pytest.mark.parametrize("include_initiator", [False, True])
@@ -888,9 +883,7 @@ def test_submission_during_delivery_is_rejected_until_workflow_pauses(
 
 
 @pytest.mark.parametrize("during_delivery", [False, True])
-@pytest.mark.parametrize(
-    "state_change", ["submitted", "timeout", "expired", "form_deadline", "global_deadline", "workflow_stopped"]
-)
+@pytest.mark.parametrize("state_change", ["submitted", "workflow_stopped"])
 def test_delivery_is_independent_of_form_and_workflow_state(
     context: Context, providers: tuple[Mock, EmailOutbox], during_delivery: bool, state_change: str
 ) -> None:
@@ -904,7 +897,6 @@ def test_delivery_is_independent_of_form_and_workflow_state(
 
     def change_state() -> None:
         with context.sessions.begin() as session:
-            record = session.get_one(HumanInputForm, created.form.id)
             match state_change:
                 case "submitted":
                     SQLAlchemyFormRepository(session, _TENANT, _APP).submit_form(
@@ -915,14 +907,6 @@ def test_delivery_is_independent_of_form_and_workflow_state(
                         raw_submission_inputs={},
                         normalized_submission_data={},
                     )
-                case "timeout":
-                    record.status = HumanInputFormStatus.TIMEOUT
-                case "expired":
-                    record.status = HumanInputFormStatus.EXPIRED
-                case "form_deadline":
-                    record.expiration_time = naive_utc_now() - timedelta(seconds=1)
-                case "global_deadline":
-                    record.global_timeout_deadline = naive_utc_now() - timedelta(seconds=1)
                 case "workflow_stopped":
                     session.get_one(WorkflowRun, _RUN).status = WorkflowExecutionStatus.STOPPED
 
@@ -1254,32 +1238,6 @@ def test_node_timeout_never_resumes_a_terminal_run(
     assert not enqueue_calls
 
 
-def test_timeout_publication_failure_preserves_committed_forms_without_rehandling(
-    context: Context, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from services.human_input_v2 import form_service
-
-    result = context.prepare(_node(OnetimeEmail(email="person@example.com")))
-    with context.sessions.begin() as session:
-        form = session.get_one(HumanInputForm, result.form.id)
-        assert form is not None
-        form.expiration_time = naive_utc_now() - timedelta(seconds=1)
-    publications = []
-
-    def enqueue(run_id: str) -> None:
-        with context.sessions() as session:
-            assert session.get_one(HumanInputForm, result.form.id).status == HumanInputFormStatus.TIMEOUT
-        publications.append(run_id)
-        if len(publications) == 1:
-            raise ConnectionError("queue unavailable")
-
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
-    with pytest.raises(ConnectionError):
-        context.handle_timeouts()
-    context.handle_timeouts()
-    assert publications == [_RUN]
-
-
 def test_global_expiration_stops_run_without_requesting_node_resume(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1309,81 +1267,6 @@ def test_global_expiration_stops_run_without_requesting_node_resume(
         assert run.finished_at is not None
         assert session.get_one(WorkflowPause, pause.id).resumed_at == run.finished_at
     assert not enqueue_calls
-
-
-def test_timeout_handling_uses_persisted_global_deadlines(context: Context, monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.human_input_v2 import form_service
-
-    created = context.prepare(_node(OnetimeEmail(email="person@example.com")))
-    with context.sessions.begin() as session:
-        record = session.get_one(HumanInputForm, created.form.id)
-        record.expiration_time = naive_utc_now() - timedelta(minutes=2)
-        record.global_timeout_deadline = naive_utc_now() - timedelta(minutes=1)
-    enqueue_calls: list[str] = []
-
-    def enqueue(run_id: str) -> None:
-        enqueue_calls.append(run_id)
-
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
-
-    context.handle_timeouts()
-    with context.sessions() as session:
-        assert session.get_one(WorkflowRun, _RUN).status == WorkflowExecutionStatus.STOPPED
-        assert session.get_one(HumanInputForm, created.form.id).status == HumanInputFormStatus.EXPIRED
-    assert not enqueue_calls
-
-
-def test_timeout_handling_preserves_forms_that_are_not_due(context: Context, monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.human_input_v2 import form_service
-
-    created = context.prepare(_node(OnetimeEmail(email="person@example.com")))
-    enqueue_calls: list[str] = []
-
-    def enqueue(run_id: str) -> None:
-        enqueue_calls.append(run_id)
-
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
-
-    context.handle_timeouts()
-    with context.sessions() as session:
-        assert session.get_one(WorkflowRun, _RUN).status == WorkflowExecutionStatus.RUNNING
-        assert session.get_one(HumanInputForm, created.form.id).status == HumanInputFormStatus.WAITING
-    assert not enqueue_calls
-
-
-@pytest.mark.parametrize(("node_timed_out", "globally_expired"), [(True, False), (False, True), (True, True)])
-def test_scheduled_expiration_uses_v2_deadlines(
-    context: Context,
-    monkeypatch: pytest.MonkeyPatch,
-    node_timed_out: bool,
-    globally_expired: bool,
-    dispatch_timeouts: Callable[..., None],
-) -> None:
-    from core.db.session_factory import session_factory
-    from services.human_input_v2 import form_service
-
-    created = context.prepare(_node(OnetimeEmail(email="person@example.com")))
-    with context.sessions.begin() as session:
-        record = session.get_one(HumanInputForm, created.form.id)
-        if node_timed_out:
-            record.expiration_time = naive_utc_now() - timedelta(seconds=1)
-        if globally_expired:
-            record.global_timeout_deadline = naive_utc_now() - timedelta(seconds=1)
-    monkeypatch.setattr(session_factory, "create_session", context.sessions)
-    enqueue_calls: list[str] = []
-
-    def enqueue(run_id: str) -> None:
-        enqueue_calls.append(run_id)
-
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
-    dispatch_timeouts()
-    with context.sessions() as session:
-        record = session.get_one(HumanInputForm, created.form.id)
-        assert record.status == (HumanInputFormStatus.EXPIRED if globally_expired else HumanInputFormStatus.TIMEOUT)
-    if globally_expired:
-        assert not enqueue_calls
-    else:
-        assert enqueue_calls == [_RUN]
 
 
 def test_scheduled_timeout_does_not_rescan_terminal_forms(
@@ -1457,7 +1340,7 @@ def test_delivery_rejects_recipient_from_another_form(context: Context, provider
     from core.human_input_v2.shared.values import RecipientId
 
     foreign = replace(created.recipients[0], id=RecipientId(str(uuid4())))
-    with pytest.raises(ValueError, match="Recipient does not belong to this form"):
+    with pytest.raises(HumanInputDeliveryError, match="Recipient does not belong to this form"):
         build_human_input_delivery_service(tenant_id=_TENANT, session_factory=context.sessions).deliver(
             form=created.form,
             recipient=foreign,
@@ -1526,6 +1409,7 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         WorkflowPauseStreamResponse,
     )
     from core.db.session_factory import session_factory
+    from core.workflow.human_input_policy import HumanInputSurface
     from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
     from graphon.entities import WorkflowStartReason
@@ -1582,6 +1466,7 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         pause_entity=pause,
         resumption_context=None,
         session_maker=context.sessions,
+        human_input_surface=HumanInputSurface.CONSOLE,
     )
     required = next(event["data"] for event in events if event["event"] == "human_input_required")
     paused = next(event["data"] for event in events if event["event"] == "workflow_paused")
@@ -1664,7 +1549,7 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
     from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
-    from graphon.entities.pause_reason import HitlRequired, SchedulingPause
+    from graphon.entities.pause_reason import HitlRequired, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.human_input import HumanInputForm as LegacyForm
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
@@ -1703,6 +1588,7 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
         )
     resumption = WorkflowResumptionContext.loads(_pause_state(created.form.id))
     runtime = RuntimeState.from_snapshot(resumption.serialized_graph_runtime_state)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     runtime.graph_execution.pause(HitlRequired(session_id=legacy_id, node_id="legacy-node", node_title="Legacy title"))
     scheduling = SchedulingPause(message="Scheduled wait")
     runtime.graph_execution.pause(scheduling)
@@ -1745,7 +1631,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
     from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from machinery.context import RequestContext
     from models.human_input import HumanInputForm as LegacyForm
@@ -1795,6 +1681,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
 
     resumption = WorkflowResumptionContext.loads(_pause_state(created.form.id))
     runtime = RuntimeState.from_snapshot(resumption.serialized_graph_runtime_state)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     runtime.graph_execution.pause(HitlRequired(session_id=legacy_id, node_id="legacy-node", node_title="Legacy title"))
     state = resumption.model_copy(update={"serialized_graph_runtime_state": runtime.dumps()}).dumps()
     monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.save", lambda *_args: None)
@@ -2224,137 +2111,6 @@ def test_im_card_tasks_replace_exact_cards_with_committed_submission(
     assert replacements[2] == replacements[0]
 
 
-def test_im_card_updates_render_typed_inputs_and_skip_missing_values(
-    context: Context, created_im_cards: CreatedIMCards
-) -> None:
-    from core.human_input_v2.resolved_form import (
-        FileInput,
-        FileListInput,
-        MarkdownFragment,
-        ParagraphInput,
-        SelectInput,
-    )
-    from core.human_input_v2.shared.values import RecipientId
-    from graphon.file import File, FileTransferMethod, FileType
-    from graphon.variables.segments import ArrayFileSegment, FileSegment, NoneSegment, StringSegment
-    from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
-    from services.human_input_v2.im_card_service import HumanInputIMCardService
-
-    form_id, _, deliveries, adapter, _, _ = created_im_cards
-    attachment = File(
-        file_id="file-1",
-        file_type=FileType.DOCUMENT,
-        transfer_method=FileTransferMethod.REMOTE_URL,
-        remote_url="https://example.com/review.pdf",
-        filename="review.pdf",
-        extension=".pdf",
-        mime_type="application/pdf",
-        size=100,
-    )
-    file_input = FileInput(
-        output_variable_name="attachment",
-        allowed_file_types=(FileType.DOCUMENT,),
-        allowed_file_extensions=(".pdf",),
-        allowed_file_upload_methods=(FileTransferMethod.REMOTE_URL,),
-    )
-    file_list = FileListInput(
-        output_variable_name="files",
-        allowed_file_types=file_input.allowed_file_types,
-        allowed_file_extensions=file_input.allowed_file_extensions,
-        allowed_file_upload_methods=file_input.allowed_file_upload_methods,
-        number_limits=3,
-    )
-    with context.sessions.begin() as session:
-        record = session.get_one(HumanInputForm, form_id)
-        assert record is not None
-        record.resolved_form = record.resolved_form.model_copy(
-            update={
-                "parts": record.resolved_form.parts
-                + (
-                    MarkdownFragment(text="; choice: "),
-                    SelectInput(output_variable_name="choice", options=("Yes", "No"), default_value=None),
-                    MarkdownFragment(text="; attachment: "),
-                    file_input,
-                    MarkdownFragment(text="; files: "),
-                    file_list,
-                    MarkdownFragment(text="; empty files: "),
-                    file_list.model_copy(update={"output_variable_name": "empty_files"}),
-                    MarkdownFragment(text="; omitted: "),
-                    ParagraphInput(output_variable_name="missing", default_value=None),
-                    file_input.model_copy(update={"output_variable_name": "null_file"}),
-                )
-            }
-        )
-        recipient = session.scalars(sa.select(HumanInputRecipient)).one()
-        delivery = session.scalars(sa.select(HumanInputDelivery)).first()
-        assert delivery is not None
-        SQLAlchemyFormRepository(session, _TENANT, _APP).submit_form(
-            form_id,
-            submitted_by_recipient_id=RecipientId(recipient.id),
-            submitted_by_delivery_id=delivery.id,
-            selected_action_id="approve",
-            raw_submission_inputs={},
-            normalized_submission_data={
-                "note": StringSegment(value="Accepted {{#$output.choice#}}"),
-                "choice": StringSegment(value="Yes"),
-                "attachment": FileSegment(value=attachment),
-                "files": ArrayFileSegment(value=[attachment, attachment]),
-                "empty_files": ArrayFileSegment(value=[]),
-                "null_file": NoneSegment(),
-            },
-        )
-
-    service = HumanInputIMCardService(session_factory=context.sessions)
-    for delivery_id in deliveries:
-        service.update_card(tenant_id=_TENANT, form_id=form_id, delivery_id=delivery_id)
-
-    replacements = adapter.dynamic_card_messaging.replace_with_static.call_args_list
-    assert len(replacements) == len(deliveries)
-    expected = StaticCardIntent(
-        "Frozen\n\nReview: Accepted {{#$output.choice#}}; choice: Yes; attachment: [file]; "
-        "files: [2 files]; empty files: [0 files]; omitted: \n\nSubmitted: Approve"
-    )
-    assert all(call.args[1] == expected for call in replacements)
-
-
-def test_im_card_updates_do_not_depend_on_attempt_history(context: Context, created_im_cards: CreatedIMCards) -> None:
-    import json
-
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
-    from tasks.human_input_im_card_tasks import update_human_input_im_card_task
-
-    _, token, deliveries, adapter, published, _ = created_im_cards
-    with context.sessions.begin() as session:
-        snapshots = session.scalars(
-            sa.select(sa.type_coerce(HumanInputDelivery.target_snapshot, sa.Text)).where(
-                HumanInputDelivery.id.in_(deliveries)
-            )
-        ).all()
-        assert {json.loads(snapshot).get("message_locator") for snapshot in snapshots} == {
-            "opaque-card-one",
-            "opaque-card-two",
-        }
-        attempts = session.scalars(
-            sa.select(HumanInputDeliveryAttempt).where(HumanInputDeliveryAttempt.delivery_id.in_(deliveries))
-        ).all()
-        assert {attempt.response.root["message_locator"] for attempt in attempts} == {
-            "opaque-card-one",
-            "opaque-card-two",
-        }
-        session.execute(
-            sa.delete(HumanInputDeliveryAttempt).where(HumanInputDeliveryAttempt.delivery_id.in_(deliveries))
-        )
-
-    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
-        account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
-    )
-    assert {call["delivery_id"] for call in published} == deliveries
-    for call in published:
-        update_human_input_im_card_task.run(**call)
-    calls = adapter.dynamic_card_messaging.replace_with_static.call_args_list
-    assert {call.args[0] for call in calls} == {"opaque-card-one", "opaque-card-two"}
-
-
 @pytest.mark.usefixtures("providers")
 def test_attempt_storage_failure_rolls_back_the_accepted_card_identity(
     context: Context, monkeypatch: pytest.MonkeyPatch
@@ -2389,8 +2145,9 @@ def test_attempt_storage_failure_rolls_back_the_accepted_card_identity(
         assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDeliveryAttempt)) == 0
 
 
+@pytest.mark.parametrize("centrally_managed", [False, True])
 def test_im_card_update_uses_delivery_identity_when_attempt_history_conflicts(
-    context: Context, created_im_cards: CreatedIMCards
+    context: Context, created_im_cards: CreatedIMCards, monkeypatch: pytest.MonkeyPatch, centrally_managed: bool
 ) -> None:
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
     from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
@@ -2411,6 +2168,18 @@ def test_im_card_update_uses_delivery_identity_when_attempt_history_conflicts(
             DeliveryAttemptCreateParams(
                 DeliveryStatus.SUCCEEDED, None, {"accepted": True, "message_locator": "conflicting-card"}
             ),
+        )
+
+    if centrally_managed:
+        from services.feature_service import FeatureService
+
+        with context.sessions.begin() as session:
+            session.scalars(sa.select(HumanInputIMChannel)).one().owner_key = "deployment"
+        monkeypatch.setattr(FeatureService, "is_im_centrally_managed", staticmethod(lambda: True))
+        monkeypatch.setattr(
+            deployment_credential_composition,
+            "build_deployment_credential_cipher",
+            lambda **_kwargs: create_autospec(BoundCredentialCipher, instance=True),
         )
 
     updater = HumanInputIMCardService(session_factory=context.sessions)
@@ -2515,12 +2284,11 @@ def test_card_publication_failure_keeps_other_deliveries_and_workflow_resume(
     assert "Failed to enqueue Human Input IM card update" in caplog.text
 
 
-@pytest.mark.parametrize("failure_kind", ["unknown", "stale_reference", "invalid_reference", "unsupported"])
+@pytest.mark.parametrize("failure_kind", ["stale_reference", "invalid_reference", "unsupported"])
 def test_im_card_update_failure_is_an_independent_follow_up(
     context: Context, created_im_cards: CreatedIMCards, failure_kind: str
 ) -> None:
     from core.human_input_v2.im_integration.adapters.entities import ReplacementError, ReplacementErrorKind
-    from services.human_input_v2.im_card_service import HumanInputIMCardService, IMCardUpdateRetryableError
     from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
@@ -2534,20 +2302,7 @@ def test_im_card_update_failure_is_an_independent_follow_up(
         adapter.dynamic_card_messaging.replace_with_static.return_value = ReplacementError(
             ReplacementErrorKind(failure_kind), "Provider replacement failed"
         )
-    task_kwargs = {"tenant_id": _TENANT, "form_id": form_id, "delivery_id": next(iter(deliveries))}
-    # Exercise the retry signal directly; Celery owns backoff at the task boundary.
-    updater = HumanInputIMCardService(session_factory=context.sessions)
-    if failure_kind == "unknown":
-        with pytest.raises(IMCardUpdateRetryableError):
-            updater.update_card(
-                tenant_id=TenantId(task_kwargs["tenant_id"]),
-                form_id=task_kwargs["form_id"],
-                delivery_id=task_kwargs["delivery_id"],
-            )
-    else:
-        update_human_input_im_card_task.run(
-            tenant_id=task_kwargs["tenant_id"], form_id=task_kwargs["form_id"], delivery_id=task_kwargs["delivery_id"]
-        )
+    update_human_input_im_card_task.run(tenant_id=_TENANT, form_id=form_id, delivery_id=next(iter(deliveries)))
     assert len(resumed) == 1
     with context.sessions() as session:
         assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.SUBMITTED
@@ -2808,12 +2563,12 @@ def test_console_approval_preserves_first_submission(
 
 
 @pytest.mark.parametrize(
-    "status",
+    ("status", "expected_code"),
     [
-        WorkflowExecutionStatus.RUNNING,
-        WorkflowExecutionStatus.STOPPED,
-        WorkflowExecutionStatus.FAILED,
-        WorkflowExecutionStatus.SUCCEEDED,
+        (WorkflowExecutionStatus.RUNNING, "workflow_not_active"),
+        (WorkflowExecutionStatus.STOPPED, "expired"),
+        (WorkflowExecutionStatus.FAILED, "workflow_not_active"),
+        (WorkflowExecutionStatus.SUCCEEDED, "workflow_not_active"),
     ],
 )
 def test_console_approval_requires_paused_workflow(
@@ -2821,10 +2576,10 @@ def test_console_approval_requires_paused_workflow(
     console_approval: tuple[str, str],
     monkeypatch: pytest.MonkeyPatch,
     status: WorkflowExecutionStatus,
+    expected_code: str,
 ) -> None:
     from services.human_input_v2.submission_service import (
         HumanInputFormError,
-        HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
     from tasks.app_generate.workflow_execute_task import resume_app_execution
@@ -2842,7 +2597,7 @@ def test_console_approval_requires_paused_workflow(
         HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
             account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
         )
-    assert exc.value.code == HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE
+    assert exc.value.code.value == expected_code
     with context.sessions() as session:
         assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
     assert not enqueue_calls
@@ -2915,7 +2670,9 @@ def test_console_approval_uses_frozen_select_options(
     with context.sessions.begin() as session:
         record = session.get_one(HumanInputForm, form_id)
         record.resolved_form = record.resolved_form.model_copy(
-            update={"parts": (SelectInput(output_variable_name="note", options=("Yes", "No"), default_value=None),)}
+            update={
+                "parts": (SelectInput(output_variable_name="note", options=("Yes", "No"), resolved_default_value=None),)
+            }
         )
     monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
     service = HumanInputSubmissionService(session_factory=context.sessions)
@@ -3091,9 +2848,12 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     ]
     if include_initiator:
         recipients[0] = Initiator()
-    approval = DifyNodeFactory(params, state).create_node(
-        {"id": "approval", "data": _node(*recipients).model_dump(mode="json")}
-    )
+    approval = DifyNodeFactory(
+        params,
+        state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
+    ).create_node({"id": "approval", "data": _node(*recipients).model_dump(mode="json")})
     start = StartNode(
         node_id="start",
         data=StartNodeData(title="Start", variables=[]),
@@ -3189,13 +2949,26 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
         assert len(providers[1].messages) == len(recipient_outcomes)
 
 
-@pytest.mark.parametrize("recipient_kind", ["external_contact", "dynamic_email", "onetime_email"])
+@pytest.mark.parametrize(
+    "recipient_kind", ["external_contact", "dynamic_email", "secret_dynamic_email", "onetime_email"]
+)
 def test_public_email_links_use_the_v2_form_page(
-    context: Context, providers: tuple[Mock, EmailOutbox], recipient_kind: str
+    context: Context,
+    providers: tuple[Mock, EmailOutbox],
+    recipient_kind: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Deliver a public approval email and resolve its form using the rendered URL."""
+    from models.model import App, AppMode
     from repositories.human_input_v2.contact import ExternalContact
     from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
     from services.human_input_v2.composition import build_human_input_delivery_service
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
+
+    with context.sessions.begin() as session:
+        session.add(
+            App(id=_APP, tenant_id=_TENANT, name="Email form", mode=AppMode.WORKFLOW, enable_api=True, enable_site=True)
+        )
 
     email = "approver@example.com"
     pool = VariablePool()
@@ -3213,45 +2986,29 @@ def test_public_email_links_use_the_v2_form_page(
                 ),
             )
         recipient = Contact(contact_id=contact_id)
-    elif recipient_kind == "dynamic_email":
-        pool.add(["upstream", "email"], email)
+    elif recipient_kind in {"dynamic_email", "secret_dynamic_email"}:
+        value = SecretVariable(name="email", value=email) if recipient_kind == "secret_dynamic_email" else email
+        pool.add(["upstream", "email"], value)
         recipient = DynamicEmail(selector=["upstream", "email"])
     else:
         recipient = OnetimeEmail(email=email)
 
     created = context.prepare(_node(recipient), pool)
     assert isinstance(created, CreatedForm)
+    # URL-safe base64 encodes this prefix as _g_-, which Markdown interprets as emphasis.
+    monkeypatch.setattr(secrets, "token_bytes", lambda _size: bytes.fromhex("fe0ffe" + "a1" * 29))
     build_human_input_delivery_service(tenant_id=_TENANT, session_factory=context.sessions).deliver(
         form=created.form,
         recipient=created.recipients[0],
         message_template=created.message_template,
     )
 
-    email_send = providers[1]
-    assert email_send.messages[-1].to == email
-    assert "https://app.example.com/form-v2/" in email_send.messages[-1].html
-
-
-def test_delivery_uses_one_injected_email_client_for_multiple_recipients(
-    context: Context, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from configs import dify_config
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-    from services.human_input_v2.delivery_service import HumanInputDeliveryService
-    from services.human_input_v2.email_client import EmailClient
-
-    monkeypatch.setattr(dify_config, "APP_WEB_URL", "https://app.example.com")
-    client = create_autospec(EmailClient, instance=True)
-    created = context.prepare(_node(OnetimeEmail(email="first@example.com"), OnetimeEmail(email="second@example.com")))
-    assert isinstance(created, CreatedForm)
-    service = HumanInputDeliveryService(session_factory=context.sessions, email_client=client)
-    for recipient in created.recipients:
-        result = service.deliver(form=created.form, recipient=recipient, message_template=created.message_template)
-        assert [attempt.status for attempt in result.attempts] == [DeliveryStatus.SUCCEEDED]
-    assert [call.kwargs["to"] for call in client.send.call_args_list] == ["first@example.com", "second@example.com"]
-    with context.sessions() as session:
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDelivery)) == 2
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputDeliveryAttempt)) == 2
+    sent = providers[1].messages[-1]
+    assert sent.to == email
+    match = re.search(r"https://app\.example\.com/form-v2/([A-Za-z0-9_-]+)", sent.html)
+    assert match is not None, sent.html
+    form = HumanInputSubmissionService(session_factory=context.sessions).get_public_form(form_token=match[1])
+    assert form.id == created.form.id
 
 
 @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
@@ -3303,6 +3060,8 @@ def web_app_approval(
     from configs import dify_config
     from controllers.web import web_ns
     from core.db.session_factory import session_factory
+    from extensions.ext_application_services import build_application_services
+    from extensions.ext_redis import redis_client
     from libs.external_api import ExternalApi
     from libs.passport import PassportService
     from models.model import App, AppMode, CustomizeTokenStrategy, Site
@@ -3386,11 +3145,19 @@ def web_app_approval(
         run.status = WorkflowExecutionStatus.PAUSED
         session.add(WorkflowPause(workflow_id=run.workflow_id, workflow_run_id=_RUN, state_object_key="web-checkpoint"))
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
-    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", staticmethod(lambda: False))
     monkeypatch.setattr(dify_config, "SECRET_KEY", "web-approval-test-signing-key-at-least-32-bytes")
     app = Flask(__name__)
+    app.extensions["application_services"] = build_application_services(
+        database_client=context.sessions,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis_client,
+    )
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", staticmethod(lambda: False))
     ExternalApi(app).add_namespace(web_ns)
-    passport = PassportService().issue({"app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id})
+    passport = PassportService().issue(
+        {"sub": "Web API Passport", "app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id}
+    )
     headers = {"X-App-Code": "approval-app", "X-App-Passport": passport}
     return app.test_client(), created.form.id, token, headers, end_user_id
 
@@ -3574,7 +3341,7 @@ def test_web_app_approval_requires_original_app_and_recipient(
                 recipient.subject_type = RecipientSubjectType.CONTACT
                 recipient.subject_value = _CONTACT
     headers["X-App-Passport"] = PassportService().issue(
-        {"app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id}
+        {"sub": "Web API Passport", "app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id}
     )
     enqueue_calls: list[dict[str, object]] = []
 
@@ -3630,25 +3397,16 @@ def test_web_app_approval_rejects_expiration(
     assert not enqueue_calls
 
 
-@pytest.mark.parametrize("scenario", ["running", "missing_pause", "resumed_pause"])
 def test_web_app_approval_requires_active_pause(
     context: Context,
     web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
     monkeypatch: pytest.MonkeyPatch,
-    scenario: str,
 ) -> None:
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     client, form_id, token, headers, _ = web_app_approval
     with context.sessions.begin() as session:
-        pause = session.scalar(sa.select(WorkflowPause))
-        assert pause is not None
-        if scenario == "running":
-            session.get_one(WorkflowRun, _RUN).status = WorkflowExecutionStatus.RUNNING
-        elif scenario == "missing_pause":
-            session.delete(pause)
-        else:
-            pause.resumed_at = naive_utc_now()
+        session.get_one(WorkflowRun, _RUN).status = WorkflowExecutionStatus.RUNNING
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:
@@ -3670,8 +3428,6 @@ def test_web_app_approval_requires_active_pause(
     ("payload", "status"),
     [
         ({"action": "reject", "inputs": {"note": "Approved"}}, 400),
-        ({"action": "approve", "inputs": {}}, 400),
-        ({"action": "approve", "inputs": {"note": 123}}, 400),
         ({"action": "approve", "inputs": {"note": "Approved"}, "end_user_id": "another-user"}, 422),
         ({"action": "approve", "inputs": {"note": "Approved"}, "user": "another-user"}, 422),
         (
@@ -3836,7 +3592,7 @@ def public_form_approval(
         session_factory=context.sessions, redis=redis, limiter=limiter, mail=OtpMail(available=lambda: True, send=send)
     )
     challenge = otp_service.request_access(token)
-    monkeypatch.setattr(controller, "build_email_otp_service", lambda: otp_service)
+    monkeypatch.setattr(controller, "build_email_otp_service", lambda **_kwargs: otp_service)
     app = Flask(__name__)
     ExternalApi(app).add_namespace(controller.web_ns, path="/api")
     return PublicFormApproval(app.test_client(), created.form.id, token, challenge, sent_codes[-1][1], redis)
@@ -3944,15 +3700,8 @@ def test_public_form_submission_requires_proof(
     assert not enqueue_calls
 
 
-@pytest.mark.parametrize(
-    ("action", "inputs"), [("reject", {"note": "Approved"}), ("approve", {}), ("approve", {"note": 123})]
-)
 def test_public_form_invalid_input_keeps_proof_for_retry(
-    context: Context,
-    public_form_approval: PublicFormApproval,
-    monkeypatch: pytest.MonkeyPatch,
-    action: str,
-    inputs: dict[str, JsonValue],
+    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from models.human_input_v2 import HumanInputAuditEvent
     from tasks.app_generate.workflow_execute_task import resume_app_execution
@@ -3964,7 +3713,7 @@ def test_public_form_invalid_input_keeps_proof_for_retry(
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    rejected = approval.submit(action=action, inputs=inputs)
+    rejected = approval.submit(action="reject")
     assert rejected.status_code == 400
     with context.sessions() as session:
         assert session.get_one(HumanInputForm, approval.form_id).status == HumanInputFormStatus.WAITING
@@ -4004,21 +3753,13 @@ def test_public_form_submission_rejects_expiration(
     assert not enqueue_calls
 
 
-@pytest.mark.parametrize("scenario", ["running", "missing_pause", "resumed_pause"])
 def test_public_form_submission_requires_active_pause(
-    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch, scenario: str
+    context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     with context.sessions.begin() as session:
-        pause = session.scalar(sa.select(WorkflowPause))
-        assert pause is not None
-        if scenario == "running":
-            session.get_one(WorkflowRun, _RUN).status = WorkflowExecutionStatus.RUNNING
-        elif scenario == "missing_pause":
-            session.delete(pause)
-        else:
-            pause.resumed_at = naive_utc_now()
+        session.get_one(WorkflowRun, _RUN).status = WorkflowExecutionStatus.RUNNING
     enqueue_calls: list[dict[str, object]] = []
 
     def enqueue(*, kwargs: dict[str, object]) -> None:

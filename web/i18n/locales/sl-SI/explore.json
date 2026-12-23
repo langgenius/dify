@@ -1,7 +1,6 @@
 {
   "appCard.try": "Podrobnosti",
   "appCustomize.nameRequired": "Ime aplikacije je obvezno",
-  "appCustomize.subTitle": "Ikona aplikacije & ime",
   "appCustomize.title": "Ustvari aplikacijo iz {{name}}",
   "apps.allCategories": "Vse",
   "apps.description": "Predloge, pripravljene za uporabo, iz skupnosti in ekipe Dify.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "Pripni",
   "sidebar.action.rename": "Preimenuj",
   "sidebar.action.unpin": "Odpni",
-  "sidebar.webApps": "Spletne aplikacije",
   "tryApp.agentConfiguration": "Konfiguracija agenta",
   "tryApp.category": "Kategorija",
   "tryApp.createFromSampleApp": "Ustvari iz te vzorčne aplikacije",

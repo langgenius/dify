@@ -1,18 +1,12 @@
-'use client'
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogPopup,
-  DialogPortal,
-  DialogTrigger,
-} from '@langgenius/dify-ui/dialog'
+import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Sheet, SheetContent, SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -28,7 +22,7 @@ type AnnotationTableRowProps = {
   appId: string
   item: Annotation
   formattedCreatedAt: string
-  onRemoved: () => void
+  onRemoved?: () => void
 }
 
 function AnnotationTableRow({
@@ -45,7 +39,7 @@ function AnnotationTableRow({
     consoleQuery.apps.byAppId.annotations.byAnnotationId.delete.mutationOptions({
       onSuccess: () => {
         removeConfirmActionsRef.current?.close()
-        onRemoved()
+        onRemoved?.()
       },
     }),
   )
@@ -64,9 +58,9 @@ function AnnotationTableRow({
         </div>
       </td>
       <td className="max-w-62.5 truncate p-3 pe-2" title={item.question ?? undefined}>
-        <DialogTrigger payload={item} id={questionId} className="max-w-full truncate text-start">
+        <SheetTrigger payload={item} id={questionId} className="max-w-full truncate text-start">
           {item.question}
-        </DialogTrigger>
+        </SheetTrigger>
       </td>
       <td className="max-w-62.5 truncate p-3 pe-2" title={item.answer ?? undefined}>
         {item.answer}
@@ -75,7 +69,7 @@ function AnnotationTableRow({
       <td className="p-3 pe-2">{item.hit_count}</td>
       <td className="w-24 p-3 pe-2" onClick={(e) => e.stopPropagation()}>
         <div className="flex space-x-1 text-text-tertiary">
-          <DialogTrigger
+          <SheetTrigger
             payload={item}
             ref={editTriggerRef}
             render={
@@ -83,9 +77,7 @@ function AnnotationTableRow({
                 <span aria-hidden className="i-ri-edit-line size-4" />
               </IconButton>
             }
-          >
-            <span aria-hidden className="i-ri-edit-line size-4" />
-          </DialogTrigger>
+          />
           <AlertDialog
             actionsRef={removeConfirmActionsRef}
             onOpenChange={(open, details) => {
@@ -117,10 +109,13 @@ function AnnotationTableRow({
 
 type AnnotationListProps = {
   isLoading?: boolean
+  isPlaceholderData?: boolean
   appId: string
   list: Annotation[]
-  onEdited: () => void
-  onRemoved: () => void
+  /** Called after a save; the list itself refreshes through the annotation cache policies. */
+  onEdited?: () => void
+  /** Called after a removal; the list itself refreshes through the annotation cache policies. */
+  onRemoved?: () => void
   selectedIds: string[]
   onSelectedIdsChange: (selectedIds: string[]) => void
   onBatchDelete: () => Promise<void>
@@ -128,6 +123,7 @@ type AnnotationListProps = {
 
 export function List({
   isLoading = false,
+  isPlaceholderData = false,
   appId,
   list,
   onEdited,
@@ -139,25 +135,25 @@ export function List({
   const { t } = useTranslation(['appAnnotation', 'appLog', 'common'])
   const { formatTime } = useTimestamp()
   const annotationIds = list.map((item) => item.id)
-  const actionsRef = useRef<DialogActions>(null)
+  const actionsRef = useRef<SheetActions>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<Element | null>(null)
-  const removed = useRef(false)
-  const removalFocus = useRef<HTMLElement | null>(null)
+  const removedRef = useRef(false)
+  const removalFocusRef = useRef<HTMLElement | null>(null)
   const update = useMutation(
     consoleQuery.apps.byAppId.annotations.byAnnotationId.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       onSuccess: onEdited,
     }),
   )
 
   return (
-    <Dialog<Annotation>
+    <Sheet<Annotation>
       actionsRef={actionsRef}
       disablePointerDismissal
       onOpenChange={(open, details) => {
         if (open) {
-          removed.current = false
+          removedRef.current = false
           triggerRef.current = details.trigger ?? null
         }
         if (!open && update.isPending && details.reason !== 'imperative-action') details.cancel()
@@ -165,7 +161,7 @@ export function List({
       onOpenChangeComplete={(open) => {
         if (!open) {
           update.reset()
-          if (removed.current) onRemoved()
+          if (removedRef.current) onRemoved?.()
         }
       }}
     >
@@ -194,7 +190,7 @@ export function List({
                 <table className="w-full min-w-110 border-collapse border-0">
                   <thead className="system-xs-medium-uppercase text-text-tertiary">
                     <tr>
-                      <th className="w-12 rounded-s-lg bg-background-section-burn px-2 text-start align-middle font-[weight:inherit] whitespace-nowrap">
+                      <th className="w-12 rounded-s-lg bg-background-section-burn px-2 align-middle whitespace-nowrap">
                         <div className="flex items-center">
                           <Checkbox
                             className="shrink-0"
@@ -203,24 +199,30 @@ export function List({
                           />
                         </div>
                       </th>
-                      <th className="w-5 bg-background-section-burn ps-2 pe-1 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="w-5 bg-background-section-burn ps-2 pe-1 whitespace-nowrap">
                         {t(($) => $['table.header.question'], { ns: 'appAnnotation' })}
                       </th>
-                      <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                         {t(($) => $['table.header.answer'], { ns: 'appAnnotation' })}
                       </th>
-                      <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                         {t(($) => $['table.header.createdAt'], { ns: 'appAnnotation' })}
                       </th>
-                      <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                         {t(($) => $['table.header.hits'], { ns: 'appAnnotation' })}
                       </th>
-                      <th className="w-24 rounded-e-lg bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="w-24 rounded-e-lg bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                         {t(($) => $['table.header.actions'], { ns: 'appAnnotation' })}
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="system-sm-regular text-text-secondary">
+                  <tbody
+                    aria-busy={isPlaceholderData || undefined}
+                    className={cn(
+                      'system-sm-regular text-text-secondary',
+                      isPlaceholderData && 'opacity-60 transition-opacity',
+                    )}
+                  >
                     {list.map((item) => (
                       <AnnotationTableRow
                         key={item.id}
@@ -250,44 +252,42 @@ export function List({
               onSelectedIdsChange={onSelectedIdsChange}
             />
           )}
-          <DialogPortal>
-            <DialogBackdrop />
-            <DialogPopup
-              finalFocus={() => {
-                if (removed.current)
-                  return removalFocus.current?.isConnected ? removalFocus.current : listRef.current
-                return triggerRef.current?.isConnected ? true : listRef.current
-              }}
-              className="fixed inset-e-2 top-16 bottom-3 flex min-h-0 w-200 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg text-text-primary shadow-xl"
-            >
-              {payload && (
-                <AnnotationDetails
-                  key={payload.id}
-                  appId={appId}
-                  item={payload}
-                  isPending={update.isPending}
-                  isError={update.isError}
-                  onSave={(body, onSuccess) =>
-                    update.mutate(
-                      { params: { app_id: appId, annotation_id: payload.id }, body },
-                      { onSuccess },
-                    )
-                  }
-                  onRemoved={() => {
-                    const row = triggerRef.current?.closest('tr')
-                    removalFocus.current =
-                      row?.nextElementSibling?.querySelector<HTMLButtonElement>('button') ??
-                      row?.previousElementSibling?.querySelector<HTMLButtonElement>('button') ??
-                      listRef.current
-                    removed.current = true
-                    actionsRef.current?.close()
-                  }}
-                />
-              )}
-            </DialogPopup>
-          </DialogPortal>
+          <SheetContent
+            className="w-200"
+            finalFocus={() => {
+              if (removedRef.current)
+                return removalFocusRef.current?.isConnected
+                  ? removalFocusRef.current
+                  : listRef.current
+              return triggerRef.current?.isConnected ? true : listRef.current
+            }}
+          >
+            {payload && (
+              <AnnotationDetails
+                appId={appId}
+                item={payload}
+                isPending={update.isPending}
+                error={update.error}
+                onSave={(body, onSuccess) =>
+                  update.mutate(
+                    { params: { app_id: appId, annotation_id: payload.id }, body },
+                    { onSuccess },
+                  )
+                }
+                onRemoved={() => {
+                  const row = triggerRef.current?.closest('tr')
+                  removalFocusRef.current =
+                    row?.nextElementSibling?.querySelector<HTMLButtonElement>('button') ??
+                    row?.previousElementSibling?.querySelector<HTMLButtonElement>('button') ??
+                    listRef.current
+                  removedRef.current = true
+                  actionsRef.current?.close()
+                }}
+              />
+            )}
+          </SheetContent>
         </>
       )}
-    </Dialog>
+    </Sheet>
   )
 }

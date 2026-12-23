@@ -4,11 +4,13 @@ import {
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 
@@ -64,9 +66,12 @@ const FrequencySelector = ({ frequency, onChange, disabled }: FrequencySelectorP
     >
       <div className="flex flex-col">
         <SelectLabel className="text-xs">{fieldLabel}</SelectLabel>
-        <SelectTrigger className="w-full py-2">
-          {selectedFrequency?.name ??
-            t(($) => $['nodes.triggerSchedule.selectFrequency'], { ns: 'workflowIntegrations' })}
+        <SelectTrigger>
+          <SelectValue>
+            {selectedFrequency?.name ??
+              t(($) => $['nodes.triggerSchedule.selectFrequency'], { ns: 'workflowIntegrations' })}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
       </div>
       <SelectContent>

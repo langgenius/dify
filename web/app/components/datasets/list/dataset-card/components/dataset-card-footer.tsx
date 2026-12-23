@@ -1,6 +1,5 @@
 import type { DatasetCardItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Popover,
   PopoverContent,
@@ -8,9 +7,14 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  ResourceCardFooter,
+  ResourceCardFooterSeparator,
+  ResourceCardFooterText,
+  ResourceCardStat,
+} from '@/app/components/base/resource-card'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 
 const EXTERNAL_PROVIDER = 'external'
@@ -42,25 +46,21 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
     return t(($) => $.docAllEnabled, { ns: 'dataset', count: availableDocCount })
   }, [t, dataset.document_count, dataset.total_available_documents])
 
+  const updatedText = `${t(($) => $.updated, { ns: 'dataset' })} ${formatTimeFromNow(dataset.updated_at * 1000)}`
+
   return (
-    <div
-      className={cn(
-        'flex items-center gap-x-3 px-4 pt-2 pb-3 text-text-tertiary',
-        !dataset.embedding_available && 'opacity-30',
-      )}
-    >
+    <ResourceCardFooter className="gap-3">
       <Popover>
         <PopoverTrigger
           render={
             <Button
               variant="ghost"
-              size="small"
-              className="relative min-w-6 px-1 text-text-tertiary"
+              size="sm"
+              className="-mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
             />
           }
         >
-          <span aria-hidden="true" className="i-ri-file-text-fill size-3 text-text-quaternary" />
-          <span className="system-xs-medium">{documentCount}</span>
+          <ResourceCardStat icon="i-ri-file-text-fill">{documentCount}</ResourceCardStat>
           <span className="sr-only">{t(($) => $['datasetMenus.documents'], { ns: 'common' })}</span>
         </PopoverTrigger>
         <PopoverContent className="p-3">
@@ -78,13 +78,12 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
             render={
               <Button
                 variant="ghost"
-                size="small"
-                className="relative min-w-6 px-1 text-text-tertiary"
+                size="sm"
+                className="-mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
               />
             }
           >
-            <span aria-hidden="true" className="i-ri-robot-2-fill size-3 text-text-quaternary" />
-            <span className="system-xs-medium">{dataset.app_count}</span>
+            <ResourceCardStat icon="i-ri-robot-2-fill">{dataset.app_count}</ResourceCardStat>
             <span className="sr-only">{t(($) => $.appCount, { ns: 'dataset' })}</span>
           </PopoverTrigger>
           <PopoverContent className="p-3">
@@ -94,10 +93,10 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
           </PopoverContent>
         </Popover>
       )}
-      <span className="system-xs-regular text-divider-deep">/</span>
-      <span className="system-xs-regular">{`${t(($) => $.updated, { ns: 'dataset' })} ${formatTimeFromNow(dataset.updated_at * 1000)}`}</span>
-    </div>
+      <ResourceCardFooterSeparator className="text-divider-deep">/</ResourceCardFooterSeparator>
+      <ResourceCardFooterText>{updatedText}</ResourceCardFooterText>
+    </ResourceCardFooter>
   )
 }
 
-export default React.memo(DatasetCardFooter)
+export default memo(DatasetCardFooter)

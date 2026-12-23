@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 export const useWorkflowMode = () => {
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)

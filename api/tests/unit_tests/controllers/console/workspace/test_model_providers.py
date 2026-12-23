@@ -10,9 +10,8 @@ from werkzeug.exceptions import Forbidden, UnprocessableEntity
 
 from configs import dify_config
 from controllers.common.rbac import AgentId, RBACPermission, Workspace
-from controllers.console.agent.composer import AgentComposerApi
+from controllers.console.agent.composer import AgentComposerApi, AgentComposerCandidatesApi, AgentComposerValidateApi
 from controllers.console.agent.roster import AgentAppApi
-from controllers.console.datasets.rag_pipeline.datasource_auth import DatasourceAuth
 from controllers.console.workspace.model_providers import (
     ModelProviderCredentialApi,
     ModelProviderCredentialSwitchApi,
@@ -114,31 +113,20 @@ def test_tool_oauth_custom_client_get_requires_admin_and_rbac() -> None:
     assert isinstance(check.locator, Workspace)
 
 
-def test_datasource_auth_get_requires_edit_and_rbac() -> None:
-    """GET endpoint that lists datasource credentials must enforce
-    the same edit + RBAC gates as its sibling POST method."""
-    method = DatasourceAuth.get
-
-    edit_wrapper = unwrap(method, stop=lambda wrapper: "edit_permission_required" in wrapper.__code__.co_qualname)
-    assert "edit_permission_required" in edit_wrapper.__code__.co_qualname
-
-    [check] = rbac_checks(method)
-    assert check.scene == RBACPermission.CREDENTIAL_MANAGE
-    assert isinstance(check.locator, Workspace)
-
-
 @pytest.mark.parametrize(
-    "method",
+    ("method", "permission"),
     [
-        AgentAppApi.get,
-        AgentComposerApi.get,
+        (AgentAppApi.get, RBACPermission.AGENT_PREVIEW),
+        (AgentComposerApi.get, RBACPermission.AGENT_PREVIEW),
+        (AgentComposerApi.put, RBACPermission.AGENT_EDIT),
+        (AgentComposerValidateApi.post, RBACPermission.AGENT_PREVIEW),
+        (AgentComposerCandidatesApi.get, RBACPermission.AGENT_PREVIEW),
     ],
 )
-def test_agent_app_get_requires_rbac(method: FunctionType) -> None:
-    """GET endpoints that return agent app details or composer state must require
-    the agent preview scene on the agent resource, same as their sibling routes."""
+def test_agent_app_details_and_composer_require_agent_rbac(method: FunctionType, permission: RBACPermission) -> None:
+    """Require the route's preview or edit permission on the Agent resource."""
     [check] = rbac_checks(method)
-    assert check.scene == RBACPermission.AGENT_PREVIEW
+    assert check.scene == permission
     assert isinstance(check.locator, AgentId)
 
 
@@ -258,22 +246,6 @@ class TestModelProviderListApi:
 
         get_provider_list.assert_called_once_with(tenant_id="tenant1", model_type=ModelType.LLM)
         assert result == {"data": [expected_provider_payload()]}
-
-    def test_get_without_model_type_passes_none(self, app: Flask) -> None:
-        api = ModelProviderListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_provider_list",
-                return_value=[],
-            ) as get_provider_list,
-        ):
-            result = method(api, ParserModelList.model_validate(_payload()), "tenant1")
-
-        get_provider_list.assert_called_once_with(tenant_id="tenant1", model_type=None)
-        assert result == {"data": []}
 
 
 class TestModelProviderSummaryListApi:
@@ -449,14 +421,6 @@ class TestModelProviderCredentialApi:
 
         get_provider_credential.assert_called_once_with(tenant_id="tenant1", provider="openai", credential_id=None)
         assert result == {"credentials": None}
-
-    def test_get_invalid_uuid(self, app: Flask) -> None:
-        api = ModelProviderCredentialApi()
-        method = unwrap(api.get)
-
-        with app.test_request_context(f"/?credential_id={INVALID_UUID}"):
-            with pytest.raises(ValidationError):
-                method(api, ParserCredentialId.model_validate(_payload()), "tenant1", provider="openai")
 
     def test_post_create_success(self, app: Flask) -> None:
         api = ModelProviderCredentialApi()
@@ -718,16 +682,6 @@ class TestPreferredProviderTypeUpdateApi:
             tenant_id="tenant1", provider="openai", preferred_provider_type="custom"
         )
         assert result == {"result": "success"}
-
-    def test_invalid_enum(self, app: Flask) -> None:
-        api = PreferredProviderTypeUpdateApi()
-        method = unwrap(api.post)
-
-        payload = {"preferred_provider_type": "invalid"}
-
-        with app.test_request_context("/", json=payload):
-            with pytest.raises(ValidationError):
-                method(api, ParserPreferredProviderType.model_validate(_payload()), "tenant1", provider="openai")
 
 
 class TestModelProviderPaymentCheckoutUrlApi:

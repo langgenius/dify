@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'

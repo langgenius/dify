@@ -11,11 +11,11 @@ import { consoleQuery } from '@/service/console'
 import { DataType } from '../types'
 import useCheckMetadataName from './use-check-metadata-name'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
   documentId: string
   docDetail: DocumentDetailResponse
-}>
+}
 const useMetadataDocument = ({ datasetId, documentId, docDetail }: Props) => {
   const { t } = useTranslation(['common'])
   const { dataset } = useDatasetDetailContext()
@@ -105,12 +105,11 @@ const useMetadataDocument = ({ datasetId, documentId, docDetail }: Props) => {
         )
       return val
     }
-    const fieldList = Object.keys(fieldMap).map((key) => {
-      const field = fieldMap[key]
+    const fieldList = Object.entries(fieldMap).map(([key, field]) => {
       return {
-        id: field?.label!,
+        id: field.label,
         type: DataType.string,
-        name: field?.label!,
+        name: field.label,
         value: getTargetValue(key),
       }
     })
@@ -133,8 +132,8 @@ const useMetadataDocument = ({ datasetId, documentId, docDetail }: Props) => {
     startToEdit,
     handleSave,
     handleCancel,
-    originInfo: originInfo!,
-    technicalParameters: technicalParameters!,
+    originInfo,
+    technicalParameters,
   }
 }
 export default useMetadataDocument

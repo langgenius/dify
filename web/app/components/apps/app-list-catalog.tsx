@@ -1,13 +1,9 @@
-'use client'
-
-import type {
-  AppPagination,
-  AppPartial,
-  GetAppsData,
-} from '@dify/contracts/api/console/apps/types.gen'
+import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import type { RefObject } from 'react'
+import type { AppListDialogHandles } from './app-list-dialogs'
+import type { AppListQuery } from './queries'
 import {
   AlertDialog,
   AlertDialogContent,
@@ -15,49 +11,55 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import {
-  keepPreviousData,
-  useInfiniteQuery,
+  useIsMutating,
   useMutation,
+  usePrefetchQuery,
   useQuery,
+  useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
+import { ResourceCardGrid, ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { retryUnlessRefused } from '@/service/prefetch-query'
+import { getErrorMessage } from '@/utils/error-message'
 import { AppCard } from './app-card'
-import { AppCardSkeleton } from './app-card-skeleton'
+import { AppListDialogs } from './app-list-dialogs'
+import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_GRID_CLASS_NAME } from './constants'
 import Empty from './empty'
 import FirstEmptyState from './first-empty-state'
 import { useAppListTour } from './hooks/use-app-list-tour'
 import { useWorkflowOnlineUsers } from './hooks/use-workflow-online-users'
+import { appsListInfiniteOptions, appsStarredQueryOptions } from './queries'
 import { ALL_APPS_HEADING_ID, AppListSectionHeading, StarredAppList } from './starred-app-list'
 
-const STARRED_APP_LIMIT = 100
 const STEP_BY_STEP_TOUR_APP_ROW_CARD_COUNT = 4
 const emptyStarredApps: AppPartial[] = []
 
 const getPreloadDistance = (scrollContainer: Element) =>
   Math.max(160, Math.min(scrollContainer.clientHeight * 0.25, 320))
 
-type AppListQuery = NonNullable<GetAppsData['query']>
-
 type DeleteAppDialogPayload = Pick<AppPartial, 'id' | 'name'> & {
   fallbackFocus: RefObject<HTMLElement | null>
   adjacentFocusTargets: HTMLElement[]
 }
 
-type AppListCatalogProps = Readonly<{
+type AppListCatalogProps = {
   appListQuery: AppListQuery
   canCreateApp: boolean
-  dragging: boolean
   hasActiveFilters: boolean
+  isBuilderEnabled: boolean
+  isBuilderFeaturePending?: boolean
   onCreateBlank: () => void
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
   onCreateTemplate: () => void
@@ -65,31 +67,30 @@ type AppListCatalogProps = Readonly<{
   onOpenTagManagement: () => void
   onTryLearnDify?: (app: RecommendedAppResponse) => void
   scrollViewportRef: RefObject<HTMLDivElement | null>
-}>
+}
 
-type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> &
-  Readonly<{
-    appListPages: AppPagination[]
-    hasNextPage: boolean
-    isFetchNextPageError: boolean
-    isError: boolean
-    isFetching: boolean
-    isFetchingNextPage: boolean
-    isPlaceholderData: boolean
-    onFetchNextPage: () => Promise<unknown>
-    starredApps: AppPartial[]
-    systemFeatures: GetSystemFeaturesResponse
-    isCollaborationEnabled: boolean
-  }>
+type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> & {
+  appListPages: AppPagination[]
+  hasNextPage: boolean
+  isFetchNextPageError: boolean
+  isError: boolean
+  isFetching: boolean
+  isFetchingNextPage: boolean
+  isStale: boolean
+  onFetchNextPage: () => Promise<unknown>
+  starredApps: AppPartial[]
+  systemFeatures: GetSystemFeaturesResponse
+  isCollaborationEnabled: boolean
+}
 
 function CatalogSkeleton() {
   const { t } = useTranslation(['common'])
 
   return (
     <div className="relative grow" role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      <ul aria-hidden className={APP_LIST_GRID_CLASS_NAME}>
-        <AppCardSkeleton count={6} />
-      </ul>
+      <div className={APP_LIST_GRID_CLASS_NAME}>
+        <ResourceCardSkeleton subtitle />
+      </div>
     </div>
   )
 }
@@ -97,15 +98,16 @@ function CatalogSkeleton() {
 function AppListCatalogContent({
   appListPages,
   canCreateApp,
-  dragging,
   hasActiveFilters,
   hasNextPage,
   isFetchNextPageError,
   isError,
   isFetching,
   isFetchingNextPage,
-  isPlaceholderData,
+  isStale,
   isCollaborationEnabled,
+  isBuilderEnabled,
+  isBuilderFeaturePending = false,
   onCreateBlank,
   onCreateLearnDify,
   onCreateTemplate,
@@ -119,16 +121,22 @@ function AppListCatalogContent({
 }: AppListCatalogContentProps) {
   const { t } = useTranslation(['app', 'common'])
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteAppDialogPayload>())
+  const [appListDialogs] = useState<AppListDialogHandles>(() => ({
+    edit: createDialogHandle(),
+    duplicate: createDialogHandle(),
+    switchApp: createDialogHandle(),
+    exportSecrets: createAlertDialogHandle(),
+  }))
   const deletion = useMutation(
-    consoleQuery.apps.byAppId.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.apps.byAppId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const openDeleteDialog = useCallback(
     (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
       deleteDialog.openWithPayload({
         ...app,
-        adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-          sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-        ),
+        adjacentFocusTargets: getAdjacentResourceCardEntries(item),
         fallbackFocus: { current: null },
       }),
     [deleteDialog],
@@ -152,17 +160,19 @@ function AppListCatalogContent({
   const hasAnyApp = (appListPages[0]?.total ?? 0) > 0
   const emptyMessage = t(($) => $['filterEmpty.noApps'], { ns: 'app' })
   const resultStatusMessage =
-    !isError && !isPlaceholderData && hasResolvedFirstPage && !hasAnyApp ? emptyMessage : ''
+    !isError && !isStale && hasResolvedFirstPage && !hasAnyApp ? emptyMessage : ''
   const showFirstEmptyState =
-    !isPlaceholderData && !hasAnyApp && canCreateApp && hasResolvedFirstPage && !hasActiveFilters
+    !isStale && !hasAnyApp && canCreateApp && hasResolvedFirstPage && !hasActiveFilters
   const showNoCreateEmptyState =
-    !isPlaceholderData && !hasAnyApp && !canCreateApp && hasResolvedFirstPage && !hasActiveFilters
+    !isStale && !hasAnyApp && !canCreateApp && hasResolvedFirstPage && !hasActiveFilters
   const { shouldHighlightAllAppsRow, shouldHighlightStarredAppRow, shouldOpenFirstAppActionMenu } =
     useAppListTour({
       canCreateApp,
       hasAnyApp,
       hasResolvedFirstPage,
       hasStarredApps: starredApps.length > 0,
+      isBuilderEnabled,
+      isBuilderFeaturePending,
       showFirstEmptyState,
       showNoCreateEmptyState,
     })
@@ -173,19 +183,25 @@ function AppListCatalogContent({
         {resultStatusMessage}
       </span>
       {showFirstEmptyState ? (
-        <FirstEmptyState
-          onCreateBlank={onCreateBlank}
-          onCreateLearnDify={onCreateLearnDify}
-          onCreateTemplate={onCreateTemplate}
-          onImportDSL={onImportDSL}
-          onTryLearnDify={onTryLearnDify}
-          showLearnDify={systemFeatures.enable_learn_app}
-        />
+        isBuilderFeaturePending ? (
+          <CatalogSkeleton />
+        ) : (
+          <FirstEmptyState
+            isBuilderEnabled={isBuilderEnabled}
+            onCreateBlank={onCreateBlank}
+            onCreateLearnDify={onCreateLearnDify}
+            onCreateTemplate={onCreateTemplate}
+            onImportDSL={onImportDSL}
+            onTryLearnDify={onTryLearnDify}
+            showLearnDify={systemFeatures.enable_learn_app}
+          />
+        )
       ) : (
         <>
           {starredApps.length > 0 && (
             <StarredAppList
               apps={starredApps}
+              dialogs={appListDialogs}
               onDelete={openDeleteDialog}
               stepByStepTourCardTarget={
                 shouldHighlightStarredAppRow
@@ -212,23 +228,18 @@ function AppListCatalogContent({
             aria-busy={isFetching}
             className={cn('relative grow', !hasAnyApp && 'overflow-hidden')}
           >
+            {hasAnyApp && starredApps.length === 0 && (
+              <h2 id={ALL_APPS_HEADING_ID} className="sr-only">
+                {t(($) => $['studio.allApps'], { ns: 'app' })}
+              </h2>
+            )}
             {hasAnyApp ? (
-              <ul
-                // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-                // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
-                role="list"
-                aria-label={
-                  starredApps.length === 0
-                    ? t(($) => $['studio.allApps'], { ns: 'app' })
-                    : undefined
-                }
-                aria-labelledby={starredApps.length > 0 ? ALL_APPS_HEADING_ID : undefined}
-                className={APP_LIST_GRID_CLASS_NAME}
-              >
+              <ResourceCardGrid aria-labelledby={ALL_APPS_HEADING_ID} className="px-8 pt-2">
                 {apps.map((app, index) => (
                   <AppCard
                     key={app.id}
                     app={app}
+                    dialogs={appListDialogs}
                     onDelete={(item) => openDeleteDialog(app, item)}
                     onlineUsers={workflowOnlineUsersMap[app.id]}
                     onOpenTagManagement={onOpenTagManagement}
@@ -256,8 +267,12 @@ function AppListCatalogContent({
                     }
                   />
                 ))}
-                {hasNextPage && <AppCardSkeleton count={3} />}
-              </ul>
+                {hasNextPage && (
+                  <li aria-hidden className="contents">
+                    <ResourceCardSkeleton count={3} subtitle />
+                  </li>
+                )}
+              </ResourceCardGrid>
             ) : (
               <div className={`content-start ${APP_LIST_GRID_CLASS_NAME}`}>
                 <Empty
@@ -274,13 +289,13 @@ function AppListCatalogContent({
               <>
                 {isFetchNextPageError && (
                   <div
-                    className="absolute inset-x-0 bottom-0 flex h-40 items-center justify-center gap-2 bg-background-body system-xs-regular text-text-tertiary"
+                    className="absolute inset-x-0 bottom-0 flex h-41.5 items-center justify-center gap-2 bg-background-body system-xs-regular text-text-tertiary"
                     role="alert"
                   >
                     <span>{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
                     <Button
                       loading={isFetchingNextPage}
-                      size="small"
+                      size="sm"
                       variant="secondary"
                       onClick={() => void onFetchNextPage()}
                     >
@@ -304,15 +319,11 @@ function AppListCatalogContent({
       )}
 
       {canCreateApp && !showFirstEmptyState && (
-        <div
-          className={`flex items-center justify-center gap-2 py-4 ${dragging ? 'text-text-accent' : 'text-text-quaternary'}`}
-        >
-          <span className="i-ri-drag-drop-line size-4" />
-          <span className="system-xs-regular">
-            {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
-          </span>
-        </div>
+        <AppImportFileDropHint>
+          {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
+        </AppImportFileDropHint>
       )}
+      <AppListDialogs handles={appListDialogs} />
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {
@@ -340,7 +351,7 @@ function AppListCatalogContent({
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
-                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${deletion.error.message}`
+                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${getErrorMessage(deletion.error) ?? ''}`
                     : undefined
                 }
                 onSubmit={() => {
@@ -364,20 +375,11 @@ function AppListCatalogContent({
   )
 }
 
-export function AppListCatalog(props: AppListCatalogProps) {
-  const {
-    appListQuery,
-    canCreateApp,
-    dragging,
-    hasActiveFilters,
-    onCreateBlank,
-    onCreateLearnDify,
-    onCreateTemplate,
-    onImportDSL,
-    onOpenTagManagement,
-    onTryLearnDify,
-    scrollViewportRef,
-  } = props
+function AppListCatalogResults({
+  appListQuery,
+  isStale,
+  ...props
+}: AppListCatalogProps & { isStale: boolean }) {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: isCollaborationEnabled = false } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -385,61 +387,60 @@ export function AppListCatalog(props: AppListCatalogProps) {
       select: (features) => features.workflow_collaboration_enabled,
     }),
   )
-  const appList = useInfiniteQuery(
-    consoleQuery.apps.get.infiniteOptions({
-      input: (pageParam) => ({
-        query: {
-          ...appListQuery,
-          page: Number(pageParam),
-        },
-      }),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
-      initialPageParam: 1,
-      placeholderData: keepPreviousData,
-      refetchInterval: isCollaborationEnabled ? 10000 : false,
-    }),
-  )
-  const starredAppList = useQuery(
-    consoleQuery.apps.starred.get.queryOptions({
-      input: {
-        query: {
-          ...appListQuery,
-          page: 1,
-          limit: STARRED_APP_LIMIT,
-        },
-      },
-      placeholderData: keepPreviousData,
-    }),
-  )
+  const refetchInterval = isCollaborationEnabled ? 10_000 : false
+  const canRefetchFavorites =
+    useIsMutating({ mutationKey: consoleQuery.apps.byAppId.star.key({ type: 'mutation' }) }) === 0
+  const starredOptions = appsStarredQueryOptions(appListQuery)
+  // The list suspends before `useQuery` could send this request. `useQuery` then joins it, and a
+  // prefetch does not retry by default.
+  usePrefetchQuery({ ...starredOptions, retry: retryUnlessRefused })
+  const appList = useSuspenseInfiniteQuery({
+    ...appsListInfiniteOptions(appListQuery),
+    refetchInterval,
+  })
+  // Not useSuspenseQuery: the catalog stays usable when only the starred apps fail.
+  const starredAppList = useQuery({
+    ...starredOptions,
+    refetchInterval:
+      canRefetchFavorites && supportsPublishStatusFilter(appListQuery.mode ?? 'all')
+        ? refetchInterval
+        : false,
+    refetchOnMount: canRefetchFavorites,
+    refetchOnReconnect: canRefetchFavorites,
+    refetchOnWindowFocus: canRefetchFavorites,
+  })
 
-  if (appList.data === undefined && appList.error) throw appList.error
-
-  if (appList.data === undefined || (starredAppList.data === undefined && !starredAppList.error))
-    return <CatalogSkeleton />
+  if (starredAppList.data === undefined && !starredAppList.error) return <CatalogSkeleton />
 
   return (
     <AppListCatalogContent
+      {...props}
       appListPages={appList.data.pages}
-      canCreateApp={canCreateApp}
-      dragging={dragging}
-      hasActiveFilters={hasActiveFilters}
       hasNextPage={appList.hasNextPage}
       isFetchNextPageError={appList.isFetchNextPageError}
       isError={appList.isError}
-      isFetching={appList.isFetching}
+      isFetching={appList.isFetching || isStale}
       isFetchingNextPage={appList.isFetchingNextPage}
-      isPlaceholderData={appList.isPlaceholderData}
+      isStale={isStale}
       isCollaborationEnabled={isCollaborationEnabled}
-      onCreateBlank={onCreateBlank}
-      onCreateLearnDify={onCreateLearnDify}
-      onCreateTemplate={onCreateTemplate}
       onFetchNextPage={() => appList.fetchNextPage({ cancelRefetch: false })}
-      onImportDSL={onImportDSL}
-      onOpenTagManagement={onOpenTagManagement}
-      onTryLearnDify={onTryLearnDify}
-      scrollViewportRef={scrollViewportRef}
       starredApps={starredAppList.data?.data ?? emptyStarredApps}
       systemFeatures={systemFeatures}
     />
+  )
+}
+
+export function AppListCatalog({ appListQuery, ...props }: AppListCatalogProps) {
+  // Keeps the current apps on screen while a changed filter loads, instead of the skeleton.
+  const deferredQuery = useDeferredValue(appListQuery)
+
+  return (
+    <Suspense fallback={<CatalogSkeleton />}>
+      <AppListCatalogResults
+        {...props}
+        appListQuery={deferredQuery}
+        isStale={deferredQuery !== appListQuery}
+      />
+    </Suspense>
   )
 }

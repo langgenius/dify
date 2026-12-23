@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from pytest_mock import MockerFixture
@@ -24,22 +23,26 @@ from core.workflow.nodes.human_input.entities import (
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.session_binding import SessionBinding
+from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, PauseRequested
 from graphon.runtime import VariablePool
+from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.factory import build_segment
 from libs.datetime_utils import naive_utc_now
 from models.human_input import HumanInputForm
 
 
-@dataclass(frozen=True, slots=True)
-class _Context:
-    workflow_execution_id: str
-    node_id: str
-    node_title: str = "Human Input"
-    variable_pool: VariablePool = field(default_factory=VariablePool)
-
-
-def _ctx(workflow_execution_id: str, node_id: str, node_title: str = "Human Input") -> _Context:
-    return _Context(workflow_execution_id=workflow_execution_id, node_id=node_id, node_title=node_title)
+def _ctx(
+    workflow_execution_id: str,
+    node_id: str,
+    node_title: str = "Human Input",
+    variable_pool: ReadOnlyVariablePool | None = None,
+) -> HITLContext:
+    return HITLContext(
+        workflow_execution_id=workflow_execution_id,
+        node_id=node_id,
+        node_title=node_title,
+        variable_pool=variable_pool if variable_pool is not None else VariablePool(),
+    )
 
 
 @pytest.fixture
@@ -51,6 +54,36 @@ def repository(
         "core.repositories.human_input_repository.session_factory.create_session", side_effect=sqlite_session_factory
     )
     return HumanInputFormRepositoryImpl(tenant_id="tenant-1", app_id="app-1", workflow_execution_id="run-1")
+
+
+def _add_form(
+    session: Session,
+    *,
+    status: HumanInputFormStatus,
+    created_at: datetime,
+    selected_action_id: str | None = None,
+    submitted_data: str | None = None,
+    submitted_at: datetime | None = None,
+) -> None:
+    """Store a form of node-1 in run-1 whose node deadline is still an hour away."""
+    session.add(
+        HumanInputForm(
+            id="form-1",
+            rendered_content="<p>Please approve</p>",
+            selected_action_id=selected_action_id,
+            submitted_data=submitted_data,
+            status=status,
+            created_at=created_at,
+            expiration_time=naive_utc_now() + timedelta(hours=1),
+            submitted_at=submitted_at,
+            tenant_id="tenant-1",
+            app_id="app-1",
+            workflow_run_id="run-1",
+            node_id="node-1",
+            form_definition="{}",
+        )
+    )
+    session.commit()
 
 
 @pytest.mark.parametrize(
@@ -96,6 +129,7 @@ def test_dify_hitl_callback_creates_pause_requested_for_new_form(
 
     decision = callback(_ctx("run-1", "node-1"))
 
+    assert isinstance(decision, PauseRequested)
     assert decision == callback.pause_requested_type(session_id=create.spy_return.id)
     form = repository.get_form("node-1")
     assert form is not None
@@ -127,7 +161,7 @@ def test_dify_hitl_callback_persists_variable_select_options(
         ),
     )
 
-    callback(_Context(workflow_execution_id="run-1", node_id="node-1", variable_pool=variable_pool))
+    callback(_ctx("run-1", "node-1", variable_pool=variable_pool))
 
     params: FormCreateParams = create.call_args.args[0]
     select_input = params.form_config.inputs[0]
@@ -165,23 +199,14 @@ def test_dify_hitl_callback_scopes_form_to_node_execution(
 def test_dify_hitl_callback_returns_completed_for_submitted_form(
     repository: HumanInputFormRepositoryImpl, sqlite_session: Session
 ) -> None:
-    form = HumanInputForm(
-        id="form-1",
-        rendered_content="<p>Please approve</p>",
+    _add_form(
+        sqlite_session,
+        status=HumanInputFormStatus.SUBMITTED,
+        created_at=naive_utc_now(),
         selected_action_id="approve",
         submitted_data=json.dumps({"answer": "yes"}),
-        status=HumanInputFormStatus.SUBMITTED,
-        expiration_time=naive_utc_now() + timedelta(hours=1),
         submitted_at=naive_utc_now(),
-        created_at=naive_utc_now(),
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_run_id="run-1",
-        node_id="node-1",
-        form_definition="{}",
     )
-    sqlite_session.add(form)
-    sqlite_session.commit()
     callback = DifyHITLCallback(
         form_repository=repository,
         node_data=HumanInputNodeData(
@@ -194,6 +219,7 @@ def test_dify_hitl_callback_returns_completed_for_submitted_form(
 
     decision = callback(_ctx("run-1", "node-1"))
 
+    assert isinstance(decision, Completed)
     assert decision.selected_handle == "approve"
     assert decision.inputs == {"answer": build_segment("yes")}
     assert decision.outputs == {
@@ -207,23 +233,7 @@ def test_dify_hitl_callback_returns_completed_for_submitted_form(
 def test_dify_hitl_callback_returns_timeout_for_explicit_timeout_form(
     repository: HumanInputFormRepositoryImpl, sqlite_session: Session
 ) -> None:
-    form = HumanInputForm(
-        id="form-1",
-        rendered_content="<p>Please approve</p>",
-        selected_action_id=None,
-        submitted_data=None,
-        status=HumanInputFormStatus.TIMEOUT,
-        created_at=naive_utc_now(),
-        expiration_time=naive_utc_now() + timedelta(hours=1),
-        submitted_at=None,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_run_id="run-1",
-        node_id="node-1",
-        form_definition="{}",
-    )
-    sqlite_session.add(form)
-    sqlite_session.commit()
+    _add_form(sqlite_session, status=HumanInputFormStatus.TIMEOUT, created_at=naive_utc_now())
     callback = DifyHITLCallback(
         form_repository=repository,
         node_data=HumanInputNodeData(title="Approval", form_content="Please approve"),
@@ -231,6 +241,7 @@ def test_dify_hitl_callback_returns_timeout_for_explicit_timeout_form(
 
     decision = callback(_ctx("run-1", "node-1"))
 
+    assert isinstance(decision, Expired)
     assert decision.selected_handle == "__timeout"
     assert decision.outputs == {
         "__action_id": build_segment(""),
@@ -270,6 +281,7 @@ def test_dify_hitl_callback_persists_timeout_for_waiting_form_past_node_deadline
     form = sqlite_session.get(HumanInputForm, "form-1")
     assert form is not None
     assert form.status == HumanInputFormStatus.TIMEOUT
+    assert isinstance(decision, Expired)
     assert decision.selected_handle == "__timeout"
     assert decision.outputs == {
         "__action_id": build_segment(""),
@@ -307,6 +319,7 @@ def test_dify_hitl_callback_timeout_uses_concurrent_terminal_state(
     monkeypatch.setattr(repository, "get_form", finish_after_read)
     if terminal_status == HumanInputFormStatus.SUBMITTED:
         decision = callback(_ctx("run-1", "node-1"))
+        assert isinstance(decision, Completed)
         assert decision.selected_handle == "approve"
         assert decision.inputs == {"answer": build_segment("accepted before timeout")}
     else:
@@ -322,23 +335,7 @@ def test_dify_hitl_callback_timeout_uses_concurrent_terminal_state(
 def test_dify_hitl_callback_rejects_expired_form_as_invalid_resume_state(
     repository: HumanInputFormRepositoryImpl, sqlite_session: Session
 ) -> None:
-    form = HumanInputForm(
-        id="form-1",
-        rendered_content="<p>Please approve</p>",
-        selected_action_id=None,
-        submitted_data=None,
-        status=HumanInputFormStatus.EXPIRED,
-        created_at=naive_utc_now() - timedelta(days=8),
-        expiration_time=naive_utc_now() + timedelta(hours=1),
-        submitted_at=None,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_run_id="run-1",
-        node_id="node-1",
-        form_definition="{}",
-    )
-    sqlite_session.add(form)
-    sqlite_session.commit()
+    _add_form(sqlite_session, status=HumanInputFormStatus.EXPIRED, created_at=naive_utc_now() - timedelta(days=8))
     callback = DifyHITLCallback(
         form_repository=repository,
         node_data=HumanInputNodeData(title="Approval", form_content="Please approve"),
@@ -351,23 +348,7 @@ def test_dify_hitl_callback_rejects_expired_form_as_invalid_resume_state(
 def test_dify_hitl_callback_rejects_waiting_form_past_global_deadline_as_invalid_resume_state(
     repository: HumanInputFormRepositoryImpl, sqlite_session: Session
 ) -> None:
-    form = HumanInputForm(
-        id="form-1",
-        rendered_content="<p>Please approve</p>",
-        selected_action_id=None,
-        submitted_data=None,
-        status=HumanInputFormStatus.WAITING,
-        created_at=naive_utc_now() - timedelta(days=8),
-        expiration_time=naive_utc_now() + timedelta(hours=1),
-        submitted_at=None,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_run_id="run-1",
-        node_id="node-1",
-        form_definition="{}",
-    )
-    sqlite_session.add(form)
-    sqlite_session.commit()
+    _add_form(sqlite_session, status=HumanInputFormStatus.WAITING, created_at=naive_utc_now() - timedelta(days=8))
     callback = DifyHITLCallback(
         form_repository=repository,
         node_data=HumanInputNodeData(title="Approval", form_content="Please approve"),

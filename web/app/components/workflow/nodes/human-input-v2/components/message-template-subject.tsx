@@ -1,5 +1,3 @@
-'use client'
-
 import type { RangeSelection } from 'lexical'
 import type { AriaAttributes } from 'react'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
@@ -25,7 +23,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/workflow-variable-block'
+import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/workflow-variable-block/commands'
 import { BlockEnum } from '@/app/components/workflow/types'
 import VarReferenceVars from '../../_base/components/variable/var-reference-vars'
 
@@ -115,8 +113,11 @@ const SubjectEditorControls = ({
   return (
     <Popover
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (nextOpen && disabled) return
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen && disabled) {
+          details.cancel()
+          return
+        }
         setOpen(nextOpen)
       }}
     >
@@ -206,7 +207,7 @@ const MessageTemplateSubject = ({
         disabled && 'cursor-not-allowed opacity-50',
       )}
       className="min-h-6 break-words [&_[data-lexical-decorator]]:h-lh [&_[data-lexical-decorator]]:align-top"
-      placeholderClassName="px-2 py-1 pe-8"
+      placeholderClassName="truncate px-2 py-1 pe-8"
       placeholder={placeholder}
       editable={!disabled}
       aria-disabled={disabled}

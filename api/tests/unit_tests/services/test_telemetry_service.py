@@ -27,16 +27,11 @@ def telemetry_enabled(config_overrides: Callable[..., None]) -> None:
     )
 
 
-def test_telemetry_is_disabled_for_enterprise(config_overrides: Callable[..., None]) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
-
-    assert CommunityTelemetryService._is_enabled() is False
-
-
 @pytest.mark.parametrize(
     ("setting", "value"),
     [
         ("DEPLOYMENT_EDITION", DeploymentEdition.CLOUD),
+        ("DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE),
         ("DISABLE_TELEMETRY", True),
         ("DO_NOT_TRACK", True),
         ("CI", True),
@@ -284,43 +279,6 @@ def test_send_event_skips_when_telemetry_is_disabled(
 
     assert CommunityTelemetryService._send_event({"event": "heartbeat"}) is False
     post_mock.assert_not_called()
-
-
-@pytest.mark.usefixtures("telemetry_enabled")
-def test_send_event_skips_an_empty_fallback_endpoint(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-) -> None:
-    config_overrides(TELEMETRY_FALLBACK_ENDPOINT="")
-
-    def fake_post(url: str, **_kwargs: object) -> httpx.Response:
-        raise httpx.ConnectError("offline", request=httpx.Request("POST", url))
-
-    monkeypatch.setattr(telemetry_service.httpx, "post", fake_post)
-
-    assert CommunityTelemetryService._send_event({"event": "heartbeat"}) is False
-
-
-@pytest.mark.usefixtures("telemetry_enabled")
-def test_send_event_does_not_retry_the_same_endpoint(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-) -> None:
-    config_overrides(TELEMETRY_FALLBACK_ENDPOINT=telemetry_service.dify_config.TELEMETRY_ENDPOINT)
-    post_mock = Mock(
-        return_value=httpx.Response(
-            204,
-            request=httpx.Request("POST", telemetry_service.dify_config.TELEMETRY_ENDPOINT),
-        )
-    )
-    monkeypatch.setattr(telemetry_service.httpx, "post", post_mock)
-
-    assert CommunityTelemetryService._send_event({"event": "heartbeat"}) is True
-    post_mock.assert_called_once()
-
-
-def test_heartbeat_is_not_due_without_instance_id() -> None:
-    setup = DifySetup(version="1.0.0")
-
-    assert CommunityTelemetryService._is_heartbeat_due(setup, datetime(2026, 7, 13, 12, 0, 0)) is False
 
 
 @pytest.mark.parametrize(

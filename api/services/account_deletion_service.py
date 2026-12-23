@@ -35,12 +35,15 @@ class AccountDeletionService:
         self._scheduler = scheduler
 
     def issue_verification(self, context: RequestContext) -> str:
+        """Create a verification challenge for the admitted account and notify it in its saved locale."""
         account = self._accounts.get(context.account_id)
         if account is None:
             raise AccountNotFoundError
 
         challenge = self._verification.create(account_id=account.id, email=account.email)
-        self._notifications.send(email=account.email, code=challenge.code)
+        self._notifications.send(
+            email=account.email, code=challenge.code, language=account.interface_language or "en-US"
+        )
         return challenge.token
 
     def request_deletion(self, context: RequestContext, *, token: str, code: str) -> None:

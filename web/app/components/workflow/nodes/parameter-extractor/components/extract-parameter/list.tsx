@@ -1,4 +1,3 @@
-'use client'
 import type { Param } from '../../types'
 import type { MoreInfo } from '@/app/components/workflow/types'
 import { useCallback } from 'react'
@@ -8,11 +7,11 @@ import { ParameterItem } from './item'
 
 const i18nPrefix = 'nodes.parameterExtractor'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   list: Param[]
   onChange: (list: Param[], moreInfo?: MoreInfo) => void
-}>
+}
 
 export function ExtractParameterList({ readonly, list, onChange }: Props) {
   const { t } = useTranslation(['workflowModels'])

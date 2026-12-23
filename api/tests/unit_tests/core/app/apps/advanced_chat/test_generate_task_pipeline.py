@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from types import SimpleNamespace
@@ -48,6 +48,7 @@ from core.app.entities.queue_entities import (
     QueueWorkflowPausedEvent,
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
+    WorkflowQueueMessage,
 )
 from core.app.entities.task_entities import (
     AdvancedChatPausedBlockingResponse,
@@ -59,8 +60,13 @@ from core.app.entities.task_entities import (
     PingStreamResponse,
     ReasoningChunkStreamResponse,
     StreamEvent,
+    WorkflowFinishStreamResponse,
+    WorkflowTaskState,
 )
 from core.base.tts.app_generator_tts_publisher import AudioTrunk
+from core.moderation.base import ModerationAction, ModerationOutputsResult
+from core.moderation.output_moderation import ModerationRule, OutputModeration
+from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.human_input.entities import UserActionConfig
 from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
 from core.workflow.system_variables import build_system_variables
@@ -74,7 +80,10 @@ from models.execution_extra_content import HumanInputContent
 from models.model import AppMode, EndUser, Message, MessageFile
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
+from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.errors.file import UploadFileReferenceNotFoundError
+from tests.helpers.unit.model_factories import make_upload_file
 from tests.workflow_test_utils import build_test_variable_pool
 
 
@@ -143,20 +152,8 @@ def _build_message_pipeline(
     )
 
 
-def _build_pipeline() -> pipeline_module.AdvancedChatAppGenerateTaskPipeline:
-    pipeline = pipeline_module.AdvancedChatAppGenerateTaskPipeline.__new__(
-        pipeline_module.AdvancedChatAppGenerateTaskPipeline
-    )
-    pipeline._workflow_run_id = "run-1"
-    pipeline._message_id = "message-1"
-    pipeline._workflow_tenant_id = "tenant-1"
-    return pipeline
-
-
 def test_process_passes_message_id_to_conversation_name_generation() -> None:
-    pipeline = _build_pipeline()
-    pipeline._conversation_id = "conversation-1"
-    pipeline._application_generate_entity = _build_generate_entity()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     pipeline._message_cycle_manager = mock.Mock()
     pipeline._base_task_pipeline = SimpleNamespace(stream=True)
     pipeline._wrapper_process_stream_response = mock.Mock(return_value=iter(()))
@@ -181,7 +178,8 @@ def _message(*, status: MessageStatus, answer: str = "") -> Message:
 
 
 def test_persist_human_input_extra_content_adds_record(sqlite_session: Session) -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
 
     pipeline._persist_human_input_extra_content(form_id="form-1")
 
@@ -193,7 +191,8 @@ def test_persist_human_input_extra_content_adds_record(sqlite_session: Session) 
 
 
 def test_persist_human_input_extra_content_skips_when_existing(sqlite_session: Session) -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
     existing = HumanInputContent.new(workflow_run_id="run-1", message_id="message-1", form_id="form-1")
     sqlite_session.add(existing)
     sqlite_session.commit()
@@ -226,8 +225,8 @@ def test_handle_workflow_paused_event_does_not_overwrite_a_concurrent_stop(
     )
     sqlite_session.add(run)
     sqlite_session.commit()
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = _build_generate_entity()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
     pipeline._workflow_response_converter = mock.Mock()
     pipeline._workflow_response_converter.workflow_pause_to_stream_response.return_value = ["pause"]
     pipeline._ensure_graph_runtime_initialized = mock.Mock(
@@ -241,7 +240,9 @@ def test_handle_workflow_paused_event_does_not_overwrite_a_concurrent_stop(
     pipeline._get_message = mock.Mock(return_value=message)
     persist_content = mocker.patch.object(pipeline, "_persist_human_input_extra_content")
     pipeline._base_task_pipeline = mock.Mock()
+    pipeline._base_task_pipeline.handle_output_moderation_when_task_finished.return_value = None
     pipeline._base_task_pipeline.queue_manager = mock.Mock()
+    pipeline._task_state = WorkflowTaskState()
     pipeline._message_saved_on_pause = False
 
     reason = HumanInputRequired(
@@ -273,9 +274,10 @@ def test_resume_appends_chunks_to_paused_answer(unbound_session: Session) -> Non
     pipeline._get_message = mock.Mock(return_value=stored_message)
     pipeline._recorded_files = []
 
-    list(pipeline._handle_text_chunk_event(QueueTextChunkEvent(text="after")))
+    responses = list(pipeline._handle_text_chunk_event(QueueTextChunkEvent(text="after")))
     pipeline._save_message(session=unbound_session)
 
+    assert [(response.event, response.answer) for response in responses] == [(StreamEvent.MESSAGE, "after")]
     assert stored_message.answer == "beforeafter"
     assert stored_message.status == MessageStatus.NORMAL
 
@@ -325,100 +327,6 @@ def test_emit_message_trace_skips_without_trace_scope() -> None:
     pipeline._emit_message_trace()
 
 
-def test_workflow_succeeded_emits_message_end_before_workflow_finished() -> None:
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = SimpleNamespace(task_id="task-1")
-    pipeline._workflow_id = "workflow-1"
-    pipeline._ensure_workflow_initialized = mock.Mock()
-    runtime_state = SimpleNamespace()
-    pipeline._ensure_graph_runtime_initialized = mock.Mock(return_value=runtime_state)
-    pipeline._handle_advanced_chat_message_end_event = mock.Mock(
-        return_value=iter([SimpleNamespace(event=StreamEvent.MESSAGE_END)])
-    )
-    pipeline._workflow_response_converter = mock.Mock()
-    pipeline._workflow_response_converter.workflow_finish_to_stream_response.return_value = SimpleNamespace(
-        event=StreamEvent.WORKFLOW_FINISHED,
-        data=SimpleNamespace(status=WorkflowExecutionStatus.SUCCEEDED),
-    )
-
-    event = QueueWorkflowSucceededEvent(outputs={})
-    responses = list(pipeline._handle_workflow_succeeded_event(event))
-
-    assert [resp.event for resp in responses] == [StreamEvent.MESSAGE_END, StreamEvent.WORKFLOW_FINISHED]
-
-
-def test_workflow_partial_success_emits_message_end_before_workflow_finished() -> None:
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = SimpleNamespace(task_id="task-1")
-    pipeline._workflow_id = "workflow-1"
-    pipeline._ensure_workflow_initialized = mock.Mock()
-    runtime_state = SimpleNamespace()
-    pipeline._ensure_graph_runtime_initialized = mock.Mock(return_value=runtime_state)
-    pipeline._handle_advanced_chat_message_end_event = mock.Mock(
-        return_value=iter([SimpleNamespace(event=StreamEvent.MESSAGE_END)])
-    )
-    pipeline._workflow_response_converter = mock.Mock()
-    pipeline._workflow_response_converter.workflow_finish_to_stream_response.return_value = SimpleNamespace(
-        event=StreamEvent.WORKFLOW_FINISHED,
-        data=SimpleNamespace(status=WorkflowExecutionStatus.PARTIAL_SUCCEEDED),
-    )
-
-    event = QueueWorkflowPartialSuccessEvent(exceptions_count=1, outputs={})
-    responses = list(pipeline._handle_workflow_partial_success_event(event))
-
-    assert [resp.event for resp in responses] == [StreamEvent.MESSAGE_END, StreamEvent.WORKFLOW_FINISHED]
-
-
-def test_process_stream_response_breaks_after_workflow_succeeded() -> None:
-    pipeline = _build_pipeline()
-    succeeded_event = QueueWorkflowSucceededEvent(outputs={})
-    ping_event = QueuePingEvent()
-    queue_messages = [
-        SimpleNamespace(event=succeeded_event),
-        SimpleNamespace(event=ping_event),
-    ]
-
-    pipeline._conversation_name_generate_thread = None
-    pipeline._base_task_pipeline = mock.Mock()
-    pipeline._base_task_pipeline.queue_manager = mock.Mock()
-    pipeline._base_task_pipeline.queue_manager.listen.return_value = iter(queue_messages)
-    pipeline._base_task_pipeline.ping_stream_response = mock.Mock(return_value=SimpleNamespace(event=StreamEvent.PING))
-    pipeline._handle_workflow_succeeded_event = mock.Mock(
-        return_value=iter([SimpleNamespace(event=StreamEvent.WORKFLOW_FINISHED)])
-    )
-
-    responses = list(pipeline._process_stream_response())
-
-    assert [resp.event for resp in responses] == [StreamEvent.WORKFLOW_FINISHED]
-    pipeline._handle_workflow_succeeded_event.assert_called_once_with(succeeded_event)
-    pipeline._base_task_pipeline.ping_stream_response.assert_not_called()
-
-
-def test_process_stream_response_breaks_after_workflow_partial_success() -> None:
-    pipeline = _build_pipeline()
-    partial_event = QueueWorkflowPartialSuccessEvent(exceptions_count=1, outputs={})
-    ping_event = QueuePingEvent()
-    queue_messages = [
-        SimpleNamespace(event=partial_event),
-        SimpleNamespace(event=ping_event),
-    ]
-
-    pipeline._conversation_name_generate_thread = None
-    pipeline._base_task_pipeline = mock.Mock()
-    pipeline._base_task_pipeline.queue_manager = mock.Mock()
-    pipeline._base_task_pipeline.queue_manager.listen.return_value = iter(queue_messages)
-    pipeline._base_task_pipeline.ping_stream_response = mock.Mock(return_value=SimpleNamespace(event=StreamEvent.PING))
-    pipeline._handle_workflow_partial_success_event = mock.Mock(
-        return_value=iter([SimpleNamespace(event=StreamEvent.WORKFLOW_FINISHED)])
-    )
-
-    responses = list(pipeline._process_stream_response())
-
-    assert [resp.event for resp in responses] == [StreamEvent.WORKFLOW_FINISHED]
-    pipeline._handle_workflow_partial_success_event.assert_called_once_with(partial_event)
-    pipeline._base_task_pipeline.ping_stream_response.assert_not_called()
-
-
 class _TimelineTraceRecorder:
     """Record trace events on a timeline shared with the commits they must follow."""
 
@@ -455,7 +363,8 @@ def _recording_commits(timeline: list[str]) -> Generator[None]:
         sqlalchemy_event.remove(Session, "after_commit", record_commit)
 
 
-def _make_pipeline():
+def _make_pipeline(message: MessageSnapshot | None = None) -> AdvancedChatAppGenerateTaskPipeline:
+    """Build a real pipeline for a fresh message or a persisted pause snapshot."""
     app_config = WorkflowUIBasedAppConfig(
         tenant_id="tenant",
         app_id="app",
@@ -478,13 +387,14 @@ def _make_pipeline():
         workflow_run_id="run-id",
     )
 
-    message = MessageSnapshot(
-        id="message-id",
-        query="hello",
-        created_at=naive_utc_now(),
-        status=MessageStatus.NORMAL,
-        answer="",
-    )
+    if message is None:
+        message = MessageSnapshot(
+            id="message-id",
+            query="hello",
+            created_at=naive_utc_now(),
+            status=MessageStatus.NORMAL,
+            answer="",
+        )
     conversation = ConversationSnapshot(id="conv-id", mode=AppMode.ADVANCED_CHAT)
     workflow = WorkflowSnapshot(id="workflow-id", tenant_id="tenant", features_dict={})
     user = EndUser(tenant_id="tenant", type="session", name="tester", session_id="session")
@@ -536,6 +446,177 @@ def _persist_message(session: Session, *, message_id: str = "message-id") -> Mes
     session.add(message)
     session.commit()
     return message
+
+
+@pytest.mark.parametrize(
+    ("prefix", "tail", "action", "expected", "delivery_event"),
+    [
+        pytest.param("", "hello", ModerationAction.DIRECT_OUTPUT, "hello", StreamEvent.MESSAGE, id="short-answer"),
+        pytest.param(
+            "safe " * 60,
+            "hello",
+            ModerationAction.DIRECT_OUTPUT,
+            "safe " * 60 + "hello",
+            StreamEvent.MESSAGE,
+            id="approved-tail",
+        ),
+        pytest.param(
+            "safe " * 60,
+            "blocked",
+            ModerationAction.DIRECT_OUTPUT,
+            "Refused",
+            StreamEvent.MESSAGE_REPLACE,
+            id="rejected-tail",
+        ),
+        pytest.param(
+            "safe " * 60,
+            "blocked",
+            ModerationAction.OVERRIDDEN,
+            "safe " * 60 + "masked",
+            StreamEvent.MESSAGE,
+            id="overridden-tail",
+        ),
+    ],
+)
+def test_pause_flushes_moderation_tail_before_delivery_and_restores_the_saved_answer(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    prefix: str,
+    tail: str,
+    action: ModerationAction,
+    expected: str,
+    delivery_event: StreamEvent,
+) -> None:
+    config_overrides(MODERATION_BUFFER_SIZE=300)
+    message = _persist_message(sqlite_session)
+    message.status = MessageStatus.NORMAL
+    sqlite_session.add(
+        WorkflowRun(
+            id="run-id",
+            tenant_id="tenant",
+            app_id="app",
+            workflow_id="workflow-id",
+            task_id="task",
+            type=ModelWorkflowType.CHAT,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="1",
+            status=WorkflowExecutionStatus.PAUSED,
+            created_by_role=CreatorUserRole.END_USER,
+            created_by="user",
+        )
+    )
+    sqlite_session.commit()
+    pipeline = _make_pipeline()
+    pipeline._workflow_run_id = "run-id"
+    pipeline._graph_runtime_state = RuntimeState(
+        workflow_id="workflow-id",
+        variable_pool=build_test_variable_pool(variables=build_system_variables(workflow_execution_id="run-id")),
+        start_at=0.0,
+    )
+    pipeline._workflow_response_converter.workflow_start_to_stream_response(
+        task_id="task", workflow_run_id="run-id", workflow_id="workflow-id", reason=QueueWorkflowStartedEvent().reason
+    )
+    checked: list[str] = []
+
+    def evaluate(text: str) -> ModerationOutputsResult:
+        checked.append(text)
+        return ModerationOutputsResult(
+            flagged="blocked" in text, action=action, preset_response="Refused", text=text.replace("blocked", "masked")
+        )
+
+    pipeline._base_task_pipeline.output_moderation_handler = OutputModeration(
+        tenant_id="tenant", app_id="app", rule=ModerationRule(type="api", config={}), output_evaluator=evaluate
+    )
+    monkeypatch.setattr(pipeline._base_task_pipeline.queue_manager, "publish", lambda *_args: None, raising=False)
+    if prefix:
+        list(pipeline._handle_text_chunk_event(QueueTextChunkEvent(text=prefix)))
+    assert list(pipeline._handle_text_chunk_event(QueueTextChunkEvent(text=tail))) == []
+    responses = list(pipeline._handle_workflow_paused_event(QueueWorkflowPausedEvent(reasons=[], outputs={})))
+    assert [response.event for response in responses] == [delivery_event, StreamEvent.WORKFLOW_PAUSED]
+    assert pipeline._base_task_pipeline.output_moderation_handler is None
+    assert checked == ([prefix] if prefix else []) + [tail]
+    sqlite_session.expire_all()
+    saved = sqlite_session.get(Message, "message-id")
+    assert saved is not None
+    assert saved.status == MessageStatus.PAUSED
+    assert saved.answer == expected
+    resumed = _make_pipeline(message=MessageSnapshot.from_message(saved))
+    assert resumed._task_state.answer == expected
+
+
+class _RecordingTTSPublisher:
+    def __init__(self) -> None:
+        self.messages: list[WorkflowQueueMessage] = []
+
+    def publish(self, message: WorkflowQueueMessage) -> None:
+        self.messages.append(message)
+
+
+@pytest.mark.parametrize(
+    ("completion", "status", "exceptions_count"),
+    [
+        pytest.param(QueueWorkflowSucceededEvent(outputs={}), WorkflowExecutionStatus.SUCCEEDED, 0, id="succeeded"),
+        pytest.param(
+            QueueWorkflowPartialSuccessEvent(exceptions_count=2, outputs={}),
+            WorkflowExecutionStatus.PARTIAL_SUCCEEDED,
+            2,
+            id="partial-succeeded",
+        ),
+    ],
+)
+def test_completed_workflow_delivers_checked_answer_then_ends_the_stream(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    completion: QueueWorkflowSucceededEvent | QueueWorkflowPartialSuccessEvent,
+    status: WorkflowExecutionStatus,
+    exceptions_count: int,
+) -> None:
+    message = _persist_message(sqlite_session)
+    pipeline = _make_pipeline()
+    pipeline._workflow_run_id = "run-id"
+    pipeline._graph_runtime_state = RuntimeState(
+        workflow_id="workflow-id",
+        variable_pool=build_test_variable_pool(variables=build_system_variables(workflow_execution_id="run-id")),
+        start_at=0.0,
+    )
+    pipeline._workflow_response_converter.workflow_start_to_stream_response(
+        task_id="task", workflow_run_id="run-id", workflow_id="workflow-id", reason=QueueWorkflowStartedEvent().reason
+    )
+    pipeline._base_task_pipeline.output_moderation_handler = OutputModeration(
+        tenant_id="tenant",
+        app_id="app",
+        rule=ModerationRule(type="api", config={}),
+        output_evaluator=lambda text: ModerationOutputsResult(
+            flagged=False, action=ModerationAction.DIRECT_OUTPUT, text=text
+        ),
+    )
+    queued = [
+        WorkflowQueueMessage(task_id="task", app_mode=AppMode.ADVANCED_CHAT, event=event)
+        for event in (QueueTextChunkEvent(text="hello"), completion, QueuePingEvent())
+    ]
+    monkeypatch.setattr(pipeline._base_task_pipeline.queue_manager, "listen", lambda: iter(queued), raising=False)
+    tts_publisher = _RecordingTTSPublisher()
+
+    responses = list(pipeline._process_stream_response(tts_publisher=tts_publisher))
+
+    # The ping queued after the completion is never delivered.
+    assert [response.event for response in responses] == [
+        StreamEvent.MESSAGE,
+        StreamEvent.MESSAGE_END,
+        StreamEvent.WORKFLOW_FINISHED,
+    ]
+    assert responses[0].answer == "hello"
+    finished = responses[-1]
+    assert isinstance(finished, WorkflowFinishStreamResponse)
+    assert finished.data.status == status
+    assert finished.data.exceptions_count == exceptions_count
+    assert tts_publisher.messages == [
+        WorkflowQueueMessage(task_id="task", app_mode=AppMode.ADVANCED_CHAT, event=QueueTextChunkEvent(text="hello"))
+    ]
+    sqlite_session.refresh(message)
+    assert message.answer == "hello"
+    assert message.status == MessageStatus.NORMAL
 
 
 class TestAdvancedChatGenerateTaskPipeline:
@@ -613,56 +694,29 @@ class TestAdvancedChatGenerateTaskPipeline:
             }
         ]
 
-    def test_handle_text_chunk_event_updates_state(self):
+    @pytest.mark.parametrize(
+        ("reasoning", "is_final", "emitted"),
+        [
+            pytest.param("pondering", False, True, id="delta"),
+            pytest.param("", False, False, id="empty-delta"),
+            pytest.param("", True, True, id="empty-final-marker"),
+        ],
+    )
+    def test_handle_reasoning_chunk_event(self, reasoning: str, is_final: bool, emitted: bool) -> None:
         pipeline = _make_pipeline()
-        pipeline._message_cycle_manager = SimpleNamespace(
-            message_to_stream_response=lambda **kwargs: MessageEndStreamResponse(
-                task_id="task", id="message-id", metadata={}
-            )
-        )
-
-        event = SimpleNamespace(text="hi", from_variable_selector=None)
-
-        responses = list(pipeline._handle_text_chunk_event(event))
-
-        assert pipeline._task_state.answer == "hi"
-        assert responses
-
-    def test_handle_reasoning_chunk_event_emits_on_nonempty(self):
-        pipeline = _make_pipeline()
-        event = QueueReasoningChunkEvent(reasoning="pondering", from_node_id="llm-1", is_final=False)
+        event = QueueReasoningChunkEvent(reasoning=reasoning, from_node_id="llm-1", is_final=is_final)
 
         responses = list(pipeline._handle_reasoning_chunk_event(event))
 
-        assert len(responses) == 1
-        response = responses[0]
-        assert isinstance(response, ReasoningChunkStreamResponse)
-        assert response.data.message_id == pipeline._message_id
-        assert response.data.reasoning == "pondering"
-        assert response.data.node_id == "llm-1"
-        assert response.data.is_final is False
+        expected = ReasoningChunkStreamResponse(
+            task_id="task",
+            data=ReasoningChunkStreamResponse.Data(
+                message_id="message-id", reasoning=reasoning, node_id="llm-1", is_final=is_final
+            ),
+        )
+        assert responses == ([expected] if emitted else [])
         # reasoning never touches the answer stream
         assert pipeline._task_state.answer == ""
-
-    def test_handle_reasoning_chunk_event_drops_empty_nonfinal(self):
-        pipeline = _make_pipeline()
-        event = QueueReasoningChunkEvent(reasoning="", from_node_id="llm-1", is_final=False)
-
-        responses = list(pipeline._handle_reasoning_chunk_event(event))
-
-        assert responses == []
-
-    def test_handle_reasoning_chunk_event_emits_empty_final_marker(self):
-        pipeline = _make_pipeline()
-        event = QueueReasoningChunkEvent(reasoning="", from_node_id="llm-1", is_final=True)
-
-        responses = list(pipeline._handle_reasoning_chunk_event(event))
-
-        assert len(responses) == 1
-        response = responses[0]
-        assert isinstance(response, ReasoningChunkStreamResponse)
-        assert response.data.reasoning == ""
-        assert response.data.is_final is True
 
     def test_listen_audio_msg_returns_audio_stream(self):
         pipeline = _make_pipeline()
@@ -725,24 +779,18 @@ class TestAdvancedChatGenerateTaskPipeline:
         pipeline = _make_pipeline()
         events: list[object] = []
 
-        class _Moderation:
-            def should_direct_output(self):
-                return True
-
-            def get_final_output(self):
-                return "final"
-
-        pipeline._base_task_pipeline.output_moderation_handler = _Moderation()
+        pipeline._base_task_pipeline.output_moderation_handler = OutputModeration(
+            tenant_id="tenant-1", app_id="app-1", rule=ModerationRule(type="keywords", config={}), final_output="final"
+        )
+        pipeline._task_state.answer = "final"
         pipeline._base_task_pipeline.queue_manager = SimpleNamespace(
             publish=lambda event, pub_from: events.append(event)
         )
 
-        result = pipeline._handle_output_moderation_chunk("ignored")
-
-        assert result is True
+        result = list(pipeline._handle_text_chunk_event(QueueTextChunkEvent(text="ignored")))
+        assert result == []
         assert pipeline._task_state.answer == "final"
-        assert any(isinstance(event, QueueTextChunkEvent) for event in events)
-        assert any(isinstance(event, QueueStopEvent) for event in events)
+        assert events == []
 
     def test_handle_node_succeeded_event_records_files(self):
         pipeline = _make_pipeline()
@@ -764,23 +812,6 @@ class TestAdvancedChatGenerateTaskPipeline:
         assert responses == ["done"]
         assert pipeline._recorded_files
 
-    def test_handle_node_succeeded_event_records_llm_reasoning(self):
-        pipeline = _make_pipeline()
-        pipeline._workflow_response_converter.fetch_files_from_node_outputs = lambda outputs: []
-        pipeline._workflow_response_converter.workflow_node_finish_to_stream_response = lambda **kwargs: "done"
-        pipeline._save_output_for_event = lambda event, node_execution_id: None
-
-        event = SimpleNamespace(
-            node_type=BuiltinNodeTypes.LLM,
-            outputs={"reasoning_content": "first pass "},
-            node_execution_id="exec",
-            node_id="llm-1",
-        )
-
-        list(pipeline._handle_node_succeeded_event(event))
-
-        assert pipeline._task_state.metadata.reasoning == {"llm-1": "first pass "}
-
     def test_handle_node_succeeded_event_accumulates_reasoning_across_passes(self):
         pipeline = _make_pipeline()
         pipeline._workflow_response_converter.fetch_files_from_node_outputs = lambda outputs: []
@@ -797,6 +828,7 @@ class TestAdvancedChatGenerateTaskPipeline:
 
         # Same node id across iteration/loop passes must accumulate, not overwrite.
         list(pipeline._handle_node_succeeded_event(_llm_event("pass one ")))
+        assert pipeline._task_state.metadata.reasoning == {"llm-1": "pass one "}
         list(pipeline._handle_node_succeeded_event(_llm_event("pass two")))
 
         assert pipeline._task_state.metadata.reasoning == {"llm-1": "pass one pass two"}
@@ -905,22 +937,21 @@ class TestAdvancedChatGenerateTaskPipeline:
             "pause"
         ]
 
-    def test_node_failure_handlers(self):
+    @pytest.mark.parametrize(
+        ("event_type", "saved_executions"),
+        [
+            pytest.param(QueueNodeFailedEvent, [], id="failed"),
+            pytest.param(QueueNodeExceptionEvent, ["exec"], id="handled-exception"),
+        ],
+    )
+    def test_node_failure_finishes_node_and_saves_only_handled_output(
+        self, event_type: type[QueueNodeFailedEvent | QueueNodeExceptionEvent], saved_executions: list[str]
+    ) -> None:
         pipeline = _make_pipeline()
+        saved: list[str] = []
         pipeline._workflow_response_converter.workflow_node_finish_to_stream_response = lambda **kwargs: "node_finish"
-        pipeline._save_output_for_event = lambda event, node_execution_id: None
-
-        failed_event = QueueNodeFailedEvent(
-            node_execution_id="exec",
-            node_id="node",
-            node_type=BuiltinNodeTypes.LLM,
-            start_at=naive_utc_now(),
-            inputs={},
-            outputs={},
-            process_data={},
-            error="err",
-        )
-        exc_event = QueueNodeExceptionEvent(
+        pipeline._save_output_for_event = lambda event, node_execution_id: saved.append(node_execution_id)
+        event = event_type(
             node_execution_id="exec",
             node_id="node",
             node_type=BuiltinNodeTypes.LLM,
@@ -931,8 +962,8 @@ class TestAdvancedChatGenerateTaskPipeline:
             error="err",
         )
 
-        assert list(pipeline._handle_node_failed_events(failed_event)) == ["node_finish"]
-        assert list(pipeline._handle_node_failed_events(exc_event)) == ["node_finish"]
+        assert list(pipeline._dispatch_event(event)) == ["node_finish"]
+        assert saved == saved_executions
 
     def test_handle_text_chunk_event_tracks_streaming_metrics(self):
         pipeline = _make_pipeline()
@@ -957,24 +988,6 @@ class TestAdvancedChatGenerateTaskPipeline:
         assert pipeline._task_state.last_token_time is not None
         assert pipeline._task_state.answer == "hi"
         assert published == [queue_message]
-
-    def test_handle_output_moderation_chunk_appends_token(self):
-        pipeline = _make_pipeline()
-        seen: list[str] = []
-
-        class _Moderation:
-            def should_direct_output(self):
-                return False
-
-            def append_new_token(self, text):
-                seen.append(text)
-
-        pipeline._base_task_pipeline.output_moderation_handler = _Moderation()
-
-        result = pipeline._handle_output_moderation_chunk("token")
-
-        assert result is False
-        assert seen == ["token"]
 
     def test_handle_retriever_and_annotation_events(self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session):
         pipeline = _make_pipeline()
@@ -1063,6 +1076,11 @@ class TestAdvancedChatGenerateTaskPipeline:
             start_at=0.0,
         )
 
+        upload = make_upload_file(tenant_id="tenant")
+        upload.id = "file-id"
+        sqlite_session.add(upload)
+        sqlite_session.commit()
+
         pipeline._save_message(session=sqlite_session, graph_runtime_state=graph_runtime_state)
         sqlite_session.commit()
 
@@ -1071,23 +1089,35 @@ class TestAdvancedChatGenerateTaskPipeline:
         assert message.message_metadata
         assert sqlite_session.query(MessageFile).filter_by(message_id=message.id).count() == 1
 
-    def test_handle_stop_event_saves_message_for_moderation(self):
+    def test_output_moderation_finishes_the_reply_before_the_workflow(self, monkeypatch: pytest.MonkeyPatch) -> None:
         pipeline = _make_pipeline()
-        pipeline._message_end_to_stream_response = lambda: "end"
-        saved: list[str] = []
-
-        def _save_message(**kwargs):
-            saved.append("saved")
-
-        pipeline._save_message = _save_message
-
-        responses = list(pipeline._handle_stop_event(QueueStopEvent(stopped_by=QueueStopEvent.StopBy.INPUT_MODERATION)))
-
-        assert responses == ["end"]
-        assert saved == ["saved"]
+        pipeline._workflow_run_id = "run-id"
+        pipeline._workflow_response_converter.workflow_start_to_stream_response(
+            task_id="task",
+            workflow_run_id="run-id",
+            workflow_id="workflow-id",
+            reason=QueueWorkflowStartedEvent().reason,
+        )
+        pipeline._task_state.answer = "Refused"
+        state = RuntimeState(
+            workflow_id="workflow-id",
+            variable_pool=build_test_variable_pool(variables=build_system_variables(workflow_execution_id="run-id")),
+            start_at=0.0,
+        )
+        monkeypatch.setattr(pipeline, "_save_message", lambda **_kwargs: None)
+        responses = list(
+            pipeline._handle_stop_event(
+                QueueStopEvent(stopped_by=QueueStopEvent.StopBy.OUTPUT_MODERATION), graph_runtime_state=state
+            )
+        )
+        assert [response.event for response in responses] == [StreamEvent.MESSAGE_END, StreamEvent.WORKFLOW_FINISHED]
+        finished = responses[-1]
+        assert isinstance(finished, WorkflowFinishStreamResponse)
+        assert finished.data.status == WorkflowExecutionStatus.STOPPED
 
     def test_handle_message_end_event_applies_output_moderation(self):
         pipeline = _make_pipeline()
+        pipeline._task_state.answer = "unsafe"
         pipeline._graph_runtime_state = RuntimeState(
             workflow_id="test-workflow",
             variable_pool=VariablePool.from_bootstrap(
@@ -1147,7 +1177,12 @@ class TestAdvancedChatGenerateTaskPipeline:
         assert timeline == expected_timeline
         assert [event.payload for event in recorder.events] == expected_payloads
 
-    def test_handle_stop_event_reports_moderated_message_after_commit(self) -> None:
+    @pytest.mark.parametrize(
+        "stopped_by", [QueueStopEvent.StopBy.INPUT_MODERATION, QueueStopEvent.StopBy.ANNOTATION_REPLY]
+    )
+    def test_handle_stop_event_before_workflow_reports_message_after_commit(
+        self, stopped_by: QueueStopEvent.StopBy
+    ) -> None:
         timeline: list[str] = []
         recorder = _TimelineTraceRecorder(timeline)
         pipeline = _make_pipeline()
@@ -1155,9 +1190,7 @@ class TestAdvancedChatGenerateTaskPipeline:
         pipeline._save_message = lambda **kwargs: timeline.append("save")
 
         with _recording_commits(timeline):
-            responses = list(
-                pipeline._handle_stop_event(QueueStopEvent(stopped_by=QueueStopEvent.StopBy.INPUT_MODERATION))
-            )
+            responses = list(pipeline._handle_stop_event(QueueStopEvent(stopped_by=stopped_by)))
 
         assert [type(response) for response in responses] == [MessageEndStreamResponse]
         assert timeline == ["save", "commit", "trace"]
@@ -1165,20 +1198,71 @@ class TestAdvancedChatGenerateTaskPipeline:
             MessageCompleted(message_id="message-id", conversation_id="conv-id")
         ]
 
-    def test_dispatch_event_handles_node_exception(self):
+    @pytest.mark.parametrize("file_state", ["owned", "foreign", "removed"])
+    def test_save_message_revalidates_recorded_upload_before_adding_its_reference(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        file_state: str,
+    ) -> None:
         pipeline = _make_pipeline()
-        pipeline._workflow_response_converter.workflow_node_finish_to_stream_response = lambda **kwargs: "failed"
-        pipeline._save_output_for_event = lambda *args, **kwargs: None
+        pipeline._task_state.answer = "workflow answer"
+        with sqlite_session_factory() as session:
+            _persist_message(session)
+            upload = make_upload_file(tenant_id="other-tenant" if file_state == "foreign" else "tenant")
+            session.add(upload)
+            session.commit()
+            upload_id = upload.id
+        pipeline._recorded_files = [
+            {
+                "type": FileType.IMAGE,
+                "transfer_method": FileTransferMethod.LOCAL_FILE,
+                "remote_url": None,
+                "reference": build_file_reference(record_id=upload_id),
+            }
+        ]
+        if file_state == "removed":
+            repository = UploadFileRepository(session_factory=sqlite_session_factory)
+            with sqlite_session_factory.begin() as cleanup_session:
+                files = repository.lock_reclamation_candidates_in_session(
+                    cleanup_session,
+                    tenant_id="tenant",
+                    file_ids=(upload_id,),
+                )
+                assert len(files) == 1
+                repository.delete_in_session(cleanup_session, files[0])
 
-        event = QueueNodeExceptionEvent(
-            node_execution_id="exec",
-            node_id="node",
-            node_type=BuiltinNodeTypes.LLM,
-            start_at=naive_utc_now(),
-            inputs={},
-            outputs={},
-            process_data={},
-            error="err",
-        )
+        with sqlite_session_factory() as session:
+            if file_state == "owned":
+                pipeline._save_message(session=session)
+                session.commit()
+            else:
+                with pytest.raises(UploadFileReferenceNotFoundError):
+                    pipeline._save_message(session=session)
+                session.rollback()
 
-        assert list(pipeline._dispatch_event(event)) == ["failed"]
+        with sqlite_session_factory() as verifier:
+            message_files = verifier.scalars(select(MessageFile).where(MessageFile.message_id == "message-id")).all()
+            message = verifier.get_one(Message, "message-id")
+            if file_state == "owned":
+                assert [file.upload_file_id for file in message_files] == [upload_id]
+                assert message.answer == "workflow answer"
+            else:
+                assert message_files == []
+                assert message.answer == ""
+
+    def test_save_message_does_not_revalidate_unchanged_historical_answer_reference(
+        self, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        answer = "![historical](/files/missing-historical/file-preview)"
+        pipeline = _make_pipeline()
+        pipeline._task_state.answer = answer
+        with sqlite_session_factory() as session:
+            message = _persist_message(session)
+            message.answer = answer
+            session.commit()
+
+        with sqlite_session_factory.begin() as session:
+            pipeline._save_message(session=session)
+
+        with sqlite_session_factory() as session:
+            assert session.get_one(Message, "message-id").answer == answer

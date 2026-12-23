@@ -12,15 +12,12 @@ import ManageCustomModelCredentials from '../manage-custom-model-credentials'
 const requests = vi.hoisted(() => ({ read: vi.fn(), remove: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.modelProviders.byProvider.models.credentials.get': requests.read,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.modelProviders.byProvider.models.credentials.delete': requests.remove,
+      'workspaces.current.modelProviders.byProvider.models.credentials.get': requests.read,
     }),
   }
 })

@@ -1,15 +1,24 @@
-'use client'
 import type { Tool } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getPluginLanguage } from '@/i18n/metadata'
 
-type Props = Readonly<{
+export function MCPToolItemSkeleton() {
+  return (
+    <div className="w-full rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 shadow-xs">
+      <SkeletonText className="mb-0.5 w-2/5 system-md-semibold" />
+      <SkeletonText className="w-full system-xs-regular" />
+      <SkeletonText className="w-4/5 system-xs-regular" />
+    </div>
+  )
+}
+
+type Props = {
   tool: Tool
-}>
+}
 
 const MCPToolItem = ({ tool }: Props) => {
   const locale = useLocale()
@@ -58,7 +67,7 @@ const MCPToolItem = ({ tool }: Props) => {
           <button
             type="button"
             className={cn(
-              'bg-components-panel-item-bg w-full cursor-pointer rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 text-start shadow-xs hover:bg-components-panel-on-panel-item-bg-hover',
+              'bg-components-panel-item-bg w-full rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 text-start shadow-xs hover:bg-components-panel-on-panel-item-bg-hover',
             )}
           >
             <div className="pb-0.5 system-md-semibold text-text-secondary">

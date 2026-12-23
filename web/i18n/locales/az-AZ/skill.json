@@ -181,7 +181,6 @@
   "skillManagement.errors.nameConflict": "\"{{name}}\" adlı bacarıq artıq mövcuddur. SKILL.md faylında adını dəyişin və yenidən idxal edin.",
   "skillManagement.errors.workspaceLimit": "İş məkanınız 500 bacarıq həddinə çatıb. Yeni bacarıq əlavə etmək üçün bir bacarığı silin.",
   "skillManagement.import": "İdxal et",
-  "skillManagement.importDialog.browse": "Fayl seç",
   "skillManagement.importDialog.description": "SKILL.md faylını ehtiva edən .zip və .skill paketləri dəstəklənir.",
   "skillManagement.importDialog.dropzone": "Faylı sürükləyib buraxın və ya <browse>fayl seçin</browse>",
   "skillManagement.importDialog.invalidFile": "Bir .zip və ya .skill paketi seçin.",

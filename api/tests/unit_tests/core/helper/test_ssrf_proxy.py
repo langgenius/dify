@@ -1,11 +1,13 @@
 import gzip
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from typing import TypedDict, Unpack
+from dataclasses import dataclass
+from typing import Unpack
 from unittest.mock import ANY, Mock, call, patch
 
 import httpx
 import pytest
+from typing_extensions import TypedDict
 
 from core.helper.ssrf_proxy import (
     BACKOFF_FACTOR,
@@ -26,13 +28,29 @@ from core.helper.ssrf_proxy import (
 from core.tools.errors import ToolSSRFError
 
 
-class _SendOptions(TypedDict, total=False):
+class _SendOptions(TypedDict, total=False, closed=True):
     stream: bool
     follow_redirects: bool
     auth: httpx.Auth | tuple[str, str] | Callable[[httpx.Request], httpx.Request] | None
 
 
 type _ClientFactory = Callable[[httpx.Response], tuple[httpx.Client, list[_SendOptions]]]
+
+
+@dataclass
+class _RetryClock:
+    """Supply the sleep operation used by the proxy during a test."""
+
+    sleep: Callable[[float], None]
+
+
+@pytest.fixture
+def retry_sleep_calls(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record retry delays without waiting and restore the proxy's clock after the test."""
+    sleep_calls: list[float] = []
+    # Patch the proxy's module binding so background threads keep the real time.sleep.
+    monkeypatch.setattr("core.helper.ssrf_proxy.time", _RetryClock(sleep_calls.append))
+    return sleep_calls
 
 
 @pytest.fixture
@@ -57,7 +75,7 @@ def client_factory(
 
 
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_successful_request(mock_get_client, client_factory):
+def test_successful_request(mock_get_client: Mock, client_factory: _ClientFactory) -> None:
     mock_response = httpx.Response(200)
     mock_client, send_calls = client_factory(mock_response)
     mock_get_client.return_value = mock_client
@@ -143,9 +161,9 @@ def test_request_can_return_an_open_stream_the_caller_closes() -> None:
 
 
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_retry_exceed_max_retries(mock_get_client, client_factory, monkeypatch: pytest.MonkeyPatch):
-    sleep_calls: list[float] = []
-    monkeypatch.setattr("core.helper.ssrf_proxy.time.sleep", sleep_calls.append)
+def test_retry_exceed_max_retries(
+    mock_get_client: Mock, client_factory: _ClientFactory, retry_sleep_calls: list[float]
+) -> None:
     mock_response = httpx.Response(500)
     mock_client, send_calls = client_factory(mock_response)
     mock_get_client.return_value = mock_client
@@ -154,10 +172,12 @@ def test_retry_exceed_max_retries(mock_get_client, client_factory, monkeypatch: 
         make_request("GET", "http://example.com", max_retries=SSRF_DEFAULT_MAX_RETRIES - 1)
     assert str(e.value) == f"Reached maximum retries ({SSRF_DEFAULT_MAX_RETRIES - 1}) for URL http://example.com"
     assert len(send_calls) == SSRF_DEFAULT_MAX_RETRIES
-    assert sleep_calls == [BACKOFF_FACTOR * 2**attempt for attempt in range(SSRF_DEFAULT_MAX_RETRIES - 1)]
+    assert retry_sleep_calls == [BACKOFF_FACTOR * 2**attempt for attempt in range(SSRF_DEFAULT_MAX_RETRIES - 1)]
 
 
-def test_retry_exhaustion_preserves_the_last_request_error(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retry_exhaustion_preserves_the_last_request_error(
+    retry_sleep_calls: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
     request_errors: list[httpx.ConnectError] = []
 
     def fail_request(request: httpx.Request) -> httpx.Response:
@@ -165,8 +185,6 @@ def test_retry_exhaustion_preserves_the_last_request_error(monkeypatch: pytest.M
         request_errors.append(error)
         raise error
 
-    sleep_calls: list[float] = []
-    monkeypatch.setattr("core.helper.ssrf_proxy.time.sleep", sleep_calls.append)
     transport = httpx.MockTransport(fail_request)
     with (
         httpx.Client(transport=transport) as client,
@@ -177,12 +195,19 @@ def test_retry_exhaustion_preserves_the_last_request_error(monkeypatch: pytest.M
 
     assert len(request_errors) == 2
     assert exc_info.value.__cause__ is request_errors[-1]
-    assert sleep_calls == [BACKOFF_FACTOR]
+    assert retry_sleep_calls == [BACKOFF_FACTOR]
+    warnings = [record.getMessage() for record in caplog.records if record.name == "core.helper.ssrf_proxy"]
+    assert warnings == [
+        "HTTP request failed on attempt 1: ConnectError",
+        "HTTP request failed on attempt 2: ConnectError",
+    ]
 
 
+@pytest.mark.usefixtures("retry_sleep_calls")
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_retry_exhaustion_keeps_the_last_status(mock_get_client, client_factory, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("core.helper.ssrf_proxy.time.sleep", lambda _seconds: None)
+def test_retry_exhaustion_keeps_the_last_status(
+    mock_get_client: Mock, client_factory: _ClientFactory, caplog: pytest.LogCaptureFixture
+) -> None:
     mock_response = httpx.Response(503)
     mock_client, send_calls = client_factory(mock_response)
     mock_get_client.return_value = mock_client
@@ -192,11 +217,13 @@ def test_retry_exhaustion_keeps_the_last_status(mock_get_client, client_factory,
 
     assert exc_info.value.status_code == 503
     assert len(send_calls) == 3
+    warnings = [record.getMessage() for record in caplog.records if record.name == "core.helper.ssrf_proxy"]
+    assert warnings == ["HTTP request received retryable status code 503"] * len(send_calls)
 
 
+@pytest.mark.usefixtures("retry_sleep_calls")
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_retry_exhaustion_without_a_response_keeps_no_status(mock_get_client, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("core.helper.ssrf_proxy.time.sleep", lambda _seconds: None)
+def test_retry_exhaustion_without_a_response_keeps_no_status(mock_get_client: Mock) -> None:
     sends = 0
 
     def refuse(request: httpx.Request) -> httpx.Response:
@@ -213,9 +240,9 @@ def test_retry_exhaustion_without_a_response_keeps_no_status(mock_get_client, mo
     assert sends == 3
 
 
+@pytest.mark.usefixtures("retry_sleep_calls")
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_retry_then_success_returns_the_later_response(mock_get_client, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("core.helper.ssrf_proxy.time.sleep", lambda _seconds: None)
+def test_retry_then_success_returns_the_later_response(mock_get_client: Mock) -> None:
     responses = iter([httpx.Response(503), httpx.Response(200, content=b"ok")])
     sends = 0
 
@@ -234,7 +261,9 @@ def test_retry_then_success_returns_the_later_response(mock_get_client, monkeypa
 
 
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_force_list_response_returns_when_retries_disabled(mock_get_client, client_factory):
+def test_force_list_response_returns_when_retries_disabled(
+    mock_get_client: Mock, client_factory: _ClientFactory
+) -> None:
     mock_response = httpx.Response(500)
     mock_client, send_calls = client_factory(mock_response)
     mock_get_client.return_value = mock_client
@@ -247,7 +276,7 @@ def test_force_list_response_returns_when_retries_disabled(mock_get_client, clie
 
 def test_build_ssrf_client_passes_ssl_verify_to_proxy_mount_transports(
     config_overrides: Callable[..., None],
-):
+) -> None:
     config_overrides(
         SSRF_PROXY_ALL_URL=None,
         SSRF_PROXY_HTTP_URL="http://proxy.example.com:8080",
@@ -349,131 +378,69 @@ def test_explicitly_passed_cookies_are_sent(vendor_requests: list[httpx.Request]
     ]
 
 
-class TestGetUserProvidedHostHeader:
-    """Tests for _get_user_provided_host_header function."""
-
-    def test_returns_none_when_headers_is_none(self):
-        assert _get_user_provided_host_header(None) is None
-
-    def test_returns_none_when_headers_is_empty(self):
-        assert _get_user_provided_host_header({}) is None
-
-    def test_returns_none_when_host_header_not_present(self):
-        headers = {"Content-Type": "application/json", "Authorization": "Bearer token"}
-        assert _get_user_provided_host_header(headers) is None
-
-    def test_returns_host_header_lowercase(self):
-        headers = {"host": "example.com"}
-        assert _get_user_provided_host_header(headers) == "example.com"
-
-    def test_returns_host_header_uppercase(self):
-        headers = {"HOST": "example.com"}
-        assert _get_user_provided_host_header(headers) == "example.com"
-
-    def test_returns_host_header_mixed_case(self):
-        headers = {"HoSt": "example.com"}
-        assert _get_user_provided_host_header(headers) == "example.com"
-
-    def test_returns_host_header_from_multiple_headers(self):
-        headers = {"Content-Type": "application/json", "Host": "api.example.com", "Authorization": "Bearer token"}
-        assert _get_user_provided_host_header(headers) == "api.example.com"
-
-    def test_returns_first_host_header_when_duplicates(self):
-        headers = {"host": "first.com", "Host": "second.com"}
-        # Should return the first one encountered (iteration order is preserved in dict)
-        result = _get_user_provided_host_header(headers)
-        assert result in ("first.com", "second.com")
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        (None, None),
+        ({}, None),
+        ({"Content-Type": "application/json", "Authorization": "Bearer token"}, None),
+        ({"host": "example.com"}, "example.com"),
+        ({"HOST": "example.com"}, "example.com"),
+        ({"HoSt": "example.com"}, "example.com"),
+        (
+            {"Content-Type": "application/json", "Host": "api.example.com", "Authorization": "Bearer token"},
+            "api.example.com",
+        ),
+        ({"host": "first.com", "Host": "second.com"}, "first.com"),
+    ],
+)
+def test_get_user_provided_host_header(headers: dict[str, str] | None, expected: str | None) -> None:
+    assert _get_user_provided_host_header(headers) == expected
 
 
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_host_header_preservation_with_user_header(mock_get_client, client_factory):
-    """Test that user-provided Host header is preserved in the request."""
-    mock_response = httpx.Response(200)
-    mock_client, send_calls = client_factory(mock_response)
+@pytest.mark.parametrize(
+    ("host_key", "host"),
+    [
+        ("Host", "custom.example.com:8080"),
+        ("host", "api.example.com"),
+        ("HOST", "api.example.com"),
+        ("Host", "api.example.com"),
+    ],
+)
+def test_host_header_is_preserved_in_any_case(
+    mock_get_client: Mock, client_factory: _ClientFactory, host_key: str, host: str
+) -> None:
+    mock_client, _ = client_factory(httpx.Response(200))
     mock_get_client.return_value = mock_client
 
-    custom_host = "custom.example.com:8080"
-    response = make_request("GET", "http://example.com", headers={"Host": custom_host})
+    response = make_request("GET", "http://example.com", headers={host_key: host})
 
     assert response.status_code == 200
-    # Verify the request was built with the host header preserved (lowercase)
-    assert response.request.headers["host"] == custom_host
+    assert response.request.headers["host"] == host
 
 
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-@pytest.mark.parametrize("host_key", ["host", "HOST", "Host"])
-def test_host_header_preservation_case_insensitive(mock_get_client, client_factory, host_key):
-    """Test that Host header is preserved regardless of case."""
-    mock_response = httpx.Response(200)
-    mock_client, send_calls = client_factory(mock_response)
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({"follow_redirects": True}, {"follow_redirects": True}),
+        ({"allow_redirects": True}, {"follow_redirects": True}),
+        ({"allow_redirects": False}, {"follow_redirects": False}),
+        ({"allow_redirects": False, "follow_redirects": True}, {"follow_redirects": True}),
+        # Leave the choice to httpx when the caller does not make one.
+        ({}, {}),
+    ],
+)
+def test_redirect_options_are_passed_to_send(
+    mock_get_client: Mock, client_factory: _ClientFactory, options: dict[str, bool], expected: dict[str, bool]
+) -> None:
+    mock_client, send_calls = client_factory(httpx.Response(200))
     mock_get_client.return_value = mock_client
 
-    response = make_request("GET", "http://example.com", headers={host_key: "api.example.com"})
+    make_request("GET", "http://example.com", **options)
 
-    assert response.status_code == 200
-    # Host header should be normalized to lowercase "host"
-    assert response.request.headers["host"] == "api.example.com"
-
-
-class TestFollowRedirectsParameter:
-    """Tests for follow_redirects parameter handling.
-
-    These tests verify that follow_redirects is correctly passed to client.send().
-    """
-
-    @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-    def test_follow_redirects_passed_to_request(self, mock_get_client, client_factory):
-        """Verify follow_redirects IS passed to client.send()."""
-        mock_response = httpx.Response(200)
-        mock_client, send_calls = client_factory(mock_response)
-        mock_get_client.return_value = mock_client
-
-        make_request("GET", "http://example.com", follow_redirects=True)
-
-        # Verify follow_redirects was passed to send
-        call_kwargs = send_calls[-1]
-        assert call_kwargs.get("follow_redirects") is True
-
-    @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-    def test_allow_redirects_converted_to_follow_redirects(self, mock_get_client, client_factory):
-        """Verify allow_redirects (requests-style) is converted to follow_redirects (httpx-style)."""
-        mock_response = httpx.Response(200)
-        mock_client, send_calls = client_factory(mock_response)
-        mock_get_client.return_value = mock_client
-
-        # Use allow_redirects (requests-style parameter)
-        make_request("GET", "http://example.com", allow_redirects=True)
-
-        # Verify it was converted to follow_redirects
-        call_kwargs = send_calls[-1]
-        assert call_kwargs.get("follow_redirects") is True
-        assert "allow_redirects" not in call_kwargs
-
-    @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-    def test_follow_redirects_not_set_when_not_specified(self, mock_get_client, client_factory):
-        """Verify follow_redirects is not in kwargs when not specified (httpx default behavior)."""
-        mock_response = httpx.Response(200)
-        mock_client, send_calls = client_factory(mock_response)
-        mock_get_client.return_value = mock_client
-
-        make_request("GET", "http://example.com")
-
-        # follow_redirects should not be in kwargs, letting httpx use its default
-        call_kwargs = send_calls[-1]
-        assert "follow_redirects" not in call_kwargs
-
-    @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-    def test_follow_redirects_takes_precedence_over_allow_redirects(self, mock_get_client, client_factory):
-        """Verify follow_redirects takes precedence when both are specified."""
-        mock_response = httpx.Response(200)
-        mock_client, send_calls = client_factory(mock_response)
-        mock_get_client.return_value = mock_client
-
-        # Both specified - follow_redirects should take precedence
-        make_request("GET", "http://example.com", allow_redirects=False, follow_redirects=True)
-
-        call_kwargs = send_calls[-1]
-        assert call_kwargs.get("follow_redirects") is True
+    assert send_calls == [expected]
 
 
 def test_to_graphon_http_response_preserves_httpx_response_fields() -> None:
@@ -545,179 +512,117 @@ def test_graphon_ssrf_proxy_wraps_module_requests(method_name: str) -> None:
 # when the origin does not identify itself.
 
 
-def _build_squid_blocked_response(status_code: int = 403) -> httpx.Response:
-    """Construct an HTTP response with Squid's ACL denial headers."""
-    return httpx.Response(status_code, headers={"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"})
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_squid_block_raises_actionable_tool_ssrf_error(mock_get_client, client_factory) -> None:
-    """A 403 from Squid must raise ToolSSRFError whose message tells the user
-    exactly which env var to set. Pre-#38443 the message had no remediation
-    hint, so users hit dead ends when their internal API was blocked."""
-    mock_client, _ = client_factory(_build_squid_blocked_response(status_code=403))
-    mock_get_client.return_value = mock_client
-
-    with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("GET", "http://172.21.0.5/api/health")
-
-    msg = str(exc_info.value)
-    assert "172.21.0.5" in msg, f"URL should appear in the error, got: {msg!r}"
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in msg, "Error must tell the user which env var to set; got: " + msg
-    # The remediation hint must include a concrete example, otherwise users
-    # still have to grep the squid config to figure out the syntax.
-    assert "172.21.0.0/16" in msg
-    # And it must point to the dify issue so maintainers can find context
-    # (not some other project's tracker with a coincidentally matching number).
-    assert "https://github.com/langgenius/dify/issues/38443" in msg
-
-
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
 @pytest.mark.parametrize("stream_response", [False, True])
-def test_squid_401_with_x_squid_error_triggers_actionable_error(
-    mock_get_client: Mock, client_factory: _ClientFactory, stream_response: bool
+@pytest.mark.parametrize(
+    ("status_code", "headers", "body", "method", "url"),
+    [
+        (
+            403,
+            {"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"},
+            b"",
+            "GET",
+            "http://172.21.0.5/api/health",
+        ),
+        (
+            403,
+            {"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"},
+            b"",
+            "POST",
+            "http://10.0.0.42/v1/chat/completions",
+        ),
+        (401, {"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"}, b"", "GET", "http://10.0.0.1/internal"),
+        # Squid does not always set a Server header; X-Squid-Error alone also proves the denial.
+        (
+            401,
+            {"x-squid-error": "ERR_ACCESS_DENIED 0", "via": "1.1 squid (squid/4.10)"},
+            b"Access denied",
+            "GET",
+            "http://10.0.0.1/internal",
+        ),
+        (403, {"Via": "squid", "X-Squid-Error": "ERR_ACCESS_DENIED 0"}, b"", "GET", "http://127.0.0.1/next"),
+    ],
+    ids=["403-server", "403-server-post", "401-server", "401-squid-error", "403-squid-error"],
+)
+def test_squid_denial_raises_actionable_error_and_closes_response(
+    mock_get_client: Mock,
+    client_factory: _ClientFactory,
+    status_code: int,
+    headers: dict[str, str],
+    body: bytes,
+    method: str,
+    url: str,
+    stream_response: bool,
 ) -> None:
-    """A Squid denial is identified by X-Squid-Error even when Squid does not
-    set a Server header. Closing a rejected streaming response is required too."""
-    response = httpx.Response(
-        401,
-        headers={"x-squid-error": "ERR_ACCESS_DENIED 0", "via": "1.1 squid (squid/4.10)"},
-        stream=httpx.ByteStream(b"Access denied"),
-    )
+    """The message names the blocked URL, the env var to set with an example value, and the Dify issue."""
+    response = httpx.Response(status_code, headers=headers, stream=httpx.ByteStream(body))
     mock_client, _ = client_factory(response)
     mock_get_client.return_value = mock_client
 
     with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("GET", "http://10.0.0.1/internal", stream_response=stream_response)
+        make_request(method, url, stream_response=stream_response)
 
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in str(exc_info.value)
+    assert str(exc_info.value) == (
+        f"Access to '{url}' was blocked by SSRF protection "
+        "(e.g. SSRF_PROXY_ALLOW_PRIVATE_IPS=172.21.0.0/16 to allow 172.21.0.0/16). "
+        "The URL resolves to a private, loopback, link-local, or otherwise non-public network address. "
+        "See https://github.com/langgenius/dify/issues/38443."
+    )
     assert response.is_closed
 
 
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_squid_401_server_header_also_triggers_actionable_error(
-    mock_get_client: Mock, client_factory: _ClientFactory
-) -> None:
-    """A Server header identifying Squid remains an explicit denial signal."""
-    response = httpx.Response(401, headers={"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"})
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("GET", "http://10.0.0.1/internal")
-
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in str(exc_info.value)
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_squid_403_with_x_squid_error_triggers_actionable_error(
-    mock_get_client: Mock, client_factory: _ClientFactory
-) -> None:
-    """A denial marker is recognized even when Server is absent."""
-    response = httpx.Response(403, headers={"Via": "squid", "X-Squid-Error": "ERR_ACCESS_DENIED 0"})
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("GET", "http://127.0.0.1/next")
-
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in str(exc_info.value)
-
-
-@pytest.mark.parametrize("status_code", [401, 403])
-@pytest.mark.parametrize("server", [None, ""])
 @pytest.mark.parametrize("stream_response", [False, True])
-def test_forwarded_via_only_response_without_server_is_returned(
+@pytest.mark.parametrize(
+    ("status_code", "headers", "body", "url"),
+    [
+        *(
+            (
+                status_code,
+                {"Via": "1.1 cdn (squid/6.13)", "WWW-Authenticate": 'Bearer error="invalid_token"', **server},
+                b"Upstream authorization failed",
+                "https://api.example.com/private",
+            )
+            for status_code in (401, 403)
+            for server in (dict[str, str](), {"Server": ""})
+        ),
+        (
+            403,
+            {"server": "AliyunOSS", "via": "1.1 cdn-node (squid/6.13)", "x-oss-err": "<Code>AccessDenied</Code>"},
+            b"Request has expired",
+            "http://bucket.oss-cn-hangzhou.aliyuncs.com/object?Expires=1",
+        ),
+        (
+            401,
+            {"server": "nginx/1.25", "via": "1.1 edge (squid/6.13)"},
+            b"",
+            "https://api.example.com/private",
+        ),
+        # No Squid on the way at all: application-level authorization on the target.
+        (403, {"server": "nginx/1.21", "via": "1.1 varnish"}, b"", "http://public.example.com/admin"),
+    ],
+)
+def test_upstream_authorization_error_is_returned(
     monkeypatch: pytest.MonkeyPatch,
     client_factory: _ClientFactory,
     status_code: int,
-    server: str | None,
+    headers: dict[str, str],
+    body: bytes,
+    url: str,
     stream_response: bool,
 ) -> None:
-    headers = {"Via": "1.1 cdn (squid/6.13)", "WWW-Authenticate": 'Bearer error="invalid_token"'}
-    if server is not None:
-        headers["Server"] = server
-    body = b"Upstream authorization failed"
+    """A 401/403 without an explicit Squid denial marker belongs to the caller, with headers and body intact."""
     response = httpx.Response(status_code, headers=headers, stream=httpx.ByteStream(body))
     client, _ = client_factory(response)
     monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
 
-    returned = make_request("GET", "https://api.example.com/private", stream_response=stream_response)
+    returned = make_request("GET", url, stream_response=stream_response)
 
     try:
         assert returned is response
-        assert returned.headers["WWW-Authenticate"] == 'Bearer error="invalid_token"'
+        assert returned.status_code == status_code
+        assert returned.headers == httpx.Headers(headers)
         if stream_response:
             assert not returned.is_closed
         assert returned.read() == body
     finally:
         returned.close()
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_forwarded_403_through_squid_cdn_is_returned(mock_get_client, client_factory) -> None:
-    """A Squid-based CDN adds ``Via: ... (squid/...)`` to every response, so an
-    upstream 403 that kept its own Server header was forwarded by the proxy and
-    must be returned with its body intact instead of being reported as an SSRF
-    block (issue #44785)."""
-    response = httpx.Response(
-        403,
-        headers={
-            "server": "AliyunOSS",
-            "via": "1.1 cdn-node (squid/6.13)",
-            "x-oss-err": "<Code>AccessDenied</Code>",
-        },
-        content=b"Request has expired",
-    )
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    returned = make_request("GET", "http://bucket.oss-cn-hangzhou.aliyuncs.com/object?Expires=1")
-
-    assert returned.status_code == 403
-    assert returned.content == b"Request has expired"
-    assert returned.headers["x-oss-err"] == "<Code>AccessDenied</Code>"
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_forwarded_401_through_squid_cdn_is_returned(mock_get_client, client_factory) -> None:
-    """Same as above for a 401 from an origin that identifies itself: the proxy
-    forwarded the response, so the authorization error belongs to the caller."""
-    response = httpx.Response(401, headers={"server": "nginx/1.25", "via": "1.1 edge (squid/6.13)"})
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    returned = make_request("GET", "https://api.example.com/private")
-
-    assert returned.status_code == 401
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_non_squid_403_is_not_treated_as_ssrf_block(mock_get_client, client_factory) -> None:
-    """A 403 from the *target server* (not Squid) must NOT be re-raised as
-    a ToolSSRFError — that would mislead the user into editing SSRF config
-    when the real problem is application-level authorization on the target.
-    Pre-#38443 we didn't have this guard at all; the new wording only changes
-    the Squid path, so verify we don't accidentally widen it."""
-    response = httpx.Response(403, headers={"server": "nginx/1.21", "via": "1.1 varnish"})
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    # Should return the response, not raise.
-    returned = make_request("GET", "http://public.example.com/admin")
-    assert returned.status_code == 403
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_squid_block_with_internal_10_x_url_mentions_allowlist(mock_get_client, client_factory) -> None:
-    """Real-world repro from #38443: 10.x.x.x internal API blocked. The error
-    message must still point at SSRF_PROXY_ALLOW_PRIVATE_IPS, not just say
-    "private address" without telling the user what to do."""
-    mock_client, _ = client_factory(_build_squid_blocked_response(status_code=403))
-    mock_get_client.return_value = mock_client
-
-    with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("POST", "http://10.0.0.42/v1/chat/completions")
-
-    assert "10.0.0.42" in str(exc_info.value)
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in str(exc_info.value)

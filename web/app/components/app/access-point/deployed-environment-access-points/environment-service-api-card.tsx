@@ -1,5 +1,3 @@
-'use client'
-
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -40,7 +38,7 @@ export function EnvironmentServiceApiCard({
   const api = apiQuery.data
   const apiMutation = useMutation(
     consoleQuery.enterprise.appDeploy.accessService.updateEnvironmentApi.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       scope: {
         id: `environment-service-api-toggle:${appId}:${environmentId}`,
       },

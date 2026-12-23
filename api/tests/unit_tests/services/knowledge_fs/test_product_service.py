@@ -20,6 +20,10 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
 )
+from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
+    resolve_local_roles,
+    visible_control_space_statement,
+)
 from services.knowledge_fs.batch_capability import (
     KnowledgeFSBatchSpaceBinding,
     KnowledgeFSIssuedBatchCapability,
@@ -29,13 +33,9 @@ from services.knowledge_fs.control_plane_service import (
     KnowledgeFSControlPlaneService,
     SQLKnowledgeFSWorkspaceMemberPort,
 )
-from services.knowledge_fs.product_authorization import (
-    KnowledgeFSProductNotFoundError,
-    resolve_local_roles,
-    visible_control_space_statement,
-)
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
+from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import KnowledgeFSTechnicalSummary
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRemoteError,
@@ -55,12 +55,11 @@ class FakeRBAC:
     def permission_keys_by_control_space(
         self,
         *,
-        session: Session,
         tenant_id: str,
         account_id: str,
         control_space_ids: Sequence[str],
     ) -> dict[str, frozenset[KnowledgeFSProductPermission]]:
-        _ = (session, tenant_id, account_id)
+        _ = (tenant_id, account_id)
         self.batch_calls.append(tuple(control_space_ids))
         return {
             control_space_id: frozenset(KnowledgeFSProductPermission)
@@ -71,14 +70,12 @@ class FakeRBAC:
     def filter_authorized_control_space_ids(
         self,
         *,
-        session: Session,
         tenant_id: str,
         account_id: str,
         control_space_ids: Sequence[str],
         permission: KnowledgeFSProductPermission,
     ) -> frozenset[str]:
         permissions = self.permission_keys_by_control_space(
-            session=session,
             tenant_id=tenant_id,
             account_id=account_id,
             control_space_ids=control_space_ids,
@@ -190,6 +187,9 @@ class UnexpectedCapabilityIssuer:
         ),
     ],
 )
+# spec: knowledge-space-settings/visibility-is-narrowed-to-the-owner-and-widened-again
+# spec: knowledge-spaces/a-private-knowledge-base-is-hidden-from-other-members
+# spec: knowledge-spaces/earlier-selection-under-only-me
 def test_only_me_rejects_retained_member_grants(
     sqlite_session_factory: sessionmaker[Session],
     visibility: KnowledgeFSControlSpaceVisibility,
@@ -465,6 +465,7 @@ def test_list_filters_locally_then_fetches_one_explicit_authorized_batch(sqlite_
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/listing-after-deletion-was-confirmed
 def test_list_excludes_deleting_and_deleted_spaces_before_authorization(sqlite_session: Session) -> None:
     active = _space(
         visibility=KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
@@ -509,6 +510,41 @@ def test_list_excludes_deleting_and_deleted_spaces_before_authorization(sqlite_s
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+def test_list_restricted_to_ids_returns_only_those_the_member_can_see(sqlite_session: Session) -> None:
+    shared = _space(visibility=KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS, key="shared", remote_id="space-a")
+    other = _space(visibility=KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS, key="other", remote_id="space-b")
+    hidden = _space(visibility=KnowledgeFSControlSpaceVisibility.PARTIAL_MEMBERS, key="hidden", remote_id="space-c")
+    sqlite_session.add_all([shared, other, hidden])
+    sqlite_session.commit()
+    rbac = FakeRBAC()
+    service = KnowledgeFSProductService(
+        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        batch_capabilities=FakeBatchCapabilities(),
+        cutover_gate=FakeCutoverGate(),
+        remote=FakeRemote({}),
+        rbac=rbac,
+    )
+
+    def listed(ids: list[str] | None) -> list[str]:
+        response = service.list_spaces(
+            tenant_id="tenant-1", account_id="account-1", page=1, limit=20, control_space_ids=ids
+        )
+        assert response.has_more is False
+        return sorted(item.control_space_id for item in response.data)
+
+    # Only the ids asked for, and of those only what the member may see.
+    assert listed([shared.id, hidden.id, "00000000-0000-7000-8000-00000000ffff"]) == [shared.id]
+    assert rbac.batch_calls[-1] == (shared.id,)
+    assert listed([]) == []
+    assert listed(None) == sorted([shared.id, other.id])
+
+
+@pytest.mark.parametrize(
+    "sqlite_session",
+    [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
+    indirect=True,
+)
+# spec: knowledge-spaces/non-member-probes-a-knowledge-base-by-id
 def test_detail_conceals_unauthorized_space_without_remote_io(sqlite_session: Session) -> None:
     hidden = _space(
         visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME,
@@ -539,6 +575,8 @@ def test_detail_conceals_unauthorized_space_without_remote_io(sqlite_session: Se
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/member-without-a-role-in-a-team-visible-knowledge-base
+# spec: knowledge-spaces/viewer-attempts-a-write
 def test_visible_read_only_space_rejects_document_writes_as_forbidden(sqlite_session: Session) -> None:
     visible = _space(
         visibility=KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
@@ -570,6 +608,7 @@ def test_visible_read_only_space_rejects_document_writes_as_forbidden(sqlite_ses
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/inaccessible-knowledge-bases-do-not-shorten-a-page
 def test_list_applies_rbac_before_pagination(sqlite_session: Session) -> None:
     spaces = [
         _space(
@@ -838,6 +877,7 @@ def test_search_fetches_large_bounded_candidate_sets_in_batches(sqlite_session: 
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/search-across-too-many-knowledge-bases
 def test_search_rejects_candidate_sets_above_the_remote_io_bound(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

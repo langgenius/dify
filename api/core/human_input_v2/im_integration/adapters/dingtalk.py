@@ -9,9 +9,11 @@ so future caching cannot validate stale credentials.
 from __future__ import annotations
 
 import json
+import logging
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from json import JSONDecodeError
 from typing import Literal, Protocol, override
 from urllib import error as urllib_error
 from urllib import parse as urllib_parse
@@ -20,15 +22,27 @@ from urllib import request as urllib_request
 from alibabacloud_dingtalk.oauth2_1_0.client import Client as OAuthClient
 from alibabacloud_dingtalk.oauth2_1_0.models import GetTokenRequest
 from alibabacloud_dingtalk.robot_1_0.client import Client as RobotClient
-from alibabacloud_dingtalk.robot_1_0.models import BatchSendOTOHeaders, BatchSendOTORequest
+from alibabacloud_dingtalk.robot_1_0.models import BatchSendOTOHeaders, BatchSendOTORequest, BatchSendOTOResponse
 from alibabacloud_tea_openapi.models import Config
 from alibabacloud_tea_util.models import RuntimeOptions
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from darabonba.exceptions import RetryError as DaraRetryError
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+)
+from requests.exceptions import RequestException as RequestsRequestError
 from requests.exceptions import Timeout as RequestsTimeout
-from Tea.exceptions import TeaException
+from Tea.exceptions import RetryError as TeaRetryError
+from Tea.exceptions import TeaException, UnretryableException
 
 from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration.adapters.avatar import read_avatars
+from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
+from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import DingTalkCredentials
 from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailure,
@@ -54,6 +68,8 @@ from core.human_input_v2.im_integration.adapters.protocols import (
     IMMessaging,
     IMWebhookHandler,
 )
+
+logger = logging.getLogger(__name__)
 
 _DEPARTMENT_LIST_URL = "https://oapi.dingtalk.com/topapi/v2/department/listsub"
 _USER_LIST_URL = "https://oapi.dingtalk.com/topapi/v2/user/list"
@@ -148,16 +164,36 @@ class _DirectoryHTTPError(Exception):
 
 
 class _DirectoryProviderRejectedError(_DirectoryHTTPError):
-    def __init__(self, provider_error_code: int | None, *, http_status: int) -> None:
+    def __init__(self, provider_error_code: int | None, *, http_status: int, provider_request_id: str | None) -> None:
         super().__init__()
         self.provider_error_code = str(provider_error_code) if provider_error_code is not None else None
         self.http_status = http_status
+        self.provider_request_id = provider_request_id
 
 
-class _OAuthErrorData(BaseModel):
-    model_config = ConfigDict(extra="ignore", strict=True)
+class _ProviderRequestMetadata(BaseModel):
+    """Parse optional opaque request IDs without changing provider failure semantics."""
 
+    model_config = ConfigDict(extra="ignore", strict=True, hide_input_in_errors=True)
+
+    request_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("requestid", "RequestId", "requestId", "request_id"),
+    )
+
+    @field_validator("request_id", mode="wrap")
+    @classmethod
+    def _parse_optional_request_id(cls, value: object, handler: ValidatorFunctionWrapHandler) -> str | None:
+        """Preserve string IDs verbatim; non-string optional metadata remains unavailable."""
+        try:
+            return handler(value)
+        except ValidationError:
+            return None
+
+
+class _OAuthErrorData(_ProviderRequestMetadata):
     status_code: int | None = Field(default=None, alias="statusCode")
+    errcode: int | None = None
 
 
 class _OAuthErrorResponse(BaseModel):
@@ -167,9 +203,7 @@ class _OAuthErrorResponse(BaseModel):
     data: _OAuthErrorData | None = None
 
 
-class _ProviderResponse(BaseModel):
-    model_config = ConfigDict(extra="ignore", strict=True)
-
+class _ProviderResponse(_ProviderRequestMetadata):
     errcode: int | None = None
     errmsg: str | None = None
 
@@ -224,7 +258,7 @@ class _UserListResponse(_ProviderResponse):
 
 
 class _DingTalkLocatorPayload(_Base64JSONLocatorPayload):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
     # version of the locator
     v: Literal[1]
@@ -270,6 +304,46 @@ class _UrllibDirectoryHTTPClient(_DirectoryHTTPClient):
         return None
 
 
+def _log_expected_sdk_failure(error: TeaException, operation: str) -> bool:
+    """Log a known SDK failure and tell the caller whether it was handled."""
+    # The SDK wraps any failure during a request, including programming errors.
+    if isinstance(error, UnretryableException) and not isinstance(
+        error.inner_exception, (TeaException, DaraRetryError, TeaRetryError, RequestsRequestError, JSONDecodeError)
+    ):
+        return False
+    data = error.data
+    http_status = data.get("statusCode") if isinstance(data, Mapping) else None
+    code: object = error.code
+    # The gateway stringifies a missing code as "None".
+    if code in (None, "None"):
+        code = data.get("errcode") if isinstance(data, Mapping) else None
+    log_provider_failure(
+        logger,
+        IMProvider.DING_TALK,
+        operation,
+        reason="DingTalk SDK request failed.",
+        error=error,
+        provider_error_code=code if isinstance(code, str) or type(code) is int else None,
+        http_status=http_status if type(http_status) is int else None,
+    )
+    return True
+
+
+def _try_get_access_token(token_provider: AccessTokenProvider) -> str | None:
+    """Get a token for either capability, or return None on an expected SDK failure."""
+    try:
+        return token_provider.get()
+    except TeaException as error:
+        if not _log_expected_sdk_failure(error, "get_access_token"):
+            raise
+        return None
+    except (IMProviderError, RequestsRequestError) as error:
+        log_provider_failure(
+            logger, IMProvider.DING_TALK, "get_access_token", reason="DingTalk token acquisition failed.", error=error
+        )
+        return None
+
+
 class _DingTalkDirectory(IMDirectory):
     def __init__(self, token_provider: AccessTokenProvider, http_client: _DirectoryHTTPClient) -> None:
         self._token_provider = token_provider
@@ -277,11 +351,36 @@ class _DingTalkDirectory(IMDirectory):
 
     @override
     def read_directory(self) -> Directory | DirectoryReadFailure:
-        try:
-            access_token = self._token_provider.get()
-            return self._read_complete_directory(access_token)
-        except Exception:
+        """Return a complete directory or a safe failure for expected OAuth and HTTP errors."""
+        access_token = _try_get_access_token(self._token_provider)
+        if access_token is None:
             return DirectoryReadFailure(_DIRECTORY_READ_FAILED)
+        try:
+            return self._read_complete_directory(access_token)
+        except _DirectoryProviderRejectedError as error:
+            log_provider_failure(
+                logger,
+                IMProvider.DING_TALK,
+                "read_directory",
+                reason="DingTalk rejected the directory request.",
+                error=error,
+                provider_error_code=error.provider_error_code,
+                http_status=error.http_status,
+            )
+        except urllib_error.HTTPError as error:
+            log_provider_failure(
+                logger,
+                IMProvider.DING_TALK,
+                "read_directory",
+                reason="DingTalk directory HTTP request failed.",
+                error=error,
+                http_status=error.code,
+            )
+        except (_DirectoryHTTPError, IMProviderError, OSError, ValidationError, AvatarReadError) as error:
+            log_provider_failure(
+                logger, IMProvider.DING_TALK, "read_directory", reason=_DIRECTORY_READ_FAILED, error=error
+            )
+        return DirectoryReadFailure(_DIRECTORY_READ_FAILED)
 
     def _read_complete_directory(self, access_token: str) -> Directory:
         users: list[_DirectoryUser] = []
@@ -345,10 +444,14 @@ class _DingTalkMessaging(IMMessaging):
     def send_text(
         self, provider_user_id: ProviderUserId, body: str, subject: str | None = None
     ) -> MessageSendingResult:
+        """Attempt one robot message after token setup and log safe send rejection metadata."""
+        failure = MessageSendingError(_MESSAGE_ACCEPTANCE_UNCONFIRMED)
         if subject is not None:
             body = f"{subject}\n\n{body}"
+        access_token = _try_get_access_token(self._token_provider)
+        if access_token is None:
+            return failure
         try:
-            access_token = self._token_provider.get()
             response = self._client.batch_send_otowith_options(
                 BatchSendOTORequest(
                     msg_key="sampleText",
@@ -364,18 +467,37 @@ class _DingTalkMessaging(IMMessaging):
                     read_timeout=_SDK_TIMEOUT_MILLISECONDS,
                 ),
             )
-            accepted_response = _MessageSendResponse.model_validate(response)
-            return MessageAccepted(
-                MessageLocator(
-                    _DingTalkLocatorPayload(
-                        v=1,
-                        p=IMProvider.DING_TALK,
-                        process_query_key=accepted_response.body.process_query_key,
-                    ).encode()
-                )
+        except TeaException as error:
+            if not _log_expected_sdk_failure(error, "send_text"):
+                raise
+            return failure
+        except RequestsRequestError as error:
+            log_provider_failure(
+                logger, IMProvider.DING_TALK, "send_text", reason="DingTalk send request failed.", error=error
             )
-        except Exception:
-            return MessageSendingError(_MESSAGE_ACCEPTANCE_UNCONFIRMED)
+            return failure
+        try:
+            accepted_response = _MessageSendResponse.model_validate(response)
+        except ValidationError as error:
+            http_status = response.status_code if isinstance(response, BatchSendOTOResponse) else None
+            log_provider_failure(
+                logger,
+                IMProvider.DING_TALK,
+                "send_text",
+                reason="DingTalk returned an invalid message response.",
+                error=error,
+                http_status=http_status if type(http_status) is int else None,
+            )
+            return failure
+        return MessageAccepted(
+            MessageLocator(
+                _DingTalkLocatorPayload(
+                    v=1,
+                    p=IMProvider.DING_TALK,
+                    process_query_key=accepted_response.body.process_query_key,
+                ).encode()
+            )
+        )
 
 
 class DingTalkIMProviderAdapter:
@@ -410,10 +532,16 @@ class DingTalkIMProviderAdapter:
                 rejection = _ProviderResponse.model_validate_json(error.read())
             except ValidationError:
                 provider_error_code = None
+                provider_request_id = None
             else:
                 provider_error_code = str(rejection.errcode) if rejection.errcode is not None else None
+                provider_request_id = rejection.request_id
             return CredentialTestFailure(
-                CredentialTestFailureKind.UNKNOWN, _CREDENTIAL_REJECTED, provider_error_code, http_status=error.code
+                CredentialTestFailureKind.UNKNOWN,
+                _CREDENTIAL_REJECTED,
+                provider_error_code,
+                http_status=error.code,
+                provider_request_id=provider_request_id,
             )
         except urllib_error.URLError as error:
             if isinstance(error.reason, TimeoutError):
@@ -421,19 +549,43 @@ class DingTalkIMProviderAdapter:
             raise
 
     def _test_credentials(self) -> CredentialTestSuccess | CredentialTestFailure:
+        """Test bound credentials without caching or changing provider configuration.
+
+        Token rejections retain their failure classification and log only safe
+        identifiers. Raw SDK exceptions and messages may contain credentials.
+        """
         try:
             access_token = _get_access_token(self._credential_test_client, self._credentials)
         except TeaException as error:
             rejection = _OAuthErrorResponse.model_validate({"code": error.code, "data": error.data})
             status_code = rejection.data.status_code if rejection.data is not None else None
-            if rejection.code is None and status_code is None:
+            provider_error_code = (
+                str(rejection.data.errcode)
+                if rejection.data is not None and rejection.data.errcode is not None
+                else rejection.code
+            )
+            provider_request_id = rejection.data.request_id if rejection.data is not None else None
+            if provider_error_code is None and status_code is None:
                 raise
+            logger.warning(
+                "DingTalk credential test token request failed: operation=get_token "
+                "http_status=%s provider_error_code=%r request_id=%r",
+                status_code,
+                provider_error_code,
+                provider_request_id,
+            )
             kind = (
                 CredentialTestFailureKind.AUTHENTICATION_REJECTED
                 if status_code in {400, 401, 403}
                 else CredentialTestFailureKind.UNKNOWN
             )
-            return CredentialTestFailure(kind, _CREDENTIAL_REJECTED, rejection.code, http_status=status_code)
+            return CredentialTestFailure(
+                kind,
+                _CREDENTIAL_REJECTED,
+                provider_error_code,
+                http_status=status_code,
+                provider_request_id=provider_request_id,
+            )
 
         try:
             complete_authorization = _has_complete_member_authorization(self._http_client, access_token)
@@ -443,6 +595,7 @@ class DingTalkIMProviderAdapter:
                 _AUTHORIZATION_SCOPE_UNVERIFIED,
                 error.provider_error_code,
                 http_status=error.http_status,
+                provider_request_id=error.provider_request_id,
             )
         if not complete_authorization:
             return CredentialTestFailure(
@@ -530,6 +683,7 @@ def _verify_root_boundary(http_client: _DirectoryHTTPClient, access_token: str) 
             _TENANT_BOUNDARY_UNAVAILABLE,
             error.provider_error_code,
             http_status=error.http_status,
+            provider_request_id=error.provider_request_id,
         )
     return None
 
@@ -582,7 +736,11 @@ def _parse_response[ResponseT: _ProviderResponse](
 ) -> ResponseT:
     rejection = _ProviderResponse.model_validate_json(response_body.body)
     if rejection.errcode != 0:
-        raise _DirectoryProviderRejectedError(rejection.errcode, http_status=response_body.http_status)
+        raise _DirectoryProviderRejectedError(
+            rejection.errcode,
+            http_status=response_body.http_status,
+            provider_request_id=rejection.request_id,
+        )
     return response_type.model_validate_json(response_body.body)
 
 

@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { Condition, IfElseNodeType } from '@/app/components/workflow/nodes/if-else/types'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConditionFilesListValue from '@/app/components/workflow/nodes/if-else/components/condition-files-list-value'
 import ConditionValue from '@/app/components/workflow/nodes/if-else/components/condition-value'
@@ -11,7 +9,7 @@ import { NodeSourceHandle } from '../../node-handle'
 
 const i18nPrefix = 'nodes.ifElse'
 
-const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
+const IfElseNode = (props: NodeProps<IfElseNodeType>) => {
   const { data } = props
   const { t } = useTranslation(['workflowLogic'])
   const { cases } = data
@@ -23,7 +21,7 @@ const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
       const isSet = condition.sub_variable_condition.conditions.every((c) => {
         if (!c.comparison_operator) return false
 
-        if (isEmptyRelatedOperator(c.comparison_operator!)) return true
+        if (isEmptyRelatedOperator(c.comparison_operator)) return true
 
         return !!c.value
       })
@@ -77,7 +75,7 @@ const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
                   conditionNotSet
                 )}
                 {i !== caseItem.conditions.length - 1 && (
-                  <div className="absolute right-1 -bottom-2.5 z-10 text-2xs leading-4 font-medium text-text-accent uppercase">
+                  <div className="absolute inset-e-1 -bottom-2.5 z-10 text-2xs leading-4 font-medium text-text-accent uppercase">
                     {t(($) => $[`${i18nPrefix}.${caseItem.logical_operator}`], {
                       ns: 'workflowLogic',
                     })}
@@ -89,7 +87,7 @@ const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
         </div>
       ))}
       <div className="relative flex h-6 items-center px-1">
-        <div className="w-full text-right text-xs font-semibold text-text-secondary">ELSE</div>
+        <div className="w-full text-end text-xs font-semibold text-text-secondary">ELSE</div>
         <NodeSourceHandle
           {...props}
           handleId="false"
@@ -100,4 +98,4 @@ const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
   )
 }
 
-export default React.memo(IfElseNode)
+export default memo(IfElseNode)

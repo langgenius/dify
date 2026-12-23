@@ -6,7 +6,7 @@ import secrets
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Never, override
+from typing import override
 from urllib.parse import quote
 
 from pydantic import NaiveDatetime
@@ -27,12 +27,12 @@ from core.human_input_v2.im_integration.adapters.credentials import (
 )
 from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailure,
-    CredentialTestFailureKind,
+    CredentialTestRejectedError,
     CredentialTestSuccess,
-    IMProviderError,
 )
 from core.human_input_v2.im_integration.adapters.factory import build_im_provider_adapter
 from core.human_input_v2.shared import AccountId, TenantId
+from libs.credential_cipher import BoundCredentialCipher
 from libs.datetime_utils import naive_utc_now
 from libs.key_providers.base import BaseKeyProvider
 from libs.uuid_utils import uuidv7
@@ -48,6 +48,8 @@ from repositories.human_input_v2.im_channel_repository import (
     WebhookId,
 )
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
+    DeploymentIMChannelReader,
+    DeploymentIMChannelWriter,
     WorkspaceIMChannelReader,
     WorkspaceIMChannelWriter,
 )
@@ -58,9 +60,7 @@ from services.human_input_v2.credential_update import (
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
-    ChannelProviderError,
     ProviderConfigurationUpdatedError,
-    ProviderFailureKind,
     ReplacementRequiredError,
 )
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
@@ -75,8 +75,6 @@ _AVAILABLE_PROVIDERS = (
     IMProvider.WE_COM,
 )
 _INITIAL_CONFIG_VERSION = 1
-_INVALID_CREDENTIALS_DESCRIPTION = "The submitted credentials are invalid."
-_CONNECTION_FAILURE_DESCRIPTION = "The provider connection could not be established."
 _IM_CALLBACK_PATH = "/callbacks/human-input/v2/im"
 
 
@@ -325,37 +323,18 @@ class IMChannelService(ABC):
         self,
         credentials: IMProviderCredentials,
     ) -> CredentialTestSuccess:
+        """Test resolved credentials and close the adapter; provider errors propagate unchanged to the API."""
         adapter = build_im_provider_adapter(credentials)
         try:
             tested = adapter.test_credentials()
-        except IMProviderError as error:
-            raise ChannelProviderError(ProviderFailureKind.CONNECTION_FAILURE, str(error)) from error
         finally:
             adapter.close()
 
         if isinstance(tested, CredentialTestFailure):
-            self._raise_provider_failure(tested)
+            raise CredentialTestRejectedError(tested)
         if tested.provider is not credentials.provider:
             raise AssertionError("provider adapter returned a mismatched provider")
         return tested
-
-    @staticmethod
-    def _raise_provider_failure(failure: CredentialTestFailure) -> Never:
-        if failure.kind is CredentialTestFailureKind.AUTHENTICATION_REJECTED:
-            raise ChannelProviderError(
-                ProviderFailureKind.INVALID_CREDENTIALS,
-                _INVALID_CREDENTIALS_DESCRIPTION,
-                provider_error_code=failure.provider_error_code,
-                missing_permissions=failure.missing_permissions,
-                http_status=failure.http_status,
-            )
-        raise ChannelProviderError(
-            ProviderFailureKind.CONNECTION_FAILURE,
-            _CONNECTION_FAILURE_DESCRIPTION,
-            provider_error_code=failure.provider_error_code,
-            missing_permissions=failure.missing_permissions,
-            http_status=failure.http_status,
-        )
 
     @staticmethod
     def _app_identifier(credentials: IMProviderCredentials) -> str:
@@ -471,4 +450,33 @@ class WorkspaceIMChannelService(IMChannelService):
         return WorkspaceIMChannelWriter(session, self._tenant_id, self._account_id)
 
 
-__all__ = ["IMChannelService", "IMChannelView", "WorkspaceIMChannelService"]
+class DeploymentIMChannelService(IMChannelService):
+    """Reuse Channel business rules with an explicitly injected deployment cipher."""
+
+    def __init__(
+        self, sessions: sessionmaker[Session], cipher: BoundCredentialCipher, event_transport_mode: IMEventTransportMode
+    ) -> None:
+        super().__init__(sessions, IMCredentialCodec(cipher), event_transport_mode)
+
+    @override
+    def _prepare_configuration(self, credentials: IMProviderCredentials) -> _PreparedIMChannelConfiguration:
+        """Require a usable deployment key before provider I/O; persist only after provider confirmation."""
+        encrypted = self._credential_codec.seal(credentials)
+        tested = self._test_credentials(credentials)
+        return _PreparedIMChannelConfiguration(
+            provider=tested.provider,
+            provider_tenant_id=tested.provider_tenant_id,
+            encrypted_credentials=encrypted,
+            app_identifier=self._app_identifier(credentials),
+        )
+
+    @override
+    def _new_reader(self, session: Session) -> IMChannelReader:
+        return DeploymentIMChannelReader(session)
+
+    @override
+    def _new_writer(self, session: Session) -> IMChannelWriter:
+        return DeploymentIMChannelWriter(session)
+
+
+__all__ = ["DeploymentIMChannelService", "IMChannelService", "IMChannelView", "WorkspaceIMChannelService"]

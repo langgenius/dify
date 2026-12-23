@@ -3,24 +3,15 @@
 import pytest
 
 from libs.passport import PassportService
-from services.enterprise.enterprise_service import WebAppAccessMode, WebAppSettings
-from services.web_passport_gateways import DeploymentWebPassportAuthGateway, PassportTokenGateway
-from services.web_passport_service import WebAppAuthType, WebPassportUnauthorizedError
+from services.enterprise.enterprise_service import WebAppAccessMode
+from services.web_passport_gateways import PassportTokenGateway
+from services.web_passport_service import WebAppAuthType, WebPassportUnauthorizedError, resolve_web_app_auth_type
 
 
 def _passport() -> PassportService:
     passport = PassportService()
     passport.sk = "test-secret-key-with-at-least-32-bytes"
     return passport
-
-
-def test_deployment_auth_gateway_reads_deployment_setting() -> None:
-    gateway = DeploymentWebPassportAuthGateway(
-        webapp_auth_enabled=True,
-        get_app_access_mode=lambda _app_id: WebAppSettings(accessMode=WebAppAccessMode.PUBLIC),
-    )
-
-    assert gateway.is_webapp_auth_enabled() is True
 
 
 @pytest.mark.parametrize(
@@ -32,23 +23,11 @@ def test_deployment_auth_gateway_reads_deployment_setting() -> None:
         (WebAppAccessMode.SSO_VERIFIED, WebAppAuthType.EXTERNAL),
     ],
 )
-def test_deployment_auth_gateway_delegates_access_mode_mapping(
+def test_access_mode_requires_matching_login_type(
     access_mode: WebAppAccessMode,
     expected: WebAppAuthType,
 ) -> None:
-    requested_app_ids: list[str] = []
-
-    def get_access_mode(app_id: str) -> WebAppSettings:
-        requested_app_ids.append(app_id)
-        return WebAppSettings(accessMode=access_mode)
-
-    gateway = DeploymentWebPassportAuthGateway(
-        webapp_auth_enabled=True,
-        get_app_access_mode=get_access_mode,
-    )
-
-    assert gateway.get_app_auth_type("app-1") == expected
-    assert requested_app_ids == ["app-1"]
+    assert resolve_web_app_auth_type(access_mode) == expected
 
 
 def test_passport_token_gateway_delegates_issue_and_verify() -> None:

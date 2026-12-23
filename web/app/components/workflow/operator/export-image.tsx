@@ -16,15 +16,64 @@ import { useTranslation } from 'react-i18next'
 import { getNodesBounds, useReactFlow } from 'reactflow'
 import ImagePreview from '@/app/components/base/image-uploader/image-preview'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { downloadUrl } from '@/utils/download'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import TipPopup from './tip-popup'
 
+const transparentPixel =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+const iconTimeoutMs = 3000
+
+async function captureWorkflow(
+  viewport: HTMLElement,
+  format: 'png' | 'jpeg' | 'svg',
+  options?: Parameters<typeof toPng>[1],
+) {
+  const pending = Array.from(viewport.querySelectorAll('img')).filter((image) => !image.complete)
+  if (pending.length) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        Promise.allSettled(
+          pending.map((image) => {
+            image.loading = 'eager'
+            return image.decode()
+          }),
+        ),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, iconTimeoutMs)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const render = { png: toPng, jpeg: toJpeg, svg: toSvg }[format]
+  return render(viewport, {
+    ...options,
+    filter: (node) =>
+      !(node instanceof HTMLImageElement) || (node.complete && node.naturalHeight > 0),
+    // A cross-origin image can display on the canvas even when its bytes cannot be embedded.
+    imagePlaceholder: transparentPixel,
+    fetchRequestInit: {
+      // Each image gets its own deadline after the workflow DOM has been cloned.
+      get signal() {
+        return AbortSignal.timeout(iconTimeoutMs)
+      },
+    },
+    includeQueryParams: true,
+    onImageErrorHandler: (event) => {
+      if (event instanceof Event && event.target instanceof HTMLImageElement)
+        event.target.src = transparentPixel
+    },
+  })
+}
+
 const ExportImage = memo(() => {
   const { t } = useTranslation(['workflow'] as const)
-  const { getNodesReadOnly } = useNodesReadOnly()
+  const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const reactFlow = useReactFlow()
 
   const [previewUrl, setPreviewUrl] = useState('')
@@ -37,7 +86,6 @@ const ExportImage = memo(() => {
       select: (app) => app.name,
     }),
   )
-  const isReadOnly = getNodesReadOnly()
 
   const handleExportImage = useCallback(
     async (type: 'png' | 'jpeg' | 'svg', currentWorkflow = false) => {
@@ -50,12 +98,6 @@ const ExportImage = memo(() => {
 
       try {
         let filename = appName || knowledgeName
-        const filter = (node: HTMLElement) => {
-          if (node instanceof HTMLImageElement) return node.complete && node.naturalHeight !== 0
-
-          return true
-        }
-
         let dataUrl
 
         if (currentWorkflow) {
@@ -89,7 +131,6 @@ const ExportImage = memo(() => {
             const contentHeight = nodesBounds.height + padding * 2
 
             const exportOptions = {
-              filter,
               backgroundColor: '#1a1a1a',
               pixelRatio: 2,
               width: contentWidth,
@@ -102,39 +143,18 @@ const ExportImage = memo(() => {
               },
             }
 
-            switch (type) {
-              case 'png':
-                dataUrl = await toPng(flowElement, exportOptions)
-                break
-              case 'jpeg':
-                dataUrl = await toJpeg(flowElement, exportOptions)
-                break
-              case 'svg':
-                dataUrl = await toSvg(flowElement, { filter })
-                break
-              default:
-                dataUrl = await toPng(flowElement, exportOptions)
-            }
+            dataUrl = await captureWorkflow(
+              flowElement,
+              type,
+              type === 'svg' ? undefined : exportOptions,
+            )
 
             filename += '-whole-workflow'
           } finally {
             reactFlow.setViewport(currentViewport)
           }
         } else {
-          // Current viewport export (existing functionality)
-          switch (type) {
-            case 'png':
-              dataUrl = await toPng(flowElement, { filter })
-              break
-            case 'jpeg':
-              dataUrl = await toJpeg(flowElement, { filter })
-              break
-            case 'svg':
-              dataUrl = await toSvg(flowElement, { filter })
-              break
-            default:
-              dataUrl = await toPng(flowElement, { filter })
-          }
+          dataUrl = await captureWorkflow(flowElement, type)
         }
 
         const fileName = `${filename}.${type}`
@@ -154,7 +174,7 @@ const ExportImage = memo(() => {
 
   return (
     <>
-      <Menu disabled={isReadOnly}>
+      <Menu disabled={nodesReadOnly}>
         <TipPopup title={t(($) => $['common.exportImage'], { ns: 'workflow' })}>
           {/* Tooltip also sets data-popup-open; Menu alone sets data-pressed for its open state. */}
           <MenuTrigger
@@ -202,9 +222,12 @@ const ExportImage = memo(() => {
         </MenuContent>
       </Menu>
 
-      {previewUrl && (
-        <ImagePreview url={previewUrl} title={previewTitle} onCancel={() => setPreviewUrl('')} />
-      )}
+      <ImagePreview
+        open={Boolean(previewUrl)}
+        url={previewUrl}
+        title={previewTitle}
+        onCancel={() => setPreviewUrl('')}
+      />
     </>
   )
 })

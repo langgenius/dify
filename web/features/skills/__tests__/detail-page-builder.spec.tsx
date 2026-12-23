@@ -104,7 +104,9 @@ describe('SkillDetailPage builder', () => {
     const user = userEvent.setup()
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     expect(
       await screen.findByText('skill.skillManagement.detail.builder.editIntro'),
     ).toBeInTheDocument()
@@ -163,7 +165,9 @@ describe('SkillDetailPage builder', () => {
     })
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
     await user.upload(
@@ -203,7 +207,9 @@ describe('SkillDetailPage builder', () => {
     const user = userEvent.setup()
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
 
@@ -234,7 +240,9 @@ describe('SkillDetailPage builder', () => {
     mocks.uploadSkillFile.mockImplementation(() => new Promise(() => undefined))
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
 
@@ -273,7 +281,9 @@ describe('SkillDetailPage builder', () => {
     )
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
     await user.upload(
@@ -307,7 +317,9 @@ describe('SkillDetailPage builder', () => {
     mocks.uploadSkillFile.mockImplementation(() => new Promise(() => undefined))
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
 
@@ -420,7 +432,15 @@ describe('SkillDetailPage builder', () => {
     const promptInput = await screen.findByPlaceholderText(
       'skill.skillManagement.detail.builder.modifyPlaceholder',
     )
-    await user.type(promptInput, 'Update the skill{Enter}')
+    // Paste once to avoid rerendering the Builder panel for every character.
+    await user.click(promptInput)
+    await user.paste('Update the skill')
+
+    const sendButton = screen.getByRole('button', {
+      name: 'skill.skillManagement.detail.builder.send',
+    })
+    await waitFor(() => expect(sendButton).toBeEnabled())
+    await user.keyboard('{Enter}')
 
     expect(mocks.sendSkillAssistMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -479,7 +499,14 @@ describe('SkillDetailPage builder', () => {
     const promptInput = await screen.findByPlaceholderText(
       'skill.skillManagement.detail.builder.modifyPlaceholder',
     )
-    await user.type(promptInput, 'Update the skill{Enter}')
+    await user.click(promptInput)
+    await user.paste('Update the skill')
+
+    const sendButton = screen.getByRole('button', {
+      name: 'skill.skillManagement.detail.builder.send',
+    })
+    await waitFor(() => expect(sendButton).toBeEnabled())
+    await user.keyboard('{Enter}')
 
     expect(mocks.sendSkillAssistMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -508,7 +535,10 @@ describe('SkillDetailPage builder', () => {
     const promptInput = await screen.findByPlaceholderText(
       'skill.skillManagement.detail.builder.modifyPlaceholder',
     )
-    await user.type(promptInput, 'Update the skill{Enter}')
+    // Model fallback is independent of per-keystroke editing, which rerenders this full page.
+    await user.click(promptInput)
+    await user.paste('Update the skill')
+    await user.keyboard('{Enter}')
 
     expect(mocks.sendSkillAssistMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -590,7 +620,10 @@ describe('SkillDetailPage builder', () => {
     )
 
     renderSkillDetailPage()
-    const builder = await screen.findByRole('region', {
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
+    const builder = screen.getByRole('region', {
       name: 'skill.skillManagement.detail.builder.title',
     })
     // The settings button waits for the model list and its lazily loaded contract segment.
@@ -643,7 +676,9 @@ describe('SkillDetailPage builder', () => {
     })
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
 

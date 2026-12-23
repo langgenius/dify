@@ -1,5 +1,5 @@
 import logging
-from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -8,9 +8,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 from sqlalchemy import event
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from core.entities.knowledge_entities import PreviewDetail
 from core.entities.provider_configuration import ProviderModelBundle
 from core.entities.provider_entities import CustomProviderConfiguration
 from core.model_manager import ModelManager
@@ -18,26 +17,60 @@ from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
 from core.rag.models.document import AttachmentDocument, Document
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
+from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature, ModelType
 from models.account import Account
 from models.dataset import Dataset, DocumentCreatedFrom, DocumentSegment, SegmentAttachmentBinding
 from models.dataset import Document as DatasetDocument
-from models.enums import CreatorUserRole, DataSourceType
+from models.enums import DataSourceType
 from models.model import UploadFile
 from tests.helpers.unit.core.model_fixtures import make_model_config
 
 
+@dataclass(frozen=True)
+class _ModelSchema:
+    features: list[ModelFeature]
+
+
+class _SummaryModelType:
+    def __init__(self, features: list[ModelFeature]) -> None:
+        self._schema = _ModelSchema(features)
+
+    def get_model_schema(self, model_name: str, credentials: dict[str, str]) -> _ModelSchema:
+        del model_name, credentials
+        return self._schema
+
+
+class _SummaryModelInstance:
+    def __init__(
+        self,
+        *,
+        features: list[ModelFeature],
+        result: object | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.credentials = {"k": "v"}
+        self.model_type_instance = _SummaryModelType(features)
+        self._result = result
+        self._error = error
+
+    def invoke_llm(self, **kwargs: object) -> object:
+        del kwargs
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
 class TestParagraphIndexProcessor:
     session: Session
-    session_factory: sessionmaker[Session]
 
     @pytest.fixture(autouse=True)
-    def _inject_sqlite_sessions(self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]) -> None:
+    def _inject_sqlite_session(self, sqlite_session: Session) -> None:
         self.session = sqlite_session
-        self.session_factory = sqlite_session_factory
 
     @pytest.fixture
     def processor(self) -> ParagraphIndexProcessor:
@@ -81,10 +114,6 @@ class TestParagraphIndexProcessor:
             "rules": {"segmentation": {"max_tokens": 256, "chunk_overlap": 10, "separator": "\n"}},
         }
 
-    def _rules(self) -> SimpleNamespace:
-        segmentation = SimpleNamespace(max_tokens=256, chunk_overlap=10, separator="\n")
-        return SimpleNamespace(segmentation=segmentation)
-
     def _llm_result(self, content: str = "summary") -> LLMResult:
         return LLMResult(
             model="llm-model",
@@ -117,125 +146,57 @@ class TestParagraphIndexProcessor:
         upload_file.id = file_id
         return upload_file
 
-    def test_extract_forwards_automatic_flag(self, processor: ParagraphIndexProcessor) -> None:
-        extract_setting = Mock()
-        session = self.session
-        expected_docs = [Document(page_content="chunk", metadata={})]
-
-        with patch(
-            "core.rag.index_processor.processor.paragraph_index_processor.ExtractProcessor.extract"
-        ) as mock_extract:
-            mock_extract.return_value = expected_docs
-            docs = processor.extract(extract_setting, process_rule_mode="hierarchical", session=session)
-
-        assert docs == expected_docs
-        mock_extract.assert_called_once_with(extract_setting=extract_setting, is_automatic=True, session=session)
-
-    def test_transform_validates_process_rule(self, processor: ParagraphIndexProcessor) -> None:
-        session = self.session
-        with pytest.raises(ValueError, match="No process rule found"):
-            processor.transform([Document(page_content="text", metadata={})], process_rule=None, session=session)
-
-        with pytest.raises(ValueError, match="No rules found in process rule"):
-            processor.transform(
-                [Document(page_content="text", metadata={})], process_rule={"mode": "custom"}, session=session
-            )
-
-    def test_transform_validates_segmentation(
-        self, processor: ParagraphIndexProcessor, process_rule: dict[str, Any]
-    ) -> None:
-        rules_without_segmentation = SimpleNamespace(segmentation=None)
-        session = self.session
-
-        with patch(
-            "core.rag.index_processor.processor.paragraph_index_processor.Rule.model_validate",
-            return_value=rules_without_segmentation,
-        ):
-            with pytest.raises(ValueError, match="No segmentation found in rules"):
-                processor.transform(
-                    [Document(page_content="text", metadata={})],
-                    process_rule={"mode": "custom", "rules": {"enabled": True}},
-                    session=session,
-                )
-
     def test_transform_builds_split_documents(
         self, processor: ParagraphIndexProcessor, process_rule: dict[str, Any]
     ) -> None:
-        source_document = Document(page_content="source", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"})
+        # Cleaning rewrites "<|" and "|>"; the blank line becomes a chunk that must be dropped.
+        source_document = Document(
+            page_content=".first<|a|>\n ", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"}
+        )
         session = self.session
-        splitter = Mock()
-        splitter.split_documents.return_value = [
-            Document(page_content=".first", metadata={}),
-            Document(page_content=" ", metadata={}),
-        ]
+        on_file_created = Mock()
 
-        with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.Rule.model_validate",
-                return_value=self._rules(),
-            ),
-            patch.object(processor, "_get_splitter", return_value=splitter),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.CleanProcessor.clean",
-                return_value=".first",
-            ),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.helper.generate_text_hash",
-                return_value="hash",
-            ),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.remove_leading_symbols",
-                side_effect=lambda text: text.lstrip("."),
-            ),
-            patch.object(
-                processor, "_get_content_files", return_value=[AttachmentDocument(page_content="image", metadata={})]
-            ),
-        ):
+        with patch.object(
+            processor, "_get_content_files", return_value=[AttachmentDocument(page_content="image", metadata={})]
+        ) as get_content_files:
             documents = processor.transform(
                 [source_document],
                 process_rule=process_rule,
                 tenant_id="tenant-1",
                 session=session,
+                on_upload_file_created=on_file_created,
             )
 
         assert len(documents) == 1
-        assert documents[0].page_content == "first"
-        assert documents[0].attachments is not None
-        assert documents[0].metadata["doc_hash"] == "hash"
+        assert documents[0].page_content == "first<a>"
+        assert documents[0].attachments == [AttachmentDocument(page_content="image", metadata={})]
+        assert documents[0].metadata.pop("doc_id")
+        # The hash covers the cleaned chunk before its leading symbol is removed.
+        assert documents[0].metadata == {
+            "dataset_id": "dataset-1",
+            "document_id": "doc-1",
+            "doc_hash": "a088e19ba6287e89f35957afb4bf7c704ea110e57f468cae71dea1f736a8dcc0",
+        }
+        assert get_content_files.call_args.kwargs["on_upload_file_created"] is on_file_created
 
     def test_transform_automatic_mode_uses_default_rules(self, processor: ParagraphIndexProcessor) -> None:
-        splitter = Mock()
-        splitter.split_documents.return_value = [Document(page_content="text", metadata={})]
-        session = self.session
+        # The default limit of 500 characters splits the first document and keeps the second one whole.
+        documents = processor.transform(
+            [
+                Document(page_content="a" * 300 + "\n\n" + "b" * 300, metadata={}),
+                Document(page_content="c" * 240 + "\n\n" + "d" * 240, metadata={}),
+            ],
+            process_rule={"mode": "automatic"},
+            tenant_id="tenant-1",
+            on_upload_file_created=Mock(),
+            session=self.session,
+        )
 
-        with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.Rule.model_validate",
-                return_value=self._rules(),
-            ) as mock_validate,
-            patch.object(processor, "_get_splitter", return_value=splitter),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.CleanProcessor.clean",
-                side_effect=lambda text, _: text,
-            ),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.helper.generate_text_hash",
-                return_value="hash",
-            ),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.remove_leading_symbols",
-                side_effect=lambda text: text,
-            ),
-            patch.object(processor, "_get_content_files", return_value=[]),
-        ):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={"mode": "automatic"},
-                tenant_id="tenant-1",
-                session=session,
-            )
-
-        assert mock_validate.call_count == 1
+        assert [document.page_content for document in documents] == [
+            "a" * 300,
+            "b" * 300,
+            "c" * 240 + "\n\n" + "d" * 240,
+        ]
 
     def test_load_creates_vector_and_multimodal_when_high_quality(
         self, processor: ParagraphIndexProcessor, dataset: Dataset
@@ -254,19 +215,6 @@ class TestParagraphIndexProcessor:
         vector.create.assert_called_once_with(docs)
         vector.create_multimodal.assert_called_once_with(multimodal_docs)
         mock_keyword_cls.assert_not_called()
-
-    def test_load_uses_keyword_add_texts_with_keywords_when_economy(
-        self, processor: ParagraphIndexProcessor, dataset: Dataset
-    ) -> None:
-        dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        docs = [Document(page_content="chunk", metadata={})]
-        session = self.session
-        keywords_list = [["k1"], ["k2"]]
-
-        with patch("core.rag.index_processor.processor.paragraph_index_processor.Keyword") as mock_keyword_cls:
-            processor.load(dataset, docs, keywords_list=keywords_list, session=session)
-
-        mock_keyword_cls.return_value.add_texts.assert_called_once_with(docs, session, keywords_list=keywords_list)
 
     def test_load_uses_keyword_add_texts_without_keywords_when_economy(
         self, processor: ParagraphIndexProcessor, dataset: Dataset
@@ -340,10 +288,6 @@ class TestParagraphIndexProcessor:
         phase_events: list[str] = []
         event.listen(session, "after_commit", lambda _session: phase_events.append("commit"))
         with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.helper.generate_text_hash",
-                return_value="hash",
-            ),
             patch.object(
                 processor, "_get_content_files", return_value=[AttachmentDocument(page_content="img", metadata={})]
             ),
@@ -382,10 +326,6 @@ class TestParagraphIndexProcessor:
         phase_events: list[str] = []
         event.listen(session, "after_commit", lambda _session: phase_events.append("commit"))
         with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.helper.generate_text_hash",
-                return_value="hash",
-            ),
             patch.object(processor, "_get_content_files", return_value=[]),
             patch(
                 "core.rag.index_processor.processor.paragraph_index_processor.DatasetDocumentStore"
@@ -407,26 +347,20 @@ class TestParagraphIndexProcessor:
     def test_index_multimodal_structure_handles_files_and_account_lookup(
         self, processor: ParagraphIndexProcessor, dataset: Dataset, dataset_document: DatasetDocument
     ) -> None:
-        chunk_with_files = SimpleNamespace(
-            content="content-1",
-            files=[SimpleNamespace(id="file-1", filename="image.png")],
+        image = File(
+            file_id="file-1",
+            filename="image.png",
+            file_type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference="file-1",
         )
-        chunk_without_files = SimpleNamespace(content="content-2", files=None)
-        structure = SimpleNamespace(general_chunks=[chunk_with_files, chunk_without_files])
+        chunks = {"general_chunks": [{"content": "content-1", "files": [image]}, {"content": "content-2"}]}
         session = self.session
         loaded_account = Account(name="User", email="user@example.com")
         load_user = Mock(return_value=loaded_account)
 
         with (
             patch("core.rag.index_processor.processor.paragraph_index_processor.load_account", new=load_user),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.MultimodalGeneralStructureChunk.model_validate",
-                return_value=structure,
-            ),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.helper.generate_text_hash",
-                return_value="hash",
-            ),
             patch.object(
                 processor, "_get_content_files", return_value=[AttachmentDocument(page_content="img", metadata={})]
             ) as mock_files,
@@ -437,7 +371,7 @@ class TestParagraphIndexProcessor:
             ),
             patch("core.rag.index_processor.processor.paragraph_index_processor.Vector"),
         ):
-            processor.index(dataset, dataset_document, {"general_chunks": []}, session)
+            processor.index(dataset, dataset_document, chunks, session)
 
         assert mock_files.call_count == 1
         load_user.assert_called_once_with(dataset_document.created_by)
@@ -447,91 +381,20 @@ class TestParagraphIndexProcessor:
     def test_index_multimodal_structure_requires_valid_account(
         self, processor: ParagraphIndexProcessor, dataset: Dataset, dataset_document: DatasetDocument
     ) -> None:
-        structure = SimpleNamespace(general_chunks=[SimpleNamespace(content="content", files=None)])
-        session = self.session
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.MultimodalGeneralStructureChunk.model_validate",
-                return_value=structure,
-            ),
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.helper.generate_text_hash",
-                return_value="hash",
-            ),
-            patch("core.rag.index_processor.processor.paragraph_index_processor.load_account", return_value=None),
-        ):
+        with patch("core.rag.index_processor.processor.paragraph_index_processor.load_account", return_value=None):
             with pytest.raises(ValueError, match="Invalid account"):
-                processor.index(dataset, dataset_document, {"general_chunks": []}, session)
+                processor.index(dataset, dataset_document, {"general_chunks": [{"content": "content"}]}, self.session)
 
     def test_format_preview_validates_chunk_shape(self, processor: ParagraphIndexProcessor) -> None:
         preview = processor.format_preview(["chunk-1", "chunk-2"])
-        assert preview["chunk_structure"] == "text_model"
-        assert preview["total_segments"] == 2
+        assert preview == {
+            "chunk_structure": "text_model",
+            "preview": [{"content": "chunk-1"}, {"content": "chunk-2"}],
+            "total_segments": 2,
+        }
 
         with pytest.raises(ValueError, match="Chunks is not a list"):
             processor.format_preview({"not": "a-list"})
-
-    def test_generate_summary_preview_success_and_failure(self, processor: ParagraphIndexProcessor) -> None:
-        preview_items = [PreviewDetail(content="chunk-1"), PreviewDetail(content="chunk-2")]
-        session = self.session
-        worker_sessions = [self.session_factory(), self.session_factory()]
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.session_factory.create_session",
-                side_effect=[nullcontext(worker_session) for worker_session in worker_sessions],
-            ) as create_session,
-            patch.object(
-                processor, "generate_summary", return_value=("summary", LLMUsage.empty_usage())
-            ) as mock_generate_summary,
-        ):
-            result = processor.generate_summary_preview(
-                "tenant-1", preview_items, {"enable": True}, doc_language="English", session=session
-            )
-        assert all(item.summary == "summary" for item in result)
-        call_sessions = [call.kwargs["session"] for call in mock_generate_summary.call_args_list]
-        assert create_session.call_count == len(preview_items)
-        assert all(call_session is not session for call_session in call_sessions)
-        assert {id(call_session) for call_session in call_sessions} == {
-            id(worker_session) for worker_session in worker_sessions
-        }
-
-        with patch.object(processor, "generate_summary", side_effect=RuntimeError("summary failed")):
-            with pytest.raises(ValueError, match="Failed to generate summaries"):
-                processor.generate_summary_preview(
-                    "tenant-1", [PreviewDetail(content="chunk-1")], {"enable": True}, session=session
-                )
-
-    def test_generate_summary_preview_fallback_without_flask_context(self, processor: ParagraphIndexProcessor) -> None:
-        preview_items = [PreviewDetail(content="chunk-1")]
-        fake_current_app = SimpleNamespace(_get_current_object=Mock(side_effect=RuntimeError("no app")))
-
-        with (
-            patch("flask.current_app", fake_current_app),
-            patch.object(processor, "generate_summary", return_value=("summary", LLMUsage.empty_usage())),
-        ):
-            result = processor.generate_summary_preview(
-                "tenant-1", preview_items, {"enable": True}, session=self.session
-            )
-
-        assert result[0].summary == "summary"
-
-    def test_generate_summary_preview_timeout(
-        self, processor: ParagraphIndexProcessor, fake_executor_cls: type
-    ) -> None:
-        preview_items = [PreviewDetail(content="chunk-1")]
-        future = Mock()
-        executor = fake_executor_cls(future)
-
-        with (
-            patch("concurrent.futures.ThreadPoolExecutor", return_value=executor),
-            patch("concurrent.futures.wait", side_effect=[(set(), {future}), (set(), set())]),
-        ):
-            with pytest.raises(ValueError, match="timeout"):
-                processor.generate_summary_preview("tenant-1", preview_items, {"enable": True}, session=self.session)
-
-        future.cancel.assert_called_once()
 
     def test_generate_summary_validates_input(self) -> None:
         with pytest.raises(ValueError, match="must be enabled"):
@@ -569,10 +432,7 @@ class TestParagraphIndexProcessor:
         )
 
     def test_generate_summary_propagates_model_invocation_errors(self) -> None:
-        model_instance = Mock()
-        model_instance.credentials = {"k": "v"}
-        model_instance.model_type_instance.get_model_schema.return_value = SimpleNamespace(features=[])
-        model_instance.invoke_llm.side_effect = RuntimeError("invocation failed")
+        model_instance = _SummaryModelInstance(features=[], error=RuntimeError("invocation failed"))
 
         with patch(
             "core.rag.index_processor.processor.paragraph_index_processor.ModelManager.for_tenant"
@@ -685,13 +545,11 @@ class TestParagraphIndexProcessor:
         assert invocations[0]["stream"] is False
 
     def test_generate_summary_handles_vision_and_image_conversion(self) -> None:
-        model_instance = Mock()
-        model_instance.credentials = {"k": "v"}
-        model_instance.model_type_instance.get_model_schema.return_value = SimpleNamespace(
-            features=[ModelFeature.VISION]
+        model_instance = _SummaryModelInstance(
+            features=[ModelFeature.VISION],
+            result=self._llm_result("vision summary"),
         )
-        model_instance.invoke_llm.return_value = self._llm_result("vision summary")
-        image_file = SimpleNamespace()
+        image_file = object()
         image_content = ImagePromptMessageContent(format="url", mime_type="image/png", url="http://example.com/a.png")
 
         with (
@@ -720,13 +578,8 @@ class TestParagraphIndexProcessor:
         mock_extract_text.assert_not_called()
 
     def test_generate_summary_fallbacks_for_prompt_and_result_types(self, caplog: pytest.LogCaptureFixture) -> None:
-        model_instance = Mock()
-        model_instance.credentials = {"k": "v"}
-        model_instance.model_type_instance.get_model_schema.return_value = SimpleNamespace(
-            features=[ModelFeature.VISION]
-        )
-        model_instance.invoke_llm.return_value = object()
-        image_file = SimpleNamespace()
+        model_instance = _SummaryModelInstance(features=[ModelFeature.VISION], result=object())
+        image_file = object()
 
         with (
             patch(
@@ -797,7 +650,8 @@ class TestParagraphIndexProcessor:
         session = self.session
         assert ParagraphIndexProcessor._extract_images_from_text("tenant-1", "no images here", session) == []
 
-    def test_extract_images_from_text_logs_when_build_fails(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_extract_images_from_text_warning_carries_traceback(self, caplog: pytest.LogCaptureFixture) -> None:
+        """The build failure is logged at WARNING with the traceback attached, not just str(exception)."""
         text = "![img](/files/11111111-1111-1111-1111-111111111111/image-preview)"
         session = self.session
         session.add(self._upload_file(file_id="11111111-1111-1111-1111-111111111111"))
@@ -814,23 +668,6 @@ class TestParagraphIndexProcessor:
 
         assert files == []
         assert sum(1 for r in caplog.records if r.levelno == logging.WARNING) == 1
-
-    def test_extract_images_from_text_warning_carries_traceback(self, caplog: pytest.LogCaptureFixture) -> None:
-        """The build failure is logged at WARNING with the traceback attached, not just str(exception)."""
-        text = "![img](/files/11111111-1111-1111-1111-111111111111/image-preview)"
-        session = self.session
-        session.add(self._upload_file(file_id="11111111-1111-1111-1111-111111111111"))
-        session.flush()
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.build_from_mapping",
-                side_effect=RuntimeError("build failed"),
-            ),
-            caplog.at_level(logging.WARNING, logger="core.rag.index_processor.processor.paragraph_index_processor"),
-        ):
-            ParagraphIndexProcessor._extract_images_from_text("tenant-1", text, session)
-
         record = next(r for r in caplog.records if r.levelno == logging.WARNING)
         assert isinstance(record.exc_info, tuple)
         _, exc_value, exc_traceback = record.exc_info

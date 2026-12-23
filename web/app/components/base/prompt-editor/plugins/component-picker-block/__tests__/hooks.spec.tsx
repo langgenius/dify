@@ -13,12 +13,12 @@ import {
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { VarType } from '@/app/components/workflow/types'
 import { TestLexicalComposer } from '@/test/lexical'
-import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block'
+import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block/commands'
 import { CustomTextNode } from '../../custom-text/node'
-import { INSERT_HISTORY_BLOCK_COMMAND } from '../../history-block'
-import { INSERT_QUERY_BLOCK_COMMAND } from '../../query-block'
-import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '../../request-url-block'
-import { INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../../variable-block'
+import { INSERT_HISTORY_BLOCK_COMMAND } from '../../history-block/commands'
+import { INSERT_QUERY_BLOCK_COMMAND } from '../../query-block/commands'
+import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '../../request-url-block/commands'
+import { INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../../variable-block/commands'
 import { useExternalToolOptions, useOptions, usePromptOptions, useVariableOptions } from '../hooks'
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -171,7 +171,7 @@ describe('prompt picker options', () => {
   ])(
     'filters external tools literally for "$query" and opens the add flow',
     ({ query, expected }) => {
-      const onAddExternalTool = vi.fn()
+      const onAddExternalTool = vi.fn<(insert: (name: string) => void) => void>()
       const { result } = renderOptions(() =>
         useExternalToolOptions({ show: true, externalTools: tools, onAddExternalTool }, query),
       )
@@ -180,7 +180,13 @@ describe('prompt picker options', () => {
         'common.promptEditor.variable.modal.addTool',
       ])
       act(() => result.current.options.at(-1)!.onSelectMenuOption())
-      expect(onAddExternalTool).toHaveBeenCalledExactlyOnceWith()
+      expect(onAddExternalTool).toHaveBeenCalledTimes(1)
+      const dispatch = vi.spyOn(result.current.editor, 'dispatchCommand')
+      act(() => onAddExternalTool.mock.calls[0]![0]('search'))
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+        INSERT_VARIABLE_VALUE_BLOCK_COMMAND,
+        '{{search}}',
+      )
     },
   )
 

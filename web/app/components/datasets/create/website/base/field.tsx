@@ -1,11 +1,9 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import Input from './text-input'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   label: string
   labelClassName?: string
@@ -15,9 +13,9 @@ type Props = Readonly<{
   placeholder?: string
   isNumber?: boolean
   tooltip?: string
-}>
+}
 
-const Field: FC<Props> = ({
+const Field = ({
   className,
   label,
   labelClassName,
@@ -27,8 +25,8 @@ const Field: FC<Props> = ({
   placeholder = '',
   isNumber = false,
   tooltip,
-}) => {
-  const labelId = React.useId()
+}: Props) => {
+  const labelId = useId()
 
   return (
     <div className={cn(className)}>
@@ -43,11 +41,11 @@ const Field: FC<Props> = ({
           {label}{' '}
         </div>
         {isRequired && (
-          <span className="ml-0.5 text-xs font-semibold text-text-destructive">*</span>
+          <span className="ms-0.5 text-xs font-semibold text-text-destructive">*</span>
         )}
         {tooltip && (
           <Infotip>
-            <InfotipTrigger aria-labelledby={labelId} className="ml-0.5" />
+            <InfotipTrigger aria-labelledby={labelId} className="ms-0.5" />
             <InfotipContent aria-labelledby={labelId} className="w-50">
               {tooltip}
             </InfotipContent>
@@ -58,4 +56,4 @@ const Field: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

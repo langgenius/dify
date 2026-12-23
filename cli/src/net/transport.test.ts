@@ -32,12 +32,13 @@ const certificate = {
   cert: readFileSync(new URL('../../test/fixtures/tls/cert.pem', import.meta.url)),
 }
 
-function bunCli(args: string[], dir: string) {
+function bunCli(args: string[], dir: string, extraEnv?: Record<string, string>) {
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
     if (key.startsWith('DIFY_') || key === 'NODE_TLS_REJECT_UNAUTHORIZED') delete env[key]
   }
   env.DIFY_CONFIG_DIR = dir
+  if (extraEnv) Object.assign(env, extraEnv)
   return promisify(execFile)(
     'bun',
     [fileURLToPath(new URL('../../bin/dev.js', import.meta.url)), ...args],
@@ -120,7 +121,8 @@ afterEach(async () => {
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-describe('Bun CLI transport', () => {
+// Each case spawns a cold Bun CLI (up to 10s per spawn), so the 5s default is too tight on CI.
+describe('Bun CLI transport', { timeout: 30_000 }, () => {
   it('requires --insecure to log in to a self-signed HTTPS server', async () => {
     const target = await deviceServer(true)
     const dir = configDir()
@@ -134,7 +136,7 @@ describe('Bun CLI transport', () => {
     expect(JSON.parse(stdout)).toMatchObject({ status: 'pending', user_code: 'TEST' })
   })
 
-  it.each([false, true])('honors saved insecure=%s for HTTP service requests', async (insecure) => {
+  async function runVersionWithSavedLogin(insecure: boolean) {
     const version = { version: '1.0.0', edition: 'COMMUNITY' }
     const target = await listen(
       createHttpsServer(certificate, (_request, response) => {
@@ -154,11 +156,56 @@ describe('Bun CLI transport', () => {
       }),
     )
 
-    const { stdout, stderr } = await bunCli(['version'], dir)
+    const result = await bunCli(['version'], dir)
+    return { ...result, version }
+  }
 
-    expect(JSON.parse(stdout).server).toEqual(insecure ? version : null)
-    if (!insecure) expect(stderr).toContain('server version unavailable')
+  it('honors saved insecure=false by rejecting self-signed HTTPS service requests', async () => {
+    const { stdout, stderr } = await runVersionWithSavedLogin(false)
+
+    expect(JSON.parse(stdout).server).toBeNull()
+    expect(stderr).toContain('server version unavailable')
   })
+
+  it('honors saved insecure=true for HTTPS service requests', async () => {
+    const { stdout, version } = await runVersionWithSavedLogin(true)
+
+    expect(JSON.parse(stdout).server).toEqual(version)
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'connects over http+unix:// with basePath via Bun native fetch',
+    async () => {
+      const dir = configDir()
+      const socketPath = join(dir, 'proxy.sock')
+      const version = { version: '2.0.0-uds', edition: 'COMMUNITY' }
+      let seenUrl: string | undefined
+      const server = createServer((req, res) => {
+        seenUrl = req.url
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(version))
+      })
+      server.on('connection', (socket) => {
+        sockets.add(socket)
+        socket.once('close', () => sockets.delete(socket))
+      })
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(socketPath, () => {
+          server.off('error', reject)
+          servers.push(server)
+          resolve()
+        })
+      })
+
+      const { stdout } = await bunCli(['version'], dir, {
+        DIFY_SERVER: `http+unix://${encodeURIComponent(socketPath)}/difyctl`,
+        DIFY_TOKEN: 'tunnel-token',
+      })
+      expect(JSON.parse(stdout).server).toEqual(version)
+      expect(seenUrl).toBe('/difyctl/openapi/v1/_version')
+    },
+  )
 })
 
 describe('device flow transport', () => {

@@ -1,4 +1,3 @@
-'use client'
 import type { ComponentProps } from 'react'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -15,9 +14,9 @@ import MCPModal from './modal'
 
 type MCPModalConfirmPayload = Parameters<ComponentProps<typeof MCPModal>['onConfirm']>[0]
 
-type Props = Readonly<{
+type Props = {
   handleCreate: (provider: ToolWithProvider) => Promise<void> | void
-}>
+}
 
 function useMCPCreateAction({ handleCreate }: Props) {
   const canManageMCP = useCanManageMCP()

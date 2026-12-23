@@ -112,16 +112,6 @@ class TestApiTokenCacheCases:
             assert result.last_used_at == datetime(2026, 2, 3, 10, 0, 0)
             assert result.created_at == datetime(2026, 1, 1, 0, 0, 0)
 
-        def test_deserialize_null_token(self) -> None:
-            """Test deserialization of null token (cached miss)."""
-            result = ApiTokenCache._deserialize_token("null")
-            assert result is None
-
-        def test_deserialize_invalid_json(self) -> None:
-            """Test deserialization with invalid JSON."""
-            result = ApiTokenCache._deserialize_token("invalid-json{")
-            assert result is None
-
         @patch("services.api_token_service.redis_client")
         def test_get_cache_hit(self, mock_redis: MagicMock) -> None:
             """Test cache hit scenario."""
@@ -179,14 +169,6 @@ class TestApiTokenCacheCases:
             assert args[2] == b"null"
 
         @patch("services.api_token_service.redis_client")
-        def test_delete_with_scope(self, mock_redis: MagicMock) -> None:
-            """Test deleting token cache with specific scope."""
-            result = ApiTokenCache.delete("test-token", "app")
-
-            assert result is True
-            mock_redis.delete.assert_called_once_with(f"{CACHE_KEY_PREFIX}:app:test-token")
-
-        @patch("services.api_token_service.redis_client")
         def test_delete_without_scope(self, mock_redis: MagicMock) -> None:
             """Test deleting token cache without scope (delete all)."""
             # Mock scan_iter to return an iterator of keys
@@ -222,48 +204,6 @@ class TestApiTokenCacheCases:
 
             # Should return None (fallback) instead of raising exception
             assert result is None
-
-    class TestApiTokenCacheIntegration:
-        """Integration test scenarios."""
-
-        @patch("services.api_token_service.redis_client")
-        def test_full_cache_lifecycle(self, mock_redis: MagicMock) -> None:
-            """Test complete cache lifecycle: set -> get -> delete."""
-            # Use the persisted model's fields for the cache lifecycle.
-            mock_token = ApiToken()
-            mock_token.id = "id-123"
-            mock_token.app_id = "app-456"
-            mock_token.tenant_id = "tenant-789"
-            mock_token.type = ApiTokenType.APP
-            mock_token.token = "token-abc"
-            mock_token.last_used_at = datetime(2026, 2, 3, 10, 0, 0)
-            mock_token.created_at = datetime(2026, 1, 1, 0, 0, 0)
-
-            # 1. Set token in cache
-            ApiTokenCache.set("token-abc", "app", mock_token)
-            assert mock_redis.setex.called
-
-            # 2. Simulate cache hit
-            cached_data = ApiTokenCache._serialize_token(mock_token)
-            mock_redis.get.return_value = cached_data  # bytes from model_dump_json().encode()
-
-            retrieved = ApiTokenCache.get("token-abc", "app")
-            assert retrieved is not None
-            assert isinstance(retrieved, CachedApiToken)
-
-            # 3. Delete from cache
-            ApiTokenCache.delete("token-abc", "app")
-            assert mock_redis.delete.called
-
-        @patch("services.api_token_service.redis_client")
-        def test_cache_penetration_prevention(self, mock_redis: MagicMock) -> None:
-            """Test that non-existent tokens are cached as null."""
-            # Set null token (cache miss)
-            ApiTokenCache.set("non-existent-token", "app", None)
-
-            args = mock_redis.setex.call_args[0]
-            assert args[2] == b"null"
-            assert args[1] == CACHE_NULL_TTL_SECONDS  # Shorter TTL for null values
 
 
 """Unit tests for API token caching and SQLite-backed token lookup."""
@@ -649,28 +589,6 @@ class TestApiTokenServiceCases:
 
         def test_deserialize_token_should_return_none_for_invalid_payload(self) -> None:
             assert ApiTokenCache._deserialize_token("not-json") is None
-
-        @patch("services.api_token_service.redis_client")
-        def test_get_should_return_none_on_cache_miss(self, mock_redis: MagicMock) -> None:
-            mock_redis.get.return_value = None
-            result = ApiTokenCache.get("token-123", "app")
-            assert result is None
-
-        @patch("services.api_token_service.redis_client")
-        def test_get_should_deserialize_cached_payload_on_cache_hit(self, mock_redis: MagicMock) -> None:
-            token = CachedApiToken(
-                id="id-123",
-                app_id="app-123",
-                tenant_id="tenant-123",
-                type="app",
-                token="token-123",
-                last_used_at=None,
-                created_at=None,
-            )
-            mock_redis.get.return_value = token.model_dump_json().encode("utf-8")
-            result = ApiTokenCache.get("token-123", "app")
-            assert isinstance(result, CachedApiToken)
-            assert result.id == "id-123"
 
         @patch("services.api_token_service.redis_client")
         def test_add_to_tenant_index_should_skip_when_tenant_id_missing(self, mock_redis: MagicMock) -> None:

@@ -6,6 +6,37 @@ import { flushEvents } from '@/app/components/base/amplitude/utils'
 import { reportOAuthRegistrationIfNewUser } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
+import { getErrorMessage } from '@/utils/error-message'
+
+const ANALYTICS_FLUSH_TIMEOUT_MS = 500
+
+function settleBestEffort(fn: () => PromiseLike<unknown> | undefined): Promise<void> {
+  try {
+    return Promise.resolve(fn()).then(
+      () => undefined,
+      () => undefined,
+    )
+  } catch {
+    return Promise.resolve()
+  }
+}
+
+async function flushAnalyticsBestEffort() {
+  let timerId: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      Promise.all([
+        settleBestEffort(() => flushRegistrationSuccess()),
+        settleBestEffort(() => flushEvents()?.promise),
+      ]),
+      new Promise<void>((resolve) => {
+        timerId = globalThis.setTimeout(resolve, ANALYTICS_FLUSH_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    if (timerId !== undefined) globalThis.clearTimeout(timerId)
+  }
+}
 
 export function buildReturnUrl(pathname: string, search: string) {
   try {
@@ -75,13 +106,12 @@ export function useSilentAuthorize({
 
     void authorize({ body: { client_id: clientId } })
       .then(async ({ code }) => {
-        await flushRegistrationSuccess()
-        await flushEvents()
+        await flushAnalyticsBestEffort()
         globalThis.location.href = buildOAuthCallbackUrl(redirectUri, code, state)
       })
       .catch((error: unknown) => {
         setAutoAuthorizationFailed(true)
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error) ?? String(error)
         toast.error(`${t(($) => $['error.authorizeFailed'], { ns: 'oauth' })}: ${message}`)
       })
   }, [

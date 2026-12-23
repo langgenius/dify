@@ -1,1 +1,26 @@
-export type { Metadata, NextConfig, Viewport } from 'next'
+type MetadataTitle =
+  | string
+  | {
+      default: string
+      template?: string
+    }
+  | {
+      absolute: string
+    }
+
+type MetadataIcons = {
+  icon?: string
+  apple?: string
+}
+
+export type Metadata = {
+  title?: MetadataTitle | null
+  description?: string | null
+  icons?: MetadataIcons
+}
+
+export type StaticImageData = {
+  src: string
+  height?: number
+  width?: number
+}

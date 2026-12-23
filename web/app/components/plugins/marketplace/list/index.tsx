@@ -1,4 +1,3 @@
-'use client'
 import type { MarketplaceCollection, SearchParamsFromCollection } from '@dify/contracts/marketplace'
 import type { Plugin } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'

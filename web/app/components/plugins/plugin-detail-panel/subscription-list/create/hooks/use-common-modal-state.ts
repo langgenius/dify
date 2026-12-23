@@ -1,4 +1,3 @@
-'use client'
 import type { SimpleDetail } from '../../../store'
 import type { SchemaItem } from '../components/modal-steps'
 import type { FormRefObject } from '@/app/components/base/form/types'
@@ -6,6 +5,7 @@ import type {
   TriggerLogEntity,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,12 +13,12 @@ import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { toast } from '@/app/notifications'
 import {
-  useBuildTriggerSubscription,
-  useCreateTriggerSubscriptionBuilder,
-  useTriggerSubscriptionBuilderLogs,
-  useUpdateTriggerSubscriptionBuilder,
-  useVerifyAndUpdateTriggerSubscriptionBuilder,
-} from '@/service/use-triggers'
+  buildTriggerSubscriptionMutationOptions,
+  createTriggerSubscriptionBuilderMutationOptions,
+  triggerSubscriptionBuilderLogsQueryOptions,
+  updateTriggerSubscriptionBuilderMutationOptions,
+  verifyAndUpdateTriggerSubscriptionBuilderMutationOptions,
+} from '@/service/trigger-queries'
 import { parsePluginErrorMessage } from '@/utils/error-parser'
 import { usePluginStore } from '../../../store'
 import { useSubscriptionList } from '../../use-subscription-list'
@@ -108,6 +108,7 @@ export const useCommonModalState = ({
 }: UseCommonModalStateParams): UseCommonModalStateReturn => {
   const { t } = useTranslation(['pluginTrigger'])
   const detail = usePluginStore((state) => state.detail)
+  const provider = detail?.provider
   const { refetch } = useSubscriptionList()
 
   // State
@@ -117,6 +118,7 @@ export const useCommonModalState = ({
   const [subscriptionBuilder, setSubscriptionBuilder] = useState<
     TriggerSubscriptionBuilder | undefined
   >(builder)
+  const subscriptionBuilderId = subscriptionBuilder?.id
 
   // Form refs
   const manualPropertiesFormRef = useRef<FormRefObject>(null)
@@ -125,13 +127,18 @@ export const useCommonModalState = ({
   const apiKeyCredentialsFormRef = useRef<FormRefObject>(null)
 
   // Mutations
-  const { mutate: verifyCredentials, isPending: isVerifyingCredentials } =
-    useVerifyAndUpdateTriggerSubscriptionBuilder()
-  const { mutateAsync: createBuilder } = useCreateTriggerSubscriptionBuilder({ silent: true })
-  const { mutate: buildSubscription, isPending: isBuilding } = useBuildTriggerSubscription({
-    silent: true,
-  })
-  const { mutate: updateBuilder } = useUpdateTriggerSubscriptionBuilder({ silent: true })
+  const { mutate: verifyCredentials, isPending: isVerifyingCredentials } = useMutation(
+    verifyAndUpdateTriggerSubscriptionBuilderMutationOptions(),
+  )
+  const { mutateAsync: createBuilder } = useMutation(
+    createTriggerSubscriptionBuilderMutationOptions({ meta: { errorToast: false } }),
+  )
+  const { mutate: buildSubscription, isPending: isBuilding } = useMutation(
+    buildTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
+  const { mutate: updateBuilder } = useMutation(
+    updateTriggerSubscriptionBuilderMutationOptions({ meta: { errorToast: false } }),
+  )
 
   // Schemas
   const manualPropertiesSchema = detail?.declaration?.trigger?.subscription_schema || []
@@ -145,14 +152,14 @@ export const useCommonModalState = ({
   }, [detail?.declaration?.trigger?.subscription_constructor?.credentials_schema])
 
   // Log data for manual mode
-  const { data: logData } = useTriggerSubscriptionBuilderLogs(
-    detail?.provider || '',
-    subscriptionBuilder?.id || '',
-    {
-      enabled: createType === SupportedCreationMethods.MANUAL,
-      refetchInterval: 3000,
-    },
-  )
+  const { data: logData } = useQuery({
+    ...triggerSubscriptionBuilderLogsQueryOptions(
+      provider,
+      subscriptionBuilderId,
+      createType === SupportedCreationMethods.MANUAL,
+    ),
+    refetchInterval: 3000,
+  })
 
   // Debounced update for manual properties
   const debouncedUpdate = useMemo(
@@ -181,7 +188,7 @@ export const useCommonModalState = ({
   useInitializeSubscriptionBuilder({
     createBuilder,
     credentialType: CREDENTIAL_TYPE_MAP[createType],
-    provider: detail?.provider,
+    provider,
     subscriptionBuilder,
     setSubscriptionBuilder,
     t,
@@ -203,14 +210,14 @@ export const useCommonModalState = ({
 
   // Handle manual properties change
   const handleManualPropertiesChange = useCallback(() => {
-    if (!subscriptionBuilder || !detail?.provider) return
+    if (!subscriptionBuilder || !provider) return
 
     const formValues = manualPropertiesFormRef.current?.getFormValues({
       needCheckValidatedValues: false,
     }) || { values: {}, isCheckValidated: true }
 
-    debouncedUpdate(detail.provider, subscriptionBuilder.id, formValues.values)
-  }, [subscriptionBuilder, detail?.provider, debouncedUpdate])
+    debouncedUpdate(provider, subscriptionBuilder.id, formValues.values)
+  }, [subscriptionBuilder, provider, debouncedUpdate])
 
   // Handle API key credentials change
   const handleApiKeyCredentialsChange = useCallback(() => {
@@ -226,7 +233,7 @@ export const useCommonModalState = ({
   // Handle verify
   const handleVerify = useCallback(() => {
     // Guard against uninitialized state
-    if (!detail?.provider || !subscriptionBuilder?.id) {
+    if (!provider || !subscriptionBuilderId) {
       toast.error('Subscription builder not initialized')
       return
     }
@@ -250,8 +257,8 @@ export const useCommonModalState = ({
 
     verifyCredentials(
       {
-        provider: detail.provider,
-        subscriptionBuilderId: subscriptionBuilder.id,
+        provider,
+        subscriptionBuilderId,
         credentials,
       },
       {
@@ -272,7 +279,7 @@ export const useCommonModalState = ({
         },
       },
     )
-  }, [apiKeyCredentialsSchema, detail?.provider, subscriptionBuilder?.id, verifyCredentials, t])
+  }, [apiKeyCredentialsSchema, provider, subscriptionBuilderId, verifyCredentials, t])
 
   // Handle create
   const handleCreate = useCallback(() => {
@@ -282,7 +289,7 @@ export const useCommonModalState = ({
     }
 
     const params = buildSubscriptionPayload({
-      provider: detail?.provider || '',
+      provider: provider || '',
       subscriptionBuilderId: subscriptionBuilder.id,
       createType,
       subscriptionFormValues: getFormValues(subscriptionFormRef),
@@ -308,7 +315,7 @@ export const useCommonModalState = ({
     })
   }, [
     subscriptionBuilder,
-    detail?.provider,
+    provider,
     createType,
     autoCommonParametersSchema.length,
     manualPropertiesSchema.length,

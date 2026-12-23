@@ -20,7 +20,7 @@ describe('CursorService', () => {
       width: 400,
       height: 200,
       toJSON: () => ({}),
-    } as DOMRect)
+    })
     now = 1000
     vi.spyOn(Date, 'now').mockImplementation(() => now)
   })
