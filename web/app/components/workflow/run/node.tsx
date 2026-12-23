@@ -330,6 +330,10 @@ const NodePanel = ({
                 )}
                 {(subagentCallSource || !!liveSubagentCalls?.length) && (
                   <SubagentCallsSection
+                    caller={{
+                      title: nodeInfo.title,
+                      icon: <BlockIcon type={nodeInfo.node_type} className="shrink-0" />,
+                    }}
                     source={subagentCallSource}
                     liveCalls={liveSubagentCalls}
                     stopRequested={stopRequested}

@@ -134,12 +134,10 @@ function CallMetadata({ detail }: { detail: ConsoleCallLogDetail }) {
 
 export function SubagentCallDetail({
   detail,
-  subagentCalls,
   onLoadMoreMessages,
   isLoadingMoreMessages,
 }: {
   detail: ConsoleCallLogDetail
-  subagentCalls?: ReactNode
   onLoadMoreMessages?: () => void
   isLoadingMoreMessages?: boolean
 }) {
@@ -156,7 +154,7 @@ export function SubagentCallDetail({
   const fileList = files.length > 0 ? <AgentCallFiles files={files} /> : undefined
 
   return (
-    <div className="flex flex-col gap-1 px-1 pb-1">
+    <>
       {status !== 'succeeded' && status !== 'failed' && statusMessage && (
         <StatusContainer status="stopped" announceChanges={false}>
           {statusMessage}
@@ -199,7 +197,6 @@ export function SubagentCallDetail({
           )}
         </CallDetailSection>
       )}
-      {subagentCalls}
       <CallDetailSection label={t(($) => $['meta.title'], { ns: 'runLog' })}>
         <CallMetadata detail={detail} />
       </CallDetailSection>
@@ -208,6 +205,6 @@ export function SubagentCallDetail({
           <TextLink href={agentLogHref}>{t(($) => $['subagentCalls.openAgentLogs'])}</TextLink>
         </div>
       )}
-    </div>
+    </>
   )
 }
