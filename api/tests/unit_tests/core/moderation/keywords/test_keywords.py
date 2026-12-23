@@ -125,10 +125,11 @@ class TestValidateConfig:
     [
         # Any row matches, anywhere in the text, also inside a longer word.
         pytest.param("first\nsecond\nthird", "first of all", True, id="first-row-at-start"),
-        pytest.param("first\nsecond\nthird", "a split-second choice", True, id="middle-row-inside-word"),
+        pytest.param("first\nsecond\nthird", "a split-second choice", True, id="middle-row-after-hyphen"),
         pytest.param("first\nsecond\nthird", "this is the third", True, id="last-row-at-end"),
         pytest.param("first\nsecond\nthird", "clean text", False, id="no-row"),
         pytest.param("bad", "this is badass", True, id="start-of-longer-word"),
+        pytest.param("bad", "this is notbad", True, id="end-of-longer-word"),
         pytest.param("bad", "bad things are bad and bad", True, id="repeated"),
         pytest.param("bad", "b-a-d b ad", False, id="separated-letters"),
         pytest.param("badword", "", False, id="empty-text"),
