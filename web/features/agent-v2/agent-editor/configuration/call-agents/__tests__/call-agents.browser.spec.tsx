@@ -205,7 +205,11 @@ const fake = setupFakeApi({
   },
 })
 
-async function setup(savedCandidates: AgentCallCandidateRef[] = [], canReadReferences = true) {
+async function setup(
+  savedCandidates: AgentCallCandidateRef[] = [],
+  canReadReferences = true,
+  placement: 'top' | 'bottom' = 'bottom',
+) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -230,7 +234,7 @@ async function setup(savedCandidates: AgentCallCandidateRef[] = [], canReadRefer
   await render(
     <QueryProvider>
       <I18nextProvider i18n={i18n}>
-        <div className="w-120 p-8">
+        <div className="w-120 p-8" style={{ paddingTop: placement === 'top' ? '80vh' : undefined }}>
           <AgentCallAgents
             agentId={TEST_AGENT_ID}
             candidates={savedCandidates}
@@ -251,6 +255,60 @@ async function setup(savedCandidates: AgentCallCandidateRef[] = [], canReadRefer
     onReplace,
   }
 }
+
+it.each(['bottom', 'top'] as const)(
+  'focuses search when Add agent opens on the %s',
+  async (side) => {
+    await page.viewport(1512, 861)
+    const { add, picker } = await setup([], true, side)
+    await add.click()
+    const search = picker.getByRole('searchbox', { name: 'Search agents' })
+    await expect.element(search).toHaveFocus()
+    await userEvent.keyboard('zzzz')
+    await expect.element(search).toHaveValue('zzzz')
+    await expect
+      .poll(
+        () =>
+          picker.element().getBoundingClientRect().top < add.element().getBoundingClientRect().top,
+      )
+      .toBe(side === 'top')
+    await expect
+      .poll(() => fake.console.agent.byAgentId.composer.callAgents.get)
+      .toHaveBeenCalledWith({
+        params: { agent_id: TEST_AGENT_ID },
+        query: { page: 1, limit: 10, keyword: 'zzzz' },
+      })
+    await userEvent.keyboard('{Escape}')
+    await expect.element(search).toHaveValue('')
+    await expect.element(search).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(picker).not.toBeInTheDocument()
+    await expect.element(add).toHaveFocus()
+  },
+)
+
+it('leaves Escape to the IME while composing a search opened from the keyboard', async () => {
+  const { add, picker } = await setup()
+  add.element().focus()
+  await userEvent.keyboard('{Enter}')
+  const search = picker.getByRole('searchbox', { name: 'Search agents' })
+  await expect.element(search).toHaveFocus()
+  const input = search.element()
+  input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  await userEvent.keyboard('ni')
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+  )
+  await expect.element(search).toHaveFocus()
+  await expect.element(search).toHaveValue('ni')
+  input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'ni' }))
+  await expect
+    .poll(() => fake.console.agent.byAgentId.composer.callAgents.get)
+    .toHaveBeenCalledWith({
+      params: { agent_id: TEST_AGENT_ID },
+      query: { page: 1, limit: 10, keyword: 'ni' },
+    })
+})
 
 it('resolves saved targets independently and passes the selected callable identity to Composer', async () => {
   const { add, picker, onAdd } = await setup(candidates)
