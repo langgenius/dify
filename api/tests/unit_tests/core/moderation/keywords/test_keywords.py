@@ -1,4 +1,5 @@
 import re
+from collections.abc import Mapping
 
 import pytest
 
@@ -13,7 +14,9 @@ OUTPUTS_ON: DirectionConfig = {"enabled": True, "preset_response": "Output block
 OFF: DirectionConfig = {"enabled": False}
 
 # Integers, floats and booleans are accepted where complex is expected.
-type InputValue = complex | bytes | list[str] | tuple[str, ...] | set[str] | dict[str, dict[str, str]] | None
+type InputValue = (
+    complex | bytes | list[str] | tuple[str, ...] | set[str] | dict[str, str] | dict[str, dict[str, str]] | None
+)
 
 
 def _config(
@@ -41,6 +44,20 @@ def _outputs_result(flagged: bool, preset_response: str = "Output blocked") -> M
     )
 
 
+def _check_inputs(keywords: str, inputs: Mapping[str, str | InputValue], flagged: bool, query: str = "") -> None:
+    """Check inputs on new instances, with the outputs direction enabled and disabled."""
+    for outputs_config in (OUTPUTS_ON, OFF):
+        moderation = _moderation(_config(keywords, outputs_config=outputs_config))
+        assert moderation.moderation_for_inputs(dict(inputs), query) == _inputs_result(flagged)
+
+
+def _check_outputs(keywords: str, text: str, flagged: bool) -> None:
+    """Check an output on new instances, with the inputs direction enabled and disabled."""
+    for inputs_config in (INPUTS_ON, OFF):
+        moderation = _moderation(_config(keywords, inputs_config=inputs_config))
+        assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+
+
 class TestValidateConfig:
     @pytest.mark.parametrize(
         "config",
@@ -52,6 +69,10 @@ class TestValidateConfig:
             pytest.param(_config("\n".join(f"word{i}" for i in range(100))), id="100-rows"),
             # Regression: blank rows used to count towards the row limit.
             pytest.param(_config("\n".join(f"word{i}" for i in range(100)) + "\n"), id="100-rows-and-trailing-newline"),
+            pytest.param(
+                _config("\n".join(f"word{i}" for i in range(100)) + "\n", outputs_config=OFF),
+                id="100-rows-and-trailing-newline-with-only-inputs-enabled",
+            ),
             pytest.param(_config("\n \r\n".join(f"word{i}" for i in range(100))), id="100-rows-and-blank-rows-between"),
             pytest.param(
                 _config(
@@ -200,11 +221,9 @@ class TestValidateConfig:
     ],
 )
 def test_keyword_matching(keywords: str, text: str, flagged: bool) -> None:
-    moderation = _moderation(_config(keywords))
-
-    assert moderation.moderation_for_inputs({"text": text}) == _inputs_result(flagged)
-    assert moderation.moderation_for_inputs({}, query=text) == _inputs_result(flagged)
-    assert moderation.moderation_for_outputs(text) == _outputs_result(flagged)
+    _check_inputs(keywords, {"text": text}, flagged)
+    _check_inputs(keywords, {}, flagged, query=text)
+    _check_outputs(keywords, text, flagged)
 
 
 @pytest.mark.parametrize(
@@ -283,7 +302,7 @@ def test_configured_preset_responses_are_returned(inputs_response: str, outputs_
     ],
 )
 def test_inputs_check_every_field_and_the_query(inputs: dict[str, str], query: str, flagged: bool) -> None:
-    assert _moderation(_config()).moderation_for_inputs(inputs, query) == _inputs_result(flagged)
+    _check_inputs("badword", inputs, flagged, query)
 
 
 @pytest.mark.parametrize(
@@ -304,6 +323,7 @@ def test_inputs_check_every_field_and_the_query(inputs: dict[str, str], query: s
         pytest.param("badword", ("good", "badword"), True, id="tuple-last-item"),
         pytest.param("badword", {"good", "badword"}, True, id="set"),
         pytest.param("badword", b"badword", True, id="bytes"),
+        pytest.param("badword", {"inner": "badword"}, True, id="dict"),
         pytest.param("badword", {"outer": {"inner": "a badword"}}, True, id="nested-dict"),
         pytest.param("badword", 12345, False, id="clean-integer"),
         pytest.param("badword", None, False, id="clean-none"),
@@ -316,7 +336,7 @@ def test_inputs_check_every_field_and_the_query(inputs: dict[str, str], query: s
     ],
 )
 def test_non_string_input_values_are_checked_as_text(keyword: str, value: InputValue, flagged: bool) -> None:
-    assert _moderation(_config(keyword)).moderation_for_inputs({"value": value}) == _inputs_result(flagged)
+    _check_inputs(keyword, {"value": value}, flagged)
 
 
 # A leftover preset response must not leak from a disabled direction, and a missing one must not break it.
@@ -370,13 +390,16 @@ class TestUnusableConfig:
         with pytest.raises(KeyError, match="outputs_config"):
             _moderation({"inputs_config": INPUTS_ON, "keywords": "badword"}).moderation_for_outputs("badword")
 
-    def test_keywords_missing(self) -> None:
-        moderation = _moderation({"inputs_config": INPUTS_ON, "outputs_config": OUTPUTS_ON})
-
+    @pytest.mark.parametrize("other_direction", [{"enabled": True, "preset_response": "Blocked"}, OFF])
+    def test_keywords_missing(self, other_direction: DirectionConfig) -> None:
         with pytest.raises(KeyError, match="keywords"):
-            moderation.moderation_for_inputs({"text": "badword"})
+            _moderation({"inputs_config": INPUTS_ON, "outputs_config": other_direction}).moderation_for_inputs(
+                {"text": "badword"}
+            )
         with pytest.raises(KeyError, match="keywords"):
-            moderation.moderation_for_outputs("badword")
+            _moderation({"inputs_config": other_direction, "outputs_config": OUTPUTS_ON}).moderation_for_outputs(
+                "badword"
+            )
 
     def test_config_is_not_a_dict(self) -> None:
         moderation = KeywordsModeration(
