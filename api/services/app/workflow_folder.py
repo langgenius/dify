@@ -35,7 +35,7 @@ from services.app.package_folder import (
     unpacked_folder,
     with_hidden_agent_settings,
 )
-from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
+from services.app.package_folder_accounts import without_accounts_sent
 from services.app.package_folder_agents import UsableModels, agent_mention_issues, agent_model_issues
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode, edit_issues, package_issues, problem_issues
 from services.app.package_folder_plugins import NO_PLUGINS, InstalledPlugins, plugin_report
@@ -173,11 +173,8 @@ class WorkflowFolder(FolderKind):
     @override
     def current(self, context: RequestContext, app_id: str) -> CurrentFolder:
         package, filename, _token = self._saved(context, app_id)
-        accounts = self._sign_ins.saved(context, app_id).accounts
         shown = self._references.shown(context, folder_of_package(package))
-        return CurrentFolder(
-            filename.removesuffix(_PACKAGE_EXTENSION), folder_files(with_account_lines(shown, accounts))
-        )
+        return CurrentFolder(filename.removesuffix(_PACKAGE_EXTENSION), folder_files(shown))
 
     @override
     def checked(self, context: RequestContext, app_id: str, folder: Folder) -> CheckedFolder:
@@ -190,9 +187,8 @@ class WorkflowFolder(FolderKind):
         current = shown_folder(saved)
         shown = self._references.shown(context, current)
         sign_ins = self._sign_ins.saved(context, app_id)
-        written, named_accounts = without_accounts_sent(sent.with_kept_settings(shown), current)
+        written, accounts = without_accounts_sent(sent.with_kept_settings(shown), current)
         edit = AppEdit(current=current, shown=shown, sent=written, typed_keys=sign_ins.typed_keys)
-        accounts = account_issues(named_accounts, sign_ins.accounts)
         unreadable = unreadable_parts(written.graph)
         if unreadable:
             packed = self._packed(written, as_packed=written, like=sent)

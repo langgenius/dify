@@ -18,7 +18,7 @@ from services.app.console_service import ConsoleAppNotFoundError
 from services.app.package_folder import FolderRefusedError, dump_yaml
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_references import FolderReferences, LinkedAgents, SearchedKnowledge
-from services.app.package_folder_rules import SavedSignIns, StepAccount
+from services.app.package_folder_rules import SavedSignIns
 from services.app.package_folder_service import (
     AppPackageFolderService,
     FolderCheck,
@@ -193,7 +193,7 @@ class _Defaults:
 @dataclass
 class _SignIns:
     typed_keys: Mapping[str, TypedKey] = field(default_factory=dict)
-    accounts: Mapping[str, StepAccount] = field(default_factory=dict)
+    accounts: Mapping[str, tuple[object, ...]] = field(default_factory=dict)
 
     def saved(self, context: RequestContext, app_id: str) -> SavedSignIns:
         assert (context, app_id) == (_CONTEXT, _APP_ID)
@@ -935,8 +935,6 @@ _SEARCH: dict[str, object] = {
     "tool_parameters": dict[str, object](),
     "tool_configurations": dict[str, object](),
 }
-_TEAM_KEY = StepAccount(name="Team key", short_id="a041330f", identity=step_identity(_SEARCH))
-_LINE = "Team key (a041330f)"
 
 
 def _searching() -> dict[str, bytes]:
@@ -946,30 +944,6 @@ def _searching() -> dict[str, bytes]:
 def _exported(service: AppPackageFolderService) -> dict[str, bytes]:
     with zipfile.ZipFile(io.BytesIO(service.export_folder(_CONTEXT, _APP_ID).content)) as archive:
         return {name: archive.read(name) for name in archive.namelist()}
-
-
-def _with_line(folder: Mapping[str, bytes], line: object) -> dict[str, bytes]:
-    app = yaml.safe_load(folder[APP_FILE])
-    app["workflow"]["graph"]["nodes"][-1]["data"]["account"] = line
-    return {**folder, APP_FILE: dump_yaml(app)}
-
-
-def test_the_folder_names_the_account_of_a_step_and_a_save_leaves_the_name_out() -> None:
-    saves = _Saves()
-    service = _service(
-        _Exports(folder=_searching()),
-        sign_ins=_SignIns(accounts={"search": _TEAM_KEY}),
-        saves=saves,
-    )
-    folder = _exported(service)
-
-    assert yaml.safe_load(folder[APP_FILE])["workflow"]["graph"]["nodes"][-1]["data"]["account"] == _LINE
-    assert service.check_folder(_CONTEXT, _APP_ID, folder) == FolderCheck(changes=[], issues=[])
-
-    renamed = {**folder, APP_FILE: folder[APP_FILE].replace(b"title: Search", b"title: Look up")}
-    assert service.import_folder(_CONTEXT, _APP_ID, renamed).saved
-    [package] = saves.saved
-    assert b"Team key" not in folder_of_package(package)[APP_FILE]
 
 
 def _edited(folder: Mapping[str, bytes], *, without: Sequence[str] = (), **settings: object) -> dict[str, bytes]:
@@ -989,14 +963,12 @@ def _with_settings(
 @pytest.mark.parametrize(
     "settings",
     [
-        pytest.param({"account": "sk-pasted-key"}, id="another line"),
-        pytest.param({"account": {"key": "sk-pasted-key"}}, id="odd line"),
         pytest.param({"credential_id": "sk-pasted-key"}, id="account id"),
         pytest.param({"test_credential_id": "sk-pasted-key"}, id="test account id"),
     ],
 )
 def test_an_account_written_into_the_folder_changes_nothing_and_says_so(settings: dict[str, object]) -> None:
-    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}))
+    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": step_identity(_SEARCH)}))
 
     check = service.check_folder(_CONTEXT, _APP_ID, _with_settings(_exported(service), settings))
 
@@ -1006,9 +978,9 @@ def test_an_account_written_into_the_folder_changes_nothing_and_says_so(settings
     assert "sk-pasted-key" not in issue.message
 
 
-def test_a_step_that_leaves_out_its_type_still_never_saves_its_account_line() -> None:
+def test_a_step_that_leaves_out_its_type_still_never_saves_an_account() -> None:
     saves = _Saves()
-    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}), saves=saves)
+    service = _service(_Exports(folder=_searching()), saves=saves)
     untyped = _edited(_exported(service), without=["type"])
 
     assert service.check_folder(_CONTEXT, _APP_ID, untyped) == FolderCheck(changes=[], issues=[])
@@ -1016,7 +988,6 @@ def test_a_step_that_leaves_out_its_type_still_never_saves_its_account_line() ->
     [package] = saves.saved
     saved_app = folder_of_package(package)[APP_FILE]
     assert b"Look up" in saved_app
-    assert b"Team key" not in saved_app
     assert b"c-1" not in saved_app
 
 
@@ -1034,14 +1005,6 @@ def test_a_new_trigger_step_cannot_choose_a_subscription() -> None:
     )
 
     assert (FolderIssueCode.ACCOUNT_IGNORED, "issue") in [(issue.code, issue.node_id) for issue in check.issues]
-
-
-def test_a_copied_step_does_not_get_the_account_its_copy_names() -> None:
-    service = _service(_Exports(folder=_folder()))
-
-    check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_with_step({"id": "copy", "data": _SEARCH}), _LINE))
-
-    assert [i.node_id for i in check.issues if i.code is FolderIssueCode.ACCOUNT_IGNORED] == ["copy"]
 
 
 def test_each_step_and_agent_that_needs_a_missing_plugin_is_an_error_that_can_be_saved() -> None:

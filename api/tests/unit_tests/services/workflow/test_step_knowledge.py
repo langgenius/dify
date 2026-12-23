@@ -21,7 +21,6 @@ from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_map
 from domain.workflow.containers import CONTAINERS
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType
 from graphon.nodes.http_request.entities import HttpRequestNodeAuthorization, HttpRequestNodeAuthorizationConfig
-from services.app.package_folder_accounts import ACCOUNT_LINE_KEY
 from services.workflow.node_defaults import node_data_type
 from services.workflow.reachability import ENTRY_NODE_TYPES
 from services.workflow.tool_credentials import EndUserAuthConfig, ToolCredentialConfig
@@ -211,10 +210,6 @@ def _new_kinds(step_types: Sequence[_StepType]) -> list[str]:
 
 def test_every_setting_of_every_step_type_was_looked_at() -> None:
     assert _new_settings(_registered()) == []
-
-
-def test_no_step_type_has_a_setting_with_the_name_of_the_folders_account_line() -> None:
-    assert [step.name for step in _registered() if ACCOUNT_LINE_KEY in step.settings.model_fields] == []
 
 
 def test_every_version_of_every_step_type_was_looked_at() -> None:
