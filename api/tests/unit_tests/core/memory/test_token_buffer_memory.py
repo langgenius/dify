@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from core.app.file_access import FileAccessControllerProtocol
 from core.memory import token_buffer_memory as memory_module
 from core.memory.token_buffer_memory import TokenBufferMemory
+from core.model_manager import ModelInstance
 from enums.creator import CreatorUserRole
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities import (
@@ -130,6 +131,31 @@ def _make_model_instance() -> MagicMock:
     mi = MagicMock()
     mi.get_llm_num_tokens.return_value = 100
     return mi
+
+
+def _count_tokens_by_content(model_instance: ModelInstance, tokens: Mapping[str, int], *, default: int) -> None:
+    """Make the token count of a prompt list follow from the text of its messages."""
+
+    def count(prompt_messages: Sequence[PromptMessage]) -> int:
+        return sum(tokens.get(message.get_text_content(), default) for message in prompt_messages)
+
+    assert isinstance(model_instance, MagicMock)
+    model_instance.get_llm_num_tokens.side_effect = count
+
+
+def _persist_turns(database: Database, conversation_id: str, turns: int) -> None:
+    """Store a thread of turns q1/a1, q2/a2 and so on, oldest first."""
+    base_time = datetime.now(UTC).replace(tzinfo=None)
+    parent_message_id: str | None = None
+    for turn in range(1, turns + 1):
+        parent_message_id = _persist_message(
+            database,
+            conversation_id,
+            query=f"q{turn}",
+            answer=f"a{turn}",
+            created_at=base_time + timedelta(seconds=turn),
+            parent_message_id=parent_message_id,
+        ).id
 
 
 def _make_workflow_run(*, workflow_id: str | None = None) -> WorkflowRun:
@@ -454,48 +480,37 @@ class TestGetHistoryPromptMessages:
         ]
 
     @pytest.mark.parametrize(
-        ("turns", "token_values", "max_token_limit", "expected_contents"),
+        ("tokens", "max_token_limit", "expected_contents"),
         [
-            pytest.param(1, [3000, 1500], 2000, ["a1"], id="one-turn-drops-oldest-prompt"),
-            pytest.param(1, [99999, 99999], 1, ["a1"], id="one-turn-keeps-newest-prompt-over-limit"),
-            pytest.param(1, [50], 2000, ["q1", "a1"], id="one-turn-under-limit"),
-            pytest.param(2, [3000, 1500], 2000, ["a1", "q2", "a2"], id="drops-oldest-prompt"),
-            pytest.param(2, [1500, 1200, 800], 1000, ["q2", "a2"], id="drops-until-under-limit"),
-            pytest.param(2, [99999, 99999, 99999, 99999], 1, ["a2"], id="keeps-newest-prompt-over-limit"),
-            pytest.param(2, [50], 2000, ["q1", "a1", "q2", "a2"], id="under-limit"),
-            pytest.param(2, [2000], 2000, ["q1", "a1", "q2", "a2"], id="exactly-at-limit"),
+            pytest.param({"q1": 1500, "a1": 1500}, 2000, ["a1"], id="one-turn-drops-oldest-prompt"),
+            pytest.param({"q1": 99999, "a1": 99999}, 1, ["a1"], id="one-turn-keeps-newest-prompt-over-limit"),
+            pytest.param({"q1": 25, "a1": 25}, 2000, ["q1", "a1"], id="one-turn-under-limit"),
+            pytest.param(
+                {"q1": 1500, "a1": 500, "q2": 500, "a2": 500}, 2000, ["a1", "q2", "a2"], id="drops-oldest-prompt"
+            ),
+            pytest.param(
+                {"q1": 300, "a1": 400, "q2": 400, "a2": 400}, 1000, ["q2", "a2"], id="drops-until-under-limit"
+            ),
+            pytest.param(
+                {"q1": 99999, "a1": 99999, "q2": 99999, "a2": 99999}, 1, ["a2"], id="keeps-newest-prompt-over-limit"
+            ),
+            pytest.param({"q1": 10, "a1": 10, "q2": 15, "a2": 15}, 2000, ["q1", "a1", "q2", "a2"], id="under-limit"),
+            pytest.param(
+                {"q1": 500, "a1": 500, "q2": 500, "a2": 500}, 2000, ["q1", "a1", "q2", "a2"], id="exactly-at-limit"
+            ),
         ],
     )
     @pytest.mark.usefixtures("bind_wrapper_session")
     def test_token_pruning_uses_persisted_history(
-        self,
-        database: Database,
-        turns: int,
-        token_values: list[int],
-        max_token_limit: int,
-        expected_contents: list[str],
+        self, database: Database, tokens: dict[str, int], max_token_limit: int, expected_contents: list[str]
     ) -> None:
-        """Each recount consumes one token value, so an extra or missing recount also fails."""
         mem = self._make_memory(database)
-        model_instance = mem.model_instance
-        assert isinstance(model_instance, MagicMock)
-        model_instance.get_llm_num_tokens.side_effect = token_values
-        base_time = datetime.now(UTC).replace(tzinfo=None)
-        parent_message_id: str | None = None
-        for turn in range(1, turns + 1):
-            parent_message_id = _persist_message(
-                database,
-                mem.conversation.id,
-                query=f"q{turn}",
-                answer=f"a{turn}",
-                created_at=base_time + timedelta(seconds=turn),
-                parent_message_id=parent_message_id,
-            ).id
+        _count_tokens_by_content(mem.model_instance, tokens, default=0)
+        _persist_turns(database, mem.conversation.id, turns=len(tokens) // 2)
 
         result = mem.get_history_prompt_messages(max_token_limit=max_token_limit)
 
         assert [prompt.content for prompt in result] == expected_contents
-        assert model_instance.get_llm_num_tokens.call_count == len(token_values)
 
 
 # ===========================================================================
@@ -581,15 +596,19 @@ class TestGetHistoryPromptText:
             assert mem.get_history_prompt_text(human_prefix="H", ai_prefix="A") == "H: Hello\nA: World"
             assert mem.get_history_prompt_text(human_prefix="Human", ai_prefix="Bot") == "Human: Hello\nBot: World"
 
-    def test_forwards_max_token_limit_and_message_limit(self) -> None:
-        mem = self._make_memory()
-        with patch.object(mem, "get_history_prompt_messages", return_value=[]) as mock_get:
-            mem.get_history_prompt_text(max_token_limit=500, message_limit=10)
-            mem.get_history_prompt_text()
-        assert mock_get.call_args_list == [
-            call(max_token_limit=500, message_limit=10),
-            call(max_token_limit=2000, message_limit=None),
-        ]
+    @pytest.mark.usefixtures("bind_wrapper_session")
+    def test_limits_select_the_rendered_history(self, database: Database) -> None:
+        mem = TokenBufferMemory(conversation=_persist_conversation(database), model_instance=_make_model_instance())
+        _persist_turns(database, mem.conversation.id, turns=14)
+        # From a2 on, the 25 prompts need exactly 2000 tokens; q2 is the one token over the default limit.
+        _count_tokens_by_content(mem.model_instance, {"q2": 1}, default=80)
+
+        last_turns = "Human: q13\nAssistant: a13\nHuman: q14\nAssistant: a14"
+        assert mem.get_history_prompt_text(message_limit=2) == last_turns
+        assert mem.get_history_prompt_text(max_token_limit=240, message_limit=2) == last_turns.split("\n", 1)[1]
+        assert mem.get_history_prompt_text() == "\n".join(
+            ["Assistant: a2", *(f"Human: q{turn}\nAssistant: a{turn}" for turn in range(3, 15))]
+        )
 
 
 class TestPreparedHistory:
