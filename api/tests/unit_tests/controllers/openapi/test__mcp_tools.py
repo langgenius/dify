@@ -59,6 +59,7 @@ _WAIT_JOB_OP = "wait.job"
 _CHECK_FOLDER = "check.console_app.package"
 _CHECK_DSL = "check.console_app.dsl"
 _CHECK_DEPENDENCY = "check.console_app.dependency"
+_CHECK_RELEASE = "check.console_app.release"
 
 
 @pytest.fixture
@@ -110,7 +111,7 @@ def test_a_deprecated_op_is_never_offered_and_can_still_be_described_and_called(
     usable = callable_ops(_ACCOUNT)
     deprecated = {op for op, entry in usable.items() if entry["deprecated"]}
 
-    assert _CHECK_DSL in deprecated
+    assert {_CHECK_DSL, _CHECK_DEPENDENCY} <= deprecated
     assert not [op for op, entry in usable.items() if entry["internal"]]
     assert deprecated.isdisjoint(_every_found_op())
     assert deprecated.isdisjoint(_ids(find_ops("export import check DSL", token=_ACCOUNT)))
@@ -149,9 +150,8 @@ def test_a_query_without_words_lists_every_op_by_id(query: str) -> None:
     [
         ("check app folder without saving", _CHECK_FOLDER),
         ("check console app package", _CHECK_FOLDER),
-        ("dependencies plugins operation", _CHECK_DEPENDENCY),
-        ("list app plugins dependency", _CHECK_DEPENDENCY),
-        ("plugin dependencies operation app dependencies what information does it take", _CHECK_DEPENDENCY),
+        ("check app for missing plugins", _CHECK_FOLDER),
+        ("which plugins is my app missing", _CHECK_FOLDER),
     ],
 )
 def test_a_natural_question_finds_its_op_first(query: str, first: str) -> None:
@@ -161,7 +161,7 @@ def test_a_natural_question_finds_its_op_first(query: str, first: str) -> None:
 @pytest.mark.usefixtures("in_request")
 def test_a_question_lists_every_op_it_is_about() -> None:
     found = _ids(find_ops("read-only checks before importing an app what does each check", token=_ACCOUNT))
-    assert {_CHECK_FOLDER, _CHECK_DEPENDENCY} <= set(found)
+    assert {_CHECK_FOLDER, _CHECK_RELEASE} <= set(found)
 
 
 @pytest.mark.usefixtures("in_request")

@@ -22,9 +22,9 @@ difyctl get dataset_document --dataset-id <id> --json
 - Indexing goes on in the background. Wait until the document's `display_status` is `available`.
 - Then `difyctl get knowledge_base --query <name>` has its `node_data`.
 
-## Missing plugins after an import
+## Missing plugins in an app
 
-1. `difyctl check console_app dependency --app-id <app_id>` lists what the app needs and lacks. Its hint is a ready `install.plugin` call with every missing marketplace plugin.
+1. Check or import the app's folder. A `plugin_missing` issue names the step or Agent and the plugin it lacks. The hint is a ready `install.plugin` call with every missing marketplace plugin.
 2. Plugins from GitHub or a package file can't be installed with difyctl. Tell the human to install them in the console.
 
 ## Find and install

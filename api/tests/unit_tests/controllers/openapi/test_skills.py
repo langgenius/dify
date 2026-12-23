@@ -87,6 +87,10 @@ class Endpoint[T](Protocol):
     __spec__: EndpointSpec
 
 
+def _spec(view: object) -> EndpointSpec:
+    return cast(Endpoint[object], view).__spec__
+
+
 def _context() -> RequestContext:
     return RequestContext(request_id="r", trace_id=None, account_id="acct-id", active_workspace_id=WORKSPACE_ID)
 
@@ -430,11 +434,7 @@ def test_import_folder_over_a_limit_is_413_naming_the_limit(
 def test_import_part_cap_counts_files_and_fields(
     app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    [cap] = [
-        item
-        for item in cast(Endpoint[object], SkillImportApi.post).__spec__.requirements
-        if isinstance(item, CapRequestBody)
-    ]
+    [cap] = [item for item in _spec(SkillImportApi.post).requirements if isinstance(item, CapRequestBody)]
     assert cap.max_parts() == dify_config.SKILL_PACKAGE_MAX_ENTRIES + 2
     monkeypatch.setattr(dify_config, "SKILL_PACKAGE_MAX_ENTRIES", 2)
     assert cap.max_parts() == 4
@@ -521,7 +521,7 @@ def test_skills_off_is_503_before_membership_and_permission_checks(
         Pipeline().run(
             subject=subject,
             auth=subject.auth,
-            spec=cast(Endpoint[object], view).__spec__,
+            spec=_spec(view),
             ctx=make_ctx(sqlite_session, subject=subject, workspace_id=TENANT_ID),
             session=sqlite_session,
             call=never_reached,
