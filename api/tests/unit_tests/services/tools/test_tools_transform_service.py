@@ -333,6 +333,86 @@ class TestMcpToolsTransformCases:
             assert result[0].type == ToolParameter.ToolParameterType.OBJECT
             assert result[0].input_schema == schema["properties"]["retrieval_model"]
 
+        def test_convert_mcp_schema_to_parameter_resolves_local_defs_references(self) -> None:
+            """A property that is only a local reference keeps its object schema, including nested references."""
+            schema = {
+                "type": "object",
+                "properties": {"request": {"$ref": "#/$defs/SearchRequest", "description": "search filters"}},
+                "required": ["request"],
+                "$defs": {
+                    "DateRange": {
+                        "type": "object",
+                        "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                        "required": ["start", "end"],
+                    },
+                    "SearchRequest": {
+                        "type": "object",
+                        "properties": {
+                            "customer_id": {"type": "string"},
+                            "status": {"type": "string", "enum": ["open", "shipped", "cancelled"]},
+                            "period": {"$ref": "#/$defs/DateRange"},
+                        },
+                        "required": ["customer_id", "period"],
+                    },
+                },
+            }
+
+            result = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+            assert len(result) == 1
+            parameter = result[0]
+            assert parameter.name == "request"
+            assert parameter.type == ToolParameter.ToolParameterType.OBJECT
+            assert parameter.llm_description == "search filters"
+            assert parameter.input_schema is not None
+            # The model-facing schema must not carry references the root $defs no longer back.
+            assert "$ref" not in json.dumps(parameter.input_schema)
+            assert parameter.input_schema["properties"]["status"]["enum"] == ["open", "shipped", "cancelled"]
+            assert parameter.input_schema["properties"]["period"]["properties"] == {
+                "start": {"type": "string"},
+                "end": {"type": "string"},
+            }
+
+        def test_convert_mcp_schema_to_parameter_resolves_definitions_references(self) -> None:
+            """Draft-04 style #/definitions references resolve the same way as #/$defs ones."""
+            schema = {
+                "type": "object",
+                "properties": {"filter": {"$ref": "#/definitions/Filter"}},
+                "definitions": {"Filter": {"type": "object", "properties": {"q": {"type": "string"}}}},
+            }
+
+            result = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+            assert len(result) == 1
+            assert result[0].type == ToolParameter.ToolParameterType.OBJECT
+            assert result[0].input_schema == {"type": "object", "properties": {"q": {"type": "string"}}}
+
+        def test_convert_mcp_schema_to_parameter_leaves_remote_references(self) -> None:
+            """References outside the document are not inlined and keep the existing string fallback."""
+            schema = {
+                "type": "object",
+                "properties": {"request": {"$ref": "https://example.com/schemas.json#/SearchRequest"}},
+            }
+
+            result = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+            assert len(result) == 1
+            assert result[0].type == ToolParameter.ToolParameterType.STRING
+            assert result[0].input_schema is None
+
+        def test_convert_mcp_schema_to_parameter_handles_cyclic_local_references(self) -> None:
+            """A reference cycle resolves once and then stops instead of recursing forever."""
+            schema = {
+                "type": "object",
+                "properties": {"node": {"$ref": "#/$defs/Node"}},
+                "$defs": {"Node": {"type": "object", "properties": {"child": {"$ref": "#/$defs/Node"}}}},
+            }
+
+            result = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+            assert len(result) == 1
+            assert result[0].type == ToolParameter.ToolParameterType.OBJECT
+
         def test_convert_mcp_schema_to_parameter_limits_recursive_schema_depth(self) -> None:
             """Self-referential composed schemas should stop resolving after the configured max depth."""
             recursive_property: dict[str, object] = {"description": "Recursive schema"}
