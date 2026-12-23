@@ -184,7 +184,7 @@ export function SubagentCallsSection({
   const [expandedCallId, setExpandedCallId] = useState<string>()
   const logs = useCallList(source)
   const nested = source?.kind === 'native'
-  if (nested && logs.isError) {
+  if ((nested || source?.kind === 'workflow') && logs.isError) {
     const status = getHttpErrorStatus(logs.error)
     if (status === 403 || status === 404 || status === 410) return null
   }

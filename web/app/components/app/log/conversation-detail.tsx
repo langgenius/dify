@@ -367,6 +367,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
       </div>
       <WorkflowContextProvider>
         <MessageLogModal
+          source="published"
           open={logKind === 'workflow'}
           appId={appDetail.id}
           width={width}

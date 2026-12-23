@@ -61,6 +61,7 @@ const WorkflowPanelOnLeft = ({ appId }: { appId: string }) => {
 
   return hasOpenedMessageLog ? (
     <MessageLogModal
+      source="preview"
       open={Boolean(messageLogItem)}
       appId={appId}
       fixedWidth

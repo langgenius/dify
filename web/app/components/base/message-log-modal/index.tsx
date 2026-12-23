@@ -16,6 +16,7 @@ const isRunActiveTab = (tab: string): tab is RunActiveTab =>
   tab === 'RESULT' || tab === 'DETAIL' || tab === 'TRACING'
 
 type MessageLogModalProps = {
+  source: 'published' | 'preview'
   open?: boolean
   appId: string
   currentLogItem?: ChatItem
@@ -25,6 +26,7 @@ type MessageLogModalProps = {
   onCancel: () => void
 }
 const MessageLogModal = ({
+  source,
   open,
   appId,
   currentLogItem,
@@ -46,6 +48,7 @@ const MessageLogModal = ({
   }
 
   const activeLogItem = retainedLogItem?.workflow_run_id ? retainedLogItem : undefined
+  const subagentCalls = source === 'published' ? 'published' : activeLogItem?.workflowProcess
   const activeTab = isRunActiveTab(defaultTab) ? defaultTab : 'DETAIL'
 
   if (!fixedWidth) {
@@ -81,7 +84,7 @@ const MessageLogModal = ({
                   activeTab={activeTab}
                   runOwner={{ kind: 'app', appId }}
                   runId={activeLogItem.workflow_run_id}
-                  subagentCalls={activeLogItem.workflowProcess}
+                  subagentCalls={subagentCalls}
                 />
               </>
             )}
@@ -130,7 +133,7 @@ const MessageLogModal = ({
                   activeTab={activeTab}
                   runOwner={{ kind: 'app', appId }}
                   runId={activeLogItem.workflow_run_id}
-                  subagentCalls={activeLogItem.workflowProcess}
+                  subagentCalls={subagentCalls}
                 />
               </>
             )}

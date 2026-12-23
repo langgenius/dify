@@ -9,7 +9,7 @@ export function WorkflowSubagentCallsProvider({
   workflowRunId,
   children,
 }: WorkflowLogRun & { children: ReactNode }) {
-  const { data: nodeExecutionIds } = useQuery(
+  const { data: nodeExecutionIds, isSuccess } = useQuery(
     consoleQuery.apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get.queryOptions(
       {
         input: { params: { app_id: appId, workflow_run_id: workflowRunId } },
@@ -22,7 +22,7 @@ export function WorkflowSubagentCallsProvider({
 
   return (
     <WorkflowSubagentCallsContext
-      value={nodeExecutionIds ? { kind: 'workflow', appId, workflowRunId, nodeExecutionIds } : null}
+      value={isSuccess ? { kind: 'workflow', appId, workflowRunId, nodeExecutionIds } : null}
     >
       {children}
     </WorkflowSubagentCallsContext>
