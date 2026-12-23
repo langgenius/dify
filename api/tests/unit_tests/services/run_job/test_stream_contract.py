@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import math
 from collections import deque
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import override
 
@@ -21,6 +21,7 @@ from configs import dify_config
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
 from core.app.apps.base_app_generator import BaseAppGenerator
+from core.app.apps.base_app_queue_manager import queued_events_hint
 from core.app.apps.streaming_utils import stream_topic_events
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -69,13 +70,19 @@ STARTED_AT = datetime(2026, 11, 29, 12, 0, 0)
 
 
 class _RecordedTopic:
-    """The run's topic: the worker publishes to it."""
+    """The run's topic: the worker publishes to it, one message or several in one round trip."""
 
     def __init__(self) -> None:
         self.published: list[bytes] = []
+        self.round_trips = 0
 
     def publish(self, payload: bytes) -> None:
         self.published.append(payload)
+        self.round_trips += 1
+
+    def publish_many(self, payloads: Sequence[bytes]) -> None:
+        self.published.extend(payloads)
+        self.round_trips += 1
 
 
 class _Replay(Subscription):
@@ -108,20 +115,53 @@ def _converted[R: AppBlockingResponse](
     return (frame for frame in frames)
 
 
+def _queued_in_one_burst(
+    events: Iterable[str | Mapping[str, object]],
+) -> Generator[str | Mapping[str, object]]:
+    """Yield as the app queue's listener does when every event was already queued behind the one before it."""
+    hint = queued_events_hint.get()
+    assert hint is not None
+    remaining = list(events)
+    for index, event in enumerate(remaining):
+        hint.more_queued = index < len(remaining) - 1
+        yield event
+
+
+def _published_topic[R: AppBlockingResponse](
+    monkeypatch: pytest.MonkeyPatch,
+    mode: AppMode,
+    converter: type[AppGenerateResponseConverter[R]],
+    responses: list[AppStreamResponse],
+    *,
+    queued_in_one_burst: bool = False,
+) -> _RecordedTopic:
+    """The run's topic after the worker published the converted responses to it."""
+    topic = _RecordedTopic()
+    monkeypatch.setattr(
+        workflow_execute_task.MessageBasedAppGenerator, "get_response_topic", lambda *_args, **_kwargs: topic
+    )
+    events = _converted(converter, responses)
+    workflow_execute_task._publish_streaming_response(
+        _queued_in_one_burst(events) if queued_in_one_burst else events,
+        RUN_ID,
+        mode,
+        WORKFLOW_ID,
+        {},
+        WorkflowStartReason.INITIAL,
+    )
+    return topic
+
+
 def _graph_events[R: AppBlockingResponse](
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
     converter: type[AppGenerateResponseConverter[R]],
     responses: list[AppStreamResponse],
+    *,
+    queued_in_one_burst: bool = False,
 ) -> list[Mapping[str, object] | str]:
     """The events the API reads from a graph run's topic: the worker publishes them, the topic reader yields them."""
-    topic = _RecordedTopic()
-    monkeypatch.setattr(
-        workflow_execute_task.MessageBasedAppGenerator, "get_response_topic", lambda *_args, **_kwargs: topic
-    )
-    workflow_execute_task._publish_streaming_response(
-        _converted(converter, responses), RUN_ID, mode, WORKFLOW_ID, {}, WorkflowStartReason.INITIAL
-    )
+    topic = _published_topic(monkeypatch, mode, converter, responses, queued_in_one_burst=queued_in_one_burst)
     return list(stream_topic_events(subscription=_Replay(topic.published), idle_timeout=0))
 
 
@@ -305,6 +345,32 @@ def test_a_chatflow_job_takes_its_ids_and_ending_from_cores_stream(
 
     record = _read(AppMode.ADVANCED_CHAT, frames, caplog)
 
+    assert _ids(record) == JobIds(
+        task_id=TASK_ID, run_id=RUN_ID, message_id=MESSAGE_ID, conversation_id=CONVERSATION_ID
+    )
+    assert record.status is JobStatus.SUCCEEDED
+
+
+def test_a_chatflow_job_reads_the_same_when_the_worker_sends_queued_events_in_one_round_trip(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The worker sends events that were queued together in one round trip; the reader still gets each one."""
+    stream = _chat_stream(
+        _started(),
+        MessageStreamResponse(task_id=TASK_ID, id=MESSAGE_ID, answer="hi"),
+        MessageStreamResponse(task_id=TASK_ID, id=MESSAGE_ID, answer=" there"),
+        MessageEndStreamResponse(task_id=TASK_ID, id=MESSAGE_ID),
+        workflow_finished(WorkflowExecutionStatus.SUCCEEDED),
+    )
+    converter = AdvancedChatAppGenerateResponseConverter
+    one_by_one = _graph_events(monkeypatch, AppMode.ADVANCED_CHAT, converter, stream)
+    topic = _published_topic(monkeypatch, AppMode.ADVANCED_CHAT, converter, stream, queued_in_one_burst=True)
+    batched = list(stream_topic_events(subscription=_Replay(topic.published), idle_timeout=0))
+
+    # workflow_started alone; both chunks with message_end; workflow_finished alone.
+    assert (topic.round_trips, len(topic.published)) == (3, 5)
+    assert batched == one_by_one
+    record = _read(AppMode.ADVANCED_CHAT, list(BaseAppGenerator.convert_to_event_stream(e for e in batched)), caplog)
     assert _ids(record) == JobIds(
         task_id=TASK_ID, run_id=RUN_ID, message_id=MESSAGE_ID, conversation_id=CONVERSATION_ID
     )

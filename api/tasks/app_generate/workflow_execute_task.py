@@ -3,7 +3,7 @@ import errno
 import logging
 import sys
 import uuid
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
+from core.app.apps.base_app_queue_manager import QueuedEventsHint, queued_events_hint
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.execution_coordinator import clear_app_task_cancellation_signals
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
@@ -435,6 +436,65 @@ def _get_error_message(event: str | Mapping[str, Any] | BaseModel) -> str | None
     return message if isinstance(message, str) and message else None
 
 
+# Events the publisher keeps state about. They are handed to the transport at once, so that the state says what
+# subscribers have actually been sent.
+_STREAM_STATE_EVENTS = frozenset({"workflow_started", "workflow_finished", "workflow_paused", "message_end", "error"})
+# How many encoded events may wait for the ones queued behind them before they are sent anyway.
+_MAX_PENDING_STREAM_EVENTS = 32
+
+
+class _PendingStreamEvents:
+    """Encoded stream events on their way to the transport, sent together when more are already queued.
+
+    Every event costs the worker and the API process a round trip of their own when it is published alone.
+    An event is held back only while the listener says another one is queued behind it, never while the
+    listener waits: it calls back before it waits on an empty queue. With an event source that says nothing,
+    every event is published as it arrives.
+
+    `send` makes one publication of the events it is given and returns False when a broken pipe dropped it.
+    """
+
+    def __init__(self, send: Callable[[Sequence[bytes]], bool]) -> None:
+        self._send = send
+        self._payloads: list[bytes] = []
+        self._deferred_error: Exception | None = None
+        self._hint = QueuedEventsHint(before_wait=self._flush_before_listener_waits)
+
+    @contextlib.contextmanager
+    def announced_to_listener(self) -> Generator[None]:
+        token = queued_events_hint.set(self._hint)
+        try:
+            yield
+        finally:
+            queued_events_hint.reset(token)
+
+    def add(self, payload: bytes, *, may_wait: bool) -> bool:
+        """Send or hold the event. With `may_wait=False` it is sent now, and the result says whether it went out."""
+        self._payloads.append(payload)
+        if may_wait and self._hint.more_queued and len(self._payloads) < _MAX_PENDING_STREAM_EVENTS:
+            return True
+        return self.flush()
+
+    def flush(self) -> bool:
+        """Send what is held. Return False only if a broken pipe dropped it; other errors propagate."""
+        if not self._payloads:
+            return True
+        payloads, self._payloads = self._payloads, []
+        return self._send(payloads)
+
+    def raise_deferred_error(self) -> None:
+        if self._deferred_error is not None:
+            error, self._deferred_error = self._deferred_error, None
+            raise error
+
+    def _flush_before_listener_waits(self) -> None:
+        # Runs inside the event source. A publish error is raised from the publishing loop, which has the fallback.
+        try:
+            self.flush()
+        except Exception as exc:
+            self._deferred_error = exc
+
+
 def _discard_publish_broken_pipe(exc: OSError | RedisConnectionError, previous: BaseException | None) -> bool:
     """Release tracebacks for a direct EPIPE or one wrapped by plain Redis connection errors.
 
@@ -477,16 +537,20 @@ def _publish_streaming_response(
     stream with a published message end, no workflow start, and no errors completes through an
     internal transport signal after all output is published. It must not invent a workflow run.
     Other streams require a workflow terminal event; missing terminals produce a failed fallback.
-    A broken pipe drops only that publication so the generator can still save the message.
+    A broken pipe drops only that publication, with every event sent in it, so the generator can
+    still save the message.
     Iteration and other publish errors produce a fallback when possible, then propagate.
     """
     normalized_workflow_run_id = str(workflow_run_id)
 
-    def _publish(payload: bytes) -> bool:
+    def _publish(*payloads: bytes) -> bool:
         """Publish once, returning False only for a broken pipe. Propagate all other errors."""
         previous = sys.exception()
         try:
-            topic.publish(payload)
+            if len(payloads) == 1:
+                topic.publish(payloads[0])
+            else:
+                topic.publish_many(payloads)
         except (OSError, RedisConnectionError) as exc:
             if not _discard_publish_broken_pipe(exc, previous):
                 raise
@@ -548,42 +612,51 @@ def _publish_streaming_response(
     can_complete_direct_reply = app_mode == AppMode.ADVANCED_CHAT
     last_task_id = normalized_workflow_run_id
     stream_error_message: str | None = None
+    pending = _PendingStreamEvents(lambda payloads: _publish(*payloads))
 
     try:
-        for event in response_stream:
-            event_name = _get_event_name(event)
-            task_id = _get_task_id(event)
-            if task_id is not None:
-                last_task_id = task_id
+        with pending.announced_to_listener():
+            for event in response_stream:
+                pending.raise_deferred_error()
+                event_name = _get_event_name(event)
+                task_id = _get_task_id(event)
+                if task_id is not None:
+                    last_task_id = task_id
 
-            try:
-                if isinstance(event, BaseModel):
-                    payload = json.dumps(event.model_dump(mode="json"), ensure_ascii=False)
-                else:
-                    payload = json.dumps(event, ensure_ascii=False, default=str)
-            except (TypeError, ValueError):
-                can_complete_direct_reply = False
-                logger.exception("error while encoding event")
-                continue
+                try:
+                    if isinstance(event, BaseModel):
+                        payload = json.dumps(event.model_dump(mode="json"), ensure_ascii=False)
+                    else:
+                        payload = json.dumps(event, ensure_ascii=False, default=str)
+                except (TypeError, ValueError):
+                    can_complete_direct_reply = False
+                    logger.exception("error while encoding event")
+                    continue
 
-            published = _publish(payload.encode())
+                published = pending.add(payload.encode(), may_wait=event_name not in _STREAM_STATE_EVENTS)
 
-            # Even an undelivered workflow event rules out a direct reply.
-            if event_name == "workflow_started":
-                can_complete_direct_reply = False
-                started_published = started_published or published
-            elif event_name in terminal_events:
-                can_complete_direct_reply = False
-                terminal_published = terminal_published or published
-            elif event_name == "message_end":
-                message_end_published = message_end_published or published
-            elif event_name == "error":
-                can_complete_direct_reply = False
-                stream_error_message = _get_error_message(event) or stream_error_message
+                # Even an undelivered workflow event rules out a direct reply.
+                if event_name == "workflow_started":
+                    can_complete_direct_reply = False
+                    started_published = started_published or published
+                elif event_name in terminal_events:
+                    can_complete_direct_reply = False
+                    terminal_published = terminal_published or published
+                elif event_name == "message_end":
+                    message_end_published = message_end_published or published
+                elif event_name == "error":
+                    can_complete_direct_reply = False
+                    stream_error_message = _get_error_message(event) or stream_error_message
+
+        pending.flush()
+        pending.raise_deferred_error()
 
         if can_complete_direct_reply and message_end_published and _publish(STREAM_COMPLETE_SIGNAL):
             return
     except Exception as exc:
+        # What was waiting when the stream broke is still sent, ahead of any fallback.
+        with contextlib.suppress(Exception):
+            pending.flush()
         if not terminal_published:
             logger.exception(
                 "Workflow stream for run %s failed before terminal event; publishing fallback terminal event",
