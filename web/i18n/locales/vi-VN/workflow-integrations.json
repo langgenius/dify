@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Danh sách tiêu đề phản hồi JSON",
   "nodes.http.outputVars.statusCode": "Mã trạng thái phản hồi",
   "nodes.http.params": "Tham số",
+  "nodes.http.tensorust.feed": "Dùng nguồn cấp JSON",
+  "nodes.http.tensorust.license": "Việc phân phối lại cho mục đích thương mại yêu cầu giấy phép và báo cáo số lượng người dùng.",
   "nodes.http.timeout.connectLabel": "Thời gian chờ kết nối",
   "nodes.http.timeout.connectPlaceholder": "Nhập thời gian chờ kết nối tính bằng giây",
   "nodes.http.timeout.readLabel": "Thời gian chờ đọc",

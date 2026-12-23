@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Antwort-Header-Liste im JSON-Format",
   "nodes.http.outputVars.statusCode": "Antwortstatuscode",
   "nodes.http.params": "Parameter",
+  "nodes.http.tensorust.feed": "JSON-Feed verwenden",
+  "nodes.http.tensorust.license": "Für die kommerzielle Weitergabe sind eine Lizenz und Angaben zur Nutzerzahl erforderlich.",
   "nodes.http.timeout.connectLabel": "Verbindungs-Zeitüberschreitung",
   "nodes.http.timeout.connectPlaceholder": "Geben Sie die Verbindungs-Zeitüberschreitung in Sekunden ein",
   "nodes.http.timeout.readLabel": "Lese-Zeitüberschreitung",

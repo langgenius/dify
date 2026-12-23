@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "JSON ລາຍຊື່ Header ຂອງການຕອບກັບ",
   "nodes.http.outputVars.statusCode": "ລະຫັດສະຖານະການຕອບກັບ (Status Code)",
   "nodes.http.params": "ພະລາມີເຕີ (Params)",
+  "nodes.http.tensorust.feed": "ໃຊ້ຟີດ JSON",
+  "nodes.http.tensorust.license": "ການແຈກຢາຍຕໍ່ເພື່ອການຄ້າຕ້ອງມີໃບອະນຸຍາດ ແລະ ລາຍງານຈຳນວນຜູ້ໃຊ້.",
   "nodes.http.timeout.connectLabel": "Timeout ການເຊື່ອມຕໍ່",
   "nodes.http.timeout.connectPlaceholder": "ປ້ອນເວລາເຊື່ອມຕໍ່ເປັນວິນາທີ",
   "nodes.http.timeout.readLabel": "Timeout ການອ່ານ",

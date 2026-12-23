@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "هدرهای پاسخ (JSON)",
   "nodes.http.outputVars.statusCode": "کد وضعیت پاسخ",
   "nodes.http.params": "پارامترها",
+  "nodes.http.tensorust.feed": "استفاده از خوراک JSON",
+  "nodes.http.tensorust.license": "بازنشر تجاری به مجوز و گزارش تعداد مخاطبان نیاز دارد.",
   "nodes.http.timeout.connectLabel": "مهلت اتصال",
   "nodes.http.timeout.connectPlaceholder": "مهلت اتصال را به ثانیه وارد کنید",
   "nodes.http.timeout.readLabel": "مهلت خواندن",

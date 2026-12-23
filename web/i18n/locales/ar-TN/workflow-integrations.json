@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "قائمة رؤوس الاستجابة JSON",
   "nodes.http.outputVars.statusCode": "رمز حالة الاستجابة",
   "nodes.http.params": "المعلمات",
+  "nodes.http.tensorust.feed": "استخدام موجز JSON",
+  "nodes.http.tensorust.license": "تتطلب إعادة التوزيع التجاري ترخيصًا والإبلاغ عن عدد المستفيدين.",
   "nodes.http.timeout.connectLabel": "مهلة الاتصال",
   "nodes.http.timeout.connectPlaceholder": "أدخل مهلة الاتصال بالثواني",
   "nodes.http.timeout.readLabel": "مهلة القراءة",

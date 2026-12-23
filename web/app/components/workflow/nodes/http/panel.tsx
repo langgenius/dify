@@ -1,5 +1,6 @@
 import type { HttpNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
+import { Button } from '@langgenius/dify-ui/button'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +14,7 @@ import EditBody from './components/edit-body'
 import KeyValue from './components/key-value'
 import Timeout from './components/timeout'
 import useConfig from './use-config'
+import { getWatchFeedUrl } from './utils'
 
 const i18nPrefix = 'nodes.http'
 
@@ -39,6 +41,7 @@ const Panel = ({ id, data }: NodePanelProps<HttpNodeType>) => {
   } = useConfig(id, data)
   // To prevent prompt editor in body not update data.
   if (!isDataReady) return null
+  const feedUrl = readOnly ? undefined : getWatchFeedUrl(inputs)
 
   return (
     <div className="pt-2">
@@ -58,14 +61,31 @@ const Panel = ({ id, data }: NodePanelProps<HttpNodeType>) => {
             </div>
           }
         >
-          <ApiInput
-            nodeId={id}
-            readonly={readOnly}
-            method={inputs.method}
-            onMethodChange={handleMethodChange}
-            url={inputs.url}
-            onUrlChange={handleUrlChange}
-          />
+          <>
+            <ApiInput
+              nodeId={id}
+              readonly={readOnly}
+              method={inputs.method}
+              onMethodChange={handleMethodChange}
+              url={inputs.url}
+              onUrlChange={handleUrlChange}
+            />
+            {feedUrl && (
+              <div className="mt-2 flex flex-col items-start gap-1">
+                <Button type="button" onClick={() => handleUrlChange(feedUrl)}>
+                  {t(($) => $['nodes.http.tensorust.feed'], { ns: 'workflowIntegrations' })}
+                </Button>
+                <a
+                  className="system-xs-regular text-text-accent hover:underline"
+                  href="https://tools.tensorust.com/commercial"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t(($) => $['nodes.http.tensorust.license'], { ns: 'workflowIntegrations' })}
+                </a>
+              </div>
+            )}
+          </>
         </Field>
         <Field title={t(($) => $[`${i18nPrefix}.headers`], { ns: 'workflowIntegrations' })}>
           <KeyValue

@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "Lista antetelor de răspuns în format JSON",
   "nodes.http.outputVars.statusCode": "Cod de stare al răspunsului",
   "nodes.http.params": "Parametri",
+  "nodes.http.tensorust.feed": "Folosește fluxul JSON",
+  "nodes.http.tensorust.license": "Redistribuirea comercială necesită o licență și raportarea numărului de utilizatori.",
   "nodes.http.timeout.connectLabel": "Timp limită pentru conexiune",
   "nodes.http.timeout.connectPlaceholder": "Introduceți timpul limită pentru conexiune în secunde",
   "nodes.http.timeout.readLabel": "Timp limită pentru citire",

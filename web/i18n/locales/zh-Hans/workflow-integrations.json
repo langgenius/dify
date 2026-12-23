@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "响应头列表 JSON",
   "nodes.http.outputVars.statusCode": "响应状态码",
   "nodes.http.params": "Params",
+  "nodes.http.tensorust.feed": "使用 JSON 变更流",
+  "nodes.http.tensorust.license": "商业转发需要获得许可并报告受众人数。",
   "nodes.http.timeout.connectLabel": "连接超时",
   "nodes.http.timeout.connectPlaceholder": "输入连接超时（以秒为单位）",
   "nodes.http.timeout.readLabel": "读取超时",

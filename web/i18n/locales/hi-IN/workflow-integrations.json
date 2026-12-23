@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "प्रतिक्रिया हेडर सूची JSON",
   "nodes.http.outputVars.statusCode": "प्रतिक्रिया स्थिति कोड",
   "nodes.http.params": "पैरामीटर्स",
+  "nodes.http.tensorust.feed": "JSON फ़ीड का उपयोग करें",
+  "nodes.http.tensorust.license": "व्यावसायिक पुनर्वितरण के लिए लाइसेंस और उपयोगकर्ताओं की संख्या की रिपोर्ट ज़रूरी है।",
   "nodes.http.timeout.connectLabel": "कनेक्शन टाइमआउट",
   "nodes.http.timeout.connectPlaceholder": "कनेक्शन टाइमआउट सेकंड में दर्ज करें",
   "nodes.http.timeout.readLabel": "रीड टाइमआउट",

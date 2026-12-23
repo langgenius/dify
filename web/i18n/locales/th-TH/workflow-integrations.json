@@ -22,6 +22,8 @@
   "nodes.http.outputVars.headers": "JSON รายการส่วนหัวการตอบสนอง",
   "nodes.http.outputVars.statusCode": "รหัสสถานะการตอบกลับ",
   "nodes.http.params": "พารามิเตอร์",
+  "nodes.http.tensorust.feed": "ใช้ฟีด JSON",
+  "nodes.http.tensorust.license": "การเผยแพร่ต่อในเชิงพาณิชย์ต้องมีใบอนุญาตและรายงานจำนวนผู้ใช้",
   "nodes.http.timeout.connectLabel": "หมดเวลาการเชื่อมต่อ",
   "nodes.http.timeout.connectPlaceholder": "ป้อนการหมดเวลาการเชื่อมต่อเป็นวินาที",
   "nodes.http.timeout.readLabel": "หมดเวลาการอ่าน",
