@@ -190,6 +190,15 @@ class TestSystemEncrypter:
         with pytest.raises(EncryptionError, match="^Encryption failed: Incorrect AES key length"):
             encrypter.encrypt_params({"client_id": "test_id"})
 
+    def test_encrypt_wraps_random_source_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def fail(_size: int) -> bytes:
+            raise OSError("no random source")
+
+        monkeypatch.setattr(encryption, "get_random_bytes", fail)
+
+        with pytest.raises(EncryptionError, match="^Encryption failed: no random source$"):
+            SystemEncrypter("test_secret").encrypt_params({"client_id": "test_id"})
+
     def test_encrypt_wraps_serialization_error(self) -> None:
         with pytest.raises(EncryptionError, match="^Encryption failed: Unable to serialize unknown type"):
             SystemEncrypter("test_secret").encrypt_params({"client_id": object()})

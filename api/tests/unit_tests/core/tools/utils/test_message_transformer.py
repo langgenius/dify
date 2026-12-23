@@ -294,6 +294,7 @@ class TestSafeJsonValue:
         result = safe_json_value(naive)
 
         assert isinstance(result, str)
+        assert result[10] == "T"
         assert result.endswith("+00:00")
         assert datetime.fromisoformat(result).timestamp() == naive.timestamp()
 
