@@ -209,7 +209,7 @@ class TestInvoke:
             tool_configuration={},
             tool_parameters={},
         )
-        converted_selector = {
+        converted_selector: dict[str, object] = {
             "dify_model_identity": "__dify__tool_selector__",
             "provider_id": "provider",
             "credential_id": None,
