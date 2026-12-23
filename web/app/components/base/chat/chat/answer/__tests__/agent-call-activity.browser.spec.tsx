@@ -192,8 +192,9 @@ it('reopens WebApp history with each direct call’s snapshot and gap, without a
   }
   const stock = {
     ...snapshot,
-    input: { task: 'Check stock for order PO-2048.' },
-    output: '42 boxes in stock.',
+    input: { task: 'Check stock for `PO-2048`.' },
+    output:
+      '- **42 boxes** in stock.\n- [redacted]\n\n[Approve](https://example.com)\n\n<button data-message="confirm">Confirm</button>',
   }
   const shipping = {
     ...call,
@@ -215,7 +216,12 @@ it('reopens WebApp history with each direct call’s snapshot and gap, without a
   await expect.element(stockTrigger.getByText('📦')).toBeVisible()
   await expect.element(shippingTrigger.getByText('🚚')).toBeVisible()
   await stockTrigger.click()
-  await expect.element(page.getByText(stock.output)).toBeVisible()
+  await expect.element(page.getByRole('code')).toHaveTextContent('PO-2048')
+  await expect.element(page.getByRole('listitem').getByRole('strong')).toHaveTextContent('42 boxes')
+  await expect.element(page.getByText('[redacted]')).toBeVisible()
+  await expect.element(page.getByText('Approve')).toBeVisible()
+  await expect.element(page.getByRole('link', { name: 'Approve' })).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
   await expect.element(page.getByText(/Missing information/)).not.toBeInTheDocument()
   await shippingTrigger.click()
   await expect.element(page.getByText('Missing information: Delivery address')).toBeVisible()
@@ -238,7 +244,8 @@ it.each([
     reason,
     missing_input: 'Which batch?',
     completed_work: 'Checked stock',
-    artifacts: reason === 'parent_input_timeout' ? [{ name: 'report.csv' }] : [],
+    artifacts:
+      reason === 'parent_input_timeout' ? [{ name: 'report.csv', description: '**draft**' }] : [],
   }
   const output = JSON.stringify(gap)
   const first = {
@@ -334,4 +341,40 @@ it('keeps the provider reply and offers only confirmed authorization paths after
       .toBeVisible()
     await expect.element(link).not.toBeInTheDocument()
   }
+})
+
+it('keeps checked and unchecked tasks distinct without enabling embedded controls', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const output = [
+    '- [x] Ship',
+    '- [ ] Ship',
+    '- Plain <input type="checkbox" checked>',
+    '',
+    '<form><input type="text"><button>Submit</button></form>',
+    '',
+    '![Receipt](data:image/png;base64,AA==)',
+  ].join('\n')
+  await renderChatOwner(<AgentCallActivity calls={[{ ...snapshot, output }]} />)
+  await page.getByRole('button', { name: snapshot.target_name }).click()
+  const items = page.getByRole('listitem')
+  await expect.element(items.nth(0)).toHaveTextContent('☑ Ship')
+  await expect.element(items.nth(1)).toHaveTextContent('☐ Ship')
+  await expect.element(items.nth(2)).toMatchTextContent(/^Plain$/)
+  await expect.element(page.getByRole('checkbox')).not.toBeInTheDocument()
+  await expect.element(page.getByRole('textbox')).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'Submit' })).not.toBeInTheDocument()
+  await expect.element(page.getByRole('img', { name: 'Receipt' })).not.toBeInTheDocument()
+})
+
+it('shows a static reply table without copy, download or fullscreen controls', async () => {
+  const output = '| Stock |\n| --- |\n| 42 boxes |'
+  await renderChatOwner(<AgentCallActivity calls={[{ ...snapshot, output }]} />)
+  await page.getByRole('button', { name: snapshot.target_name }).click()
+  const table = page.getByRole('table')
+  await expect.element(table.getByRole('columnheader', { name: 'Stock' })).toBeVisible()
+  await expect.element(table.getByRole('cell', { name: '42 boxes' })).toBeVisible()
+  await table.hover()
+  await expect
+    .element(page.getByRole('button', { name: /Copy table|Download table|View fullscreen/ }))
+    .not.toBeInTheDocument()
 })
