@@ -133,9 +133,6 @@ export function ResourceCard({
   )
 }
 
-const entryClassName =
-  'flex size-full touch-manipulation flex-col rounded-xl text-start outline-hidden'
-
 function useEntryProps(describedBy: string | undefined) {
   const { titleId, statusId, descriptionId } = useResourceCardContext()
 
@@ -161,7 +158,14 @@ export function ResourceCardLink({
   return useRender({
     render,
     defaultTagName: 'a',
-    props: { ...props, ...entryProps, className: cn(entryClassName, className) },
+    props: {
+      ...props,
+      ...entryProps,
+      className: cn(
+        'flex size-full touch-manipulation flex-col rounded-xl text-start outline-hidden',
+        className,
+      ),
+    },
   })
 }
 
@@ -177,19 +181,28 @@ export function ResourceCardButton({
   const entryProps = useEntryProps(describedBy)
 
   return (
-    <button type="button" {...props} {...entryProps} className={cn(entryClassName, className)} />
+    <button
+      type="button"
+      {...props}
+      {...entryProps}
+      className={cn(
+        'flex size-full touch-manipulation flex-col rounded-xl text-start outline-hidden',
+        className,
+      )}
+    />
   )
 }
 
-const dimmedContentClassName = 'group-data-dimmed/resource-card:opacity-30'
-const overEntryClassName =
-  'pointer-events-none [&_:is(a,button)]:pointer-events-auto group-data-dimmed/resource-card:has-focus-visible:opacity-100'
-
-const headerClassName =
-  'flex items-center gap-3 ps-(--resource-card-media-inset) pe-4 pt-(--resource-card-media-inset) pb-2'
-
 export function ResourceCardHeader({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn(headerClassName, dimmedContentClassName, className)} {...props} />
+  return (
+    <div
+      className={cn(
+        'flex items-center gap-3 ps-(--resource-card-media-inset) pe-4 pt-(--resource-card-media-inset) pb-2 group-data-dimmed/resource-card:opacity-30',
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
 export function ResourceCardHeading({ className, ...props }: ComponentProps<'div'>) {
@@ -228,7 +241,7 @@ export function ResourceCardDescription({
   const id = useRegisteredId(setDescriptionId, Boolean(children))
 
   return (
-    <div className={cn('px-4 py-1 system-xs-regular text-text-tertiary', dimmedContentClassName)}>
+    <div className="px-4 py-1 system-xs-regular text-text-tertiary group-data-dimmed/resource-card:opacity-30">
       <p id={id} className={cn('line-clamp-2 min-h-8 wrap-break-word', className)} {...props}>
         {children}
       </p>
@@ -319,9 +332,7 @@ export function ResourceCardTags({ className, ...props }: ComponentProps<'div'>)
   return (
     <div
       className={cn(
-        'absolute inset-x-3 bottom-9 flex h-6.5 min-w-0 items-start',
-        dimmedContentClassName,
-        overEntryClassName,
+        'pointer-events-none absolute inset-x-3 bottom-9 flex h-6.5 min-w-0 items-start group-data-dimmed/resource-card:opacity-30 group-data-dimmed/resource-card:has-focus-visible:opacity-100 [&_:is(a,button)]:pointer-events-auto',
         className,
       )}
       {...props}
@@ -333,9 +344,7 @@ export function ResourceCardFooter({ className, ...props }: ComponentProps<'div'
   return (
     <div
       className={cn(
-        'absolute inset-x-0 bottom-0 flex min-w-0 items-center gap-1.5 px-4 pt-2 pb-3 system-xs-regular whitespace-nowrap text-text-tertiary',
-        dimmedContentClassName,
-        overEntryClassName,
+        'pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 items-center gap-1.5 px-4 pt-2 pb-3 system-xs-regular whitespace-nowrap text-text-tertiary group-data-dimmed/resource-card:opacity-30 group-data-dimmed/resource-card:has-focus-visible:opacity-100 [&_:is(a,button)]:pointer-events-auto',
         className,
       )}
       {...props}
@@ -401,7 +410,7 @@ export function ResourceCardSkeleton({
         mediaClassNames[media],
       )}
     >
-      <div className={headerClassName}>
+      <ResourceCardHeader>
         <SkeletonRectangle
           className={cn(
             'my-0 shrink-0 opacity-20',
@@ -414,7 +423,7 @@ export function ResourceCardSkeleton({
             <SkeletonRectangle className="my-0 h-2 w-24 max-w-full rounded-md opacity-12" />
           )}
         </div>
-      </div>
+      </ResourceCardHeader>
       <div className="flex min-h-10 flex-col gap-2 px-4 py-2">
         <SkeletonRectangle className="my-0 h-2 w-full rounded-md opacity-12" />
         <SkeletonRectangle className="my-0 h-2 w-3/4 rounded-md opacity-10" />
