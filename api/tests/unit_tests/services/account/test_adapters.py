@@ -359,6 +359,27 @@ def test_completion_requires_the_owned_claim_and_writes_nothing_otherwise(
     assert store.find(lookup) == _INVITATION
 
 
+@pytest.mark.parametrize("membership", [True, False])
+def test_each_claim_gets_its_own_id_so_a_stale_owner_cannot_release_a_later_claim(
+    invitation_redis: tuple[RedisInvitationTokenStore, _InvitationRedis], membership: bool
+) -> None:
+    store, fake = invitation_redis
+    lookup = _issued_invitation(store)
+    claim_key = f"member_invite:token:{lookup.token}:acceptance_claim"
+    first = _claimed(store, lookup, membership=membership)
+    store.release(lookup, first)
+    second = _claimed(store, lookup, membership=membership)
+
+    assert second != first
+    for claim_id in (first, second):
+        assert claim_id.startswith("claim:")
+        assert UUID(claim_id.removeprefix("claim:")).version == 4
+
+    store.release(lookup, first)
+
+    assert fake.values[claim_key] == second
+
+
 def test_activation_completion_succeeds_when_cleanup_after_revocation_fails(
     invitation_redis: tuple[RedisInvitationTokenStore, _InvitationRedis],
 ) -> None:
@@ -366,9 +387,6 @@ def test_activation_completion_succeeds_when_cleanup_after_revocation_fails(
     lookup = _issued_invitation(store)
     claim_id = _claimed(store, lookup, membership=False)
     claim_key = f"member_invite:token:{lookup.token}:acceptance_claim"
-    assert fake.values[claim_key] == claim_id
-    assert claim_id.startswith("claim:")
-    assert UUID(claim_id.removeprefix("claim:")).version == 4
     assert UUID(lookup.token).version == 4
     fake.failing = {("DEL", f"member_invite:token:{lookup.token}"), ("EVALSHA", claim_key)}
 

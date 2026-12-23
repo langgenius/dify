@@ -532,7 +532,7 @@ def test_provisioning_rolls_back_every_row_when_a_step_fails(
     monkeypatch: pytest.MonkeyPatch,
     owner: type[SQLAlchemyContactRepository] | ModuleType,
     step: str,
-    failure: Callable[..., NoReturn],
+    failure: Callable[[SQLAlchemyContactRepository, AccountId], NoReturn] | Callable[[str], NoReturn],
     error: type[Exception],
     message: str,
 ) -> None:

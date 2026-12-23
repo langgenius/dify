@@ -449,10 +449,12 @@ def test_register_releases_claim_when_create_persists_nothing(
 ) -> None:
     boundaries["read_token"].return_value = _verified_token()
     boundaries["create"].side_effect = error
+    original_args = error.args
 
     with pytest.raises(type(error)) as raised:
         _register(service)
 
     assert raised.value is error
+    assert raised.value.args == original_args
     boundaries["release"].assert_called_once_with("verified-token", "claim-1")
     boundaries["consume"].assert_not_called()
