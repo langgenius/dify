@@ -68,6 +68,8 @@ const WorkflowVariableBlockComponent = ({
   const [localAvailableVariables, setLocalAvailableVariables] = useState<NodeOutPutVar[]>(
     availableVariables || [],
   )
+  // Lexical keeps the resolver the block was created with, which reads the graph of that moment.
+  const [localGetVarType, setLocalGetVarType] = useState(() => getVarType)
   const node = localWorkflowNodesMap[variables[isRagVar ? 1 : 0]!]
 
   const isException = isExceptionVariable(varName, node?.type)
@@ -97,6 +99,8 @@ const WorkflowVariableBlockComponent = ({
         (payload: UpdateWorkflowNodesMapPayload) => {
           setLocalWorkflowNodesMap(payload.workflowNodesMap)
           setLocalAvailableVariables(payload.availableVariables)
+          const { getVarType } = payload
+          if (getVarType) setLocalGetVarType(() => getVarType)
           // Every rendered variable block must receive this broadcast update.
           return false
         },
@@ -111,19 +115,15 @@ const WorkflowVariableBlockComponent = ({
     const { clientWidth, clientHeight } = workflowContainer
 
     const { setViewport } = reactflow
-    const { transform, nodeInternals, getNodes } = store.getState()
+    const { transform, nodeInternals } = store.getState()
     const zoom = transform[2]
-    // `sys` is not a node ID: system variables belong to the only node of their type.
-    const canvasNode = isSystemVar(variables)
-      ? getNodes().find(({ data }) => data.type === node.type)
-      : nodeInternals.get(sourceNodeId!)
-    const position = canvasNode?.position ?? node.position
+    const position = nodeInternals.get(sourceNodeId!)?.position ?? node.position
     setViewport({
       x: (clientWidth - 400 - (node.width ?? 0) * zoom) / 2 - position.x * zoom,
       y: (clientHeight - (node.height ?? 0) * zoom) / 2 - position.y * zoom,
       zoom: transform[2],
     })
-  }, [node, reactflow, sourceNodeId, store, variables])
+  }, [node, reactflow, sourceNodeId, store])
 
   const Item = (
     <VariableLabelInEditor
@@ -161,8 +161,8 @@ const WorkflowVariableBlockComponent = ({
               nodeName={node.title}
               path={variables.slice(1)}
               varType={
-                getVarType
-                  ? getVarType({
+                localGetVarType
+                  ? localGetVarType({
                       nodeId: variables[0]!,
                       valueSelector: variables,
                     })

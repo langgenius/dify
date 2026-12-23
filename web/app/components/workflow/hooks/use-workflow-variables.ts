@@ -156,28 +156,25 @@ export const useWorkflowVariableType = () => {
 
   const isChatflow = useAtomValue(isChatflowAtom)
 
-  const getVarType = ({
-    nodeId,
-    valueSelector,
-  }: {
-    nodeId: string
-    valueSelector: ValueSelector
-  }) => {
-    const node = nodes.find((node) => node.id === nodeId)
-    const iterationNode = node?.data.isInIteration
-      ? nodes.find(({ id }) => id === node.parentId)
-      : null
-    const availableNodes = [node]
+  const getVarType = useCallback(
+    ({ nodeId, valueSelector }: { nodeId: string; valueSelector: ValueSelector }) => {
+      const node = nodes.find((node) => node.id === nodeId)
+      const iterationNode = node?.data.isInIteration
+        ? nodes.find(({ id }) => id === node.parentId)
+        : null
+      const availableNodes = [node]
 
-    const type = getCurrentVariableType({
-      parentNode: iterationNode,
-      valueSelector,
-      availableNodes,
-      isChatflow,
-      isConstant: false,
-    })
-    return type as unknown as Type
-  }
+      const type = getCurrentVariableType({
+        parentNode: iterationNode,
+        valueSelector,
+        availableNodes,
+        isChatflow,
+        isConstant: false,
+      })
+      return type as unknown as Type
+    },
+    [nodes, getCurrentVariableType, isChatflow],
+  )
 
   return getVarType
 }
