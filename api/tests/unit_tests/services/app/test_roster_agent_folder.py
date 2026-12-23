@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Generator, Mapping
 from dataclasses import dataclass, field
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from domain.app_folder.document import APP_FILE
@@ -30,7 +30,10 @@ from models.agent_config_entities import (
 from models.model import App, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot
 from models.tools import ToolFile
-from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
+from repositories.agent.agent_package_resources import (
+    SQLAlchemyAgentPackageResourceRepository,
+    read_agent_package_configuration,
+)
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.edited_agent_repository import EditedAgentRepository
 from services.agent.app_composer import AgentAppComposer
@@ -45,6 +48,7 @@ from services.app.package_folder_service import AppPackageFolderService, FolderC
 from services.app.roster_agent_folder import RosterAgentFolder
 from services.app_package_service import AppPackageService
 from services.errors.app import DraftChangedError
+from services.workflow.graph_check import IssueCode
 from tests.helpers.unit.services.app_folders import app_document, package_of_folder
 
 _TENANT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -85,6 +89,14 @@ class _Plugins:
     def missing(self, context: RequestContext, plugin_ids: Collection[str]) -> Collection[str]:
         assert context == _CONTEXT
         return [plugin_id for plugin_id in plugin_ids if not plugin_id]
+
+
+class _Models:
+    """The workspace has every model but ``gone``."""
+
+    def problem(self, context: RequestContext, *, provider: str, model: str) -> str | None:
+        assert context == _CONTEXT
+        return f"Model {model} of {provider} is not available" if model == "gone" else None
 
 
 @dataclass
@@ -167,6 +179,7 @@ class _Desk:
                     notify_updated=self._notify,
                 ),
                 plugins=_Plugins(),
+                models=_Models(),
             ),
             limits=FolderLimits(max_entries=100, max_bytes=1_000_000),
         )
@@ -484,6 +497,28 @@ def test_an_unfinished_agent_is_reported_and_still_saved(desk: _Desk) -> None:
     assert result.saved
     assert not result.check.valid
     assert {FolderIssueCode.NOT_PUBLISHABLE, FolderIssueCode.MENTION_MISSING} <= _codes(result.check)
+
+
+def test_an_agent_nobody_edited_yet_is_read_with_the_skills_its_draft_would_have(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    with desk.sessions.begin() as session:
+        session.execute(delete(AgentConfigDraft))
+
+    with desk.sessions() as session:
+        read = read_agent_package_configuration(session, agent=desk.agent(app_id), version_id=None)
+
+    assert read.include_draft
+
+
+def test_a_model_the_workspace_lacks_is_a_warning(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    model = {"plugin_id": "acme/chat", "model_provider": "acme/chat/chat", "model": "gone"}
+
+    check = desk.check(app_id, _with_soul(desk.export(app_id), model=model))
+
+    [issue] = [issue for issue in check.issues if issue.code is IssueCode.RESOURCE_UNAVAILABLE]
+    assert issue.message == "Agent 'agent_1': Model gone of acme/chat/chat is not available"
+    assert check.valid
 
 
 def test_a_setting_of_the_wrong_kind_is_named_without_its_value(desk: _Desk) -> None:

@@ -41,13 +41,13 @@ Build this one app; never make copies. Make any knowledge base the plan names no
 
 For a standalone Agent, test as [`agent/standalone.md`](agent/standalone.md) says, then go to step 6.
 
-4. Test each new node alone, except a loop or iteration, which only a full run tests. The test reuses the last full run's values; override them with `--inputs`, all of them when the app never ran. The operation's help says what the keys are. For an Agent step in a Chatflow, always pass `--query "<message>"`: without it the test succeeds, but the Agent got no message. A server before 1.21.1 ignores a wrong key and reuses the old value, so check the inputs in the result.
+4. Test each new node alone, except a loop, iteration or human-input step, which only a full run tests. The test reuses the last full run's values; override them with `--inputs`, all of them when the app never ran. The operation's help says what the keys are. For an Agent step in a Chatflow, always pass `--query "<message>"`: without it the test succeeds, but the Agent got no message. A server before 1.21.1 ignores a wrong key and reuses the old value, so check the inputs in the result.
 
    ```bash
    difyctl test node <mode> --app-id <app_id> --node-id <node_id> --inputs '{"#<node_id>.<var>#": "<value>"}' --json
    ```
 
-5. Run the whole draft on the slice's acceptance cases (a run that pauses on a human-input step can't be resumed from here); check each by its check type. Read the outputs and which branch ran (`difyctl get run node`), not only the status. Chatflow also takes `--query "<message>"`. Leave out `--inputs` when the start node has no variables.
+5. Run the whole draft on the slice's acceptance cases (a run that pauses on a human-input step [goes on](steps/human-input.md#test-it) when you send its form); check each by its check type. Read the outputs and which branch ran (`difyctl get run node`), not only the status. Chatflow also takes `--query "<message>"`. Leave out `--inputs` when the start node has no variables.
 
    ```bash
    difyctl test console_app <mode> --app-id <app_id> --inputs '{"<var>": "<value>"}' --json

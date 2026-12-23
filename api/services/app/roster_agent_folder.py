@@ -38,6 +38,7 @@ from services.app.package_folder import (
     unpacked_folder,
     with_hidden_agent_settings,
 )
+from services.app.package_folder_agents import UsableModels, agent_model_issues
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode, edit_issues, package_issues, problem_issues
 from services.app.package_folder_plugins import InstalledPlugins, plugin_report
 from services.app.package_folder_rules import unconnected_issues
@@ -106,6 +107,7 @@ class RosterAgentFolder(FolderKind):
         checks: AgentDraftChecks,
         saves: AgentDraftSaves,
         plugins: InstalledPlugins,
+        models: UsableModels,
     ) -> None:
         self._exports = exports
         self._facts = facts
@@ -113,6 +115,7 @@ class RosterAgentFolder(FolderKind):
         self._checks = checks
         self._saves = saves
         self._plugins = plugins
+        self._models = models
 
     def _saved(self, context: RequestContext, app_id: str) -> tuple[bytes, str, SavedAgent]:
         """The Agent's package, its file name, and the state it was read from."""
@@ -147,6 +150,7 @@ class RosterAgentFolder(FolderKind):
         compared = folder_of_package(packed.package)
         plugins = plugin_report(context, edited.app, self._plugins)
         issues.extend(plugins.issues)
+        issues.extend(agent_model_issues(context, edited, self._models))
         # Contacts are mentioned by ids the package leaves out.
         issues.extend(self._agent_issues(context, state.with_hidden(validation.agent)))
         issues.extend(self._identity_issues(context, app_id, current=current, sent=compared))

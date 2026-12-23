@@ -234,6 +234,23 @@ class ComposerConfigValidator:
 
         return {"warnings": warnings, "knowledge_retrieval_placeholder": placeholders}
 
+    @classmethod
+    def mention_problems(cls, soul: AgentSoulConfig, *, shared_skills: Collection[str]) -> list[str]:
+        """Every mention in the Agent's prompt that names nothing the Agent has, or is malformed."""
+        payload = ComposerSavePayload(
+            variant=ComposerVariant.AGENT_APP,
+            agent_soul=soul,
+            save_strategy=ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION,
+        )
+        findings = cls.collect_soft_findings(payload, shared_skills=shared_skills)
+        return [
+            *(str(warning["message"]) for warning in findings["warnings"]),
+            *(
+                f"knowledge mention (id={item['id']}) does not match any configured item."
+                for item in findings["knowledge_retrieval_placeholder"]
+            ),
+        ]
+
     @staticmethod
     def _names_asset(mention: PromptMention, soul: AgentSoulConfig | None, shared_skills: Collection[str]) -> bool:
         """Whether a run finds the mentioned skill or file, by its name."""

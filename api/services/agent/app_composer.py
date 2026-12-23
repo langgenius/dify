@@ -171,14 +171,7 @@ class AgentAppComposer:
                 publishing.append(str(error))
             except InvalidComposerConfigError as error:
                 publishing.append(error.description or "")
-        findings = ComposerConfigValidator.collect_soft_findings(payload, shared_skills=shared_skills)
-        mentions = [
-            *(str(warning["message"]) for warning in findings["warnings"]),
-            *(
-                f"knowledge mention (id={item['id']}) does not match any configured item."
-                for item in findings["knowledge_retrieval_placeholder"]
-            ),
-        ]
+        mentions = ComposerConfigValidator.mention_problems(soul, shared_skills=shared_skills)
         return DraftProblems(publishing=publishing, mentions=mentions)
 
     def candidates(self, context: RequestContext, agent_id: str) -> ComposerCandidatesResponse:

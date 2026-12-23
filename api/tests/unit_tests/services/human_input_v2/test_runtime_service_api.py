@@ -105,7 +105,8 @@ def test_initiator_creates_a_reusable_approval_token(
             tenant_id=tenant.id,
             app_id=application.id,
             user_id=user_id,
-            user_from=user_from,
+            # What the app runners pass: an OpenAPI run counts as an end user's, whoever made it.
+            user_from=UserFrom.END_USER if invoke_from is InvokeFrom.OPENAPI else user_from,
             invoke_from=invoke_from,
         )
     )

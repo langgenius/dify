@@ -15,7 +15,7 @@ Start only when the human has approved `spec.md`. The plan phase ends when the h
    - If-else: conditions, and where each branch goes.
    - Tool: the `step` from `difyctl describe tool --provider <provider> --name <tool>`, and a value for every required input. Never guess one.
    - Agent: its prompt, model, tools, knowledge bases, skills and files. Read [agent.md](agent.md).
-   - Human input: the form, the actions, the timeout, and where each action and `__timeout` goes.
+   - [Human input](steps/human-input.md): who gets it, the form, the timeout, and where each action and `__timeout` goes.
    - Code: first look for a step that does the job in [`steps/logic.md`](steps/logic.md). If none does, write the code itself, and why no other step can do it. The human approves that reason with the plan.
    - Variable references, written as `{{#node_id.var#}}`.
      A standalone Agent has no nodes: settle its settings in place of the node table, and skip step 3.

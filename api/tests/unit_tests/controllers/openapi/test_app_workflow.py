@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from io import BytesIO
-from typing import Protocol, cast, runtime_checkable
+from typing import Final, Protocol, cast, runtime_checkable
 
 import pytest
 from flask import Flask
@@ -18,6 +18,7 @@ from constants.oauth_bearer import TokenType
 from controllers.common.errors import PaidPlanRequiredError
 from controllers.openapi import app_workflow
 from controllers.openapi._errors import (
+    DraftInvalid,
     DraftNotFound,
     EndUserAuthInTriggerWorkflow,
     EndUserAuthInWorkflowTool,
@@ -169,6 +170,11 @@ def _workflow(
         conversation_variables=[],
         rag_pipeline_variables=[],
     )
+
+
+_PUBLISHABLE: Final = json.dumps(
+    {"nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}], "edges": []}
+)
 
 
 def _add_draft(session: Session, *, graph: str = "{}", environment_variables: Sequence[VariableBase] = ()) -> Workflow:
@@ -581,6 +587,7 @@ def test_publish_points_the_app_at_the_new_version(
         return _published_version(graph)
 
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+    _add_draft(sqlite_session, graph=_PUBLISHABLE)
     ctx = _app_context(sqlite_session)
 
     api = AppPublishApi()
@@ -604,6 +611,7 @@ def test_publish_warns_about_references_to_a_skipped_branch(
 ) -> None:
     service = _workflow_service(monkeypatch, sqlite_session_factory)
     monkeypatch.setattr(service, "publish_workflow", lambda **_kwargs: _published_version(_branch_skipping_graph()))
+    _add_draft(sqlite_session, graph=_PUBLISHABLE)
     ctx = _app_context(sqlite_session)
 
     api = AppPublishApi()
@@ -628,6 +636,7 @@ def test_publish_refusal_is_a_bad_request(
         raise ValueError("Node l (llm): Missing provider or model configuration")
 
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+    _add_draft(sqlite_session, graph=_PUBLISHABLE)
     ctx = _app_context(sqlite_session)
 
     api = AppPublishApi()
@@ -662,6 +671,7 @@ def test_publish_refusal_names_the_end_user_auth_mutual_exclusion(
         raise raised
 
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+    _add_draft(sqlite_session, graph=_PUBLISHABLE)
     ctx = _app_context(sqlite_session)
     api = AppPublishApi()
 
@@ -693,6 +703,7 @@ def test_publish_evaluator_maps_evaluation_denial(
         raise service_error()
 
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+    _add_draft(sqlite_session, graph=_PUBLISHABLE)
     ctx = _app_context(sqlite_session)
     api = AppPublishApi()
 
@@ -701,3 +712,28 @@ def test_publish_evaluator_maps_evaluation_denial(
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
         with pytest.raises(http_error):
             endpoint_view.__handler__(api, ctx, "app-1", body=PublishPayload())
+
+
+def test_publish_refuses_a_draft_with_errors_and_lists_them(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _workflow_service(monkeypatch, sqlite_session_factory)
+    nodes = [{"id": "ask", "data": {"type": "llm", "title": "Ask"}}]
+    _add_draft(sqlite_session, graph=json.dumps({"nodes": nodes, "edges": []}))
+    ctx = _app_context(sqlite_session)
+
+    api = AppPublishApi()
+    endpoint_view: object = type(api).post
+    assert isinstance(endpoint_view, _EndpointView)
+    with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
+        with pytest.raises(DraftInvalid) as refused:
+            endpoint_view.__handler__(api, ctx, "app-1", body=PublishPayload())
+
+    assert refused.value.details
+    assert [hint.op for hint in refused.value.hints or []] == ["check.console_app.release"]
+    stored_app = sqlite_session.get(App, APP_ID)
+    assert stored_app is not None
+    assert stored_app.workflow_id is None

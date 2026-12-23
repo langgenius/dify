@@ -36,6 +36,7 @@ from services.app.package_folder import (
     with_hidden_agent_settings,
 )
 from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
+from services.app.package_folder_agents import UsableModels, agent_mention_issues, agent_model_issues
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode, edit_issues, package_issues, problem_issues
 from services.app.package_folder_plugins import NO_PLUGINS, InstalledPlugins, plugin_report
 from services.app.package_folder_references import FolderReferences
@@ -148,6 +149,7 @@ class WorkflowFolder(FolderKind):
         sign_ins: StepSignIns,
         references: FolderReferences,
         plugins: InstalledPlugins,
+        models: UsableModels,
         open_editors: EditorNotices,
     ) -> None:
         self._packages = packages
@@ -159,6 +161,7 @@ class WorkflowFolder(FolderKind):
         self._sign_ins = sign_ins
         self._references = references
         self._plugins = plugins
+        self._models = models
         self._open_editors = open_editors
 
     def _saved(self, context: RequestContext, app_id: str) -> tuple[bytes, str, str]:
@@ -209,6 +212,8 @@ class WorkflowFolder(FolderKind):
             *completed.issues,
             *packed.issues,
             *plugins.issues,
+            *agent_model_issues(context, whole, self._models),
+            *agent_mention_issues(whole),
             *self._graph_issues(context, app_id, sent=as_packed, current=current, sign_ins=sign_ins),
         ]
         check = FolderCheck(folder_changes(current, packed.folder), issues, plugins.missing)
@@ -234,7 +239,7 @@ class WorkflowFolder(FolderKind):
         try:
             packed = package_of_folder(as_packed)
         except FolderRefusedError as error:
-            return _Packed(None, edited, problem_issues(error.problems))
+            return _Packed(None, shown_folder(edited), problem_issues(error.problems))
         validation = self._validator.validate_package(packed.package)
         issues = package_issues(validation.error, validation.invalid_skills, packed.sources)
         return _Packed(packed.package, folder_of_package(packed.package, like=like), issues)

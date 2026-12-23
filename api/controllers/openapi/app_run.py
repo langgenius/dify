@@ -19,6 +19,7 @@ from werkzeug.exceptions import (
 )
 
 import services
+from constants import UUID_NIL
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import EventStreamResponse
@@ -86,6 +87,7 @@ from core.errors.error import (
 )
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
+from graphon.nodes.llm.exc import ModelNotExistError
 from models.model import App, AppMode
 from services.agent.console_runtime import AgentConsoleConversationMissingError, AgentConsolePreviewDisabledError
 from services.app_task_service import WorkflowStopOutcome
@@ -156,8 +158,8 @@ def _translate_service_errors() -> Generator[None]:
         raise NotFound("Conversation Not Exists.") from caught_error
     except AgentAppNotPublishedError as caught_error:
         raise AgentNotPublished() from caught_error
-    except AgentAppGeneratorError as caught_error:
-        # Written for whoever builds the Agent, as for a draft without a model.
+    except (AgentAppGeneratorError, ModelNotExistError) as caught_error:
+        # Written for whoever builds the app, as for a draft without a model.
         raise BadRequest(str(caught_error)) from caught_error
     except ValueError as caught_error:
         logger.warning("run input refused by the service.", exc_info=True)
@@ -186,7 +188,7 @@ RUN_GUARDS: Final = (
     CheckScope(Scope.APPS_RUN),
     CheckAppAccess(),
 )
-_DRAFT_FORM_NOTE: Final = "A human-input pause in a draft run cannot be resumed over openapi."
+_DRAFT_FORM_NOTE: Final = "When it pauses on a human-input step, the hints say how to answer the form."
 _STREAM_RESULT: Final = (
     200,
     EventStreamResponse,
@@ -233,6 +235,9 @@ def generate_args(ctx: Context, payload: RunPayloadBase, *, exclude: Collection[
 
 
 def run_stream(ctx: Context, args: dict[str, Any], invoke_from: InvokeFrom):
+    if invoke_from is InvokeFrom.DEBUGGER:
+        # A draft chat finds its earlier messages from the message it follows; this one follows all of them.
+        args = {**args, "parent_message_id": UUID_NIL}
     with _translate_service_errors():
         return _generate(ctx.app, ctx.caller, args, ctx.session, invoke_from, ctx.run_plan)
 

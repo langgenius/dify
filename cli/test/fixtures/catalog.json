@@ -1602,7 +1602,7 @@
       "kind": "sse",
       "method": "POST",
       "path": "/openapi/v1/apps/{app_id}/draft/workflow:run",
-      "summary": "Test-run the draft of a workflow app; streams workflow events. A human-input pause in a draft run cannot be resumed over openapi."
+      "summary": "Test-run the draft of a workflow app; streams workflow events. When it pauses on a human-input step, the hints say how to answer the form."
     },
     "test.console_app.advanced_chat": {
       "bind": {
@@ -1634,7 +1634,7 @@
       "kind": "sse",
       "method": "POST",
       "path": "/openapi/v1/apps/{app_id}/draft/advanced-chat:run",
-      "summary": "Test-run the draft of an advanced-chat app; streams message and workflow events. A human-input pause in a draft run cannot be resumed over openapi."
+      "summary": "Test-run the draft of an advanced-chat app; streams message and workflow events. When it pauses on a human-input step, the hints say how to answer the form."
     },
     "check.console_app.dsl": {
       "bind": {
@@ -1882,15 +1882,54 @@
       },
       "deprecated": false,
       "input": {
-        "type": "object",
         "properties": {
-          "app_id": {},
-          "last_id": {},
-          "limit": {},
-          "status": {},
-          "triggered_from": {}
+          "app_id": {
+            "type": "string"
+          },
+          "last_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Cursor: id of the last run on the previous page",
+            "title": "Last Id"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": ["running", "succeeded", "failed", "stopped", "partial-succeeded"],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Status"
+          },
+          "triggered_from": {
+            "default": "debugging",
+            "description": "debugging: draft test runs, as in the console; app-run: real use by people and other systems; webhook, schedule and plugin: runs a trigger of the published app started",
+            "enum": ["debugging", "app-run", "webhook", "schedule", "plugin"],
+            "title": "Triggered From",
+            "type": "string"
+          }
         },
-        "required": ["app_id"]
+        "required": ["app_id"],
+        "type": "object"
       },
       "internal": false,
       "kind": "object",

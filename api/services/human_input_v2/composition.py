@@ -17,6 +17,7 @@ from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, 
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from libs.datetime_utils import ensure_naive_utc
+from models.enums import CreatorUserRole
 from models.workflow import WorkflowRun
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 
@@ -81,7 +82,9 @@ class WorkflowHumanInputRuntime(HumanInputRuntime):
                 seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS
             )
         initiator: AccountInitiator | EndUserInitiator | None = None
-        if self._context.user_from == UserFrom.ACCOUNT:
+        # An OpenAPI run counts as an end user's even when an account made it; the run says who did.
+        by_account = self._context.invoke_from == InvokeFrom.OPENAPI and run.created_by_role == CreatorUserRole.ACCOUNT
+        if self._context.user_from == UserFrom.ACCOUNT or by_account:
             initiator = AccountInitiator(AccountId(self._context.user_id))
         elif self._context.user_from == UserFrom.END_USER and self._context.invoke_from in (
             InvokeFrom.WEB_APP,

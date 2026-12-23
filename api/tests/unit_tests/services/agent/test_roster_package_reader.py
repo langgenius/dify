@@ -32,7 +32,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import App, AppMode, IconType, Site
-from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
@@ -1172,8 +1172,11 @@ def test_export_uses_current_workspace_skill_bindings(
         priority=0,
         created_by="account-1",
     )
+    live_binding = AgentSkillBinding(
+        tenant_id="tenant-1", agent_id=agent.id, skill_id=skill.id, priority=0, created_by="account-1"
+    )
     app = _app("44444444-4444-4444-8444-444444444444")
-    sqlite_session.add_all([app, archive_file, skill, version, agent, snapshot, build_draft, binding])
+    sqlite_session.add_all([app, archive_file, skill, version, agent, snapshot, build_draft, binding, live_binding])
     sqlite_session.commit()
 
     exporter = RosterAgentPackageExporter(
@@ -1218,6 +1221,7 @@ def test_export_uses_current_workspace_skill_bindings(
         updated_by="account-1",
     )
     sqlite_session.add(draft)
+    sqlite_session.delete(live_binding)
     sqlite_session.commit()
 
     with exporter.export(tenant_id="tenant-1", agent_id=agent.id, version_id=None) as exported:

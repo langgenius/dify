@@ -19,10 +19,12 @@ from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import (
+    DraftInvalid,
     DraftNotFound,
     EndUserAuthInTriggerWorkflow,
     EndUserAuthInWorkflowTool,
     EnvVariableNotFound,
+    ErrorDetail,
     NodeNotFound,
     RunNotFound,
     SecretMaskNotSecret,
@@ -40,6 +42,7 @@ from controllers.openapi._models import (
     EnvVariableRow,
     EnvVariableSetPayload,
     EnvVariableValueType,
+    Hint,
     NodeRunPayload,
     PublishPayload,
     PublishResponse,
@@ -81,7 +84,7 @@ from services.errors.evaluation import (
     EvaluationPlanRequiredError,
 )
 from services.workflow.dsl_import import stored_secret_ids
-from services.workflow.graph_check import GRAPH_MODES
+from services.workflow.graph_check import GRAPH_MODES, IssueSeverity, check_graph
 from services.workflow.graph_diff import draft_token
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
@@ -215,6 +218,7 @@ class AppPublishApi(Resource):
         returns=(HTTPStatus.OK, PublishResponse, "Published"),
     )
     def post(self, ctx: Context, app_id: str, *, body: PublishPayload):
+        _refuse_invalid_draft(ctx)
         try:
             workflow = WorkflowService().publish_workflow(
                 session=ctx.session,
@@ -339,6 +343,24 @@ def require_draft(ctx: Context) -> Workflow:
     if draft is None:
         raise DraftNotFound()
     return draft
+
+
+def _refuse_invalid_draft(ctx: Context) -> None:
+    """Refuse to publish a draft whose graph has errors, as the console does before it asks the server."""
+    draft = require_draft(ctx)
+    issues = check_graph(draft.graph_dict, mode=AppMode(ctx.app.mode))
+    errors = [issue for issue in issues if issue.code.severity is IssueSeverity.ERROR]
+    if errors:
+        raise DraftInvalid(
+            details=[ErrorDetail(type=i.code, loc=list(i.loc), msg=i.message) for i in errors],
+            hints=[
+                Hint(
+                    summary="See every problem of the draft",
+                    op="check.console_app.release",
+                    input={"app_id": ctx.app.id},
+                )
+            ],
+        )
 
 
 def _patch_env(ctx: Context, *, upserts: list[VariableBase], deletions: list[str]) -> None:

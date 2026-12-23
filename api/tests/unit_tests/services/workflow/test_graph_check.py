@@ -285,7 +285,7 @@ def _validate_llm_raising(monkeypatch: pytest.MonkeyPatch, error: Exception) -> 
         calls.append((tenant_id, provider, model_name))
         raise error
 
-    monkeypatch.setattr(WorkflowService, "_validate_llm_model_config", validate)
+    monkeypatch.setattr(WorkflowService, "validate_llm_model_config", validate)
     return calls
 
 

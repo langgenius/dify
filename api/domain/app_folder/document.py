@@ -27,6 +27,9 @@ MODE_KEY: Final = "mode"
 NAME_KEY: Final = "name"
 WORKFLOW_KEY: Final = "workflow"
 GRAPH_KEY: Final = "graph"
+ENVIRONMENT_VARIABLES_KEY: Final = "environment_variables"
+CONVERSATION_VARIABLES_KEY: Final = "conversation_variables"
+VARIABLE_LISTS: Final = (ENVIRONMENT_VARIABLES_KEY, CONVERSATION_VARIABLES_KEY)
 AGENT_KEY: Final = "agent"
 AGENT_PACKAGES_KEY: Final = "agent_packages"
 METADATA_KEY: Final = "metadata"
@@ -38,6 +41,8 @@ _EDGES_KEY: Final = "edges"
 _EDGE_NAMES: Final = ("id", "source", "target", "sourceHandle", "targetHandle")
 _ID_KEY: Final = "id"
 _DATA_KEY: Final = "data"
+_VALUE_KEY: Final = "value"
+_VALUE_TYPE_KEY: Final = "value_type"
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,18 +140,47 @@ class AppFolder:
     def with_kept_settings(self, current: "AppFolder") -> Self:
         """This folder with each app and workflow setting it leaves out, such as its variables, as ``current`` has it.
 
-        An empty setting is one the editor cleared, and stays empty.
+        An empty setting is one the editor cleared, and stays empty. A variable is the saved one of its name, so it
+        keeps its id: a running conversation finds what it remembers by that.
         """
-        return self._with_app(
-            {
-                section: {**mapping(current.app[section]), **sent}
-                for section in (APP_KEY, WORKFLOW_KEY)
-                if section in current.app and isinstance(sent := self.app.get(section, {}), dict)
+        kept = {
+            section: {**mapping(current.app[section]), **sent}
+            for section in (APP_KEY, WORKFLOW_KEY)
+            if section in current.app and isinstance(sent := self.app.get(section, {}), dict)
+        }
+        if WORKFLOW_KEY in kept:
+            saved = mapping(current.app[WORKFLOW_KEY])
+            kept[WORKFLOW_KEY] |= {
+                key: _with_kept_variables(kept[WORKFLOW_KEY][key], items(saved.get(key)))
+                for key in VARIABLE_LISTS
+                if key in kept[WORKFLOW_KEY]
             }
-        )
+        return self._with_app(kept)
 
     def _with_app(self, sections: JsonMapping) -> Self:
         return replace(self, app={**self.app, **sections})
+
+
+def _with_kept_variables(sent: object, saved: list[Any]) -> object:
+    """The ``sent`` variables, each with what it leaves out as the ``saved`` one of its name has it.
+
+    A value belongs to its type, so it is not kept for another one. A list that is none is left for the check.
+    """
+    if not isinstance(sent, list):
+        return sent
+    by_name = {one[NAME_KEY]: one for one in saved if isinstance(one, dict) and isinstance(one.get(NAME_KEY), str)}
+    return [
+        _with_kept_variable(one, by_name.get(one[NAME_KEY], {}))
+        if isinstance(one, dict) and isinstance(one.get(NAME_KEY), str)
+        else one
+        for one in sent
+    ]
+
+
+def _with_kept_variable(sent: JsonMapping, saved: JsonMapping) -> JsonMapping:
+    same_type = sent.get(_VALUE_TYPE_KEY, saved.get(_VALUE_TYPE_KEY)) == saved.get(_VALUE_TYPE_KEY)
+    kept = saved if same_type else {key: value for key, value in saved.items() if key != _VALUE_KEY}
+    return {**kept, **sent}
 
 
 def _is_step(node: object) -> bool:

@@ -10,6 +10,8 @@ from domain.app_folder.document import (
     AGENT_PACKAGES_KEY,
     APP_FILE,
     APP_KEY,
+    CONVERSATION_VARIABLES_KEY,
+    ENVIRONMENT_VARIABLES_KEY,
     GRAPH_KEY,
     NAME_KEY,
     WORKFLOW_KEY,
@@ -24,8 +26,8 @@ from libs.canonical_json import canonical, same_value
 # What a save never takes from a folder, beside the canvas view: the list of plugins.
 _DEPENDENCIES_KEY: Final = "dependencies"
 _NAMED_LISTS: Final = (
-    ("environment_variables", "environment variable"),
-    ("conversation_variables", "conversation variable"),
+    (ENVIRONMENT_VARIABLES_KEY, "environment variable"),
+    (CONVERSATION_VARIABLES_KEY, "conversation variable"),
 )
 
 
