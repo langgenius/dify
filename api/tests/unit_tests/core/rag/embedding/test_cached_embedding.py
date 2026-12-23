@@ -1,7 +1,8 @@
 """Tests for :class:`CacheEmbedding`.
 
 The document caches run against SQLite, so hits, misses, cache identity, unique constraint races and rollbacks
-execute real SQL. Model providers and Redis are external I/O and stay mocked.
+execute real SQL. Model providers and Redis are external I/O: providers answer only the inputs a test expects, and
+Redis is an in-memory dictionary.
 
 Provider vectors are chosen so that their normalized form is exact: [3, 4] has length 5 and becomes [0.6, 0.8].
 """
@@ -11,7 +12,7 @@ import logging
 import math
 from collections.abc import Callable
 from decimal import Decimal
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, call
 
 import numpy as np
 import pytest
@@ -34,6 +35,7 @@ from models.dataset import Embedding
 PROVIDER = "openai"
 MODEL = "text-embedding-ada-002"
 LOGGER = "core.rag.embedding.cached_embedding"
+NAN_WARNING = (LOGGER, logging.WARNING, "Normalized embedding is nan: [nan, nan]")
 
 
 def _text_key(text: str) -> tuple[str, str, str]:
@@ -81,31 +83,94 @@ def _result(*vectors: list[float]) -> EmbeddingResult:
     )
 
 
-def _redis_value(vector: list[float]) -> str:
-    return base64.b64encode(np.array(vector, dtype=float).tobytes()).decode()
+def _build_model_instance(provider: str = PROVIDER, model: str = MODEL) -> Mock:
+    """Build a model that rejects every provider call until a test serves vectors."""
+    instance = Mock()
+    instance.model_name = model
+    instance.provider = provider
+    instance.credentials = {"api_key": "test-key"}
+    schema = Mock(model_properties={ModelPropertyKey.MAX_CHUNKS: 10})
+    instance.model_type_instance.get_model_schema.return_value = schema
+    instance.invoke_text_embedding.side_effect = AssertionError("unexpected text provider call")
+    instance.invoke_multimodal_embedding.side_effect = AssertionError("unexpected multimodal provider call")
+    return instance
+
+
+def _serve_texts(
+    model_instance: Mock,
+    vectors: dict[str, list[float]],
+    expected_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT,
+) -> None:
+    """Return the vector of each text. Any other text or input type fails the provider call."""
+
+    def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+        assert input_type == expected_type
+        return _result(*(vectors[text] for text in texts))
+
+    model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
+
+
+def _serve_files(
+    model_instance: Mock,
+    documents: list[dict[str, str]],
+    vectors: list[list[float]],
+    expected_type: EmbeddingInputType = EmbeddingInputType.DOCUMENT,
+) -> None:
+    """Return the vector at the position of each document. Any other document or input type fails the provider call."""
+
+    def invoke_multimodal_embedding(
+        *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
+    ) -> EmbeddingResult:
+        assert input_type == expected_type
+        return _result(*(vectors[documents.index(document)] for document in multimodel_documents))
+
+    model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
+
+
+def _redis_value(vector: list[float]) -> bytes:
+    return base64.b64encode(np.array(vector, dtype=float).tobytes())
+
+
+class _QueryCache:
+    """In-memory version of the Redis commands used by the query caches. Like Redis, it returns bytes."""
+
+    def __init__(self) -> None:
+        self.entries: dict[str, tuple[bytes, int]] = {}
+        self.write_error: Exception | None = None
+
+    def get(self, name: str) -> bytes | None:
+        entry = self.entries.get(name)
+        return entry[0] if entry else None
+
+    def expire(self, name: str, time: int) -> None:
+        value, _ = self.entries[name]
+        self.entries[name] = (value, time)
+
+    def setex(self, name: str, time: int, value: str) -> None:
+        if self.write_error:
+            raise self.write_error
+        self.entries[name] = (value.encode(), time)
 
 
 @pytest.fixture
 def model_instance() -> Mock:
-    instance = Mock()
-    instance.model_name = MODEL
-    instance.provider = PROVIDER
-    instance.credentials = {"api_key": "test-key"}
-    schema = Mock(model_properties={ModelPropertyKey.MAX_CHUNKS: 10})
-    instance.model_type_instance.get_model_schema.return_value = schema
-    return instance
+    return _build_model_instance()
+
+
+@pytest.fixture
+def query_cache(monkeypatch: pytest.MonkeyPatch) -> _QueryCache:
+    cache = _QueryCache()
+    monkeypatch.setattr("core.rag.embedding.cached_embedding.redis_client", cache)
+    return cache
 
 
 class TestEmbedDocuments:
     def test_cache_miss_normalizes_and_persists(self, sqlite_session: Session, model_instance: Mock) -> None:
-        model_instance.invoke_text_embedding.return_value = _result([3.0, 4.0])
+        _serve_texts(model_instance, {"new text": [3.0, 4.0]})
 
         result = CacheEmbedding(model_instance).embed_documents(["new text"])
 
         assert result == [[0.6, 0.8]]
-        model_instance.invoke_text_embedding.assert_called_once_with(
-            texts=["new text"], input_type=EmbeddingInputType.DOCUMENT
-        )
         assert _saved_rows(sqlite_session) == {_text_key("new text"): [0.6, 0.8]}
 
     def test_model_call_holds_no_database_connection(
@@ -122,7 +187,6 @@ class TestEmbedDocuments:
         result = CacheEmbedding(model_instance).embed_documents(["first", "second"])
 
         assert result == [[0.6, 0.8], [0.8, 0.6]]
-        model_instance.invoke_text_embedding.assert_called_once()
         assert _saved_rows(sqlite_session) == {_text_key("first"): [0.6, 0.8], _text_key("second"): [0.8, 0.6]}
 
     def test_cache_hit_uses_persisted_vector(self, sqlite_session: Session, model_instance: Mock) -> None:
@@ -131,20 +195,16 @@ class TestEmbedDocuments:
         result = CacheEmbedding(model_instance).embed_documents(["cached"])
 
         assert result == [[0.25, 0.75]]
-        model_instance.invoke_text_embedding.assert_not_called()
         assert _saved_rows(sqlite_session) == {_text_key("cached"): [0.25, 0.75]}
 
     def test_partial_hit_preserves_input_order(self, sqlite_session: Session, model_instance: Mock) -> None:
         _save_row(sqlite_session, _text_key("cached one"), [0.25, 0.75])
         _save_row(sqlite_session, _text_key("cached two"), [0.75, 0.25])
-        model_instance.invoke_text_embedding.return_value = _result([3.0, 4.0], [4.0, 3.0])
+        _serve_texts(model_instance, {"new one": [3.0, 4.0], "new two": [4.0, 3.0]})
 
         result = CacheEmbedding(model_instance).embed_documents(["cached one", "new one", "cached two", "new two"])
 
         assert result == [[0.25, 0.75], [0.6, 0.8], [0.75, 0.25], [0.8, 0.6]]
-        model_instance.invoke_text_embedding.assert_called_once_with(
-            texts=["new one", "new two"], input_type=EmbeddingInputType.DOCUMENT
-        )
         assert _saved_rows(sqlite_session) == {
             _text_key("cached one"): [0.25, 0.75],
             _text_key("cached two"): [0.75, 0.25],
@@ -155,11 +215,7 @@ class TestEmbedDocuments:
     def test_large_batch_respects_model_chunk_limit(self, sqlite_session: Session, model_instance: Mock) -> None:
         texts = [f"text-{index}" for index in range(25)]
         vectors: list[list[float]] = np.eye(25).tolist()
-        model_instance.invoke_text_embedding.side_effect = [
-            _result(*vectors[:10]),
-            _result(*vectors[10:20]),
-            _result(*vectors[20:]),
-        ]
+        _serve_texts(model_instance, dict(zip(texts, vectors, strict=True)))
 
         result = CacheEmbedding(model_instance).embed_documents(texts)
 
@@ -192,7 +248,9 @@ class TestEmbedDocuments:
     def test_integrity_race_rolls_back_without_losing_result(
         self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
     ) -> None:
-        def save_same_text_elsewhere(**_kwargs: object) -> EmbeddingResult:
+        def save_same_text_elsewhere(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+            assert texts == ["racing insert"]
+            assert input_type == EmbeddingInputType.DOCUMENT
             _save_row(sqlite_session, _text_key("racing insert"), [1.0, 0.0])
             return _result([3.0, 4.0])
 
@@ -207,20 +265,20 @@ class TestEmbedDocuments:
     def test_nan_vector_is_skipped_and_logged(
         self, sqlite_session: Session, model_instance: Mock, caplog: pytest.LogCaptureFixture
     ) -> None:
-        model_instance.invoke_text_embedding.return_value = _result([math.nan, 1.0])
+        _serve_texts(model_instance, {"invalid": [math.nan, 1.0]})
 
         with caplog.at_level(logging.WARNING, logger=LOGGER):
             result = CacheEmbedding(model_instance).embed_documents(["invalid"])
 
         assert result == [None]
-        assert "Normalized embedding is nan" in caplog.text
+        assert caplog.record_tuples == [NAN_WARNING]
         assert _saved_rows(sqlite_session) == {}
 
     def test_nan_vector_does_not_shift_the_vectors_after_it(
         self, sqlite_session: Session, model_instance: Mock
     ) -> None:
         """A dropped vector must not be handed to the next text in the batch."""
-        model_instance.invoke_text_embedding.return_value = _result([3.0, 4.0], [math.nan, math.nan], [4.0, 3.0])
+        _serve_texts(model_instance, {"alpha": [3.0, 4.0], "beta": [math.nan, math.nan], "gamma": [4.0, 3.0]})
 
         result = CacheEmbedding(model_instance).embed_documents(["alpha", "beta", "gamma"])
 
@@ -236,10 +294,8 @@ class TestEmbedDocuments:
         """
         texts = [f"doc{index:02d}" for index in range(12)]
         vectors: list[list[float]] = np.eye(12).tolist()
-        model_instance.invoke_text_embedding.side_effect = [
-            _result(*vectors[:5], [math.nan] * 12, *vectors[6:10]),
-            _result(*vectors[10:]),
-        ]
+        provider_vectors = [*vectors[:5], [math.nan] * 12, *vectors[6:]]
+        _serve_texts(model_instance, dict(zip(texts, provider_vectors, strict=True)))
 
         result = CacheEmbedding(model_instance).embed_documents(texts)
 
@@ -249,7 +305,7 @@ class TestEmbedDocuments:
         }
 
     def test_duplicate_text_is_cached_once(self, sqlite_session: Session, model_instance: Mock) -> None:
-        model_instance.invoke_text_embedding.return_value = _result([3.0, 4.0], [3.0, 4.0])
+        _serve_texts(model_instance, {"same": [3.0, 4.0]})
 
         result = CacheEmbedding(model_instance).embed_documents(["same", "same"])
 
@@ -264,34 +320,36 @@ class TestEmbedDocuments:
     def test_provider_and_model_are_part_of_cache_identity(
         self, sqlite_session: Session, model_instance: Mock, other_provider: str, other_model: str
     ) -> None:
-        other_key = (other_provider, other_model, helper.generate_text_hash("same text"))
-        _save_row(sqlite_session, other_key, [1.0, 0.0])
-        model_instance.invoke_text_embedding.return_value = _result([3.0, 4.0])
+        other_instance = _build_model_instance(other_provider, other_model)
+        _serve_texts(model_instance, {"same text": [3.0, 4.0]})
+        _serve_texts(other_instance, {"same text": [4.0, 3.0]})
 
         result = CacheEmbedding(model_instance).embed_documents(["same text"])
+        other_result = CacheEmbedding(other_instance).embed_documents(["same text"])
 
         assert result == [[0.6, 0.8]]
-        assert _saved_rows(sqlite_session) == {other_key: [1.0, 0.0], _text_key("same text"): [0.6, 0.8]}
+        assert other_result == [[0.8, 0.6]]
+        assert _saved_rows(sqlite_session) == {
+            _text_key("same text"): [0.6, 0.8],
+            (other_provider, other_model, helper.generate_text_hash("same text")): [0.8, 0.6],
+        }
 
     def test_empty_input_does_not_touch_provider(self, model_instance: Mock) -> None:
         assert CacheEmbedding(model_instance).embed_documents([]) == []
-        model_instance.invoke_text_embedding.assert_not_called()
 
 
 class TestEmbedMultimodalDocuments:
     def test_miss_normalizes_and_persists_and_hit_reuses(self, sqlite_session: Session, model_instance: Mock) -> None:
         document = {"file_id": "file-1", "content": "test content"}
-        model_instance.invoke_multimodal_embedding.return_value = _result([3.0, 4.0])
+        _serve_files(model_instance, [document], [[3.0, 4.0]])
         cache = CacheEmbedding(model_instance)
 
         generated = cache.embed_multimodal_documents([document])
+        model_instance.invoke_multimodal_embedding.side_effect = AssertionError("the saved vector must be reused")
         cached = cache.embed_multimodal_documents([document])
 
         assert generated == [[0.6, 0.8]]
         assert cached == [[0.6, 0.8]]
-        model_instance.invoke_multimodal_embedding.assert_called_once_with(
-            multimodel_documents=[document], input_type=EmbeddingInputType.DOCUMENT
-        )
         assert _saved_rows(sqlite_session) == {_file_key("file-1"): [0.6, 0.8]}
 
     def test_cache_hit_uses_persisted_vector(self, sqlite_session: Session, model_instance: Mock) -> None:
@@ -300,20 +358,16 @@ class TestEmbedMultimodalDocuments:
         result = CacheEmbedding(model_instance).embed_multimodal_documents([{"file_id": "file-1"}])
 
         assert result == [[0.25, 0.75]]
-        model_instance.invoke_multimodal_embedding.assert_not_called()
 
     def test_partial_hit_preserves_input_order(self, sqlite_session: Session, model_instance: Mock) -> None:
         _save_row(sqlite_session, _file_key("cached-1"), [0.25, 0.75])
         _save_row(sqlite_session, _file_key("cached-2"), [0.75, 0.25])
         documents = [{"file_id": "cached-1"}, {"file_id": "new-1"}, {"file_id": "cached-2"}, {"file_id": "new-2"}]
-        model_instance.invoke_multimodal_embedding.return_value = _result([3.0, 4.0], [4.0, 3.0])
+        _serve_files(model_instance, [{"file_id": "new-1"}, {"file_id": "new-2"}], [[3.0, 4.0], [4.0, 3.0]])
 
         result = CacheEmbedding(model_instance).embed_multimodal_documents(documents)
 
         assert result == [[0.25, 0.75], [0.6, 0.8], [0.75, 0.25], [0.8, 0.6]]
-        model_instance.invoke_multimodal_embedding.assert_called_once_with(
-            multimodel_documents=[{"file_id": "new-1"}, {"file_id": "new-2"}], input_type=EmbeddingInputType.DOCUMENT
-        )
         assert _saved_rows(sqlite_session) == {
             _file_key("cached-1"): [0.25, 0.75],
             _file_key("cached-2"): [0.75, 0.25],
@@ -326,23 +380,19 @@ class TestEmbedMultimodalDocuments:
     ) -> None:
         """A dropped multimodal vector must not be handed to the next file."""
         documents = [{"file_id": "alpha"}, {"file_id": "beta"}, {"file_id": "gamma"}]
-        model_instance.invoke_multimodal_embedding.return_value = _result([3.0, 4.0], [math.nan, math.nan], [4.0, 3.0])
+        _serve_files(model_instance, documents, [[3.0, 4.0], [math.nan, math.nan], [4.0, 3.0]])
 
         with caplog.at_level(logging.WARNING, logger=LOGGER):
             result = CacheEmbedding(model_instance).embed_multimodal_documents(documents)
 
         assert result == [[0.6, 0.8], None, [0.8, 0.6]]
-        assert "Normalized embedding is nan" in caplog.text
+        assert caplog.record_tuples == [NAN_WARNING]
         assert _saved_rows(sqlite_session) == {_file_key("alpha"): [0.6, 0.8], _file_key("gamma"): [0.8, 0.6]}
 
     def test_large_batch_respects_model_chunk_limit(self, sqlite_session: Session, model_instance: Mock) -> None:
         documents = [{"file_id": f"file-{index}"} for index in range(25)]
         vectors: list[list[float]] = np.eye(25).tolist()
-        model_instance.invoke_multimodal_embedding.side_effect = [
-            _result(*vectors[:10]),
-            _result(*vectors[10:20]),
-            _result(*vectors[20:]),
-        ]
+        _serve_files(model_instance, documents, vectors)
 
         result = CacheEmbedding(model_instance).embed_multimodal_documents(documents)
 
@@ -370,7 +420,11 @@ class TestEmbedMultimodalDocuments:
     def test_integrity_race_rolls_back_without_losing_result(
         self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
     ) -> None:
-        def save_same_file_elsewhere(**_kwargs: object) -> EmbeddingResult:
+        def save_same_file_elsewhere(
+            *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
+        ) -> EmbeddingResult:
+            assert multimodel_documents == [{"file_id": "file-1"}]
+            assert input_type == EmbeddingInputType.DOCUMENT
             _save_row(sqlite_session, _file_key("file-1"), [1.0, 0.0])
             return _result([3.0, 4.0])
 
@@ -382,174 +436,207 @@ class TestEmbedMultimodalDocuments:
         _assert_no_checked_out_connection(sqlite_engine)
         assert _saved_rows(sqlite_session) == {_file_key("file-1"): [1.0, 0.0]}
 
+    @pytest.mark.parametrize(
+        ("other_provider", "other_model"),
+        [("other-provider", MODEL), (PROVIDER, "other-model")],
+        ids=["provider", "model"],
+    )
+    def test_provider_and_model_are_part_of_cache_identity(
+        self, sqlite_session: Session, model_instance: Mock, other_provider: str, other_model: str
+    ) -> None:
+        document = {"file_id": "file-1"}
+        other_instance = _build_model_instance(other_provider, other_model)
+        _serve_files(model_instance, [document], [[3.0, 4.0]])
+        _serve_files(other_instance, [document], [[4.0, 3.0]])
 
-@patch("core.rag.embedding.cached_embedding.redis_client")
+        result = CacheEmbedding(model_instance).embed_multimodal_documents([document])
+        other_result = CacheEmbedding(other_instance).embed_multimodal_documents([document])
+
+        assert result == [[0.6, 0.8]]
+        assert other_result == [[0.8, 0.6]]
+        assert _saved_rows(sqlite_session) == {
+            _file_key("file-1"): [0.6, 0.8],
+            (other_provider, other_model, "file-1"): [0.8, 0.6],
+        }
+
+
 class TestEmbedQuery:
     QUERY = "a longer query"
     CACHE_KEY = f"{PROVIDER}_{MODEL}_{helper.generate_text_hash(QUERY)}"
 
-    def test_cached_query_can_be_read_without_model_instance(self, redis: Mock) -> None:
-        redis.get.return_value = _redis_value([0.25, 0.75]).encode()
+    def test_cached_query_can_be_read_without_model_instance(self, query_cache: _QueryCache) -> None:
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([0.25, 0.75]), 30)
 
         result = CacheEmbedding.get_cached_query_embedding(PROVIDER, MODEL, self.QUERY)
 
         assert result == [0.25, 0.75]
-        redis.get.assert_called_once_with(self.CACHE_KEY)
-        redis.expire.assert_called_once_with(self.CACHE_KEY, 600)
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([0.25, 0.75]), 600)}
 
-    def test_cache_miss_normalizes_and_stores(self, redis: Mock, model_instance: Mock) -> None:
-        redis.get.return_value = None
-        model_instance.invoke_text_embedding.return_value = _result([3.0, 4.0])
+    @pytest.mark.parametrize(("provider", "model"), [(PROVIDER, MODEL), ("other-provider", "other-model")])
+    def test_cache_miss_normalizes_and_stores(self, query_cache: _QueryCache, provider: str, model: str) -> None:
+        model_instance = _build_model_instance(provider, model)
+        _serve_texts(model_instance, {self.QUERY: [3.0, 4.0]}, EmbeddingInputType.QUERY)
 
         result = CacheEmbedding(model_instance).embed_query(self.QUERY)
 
         assert result == [0.6, 0.8]
-        model_instance.invoke_text_embedding.assert_called_once_with(
-            texts=[self.QUERY], input_type=EmbeddingInputType.QUERY
-        )
-        redis.setex.assert_called_once_with(self.CACHE_KEY, 600, _redis_value([0.6, 0.8]))
+        cache_key = f"{provider}_{model}_{helper.generate_text_hash(self.QUERY)}"
+        assert query_cache.entries == {cache_key: (_redis_value([0.6, 0.8]), 600)}
 
-    def test_cache_hit_refreshes_ttl(self, redis: Mock, model_instance: Mock) -> None:
-        redis.get.return_value = _redis_value([0.25, 0.75]).encode()
+    def test_cache_hit_refreshes_ttl(self, query_cache: _QueryCache, model_instance: Mock) -> None:
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([0.25, 0.75]), 30)
 
         result = CacheEmbedding(model_instance).embed_query(self.QUERY)
 
         assert result == [0.25, 0.75]
-        redis.expire.assert_called_once_with(self.CACHE_KEY, 600)
-        model_instance.invoke_text_embedding.assert_not_called()
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([0.25, 0.75]), 600)}
 
-    def test_nan_is_rejected(self, redis: Mock, model_instance: Mock) -> None:
-        redis.get.return_value = None
-        model_instance.invoke_text_embedding.return_value = _result([math.nan, 1.0])
+    def test_nan_is_rejected(self, query_cache: _QueryCache, model_instance: Mock) -> None:
+        _serve_texts(model_instance, {self.QUERY: [math.nan, 1.0]}, EmbeddingInputType.QUERY)
 
         with pytest.raises(ValueError, match="Normalized embedding is nan"):
             CacheEmbedding(model_instance).embed_query(self.QUERY)
 
-        redis.setex.assert_not_called()
+        assert query_cache.entries == {}
 
     @pytest.mark.parametrize(
-        ("debug", "logged"), [(True, ["Failed to embed query text 'a longer q...(14 chars)'"]), (False, [])]
+        ("debug", "logged"),
+        [
+            (True, [(LOGGER, logging.ERROR, "Failed to embed query text 'a longer q...(14 chars)'")]),
+            (False, []),
+        ],
     )
     def test_provider_error_is_propagated_and_logged_in_debug(
         self,
-        redis: Mock,
+        query_cache: _QueryCache,
         model_instance: Mock,
         caplog: pytest.LogCaptureFixture,
         config_overrides: Callable[..., None],
         debug: bool,
-        logged: list[str],
+        logged: list[tuple[str, int, str]],
     ) -> None:
         config_overrides(DEBUG=debug)
-        redis.get.return_value = None
         model_instance.invoke_text_embedding.side_effect = RuntimeError("API Error")
 
         with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(RuntimeError, match="API Error"):
             CacheEmbedding(model_instance).embed_query(self.QUERY)
 
-        assert caplog.messages == logged
-        redis.setex.assert_not_called()
+        assert caplog.record_tuples == logged
+        assert query_cache.entries == {}
 
     @pytest.mark.parametrize(
-        ("debug", "logged"),
-        [(True, ["Failed to add embedding to redis for the text 'a longer q...(14 chars)'"]), (False, [])],
+        ("debug", "redis_error", "logged"),
+        [
+            (
+                True,
+                RuntimeError("Redis Error"),
+                [(LOGGER, logging.ERROR, "Failed to add embedding to redis for the text 'a longer q...(14 chars)'")],
+            ),
+            (False, ConnectionError("redis unavailable"), []),
+        ],
     )
     def test_redis_write_error_is_propagated_and_logged_in_debug(
         self,
-        redis: Mock,
+        query_cache: _QueryCache,
         model_instance: Mock,
         caplog: pytest.LogCaptureFixture,
         config_overrides: Callable[..., None],
         debug: bool,
-        logged: list[str],
+        redis_error: Exception,
+        logged: list[tuple[str, int, str]],
     ) -> None:
         config_overrides(DEBUG=debug)
-        redis.get.return_value = None
-        redis.setex.side_effect = ConnectionError("redis unavailable")
-        model_instance.invoke_text_embedding.return_value = _result([3.0, 4.0])
+        query_cache.write_error = redis_error
+        _serve_texts(model_instance, {self.QUERY: [3.0, 4.0]}, EmbeddingInputType.QUERY)
 
-        with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(ConnectionError, match="redis unavailable"):
+        with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(type(redis_error)) as exc_info:
             CacheEmbedding(model_instance).embed_query(self.QUERY)
 
-        assert caplog.messages == logged
+        assert exc_info.value is redis_error
+        assert caplog.record_tuples == logged
 
 
-@patch("core.rag.embedding.cached_embedding.redis_client")
 class TestEmbedMultimodalQuery:
     DOCUMENT = {"file_id": "file-1"}
     CACHE_KEY = "openai_text-embedding-ada-002_file-1"
 
-    def test_cache_miss_normalizes_and_stores(self, redis: Mock, model_instance: Mock) -> None:
-        redis.get.return_value = None
-        model_instance.invoke_multimodal_embedding.return_value = _result([3.0, 4.0])
+    @pytest.mark.parametrize(
+        ("provider", "model", "cache_key"),
+        [(PROVIDER, MODEL, CACHE_KEY), ("other-provider", "other-model", "other-provider_other-model_file-1")],
+    )
+    def test_cache_miss_normalizes_and_stores(
+        self, query_cache: _QueryCache, provider: str, model: str, cache_key: str
+    ) -> None:
+        model_instance = _build_model_instance(provider, model)
+        _serve_files(model_instance, [self.DOCUMENT], [[3.0, 4.0]], EmbeddingInputType.QUERY)
 
         result = CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
         assert result == [0.6, 0.8]
-        model_instance.invoke_multimodal_embedding.assert_called_once_with(
-            multimodel_documents=[self.DOCUMENT], input_type=EmbeddingInputType.QUERY
-        )
-        redis.setex.assert_called_once_with(self.CACHE_KEY, 600, _redis_value([0.6, 0.8]))
+        assert query_cache.entries == {cache_key: (_redis_value([0.6, 0.8]), 600)}
 
-    def test_cache_hit_refreshes_ttl(self, redis: Mock, model_instance: Mock) -> None:
-        redis.get.return_value = _redis_value([0.25, 0.75]).encode()
+    def test_cache_hit_refreshes_ttl(self, query_cache: _QueryCache, model_instance: Mock) -> None:
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([0.25, 0.75]), 30)
 
         result = CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
         assert result == [0.25, 0.75]
-        redis.get.assert_called_once_with(self.CACHE_KEY)
-        redis.expire.assert_called_once_with(self.CACHE_KEY, 600)
-        model_instance.invoke_multimodal_embedding.assert_not_called()
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([0.25, 0.75]), 600)}
 
-    def test_nan_is_rejected(self, redis: Mock, model_instance: Mock) -> None:
-        redis.get.return_value = None
-        model_instance.invoke_multimodal_embedding.return_value = _result([math.nan, math.nan])
+    def test_nan_is_rejected(self, query_cache: _QueryCache, model_instance: Mock) -> None:
+        _serve_files(model_instance, [self.DOCUMENT], [[math.nan, math.nan]], EmbeddingInputType.QUERY)
 
         with pytest.raises(ValueError, match="Normalized embedding is nan please try again"):
             CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
-        redis.setex.assert_not_called()
+        assert query_cache.entries == {}
 
     @pytest.mark.parametrize(
-        ("debug", "logged"), [(True, ["Failed to embed multimodal document 'file-1'"]), (False, [])]
+        ("debug", "logged"),
+        [
+            (True, [(LOGGER, logging.ERROR, "Failed to embed multimodal document 'file-1'")]),
+            (False, []),
+        ],
     )
     def test_provider_error_is_propagated_and_logged_in_debug(
         self,
-        redis: Mock,
+        query_cache: _QueryCache,
         model_instance: Mock,
         caplog: pytest.LogCaptureFixture,
         config_overrides: Callable[..., None],
         debug: bool,
-        logged: list[str],
+        logged: list[tuple[str, int, str]],
     ) -> None:
         config_overrides(DEBUG=debug)
-        redis.get.return_value = None
         model_instance.invoke_multimodal_embedding.side_effect = RuntimeError("API Error")
 
         with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(RuntimeError, match="API Error"):
             CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
-        assert caplog.messages == logged
-        redis.setex.assert_not_called()
+        assert caplog.record_tuples == logged
+        assert query_cache.entries == {}
 
     @pytest.mark.parametrize(
         ("debug", "logged"),
-        [(True, ["Failed to add embedding to redis for the multimodal document 'file-1'"]), (False, [])],
+        [
+            (True, [(LOGGER, logging.ERROR, "Failed to add embedding to redis for the multimodal document 'file-1'")]),
+            (False, []),
+        ],
     )
     def test_redis_write_error_is_propagated_and_logged_in_debug(
         self,
-        redis: Mock,
+        query_cache: _QueryCache,
         model_instance: Mock,
         caplog: pytest.LogCaptureFixture,
         config_overrides: Callable[..., None],
         debug: bool,
-        logged: list[str],
+        logged: list[tuple[str, int, str]],
     ) -> None:
         config_overrides(DEBUG=debug)
-        redis.get.return_value = None
-        redis.setex.side_effect = RuntimeError("Redis Error")
-        model_instance.invoke_multimodal_embedding.return_value = _result([3.0, 4.0])
+        query_cache.write_error = RuntimeError("Redis Error")
+        _serve_files(model_instance, [self.DOCUMENT], [[3.0, 4.0]], EmbeddingInputType.QUERY)
 
         with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(RuntimeError, match="Redis Error"):
             CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
-        assert caplog.messages == logged
+        assert caplog.record_tuples == logged
