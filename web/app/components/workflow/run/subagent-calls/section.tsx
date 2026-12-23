@@ -286,33 +286,25 @@ export function SubagentCallsSection({
     </>
   )
 
+  const entryClassName = cn(
+    'w-full justify-start ps-3 pe-2 text-start text-text-secondary',
+    nested ? 'system-xs-semibold-uppercase' : 'system-sm-medium',
+  )
+  const entry = (
+    <>
+      <span aria-hidden className="me-0.5 i-ri-node-tree size-4 shrink-0" />
+      {t(($) => $['subagentCalls.title'])}
+      <Badge size="xs">{count}</Badge>
+      <span
+        aria-hidden
+        className="ms-auto i-ri-arrow-right-line size-4 shrink-0 text-text-tertiary group-data-panel-open/nested-calls:i-ri-arrow-down-s-line rtl:rotate-180"
+      />
+    </>
+  )
+
   if (target && caller && (source?.kind === 'workflow' || nested)) {
     return (
-      <CallPanelEntry
-        target={target}
-        {...caller}
-        className={cn(
-          'w-full justify-start gap-1 text-start text-text-secondary',
-          nested
-            ? 'rounded-[10px] px-3 py-2 system-xs-semibold-uppercase'
-            : 'rounded-lg bg-components-button-tertiary-bg py-1.5 ps-3 pe-2 system-sm-medium hover:bg-components-button-tertiary-bg-hover',
-        )}
-        trigger={
-          <>
-            {!nested && <span aria-hidden className="me-0.5 i-ri-node-tree size-4 shrink-0" />}
-            {t(($) => $['subagentCalls.title'])}
-            {nested ? (
-              <span className="system-xs-regular text-text-tertiary">{count}</span>
-            ) : (
-              <Badge size="xs">{count}</Badge>
-            )}
-            <span
-              aria-hidden
-              className="ms-auto i-ri-arrow-right-line size-4 shrink-0 text-text-tertiary rtl:rotate-180"
-            />
-          </>
-        }
-      >
+      <CallPanelEntry target={target} {...caller} className={entryClassName} trigger={entry}>
         {rows}
       </CallPanelEntry>
     )
@@ -330,13 +322,11 @@ export function SubagentCallsSection({
       }
     >
       {nested ? (
-        <CollapsibleTrigger className="group/nested-calls flex w-full items-center gap-1 rounded-[10px] px-3 py-2 text-start system-xs-semibold-uppercase text-text-secondary hover:bg-state-base-hover focus-visible:-outline-offset-2">
-          {t(($) => $['subagentCalls.title'])}
-          <span className="system-xs-regular text-text-tertiary">{count}</span>
-          <span
-            aria-hidden
-            className="ms-auto i-ri-arrow-right-line size-4 shrink-0 text-text-quaternary group-data-panel-open/nested-calls:i-ri-arrow-down-s-line"
-          />
+        <CollapsibleTrigger
+          className="group/nested-calls"
+          render={<Button variant="tertiary" className={entryClassName} />}
+        >
+          {entry}
         </CollapsibleTrigger>
       ) : (
         <CollapsibleTrigger

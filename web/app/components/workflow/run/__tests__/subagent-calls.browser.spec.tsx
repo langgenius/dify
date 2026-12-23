@@ -332,6 +332,7 @@ function renderPublishedAgent() {
 it('opens nested calls under their own source execution and hides empty child lists', async () => {
   const screen = await renderPublishedAgent()
   await screen.getByRole('button', { name: /Research agent/i }).click()
+  await page.viewport(520, 840)
   const rootEntry = screen.getByRole('button', { name: /Subagent calls\s*2/i })
   await rootEntry.click()
   await expect.element(screen.getByRole('heading', { name: 'Research agent' })).toHaveFocus()
@@ -346,6 +347,11 @@ it('opens nested calls under their own source execution and hides empty child li
   await expect.element(nested).toBeVisible()
   await expect.element(messages).toBeVisible()
   await expect.element(metadata).toBeVisible()
+  const input = screen.getByText('Input', { exact: true })
+  await expect.element(input).toBeVisible()
+  expect(nested.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    input.element().getBoundingClientRect().top,
+  )
 
   const calls = fake.console.agent.byAgentId.logs.agentCalls.bySourceCallId.get
   const params = { agent_id: analyst.id, source_call_id: successfulCall.call_id }

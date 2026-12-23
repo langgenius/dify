@@ -151,7 +151,7 @@ export function CallPanelEntry({
       <Button
         ref={buttonRef}
         hidden={blocked}
-        variant="ghost"
+        variant="tertiary"
         className={className}
         onClick={() => setOpen(true)}
       >
