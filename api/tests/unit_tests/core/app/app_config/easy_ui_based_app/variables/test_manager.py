@@ -312,3 +312,11 @@ class TestValidateAndSetDefaults:
             "pre_prompt": "Hi {{name}}",
         }
         assert keys == ["user_input_form", "external_data_tools"]
+
+    def test_sets_defaults_for_empty_config(self) -> None:
+        config: dict[str, object] = {}
+
+        updated, keys = BasicVariablesConfigManager.validate_and_set_defaults("tenant", config)
+
+        assert updated == {"user_input_form": [], "external_data_tools": []}
+        assert keys == ["user_input_form", "external_data_tools"]

@@ -209,6 +209,26 @@ class TestWorkflowVariablesConfigManagerConvertRag:
 
         assert result == [_rag_entity(f"{node_id}_var", node_id) for node_id in expected_node_ids]
 
+    def test_optional_fields_left_out(self) -> None:
+        workflow = _workflow([])
+        workflow.rag_pipeline_variables = [
+            {"variable": "var1", "belong_to_node_id": "node1", "type": "text-input", "label": "var1"}
+        ]
+
+        result = WorkflowVariablesConfigManager.convert_rag_pipeline_variable(workflow, "node1")
+
+        assert result == [
+            RagPipelineVariableEntity(
+                variable="var1",
+                belong_to_node_id="node1",
+                type=VariableEntityType.TEXT_INPUT,
+                label="var1",
+                max_length=0,
+                tooltips="",
+                placeholder="",
+            )
+        ]
+
     def test_validation_error_propagates(self) -> None:
         workflow = _workflow([])
         workflow.rag_pipeline_variables = [

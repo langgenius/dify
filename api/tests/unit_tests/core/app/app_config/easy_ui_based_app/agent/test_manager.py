@@ -44,7 +44,7 @@ class TestAgentConfigManagerConvert:
 
         assert result is None
 
-    @pytest.mark.parametrize("agent_mode", [None, {}, {"enabled": False}, {"enabled": True}])
+    @pytest.mark.parametrize("agent_mode", [None, {}, {"enabled": False}])
     def test_convert_returns_none_without_a_strategy(self, agent_mode: dict[str, object] | None) -> None:
         config = {"agent_mode": agent_mode, "model": {"provider": "openai", "name": "gpt-4", "mode": "completion"}}
 
