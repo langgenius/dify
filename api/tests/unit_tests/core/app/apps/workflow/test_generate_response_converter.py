@@ -139,6 +139,8 @@ class TestWorkflowGenerateResponseConverter:
         )
 
         def stream() -> Generator[WorkflowAppStreamResponse]:
+            # Keep-alive pings sent before the run starts have no run id.
+            yield WorkflowAppStreamResponse(stream_response=PingStreamResponse(task_id="t1"))
             yield WorkflowAppStreamResponse(workflow_run_id="r1", stream_response=PingStreamResponse(task_id="t1"))
             yield WorkflowAppStreamResponse(workflow_run_id="r1", stream_response=node_start)
             yield WorkflowAppStreamResponse(workflow_run_id="r1", stream_response=node_finish)
@@ -148,6 +150,7 @@ class TestWorkflowGenerateResponseConverter:
 
         converted = list(WorkflowAppGenerateResponseConverter.convert_stream_simple_response(stream()))
         assert converted == [
+            "ping",
             "ping",
             {
                 "event": "node_started",
