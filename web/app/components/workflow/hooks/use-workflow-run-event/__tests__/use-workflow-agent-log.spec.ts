@@ -205,6 +205,43 @@ it('retains ordered subagent exchanges for the exact attempt after its node fini
   ])
 })
 
+it('only publishes missing exchanges from stale call snapshots', () => {
+  const trace = createNodeTracing({
+    id: 'execution-1',
+    node_id: 'n1',
+    subagentCalls: [
+      {
+        ...runningCall,
+        status: 'stopped',
+        status_details: { lifecycle_status: 'stopped' },
+        messages: [callMessage(2)],
+      },
+    ],
+  })
+  const { result, store } = renderWorkflowHook(useWorkflowAgentLog, {
+    initialStoreState: { workflowRunningData: baseRunningData({ tracing: [trace] }) },
+  })
+  const replay = (messages: CallLogMessage[]) => {
+    act(() =>
+      result.current.handleWorkflowAgentLog(
+        event(runningCall.call_id, {
+          metadata: { type: 'agent_call' },
+          data: { ...runningCall, messages },
+        }),
+      ),
+    )
+  }
+  const before = store.getState()
+  const old = { ...callMessage(2), payload: { text: 'Old value' } }
+  replay([])
+  replay([old])
+  expect(store.getState()).toBe(before)
+  replay([old, callMessage(1)])
+  expect(store.getState().workflowRunningData?.tracing?.[0]?.subagentCalls).toMatchObject([
+    { status: 'stopped', messages: [callMessage(1), callMessage(2)] },
+  ])
+})
+
 it('keeps temporary task names on the same call across interleaved updates and continuations', () => {
   const trace = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
   const task = { ...runningCall, target_kind: 'temporary', context_id: 'context-1' }
@@ -223,6 +260,35 @@ it('keeps temporary task names on the same call across interleaved updates and c
     ['call-1', 'Quote comparison'],
     ['call-2', 'Shipping'],
     ['call-3', undefined],
+  ])
+})
+
+it('keeps the task name and terminal result when replay fills an earlier exchange', () => {
+  const trace = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
+  const task = { ...runningCall, target_kind: 'temporary', context_id: 'context-1' }
+  for (const data of [
+    { ...task, task_name: 'Check stock' },
+    {
+      ...task,
+      status: 'stopped',
+      status_details: { lifecycle_status: 'stopped' },
+      status_message: 'Stopped on request.',
+      messages: [callMessage(2)],
+    },
+    { ...task, task_name: 'Stale name', messages: [callMessage(1)] },
+  ]) {
+    recordAgentTraceLog(
+      [trace],
+      event(data.call_id, { metadata: { type: 'agent_call' }, data }).data,
+    )
+  }
+  expect(trace.subagentCalls).toMatchObject([
+    {
+      status: 'stopped',
+      task_name: 'Check stock',
+      status_message: 'Stopped on request.',
+      messages: [callMessage(1), callMessage(2)],
+    },
   ])
 })
 
