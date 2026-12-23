@@ -200,7 +200,9 @@ def test_one_instance_checks_each_text_anew(keywords: str, matching: str, clean:
         pytest.param(
             "badword\n\n   \n\t\r\nworse", ("a badword here", "even worse"), "some   clean\t\r\ntext", id="blank-rows"
         ),
-        pytest.param("bad\n坏\nплохо\nmal", ("a bad day", "这很坏", "это плохо", "muy mal"), "clean", id="mixed-languages"),
+        pytest.param(
+            "bad\n坏\nплохо\nmal", ("a bad day", "这很坏", "это плохо", "muy mal"), "clean", id="mixed-languages"
+        ),
     ],
 )
 def test_one_instance_matches_every_keyword(keywords: str, matching: tuple[str, ...], clean: str) -> None:
