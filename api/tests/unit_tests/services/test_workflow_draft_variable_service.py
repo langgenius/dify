@@ -224,6 +224,7 @@ class TestDraftVarLoaderSimpleCases:
             assert variable.value == rebuilt_file
             rebuild_file.assert_called_once_with(file_mapping=raw_file, tenant_id="tenant-1")
 
+
 SQLITE_MODELS = (Workflow, WorkflowDraftVariable, WorkflowDraftVariableFile, WorkflowNodeExecutionModel)
 
 

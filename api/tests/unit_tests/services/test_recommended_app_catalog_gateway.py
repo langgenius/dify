@@ -238,6 +238,20 @@ class TestBuiltinRecommendedAppCatalogGateway:
         with pytest.raises(TypeError, match="categories must"):
             gateway.list_recommended("en-US")
 
+    def test_rejects_malformed_app_categories(self) -> None:
+        gateway = BuiltinRecommendedAppCatalogGateway()
+        gateway._data = {
+            "recommended_apps": {
+                "en-US": {
+                    "recommended_apps": [{"app": None, "app_id": "app-1", "categories": "Agent"}],
+                    "categories": ["Agent"],
+                }
+            }
+        }
+
+        with pytest.raises(TypeError, match="categories must"):
+            gateway.list_recommended("en-US")
+
     def test_rejects_non_string_detail_mode(self) -> None:
         detail = _detail_payload()
         detail["mode"] = object()
@@ -246,6 +260,7 @@ class TestBuiltinRecommendedAppCatalogGateway:
 
         with pytest.raises(TypeError, match="mode must be a string"):
             gateway.get_detail("app-1")
+
 
 class TestRemoteRecommendedAppCatalogGateway:
     @pytest.fixture(autouse=True)
@@ -268,6 +283,23 @@ class TestRemoteRecommendedAppCatalogGateway:
         assert recommended.categories == ("Writing", "Agent")
         assert [app.app_id for app in learn_dify.recommended_apps] == ["app-2", "app-1"]
         assert learn_dify.categories == ()
+
+    def test_list_fetch_error_falls_back_through_builtin_en_us(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fallback = RecordingCatalog()
+        empty_page = RecommendedAppCatalogPage(recommended_apps=(), categories=())
+        fallback_page = _expected_page(categories=("builtin",))
+        fallback.recommended_pages = [empty_page, fallback_page]
+        remote = RemoteRecommendedAppCatalogGateway()
+        router = RecommendedAppCatalogRouter(
+            remote=remote,
+            database=RecordingCatalog(),
+            builtin=fallback,
+        )
+
+        monkeypatch.setattr(remote, "_fetch_page", _fetch_timeout)
+
+        assert router.list_recommended("fr-FR") == fallback_page
+        assert fallback.calls == [("recommended", "fr-FR"), ("recommended", "en-US")]
 
     def test_json_decode_error_falls_back_to_builtin(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fallback = RecordingCatalog()
@@ -360,6 +392,34 @@ class TestRemoteRecommendedAppCatalogGateway:
 
         assert router.get_detail("app-1") == fallback_detail
         assert fallback.calls == [("detail", "app-1")]
+
+    def test_detail_mapping_error_does_not_fall_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fallback = RecordingCatalog()
+        remote = RemoteRecommendedAppCatalogGateway()
+        router = RecommendedAppCatalogRouter(
+            remote=remote,
+            database=RecordingCatalog(),
+            builtin=fallback,
+        )
+        monkeypatch.setattr(remote, "_fetch_detail", lambda _key: object())
+
+        with pytest.raises(TypeError, match="recommended app detail must be a mapping"):
+            router.get_detail("app-1")
+        assert fallback.calls == []
+
+    def test_learn_dify_mapping_error_does_not_fall_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        database = RecordingCatalog()
+        remote = RemoteRecommendedAppCatalogGateway()
+        router = RecommendedAppCatalogRouter(
+            remote=remote,
+            database=database,
+            builtin=RecordingCatalog(),
+        )
+        monkeypatch.setattr(remote, "_fetch_learn_dify_page", lambda _key: object())
+
+        with pytest.raises(TypeError, match="Learn Dify app page must be a mapping"):
+            router.list_learn_dify("en-US")
+        assert database.calls == []
 
     def test_membership_accepts_raw_non_none_payload(self, monkeypatch: pytest.MonkeyPatch) -> None:
         gateway = RemoteRecommendedAppCatalogGateway()

@@ -31,6 +31,7 @@ def telemetry_enabled(config_overrides: Callable[..., None]) -> None:
     ("setting", "value"),
     [
         ("DEPLOYMENT_EDITION", DeploymentEdition.CLOUD),
+        ("DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE),
         ("DISABLE_TELEMETRY", True),
         ("DO_NOT_TRACK", True),
         ("CI", True),

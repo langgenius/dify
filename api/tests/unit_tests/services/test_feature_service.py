@@ -573,12 +573,13 @@ def test_get_vector_space_is_unlimited_outside_cloud(
     assert (result.size, result.limit, result.usage_unknown) == (0, -1, False)
 
 
-def test_skill_feature_follows_env_config(config_overrides: Callable[..., None]) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_SKILL=False)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_skill_feature_follows_env_config(config_overrides: Callable[..., None], enabled: bool) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_SKILL=enabled)
 
     features = FeatureService.get_features("")
 
-    assert features.enable_skill is False
+    assert features.enable_skill is enabled
 
 
 @pytest.mark.parametrize("enabled", [True, False])
