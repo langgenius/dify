@@ -52,4 +52,19 @@ describe('Result', () => {
     await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
     expect(screen.getByText('Tracing detail')).toBeInTheDocument()
   })
+
+  it('stops loading the trace of a run that failed before its first node', async () => {
+    const user = userEvent.setup()
+    renderWorkflowComponent(<Result />, {
+      initialStoreState: {
+        workflowRunningData: baseRunningData({
+          result: { status: WorkflowRunningStatus.Failed },
+          tracing: [],
+        }),
+      },
+    })
+    await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.getByText('common.noData')).toBeInTheDocument()
+  })
 })

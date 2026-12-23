@@ -26,8 +26,7 @@ export function useDeploymentConfigurationQueries({
     })
   const precheckQuery = useQuery(precheckQueryOptions)
   const precheck = precheckQuery.data
-  const precheckPassed =
-    precheckQuery.isSuccess && !precheckQuery.isFetching && precheck?.unsupported_nodes.length === 0
+  const precheckPassed = precheck?.unsupported_nodes.length === 0
 
   const deploymentOptionsQueryOptions =
     consoleQuery.enterprise.appDeploy.deploymentService.getWorkflowDeploymentOptions.queryOptions({
@@ -45,25 +44,21 @@ export function useDeploymentConfigurationQueries({
     })
   const deploymentOptionsQuery = useQuery(deploymentOptionsQueryOptions)
 
-  const isPrechecking = Boolean(appId) && (precheckQuery.isLoading || precheckQuery.isFetching)
-  const isLoadingDeploymentOptions =
-    precheckPassed && (deploymentOptionsQuery.isLoading || deploymentOptionsQuery.isFetching)
-  const isPrecheckBlocked =
-    precheckQuery.isSuccess &&
-    !precheckQuery.isFetching &&
-    Boolean(precheck?.unsupported_nodes.length)
-  const deploymentOptionsReady =
-    precheckPassed && deploymentOptionsQuery.isSuccess && !deploymentOptionsQuery.isFetching
+  // Checking again in the background keeps the form and what is filled in; only deploying waits.
+  const deploymentOptions = precheckPassed ? deploymentOptionsQuery.data : undefined
+  const canDeploy =
+    Boolean(deploymentOptions) && !precheckQuery.isFetching && !deploymentOptionsQuery.isFetching
 
   return {
-    canDeploy: deploymentOptionsReady,
-    deploymentOptions: deploymentOptionsReady ? deploymentOptionsQuery.data : undefined,
-    deploymentOptionsError: precheckPassed ? deploymentOptionsQuery.error : null,
-    isLoadingDeploymentOptions,
-    isPrecheckBlocked,
-    isPrechecking,
+    canDeploy,
+    deploymentOptions,
+    deploymentOptionsError:
+      precheckPassed && !deploymentOptions ? deploymentOptionsQuery.error : null,
+    isLoadingDeploymentOptions: precheckPassed && deploymentOptionsQuery.isLoading,
+    isPrecheckBlocked: Boolean(precheck?.unsupported_nodes.length),
+    isPrechecking: precheckQuery.isLoading,
     precheck,
-    precheckError: precheckQuery.error,
+    precheckError: precheck ? null : precheckQuery.error,
   }
 }
 

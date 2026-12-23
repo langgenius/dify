@@ -16,16 +16,13 @@ export const useToolMarketplace = (
   filterPluginTags: string[],
   enabled = true,
 ) => {
-  const {
-    data: installedPluginIds,
-    isLoading: isLoadingInstalledPluginIds,
-    isSuccess,
-  } = useQuery(
+  const { data: installedPluginIds, isLoading: isLoadingInstalledPluginIds } = useQuery(
     consoleQuery.workspaces.current.plugin.installedIds.get.queryOptions({
       input: { query: { category: 'tool' } },
       enabled,
     }),
   )
+  const hasInstalledPluginIds = installedPluginIds !== undefined
   const exclude = installedPluginIds?.plugin_ids
   const isSearching = !!searchPluginText || filterPluginTags.length > 0
   // Collections are the default view; a search or tag filter switches to the paged plugin search.
@@ -36,11 +33,11 @@ export const useToolMarketplace = (
       exclude,
       type: 'plugin',
     },
-    enabled && isSuccess && !isSearching,
+    enabled && hasInstalledPluginIds && !isSearching,
     MARKETPLACE_PANEL_CACHE_OPTIONS,
   )
   const pluginsSearchParams: PluginsSearchParams | undefined =
-    isSearching && isSuccess
+    isSearching && hasInstalledPluginIds
       ? {
           category: PluginCategoryEnum.tool,
           query: searchPluginText,

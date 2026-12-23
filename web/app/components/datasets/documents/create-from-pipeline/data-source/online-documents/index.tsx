@@ -1,9 +1,10 @@
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { DataSourceNotionPageMap, DataSourceNotionWorkspace } from '@/models/common'
-import type { DataSourceNodeCompletedResponse, DataSourceNodeErrorResponse } from '@/types/pipeline'
+import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import SearchInput from '@/app/components/base/notion-page-selector/search-input'
@@ -11,16 +12,22 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
-import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import Header from '../base/header'
-import { runDatasourceNode } from '../run-datasource-node'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../store'
 import PageSelector from './page-selector'
+import { DatasourceNodeError, onlineDocumentsQueryOptions } from './query'
 import Title from './title'
+
+const getPagesMap = (workspaces: DataSourceNotionWorkspace[] = []) => {
+  const pagesMap: DataSourceNotionPageMap = {}
+  for (const { pages, workspace_id } of workspaces)
+    for (const page of pages) pagesMap[page.page_id] = { ...page, workspace_id }
+  return pagesMap
+}
 
 type OnlineDocumentsProps = {
   nodeId: string
@@ -37,20 +44,19 @@ const OnlineDocuments = ({
   supportBatchUpload = true,
   onCredentialChange,
 }: OnlineDocumentsProps) => {
+  const { t } = useTranslation(['common', 'datasetPipeline'])
   const docLink = useDocLink()
   const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const { documentsData, searchValue, selectedPagesId, currentCredentialId } =
-    useDataSourceStoreWithSelector(
-      useShallow((state) => ({
-        documentsData: state.documentsData,
-        searchValue: state.searchValue,
-        selectedPagesId: state.selectedPagesId,
-        currentCredentialId: state.currentCredentialId,
-      })),
-    )
+  const { searchValue, selectedPagesId, currentCredentialId } = useDataSourceStoreWithSelector(
+    useShallow((state) => ({
+      searchValue: state.searchValue,
+      selectedPagesId: state.selectedPagesId,
+      currentCredentialId: state.currentCredentialId,
+    })),
+  )
 
-  const { data: dataSourceAuth } = useQuery(
+  const { data: dataSourceAuth, isPending: isLoadingCredentials } = useQuery(
     consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
       input: { params: { provider_id: `${nodeData.plugin_id}/${nodeData.provider_name}` } },
     }),
@@ -58,58 +64,21 @@ const OnlineDocuments = ({
 
   const dataSourceStore = useDataSourceStore()
 
-  const PagesMapAndSelectedPagesId: DataSourceNotionPageMap = useMemo(() => {
-    const pagesMap = (documentsData || []).reduce(
-      (prev: DataSourceNotionPageMap, next: DataSourceNotionWorkspace) => {
-        next.pages.forEach((page) => {
-          prev[page.page_id] = {
-            ...page,
-            workspace_id: next.workspace_id,
-          }
-        })
-
-        return prev
-      },
-      {},
-    )
-    return pagesMap
-  }, [documentsData])
-
-  const getOnlineDocuments = useCallback(async () => {
-    const { currentCredentialId } = dataSourceStore.getState()
-    // Convert datasource_parameters to inputs format for the API
-    const inputs = Object.entries(nodeData.datasource_parameters || {}).reduce(
-      (acc, [key, value]) => {
-        acc[key] =
-          typeof value === 'object' && value !== null && 'value' in value ? value.value : value
-        return acc
-      },
-      {} as Record<string, any>,
-    )
-
-    runDatasourceNode(
-      { pipelineId, nodeId, isInPipeline },
-      {
-        inputs,
-        credential_id: currentCredentialId,
-        datasource_type: DatasourceType.onlineDocument,
-      },
-      {
-        onDataSourceNodeCompleted: (documentsData: DataSourceNodeCompletedResponse) => {
-          const { setDocumentsData } = dataSourceStore.getState()
-          setDocumentsData(documentsData.data as DataSourceNotionWorkspace[])
-        },
-        onDataSourceNodeError: (error: DataSourceNodeErrorResponse) => {
-          toast.error(error.error)
-        },
-      },
-    )
-  }, [dataSourceStore, pipelineId, nodeId, isInPipeline, nodeData.datasource_parameters])
-
-  useEffect(() => {
-    if (!currentCredentialId) return
-    getOnlineDocuments()
-  }, [currentCredentialId, getOnlineDocuments])
+  const documentsQuery = useQuery(
+    onlineDocumentsQueryOptions({
+      pipelineId,
+      nodeId,
+      isInPipeline,
+      parameters: nodeData.datasource_parameters,
+      credentialId: currentCredentialId,
+    }),
+  )
+  const documents = documentsQuery.data
+  const errorMessage = useRequestErrorMessage(
+    documentsQuery.error,
+    documentsQuery.error instanceof DatasourceNodeError ? documentsQuery.error.message : undefined,
+  )
+  const pagesMap = useMemo(() => getPagesMap(documents), [documents])
 
   const handleSearchValueChange = useCallback(
     (value: string) => {
@@ -122,26 +91,27 @@ const OnlineDocuments = ({
   const handleSelectPages = useCallback(
     (newSelectedPagesId: Set<string>) => {
       const { setSelectedPagesId, setOnlineDocuments } = dataSourceStore.getState()
-      const selectedPages = Array.from(newSelectedPagesId).map(
-        (pageId) => PagesMapAndSelectedPagesId[pageId]!,
-      )
+      const selectedPages = Array.from(newSelectedPagesId).map((pageId) => pagesMap[pageId]!)
       setSelectedPagesId(new Set(Array.from(newSelectedPagesId)))
       setOnlineDocuments(selectedPages)
     },
-    [dataSourceStore, PagesMapAndSelectedPagesId],
+    [dataSourceStore, pagesMap],
   )
 
   const handlePreviewPage = useCallback(
     (previewPageId: string) => {
       const { setCurrentDocument } = dataSourceStore.getState()
-      setCurrentDocument(PagesMapAndSelectedPagesId[previewPageId])
+      setCurrentDocument(pagesMap[previewPageId])
     },
-    [PagesMapAndSelectedPagesId, dataSourceStore],
+    [pagesMap, dataSourceStore],
   )
 
   const handleSetting = useCallback(() => {
     setSettingsDestination('data-source')
   }, [setSettingsDestination])
+
+  const credentials = dataSourceAuth?.result ?? []
+  const isDisconnected = !currentCredentialId && !isLoadingCredentials && !credentials.length
 
   return (
     <div className="flex flex-col gap-y-2">
@@ -152,7 +122,7 @@ const OnlineDocuments = ({
         pluginName={nodeData.datasource_label}
         currentCredentialId={currentCredentialId}
         onCredentialChange={onCredentialChange}
-        credentials={dataSourceAuth?.result || []}
+        credentials={credentials}
       />
       <div className="rounded-xl border border-components-panel-border bg-background-default-subtle">
         <div className="flex items-center gap-x-2 rounded-t-xl border-b border-b-divider-regular bg-components-panel-bg p-1 ps-3">
@@ -162,22 +132,48 @@ const OnlineDocuments = ({
           <SearchInput value={searchValue} onChange={handleSearchValueChange} />
         </div>
         <div className="overflow-hidden rounded-b-xl">
-          {documentsData?.length ? (
+          {documents?.length ? (
             <PageSelector
               key={`${currentCredentialId}:${supportBatchUpload ? 'multiple' : 'single'}`}
               checkedIds={selectedPagesId}
               disabledValue={new Set()}
               searchValue={searchValue}
-              list={documentsData[0]!.pages || []}
-              pagesMap={PagesMapAndSelectedPagesId}
+              list={documents[0]!.pages}
+              pagesMap={pagesMap}
               onSelect={handleSelectPages}
               canPreview={!isInPipeline}
               onPreview={handlePreviewPage}
               isMultipleChoice={supportBatchUpload}
             />
           ) : (
-            <div className="flex h-74 items-center justify-center">
-              <LoadingPlaceholder className="h-full" />
+            <div className="flex h-74 flex-col items-center justify-center gap-3">
+              {isDisconnected ? (
+                <Button size="sm" onClick={handleSetting}>
+                  {t(($) => $.configurationTip, {
+                    ns: 'datasetPipeline',
+                    pluginName: nodeData.datasource_label,
+                  })}
+                </Button>
+              ) : documentsQuery.isError ? (
+                <>
+                  <p role="alert" className="px-4 text-center text-text-secondary">
+                    {errorMessage}
+                  </p>
+                  <Button
+                    size="sm"
+                    loading={documentsQuery.isFetching}
+                    onClick={() => void documentsQuery.refetch()}
+                  >
+                    {t(($) => $['operation.retry'], { ns: 'common' })}
+                  </Button>
+                </>
+              ) : documents ? (
+                <p className="text-[13px] text-text-tertiary">
+                  {t(($) => $.noData, { ns: 'common' })}
+                </p>
+              ) : (
+                <LoadingPlaceholder className="h-full" />
+              )}
             </div>
           )}
         </div>

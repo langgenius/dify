@@ -72,3 +72,13 @@ it.each([
   await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.useTemplate' }))
   expect(apply).toHaveBeenCalledOnce()
 })
+
+it('explains a failed request and loads the template after a retry', async () => {
+  const user = userEvent.setup()
+  getTemplate.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(template)
+  show()
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(await screen.findByRole('dialog', { name: 'Test Pipeline' })).toBeInTheDocument()
+})

@@ -1,5 +1,7 @@
 import type { MarketPlaceInputs, PluginsSearchParams } from '@dify/contracts/marketplace'
+import type { QueryKey } from '@tanstack/react-query'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { isEqualWith } from 'es-toolkit/predicate'
 import {
   getMarketplaceCollectionsAndPluginsQueryOptions,
   getMarketplacePluginsInfiniteQueryOptions,
@@ -17,21 +19,35 @@ export const MARKETPLACE_PANEL_CACHE_OPTIONS = {
   gcTime: 1000 * 60 * 10,
 } satisfies MarketplaceCacheOptions
 
+/** Whether two keys ask for one list, whichever installed plugins each of them leaves out. */
+const isSameList = (queryKey: QueryKey, otherQueryKey: QueryKey) =>
+  isEqualWith(queryKey, otherQueryKey, (_value, _otherValue, property) =>
+    property === 'exclude' ? true : undefined,
+  )
+
 export function useMarketplaceCollectionsAndPlugins(
   collectionsParams: MarketPlaceInputs['collections']['query'],
   enabled = true,
   cacheOptions?: MarketplaceCacheOptions,
 ) {
+  const queryOptions = getMarketplaceCollectionsAndPluginsQueryOptions(collectionsParams)
   return useQuery({
-    ...getMarketplaceCollectionsAndPluginsQueryOptions(collectionsParams),
+    ...queryOptions,
     enabled,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery && isSameList(previousQuery.queryKey, queryOptions.queryKey)
+        ? previousData
+        : undefined,
     ...cacheOptions,
   })
 }
 
 type MarketplacePluginsOptions = MarketplaceCacheOptions & {
   enabled?: boolean
-  /** Shows the previous search while the next one loads (default). Off, each search starts empty. */
+  /**
+   * Shows the previous search while the next one loads (default). Off, each search starts empty,
+   * and only installing or removing a plugin keeps the list on screen.
+   */
   keepPreviousResults?: boolean
 }
 
@@ -43,7 +59,12 @@ export function useMarketplacePlugins(
   return useInfiniteQuery({
     ...queryOptions,
     enabled: enabled && queryOptions.enabled,
-    placeholderData: keepPreviousResults ? queryOptions.placeholderData : undefined,
+    placeholderData: keepPreviousResults
+      ? queryOptions.placeholderData
+      : (previousData, previousQuery) =>
+          previousQuery && isSameList(previousQuery.queryKey, queryOptions.queryKey)
+            ? previousData
+            : undefined,
     ...cacheOptions,
   })
 }

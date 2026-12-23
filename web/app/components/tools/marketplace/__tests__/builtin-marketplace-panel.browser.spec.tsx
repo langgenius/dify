@@ -4,7 +4,7 @@ import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { marketplaceLinks } from '@/features/marketplace/links'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { hold, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -145,4 +145,15 @@ it('scrolls the catalog into view from the real marketplace arrow', async () => 
     .poll(() => heading.element().getBoundingClientRect().top)
     .toBeGreaterThanOrEqual(bounds.top)
   expect(heading.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(bounds.bottom)
+})
+
+it('offers another try when the installed plugins fail to load', async () => {
+  fake.console.workspaces.current.plugin.installedIds.get.mockImplementationOnce(() => {
+    throw apiError({ status: 500, message: 'Unavailable' })
+  })
+  const screen = await renderPanel()
+  await expect.element(screen.getByRole('alert')).toMatchTextContent('common.errorBoundary.title')
+  await screen.getByRole('button', { name: 'common.operation.retry' }).click()
+  await expect.element(screen.getByText('Weather Tool', { exact: true })).toBeVisible()
+  await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
 })
