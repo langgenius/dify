@@ -322,14 +322,10 @@ export const Workflow = memo(
 
       handleSyncWorkflowDraft(true, true, {
         onError: (error) => {
+          // The user has left the editor, so the title says what failed.
           toast.error(
-            describeRequestError(
-              error,
-              t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
-            ),
-            {
-              timeout: 0,
-            },
+            t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
+            { description: error ? describeRequestError(error) : undefined, timeout: 0 },
           )
         },
       })

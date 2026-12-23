@@ -9,6 +9,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { fetchRunDetail, fetchTracingList, getRunOwnerId } from '@/service/log'
+import { getErrorMessage } from '@/utils/error-message'
 import { getExternalAgentInvocationId } from '../nodes/agent-v2/execution'
 import { useStore } from '../store/workflow'
 import OutputPanel from './output-panel'
@@ -131,7 +132,7 @@ function RunSession({
         })
         .catch((err: unknown) => {
           if (lifetime.active && request === lifetime.detailRequest)
-            toast.error(err instanceof Error ? err.message : String(err))
+            toast.error(getErrorMessage(err) ?? String(err))
         })
         .finally(() => {
           if (lifetime.active && request === lifetime.detailRequest) {
@@ -152,7 +153,7 @@ function RunSession({
         })
         .catch((err: unknown) => {
           if (lifetime.active && request === lifetime.tracingRequest)
-            toast.error(err instanceof Error ? err.message : String(err))
+            toast.error(getErrorMessage(err) ?? String(err))
         })
         .finally(() => {
           if (lifetime.active && request === lifetime.tracingRequest) {

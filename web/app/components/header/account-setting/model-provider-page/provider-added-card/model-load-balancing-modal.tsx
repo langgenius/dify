@@ -35,6 +35,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import SwitchCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/switch-credential-in-load-balancing'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { useRevealProviderModels } from '../atoms'
 import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
 import ModelIcon from '../model-icon'
@@ -238,9 +239,7 @@ const ModelLoadBalancingModal = ({
       }
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
       )
     } finally {
       setLoading(false)

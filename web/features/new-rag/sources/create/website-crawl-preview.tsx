@@ -407,7 +407,9 @@ export function WebsiteCrawlPreview({
   const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
   const { mutateAsync: createSource } = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.post.mutationOptions(),
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const primaryActionLabelId = useId()
   const stopButtonLabelId = useId()

@@ -1056,7 +1056,7 @@ describe('SkillsPage', () => {
     })),
     {
       error: new TypeError('Failed to fetch'),
-      message: 'skill.skillManagement.importFailed',
+      message: 'requestErrors.generic.network',
     },
   ])('explains import errors for $error.code', async ({ error, message }) => {
     const user = userEvent.setup()

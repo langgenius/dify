@@ -27,6 +27,7 @@ import ModelParameterModal from '@/app/components/header/account-setting/model-p
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { sendSkillAssistMessage, uploadSkillFile } from '../../client'
 import { isSkillErrorRecord } from '../../error'
 import { setSkillDetailCache } from '../cache'
@@ -588,9 +589,7 @@ function SkillBuilderSession({
       }
       if (previewUrl) URL.revokeObjectURL(previewUrl)
       toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['skillManagement.detail.builder.attachFailed']),
+        getErrorMessage(error) ?? t(($) => $['skillManagement.detail.builder.attachFailed']),
       )
     } finally {
       if (uploadGeneration === attachmentUploadGenerationRef.current) {
@@ -830,9 +829,7 @@ function SkillBuilderSession({
       isSendingRef.current = false
       assistAbortControllerRef.current = null
       toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['skillManagement.detail.builder.sendFailed']),
+        getErrorMessage(error) ?? t(($) => $['skillManagement.detail.builder.sendFailed']),
       )
     })
   }

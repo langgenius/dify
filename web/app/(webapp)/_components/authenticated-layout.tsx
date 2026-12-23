@@ -28,6 +28,7 @@ import {
   subscribeWebAppAuthSession,
   webAppLogout,
 } from '@/service/webapp-auth'
+import { getErrorMessage } from '@/utils/error-message'
 
 const AuthenticatedApp = ({
   address,
@@ -127,28 +128,28 @@ const AuthenticatedApp = ({
   if (appInfoError) {
     return (
       <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={appInfoError.message} />
+        <AppUnavailable unknownReason={getErrorMessage(appInfoError)} />
       </div>
     )
   }
   if (appParamsError) {
     return (
       <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={appParamsError.message} />
+        <AppUnavailable unknownReason={getErrorMessage(appParamsError)} />
       </div>
     )
   }
   if (appMetaError) {
     return (
       <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={appMetaError.message} />
+        <AppUnavailable unknownReason={getErrorMessage(appMetaError)} />
       </div>
     )
   }
   if (accessCheckError) {
     return (
       <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={accessCheckError.message} />
+        <AppUnavailable unknownReason={getErrorMessage(accessCheckError)} />
       </div>
     )
   }

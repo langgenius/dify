@@ -33,6 +33,7 @@ import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-d
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { retryUnlessRefused } from '@/service/prefetch-query'
+import { getErrorMessage } from '@/utils/error-message'
 import { AppCard } from './app-card'
 import { AppListDialogs } from './app-list-dialogs'
 import { supportsPublishStatusFilter } from './app-type'
@@ -352,7 +353,7 @@ function AppListCatalogContent({
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
-                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${deletion.error.message}`
+                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${getErrorMessage(deletion.error) ?? ''}`
                     : undefined
                 }
                 onSubmit={() => {

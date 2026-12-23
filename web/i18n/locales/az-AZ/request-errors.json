@@ -190,6 +190,7 @@
   "generic.server": "Serverdə problem yarandı. Bir az sonra yenidən cəhd edin.",
   "generic.timeout": "Sorğunun vaxtı bitdi. Yenidən cəhd edin.",
   "generic.unknown": "Nəsə səhv getdi. Yenidən cəhd edin.",
+  "offline.paused": "Oflaynsınız. Bağlantı bərpa olunanda əməliyyat davam edəcək.",
   "planLimit.annotation": "Planınızın annotasiya kvotası dolub. Daha çox əlavə etmək üçün planınızı yüksəldin.",
   "planLimit.apps": "Planınızın tətbiq limiti dolub. Daha çox yaratmaq üçün planınızı yüksəldin.",
   "planLimit.documents": "Planınızın sənəd limiti dolub. Daha çox yükləmək üçün planınızı yüksəldin.",

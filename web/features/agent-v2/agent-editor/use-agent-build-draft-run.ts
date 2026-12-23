@@ -7,6 +7,7 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 export function usePrepareAgentBuildDraftBeforeRun({
   agentId,
@@ -44,7 +45,7 @@ export function usePrepareAgentBuildDraftBeforeRun({
           force,
         },
       }).catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : t(($) => $['api.actionFailed']))
+        toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
         throw error
       })
       rebaseComposerDraft?.(buildDraft.agent_soul)

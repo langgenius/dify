@@ -163,7 +163,7 @@ const SnippetCard = ({
           onRefresh?.()
         },
         onError: (error) => {
-          toast.error(error instanceof Error ? error.message : t(($) => $.deleteFailed))
+          toast.error(getErrorMessage(error) ?? t(($) => $.deleteFailed))
         },
       },
     )
@@ -184,7 +184,7 @@ const SnippetCard = ({
           onRefresh?.()
         },
         onError: (error) => {
-          toast.error(error instanceof Error ? error.message : t(($) => $.editFailed))
+          toast.error(getErrorMessage(error) ?? t(($) => $.editFailed))
         },
       },
     )

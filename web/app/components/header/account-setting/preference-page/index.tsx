@@ -24,6 +24,7 @@ import { themeOptions } from '@/features/theme/theme'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 const languageItems = languages
   .filter((item) => item.supported)
@@ -43,11 +44,7 @@ export default function PreferencePage() {
         const language = variables.body.interface_language
         if (!language) return
         await setLocaleOnClient(language).catch((error: unknown) => {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : t(($) => $['api.actionFailed'], { ns: 'common' }),
-          )
+          toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }))
         })
       },
     }),

@@ -78,7 +78,7 @@ function responseErrorMessage(body: string) {
 
 async function queryFailure(error: unknown) {
   let status: number | undefined
-  let message = error instanceof Error ? error.message : ''
+  let message = getErrorMessage(error) ?? ''
   if (error instanceof Response) {
     status = error.status
     try {

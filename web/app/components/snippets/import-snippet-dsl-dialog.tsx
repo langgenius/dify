@@ -37,6 +37,7 @@ import { Uploader } from '@/features/dsl-import/uploader'
 import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { fetchSnippetDraftWorkflow } from '@/service/snippet-queries'
+import { getErrorMessage } from '@/utils/error-message'
 import { canCreateAndModifySnippets } from './utils/permission'
 
 type ImportSnippetDSLDialogProps = {
@@ -212,9 +213,7 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
       handleImportResponse(response, sessionId)
     } catch (error) {
       if (sessionId !== sessionIdRef.current) return
-      toast.error(
-        error instanceof Error ? error.message : t(($) => $['api.actionFailed'], { ns: 'common' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }))
     }
   }, [canCreateAndModifySnippet, confirmSnippetImport, handleImportResponse, importId, t])
 
@@ -312,9 +311,7 @@ function ImportSnippetDSLDialogContent({
       onImportResponse(response, sessionId)
     } catch (error) {
       if (sessionId !== getSessionId()) return
-      toast.error(
-        error instanceof Error ? error.message : t(($) => $['api.actionFailed'], { ns: 'common' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }))
     }
   }, [
     t,

@@ -9,6 +9,7 @@ import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { formatNumberAbbreviated } from '@/utils/format'
 import { useDataSourceStore } from '../data-source/store'
 import Loading from './loading'
@@ -54,7 +55,7 @@ const OnlineDocumentPreview = ({
           setContent(selectOnlineDocumentPreview(data).content)
         },
         onError(error) {
-          toast.error(error.message)
+          toast.error(getErrorMessage(error))
         },
       },
     )
