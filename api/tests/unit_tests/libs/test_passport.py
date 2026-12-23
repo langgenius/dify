@@ -149,8 +149,6 @@ class TestPassportService:
 
         assert service.sk == "configured"
 
-    # Boundary condition tests
-
     def test_should_catch_generic_pyjwt_errors(self, passport_service: PassportService) -> None:
         """Test that generic PyJWTError exceptions are caught and converted to Unauthorized"""
         # Mock jwt.decode to raise a generic PyJWTError

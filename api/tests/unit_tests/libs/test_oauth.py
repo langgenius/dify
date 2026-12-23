@@ -374,6 +374,13 @@ class TestGoogleOAuth(BaseOAuthTest):
         mock_get.assert_called_once_with(oauth._USER_INFO_URL, headers={"Authorization": "Bearer test_token"})
 
     @patch("libs.oauth._http_client.get", autospec=True)
+    def test_should_handle_http_errors(self, mock_get: MagicMock, oauth: GoogleOAuth) -> None:
+        mock_get.side_effect = httpx.ConnectError("Error")
+
+        with pytest.raises(httpx.ConnectError):
+            oauth.get_raw_user_info("invalid_token")
+
+    @patch("libs.oauth._http_client.get", autospec=True)
     def test_should_handle_http_status_errors(self, mock_get: MagicMock, oauth: GoogleOAuth) -> None:
         response = httpx.Response(401, request=httpx.Request("GET", oauth._USER_INFO_URL))
         mock_get.return_value = response

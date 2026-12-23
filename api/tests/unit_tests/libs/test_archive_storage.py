@@ -127,6 +127,16 @@ def test_init_sets_client(monkeypatch: pytest.MonkeyPatch) -> None:
     assert storage.bucket == BUCKET_NAME
 
 
+def test_init_address_style_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_storage(monkeypatch, ARCHIVE_STORAGE_ADDRESS_STYLE="auto")
+    _, boto_client = _mock_client(monkeypatch)
+
+    ArchiveStorage(bucket=BUCKET_NAME)
+
+    config = boto_client.call_args.kwargs["config"]
+    assert config.s3 == {"addressing_style": "auto"}
+
+
 class _EmptyRawBody:
     def stream(self, **_kwargs: object) -> Generator[bytes]:
         yield b""

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from croniter import CroniterBadCronError
 
-from libs.schedule_utils import calculate_next_run_at
+from libs.schedule_utils import calculate_next_run_at, convert_12h_to_24h
 
 """
 Enhanced cron syntax compatibility tests for croniter backend.
@@ -288,3 +288,7 @@ class TestDstTransitionRegression(unittest.TestCase):
         assert result > datetime(2026, 3, 28, 23, 0, 5, tzinfo=UTC)
         local_time = result.astimezone(ZoneInfo("Europe/Dublin"))
         assert (local_time.hour, local_time.minute) == (2, 0)
+
+
+def test_convert_12h_to_24h_accepts_the_smallest_hour() -> None:
+    assert convert_12h_to_24h("1:30 AM") == (1, 30)

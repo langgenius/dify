@@ -35,9 +35,6 @@ def test_legacy_uuid_helpers_share_the_same_validation_owner() -> None:
         uuid_value("invalid")
 
 
-# Tests for private helper function _create_uuidv7_bytes
-
-
 def test_create_uuidv7_bytes_timestamp_encoding() -> None:
     """Test timestamp is correctly encoded in first 48 bits."""
     timestamp_ms = 1609459200000  # 2021-01-01 00:00:00 UTC in milliseconds
@@ -103,11 +100,11 @@ def test_create_uuidv7_bytes_random_data() -> None:
 
 
 def test_uuidv7_with_none_timestamp(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Test UUID generation with None timestamp uses current time."""
+    """Test UUID generation without a timestamp uses current time."""
     mock_time = 1609459200
     mock_time_func = mock.Mock(return_value=mock_time)
     monkeypatch.setattr("time.time", mock_time_func)
-    result = uuidv7(None)
+    result = uuidv7()
 
     assert isinstance(result, uuid.UUID)
     assert result.version == 7
