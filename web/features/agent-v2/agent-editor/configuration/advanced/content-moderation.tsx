@@ -75,7 +75,7 @@ function AgentContentModerationSettingsContent() {
         }
 
         persistModeration({
-          ...(moderation as ModerationConfig),
+          ...moderation,
           enabled: true,
         })
         return
@@ -143,7 +143,7 @@ function AgentContentModerationSettingsContent() {
                 checked={!!moderation?.enabled}
                 onCheckedChange={handleEnabledChange}
                 size="sm"
-                aria-label={t(($) => $['feature.moderation.title'], { ns: 'appDebug' }) as string}
+                aria-label={t(($) => $['feature.moderation.title'], { ns: 'appDebug' })}
               />
             </div>
           ) : undefined

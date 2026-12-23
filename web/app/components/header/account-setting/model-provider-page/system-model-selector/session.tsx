@@ -8,6 +8,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
@@ -46,10 +47,9 @@ const systemModelTypes = [
 ] as const
 
 type DefaultModelDraft = Partial<Record<ModelTypeEnum, DefaultModel>>
-type ClearConfirmation = {
+type ClearTarget = {
   modelType: ModelTypeEnum
   labelKey: SystemModelLabelKey
-  open: boolean
 }
 
 export default function SystemModelSession() {
@@ -71,7 +71,7 @@ export default function SystemModelSession() {
     (saveMutation.isError || (saveMutation.isSuccess && saveMutation.data.result !== 'success')
       ? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })
       : undefined)
-  const [clearConfirmation, setClearConfirmation] = useState<ClearConfirmation>()
+  const [clearDialog] = useState(() => createAlertDialogHandle<ClearTarget>())
   const modelLabelId = useId()
   const modelTriggersRef = useRef<Partial<Record<ModelTypeEnum, HTMLButtonElement | null>>>({})
   const canConfigureModels = useAtomValue(canConfigureModelsAtom)
@@ -165,7 +165,7 @@ export default function SystemModelSession() {
             modelType === ModelTypeEnum.speech2text ||
             modelType === ModelTypeEnum.tts
           ) {
-            setClearConfirmation({ modelType, labelKey, open: true })
+            clearDialog.openWithPayload({ modelType, labelKey })
             return
           }
           modelTriggersRef.current[modelType]?.focus()
@@ -174,19 +174,6 @@ export default function SystemModelSession() {
       : undefined,
     clearLabel: `${t(($) => $['operation.clear'], { ns: 'common' })} ${t(($) => $[labelKey], { ns: 'modelProvider' })}`,
   })
-  const closeClearConfirmation = () => {
-    setClearConfirmation((current) => current && { ...current, open: false })
-  }
-  const handleConfirmClear = () => {
-    if (!clearConfirmation || !canConfigureModels) return
-
-    handleChangeDefaultModel(clearConfirmation.modelType, undefined)
-    closeClearConfirmation()
-  }
-  const modelToClearLabel = clearConfirmation
-    ? t(($) => $[clearConfirmation.labelKey], { ns: 'modelProvider' })
-    : ''
-
   const renderModelLabel = (labelKey: SystemModelLabelKey, tipKey: SystemModelTipKey) => {
     const tipText = t(($) => $[tipKey], { ns: 'modelProvider' })
 
@@ -363,41 +350,45 @@ export default function SystemModelSession() {
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
       </DialogFooter>
-      <AlertDialog
-        open={clearConfirmation?.open ?? false}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) closeClearConfirmation()
-        }}
-      >
-        <AlertDialogContent
-          finalFocus={() =>
-            clearConfirmation && !defaultModels?.[clearConfirmation.modelType]
-              ? (modelTriggersRef.current[clearConfirmation.modelType] ?? true)
-              : true
-          }
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['modelProvider.clearDefaultModel.title'], {
-                ns: 'modelProvider',
-                modelType: modelToClearLabel,
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['modelProvider.clearDefaultModel.description'], {
-                ns: 'modelProvider',
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton disabled={!canConfigureModels} onClick={handleConfirmClear}>
-              {t(($) => $['operation.clear'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+      <AlertDialog handle={clearDialog}>
+        {({ payload: target }) => (
+          <AlertDialogContent
+            // Clearing removes the button that opened this dialog.
+            finalFocus={() =>
+              target && !defaultModels?.[target.modelType]
+                ? (modelTriggersRef.current[target.modelType] ?? true)
+                : true
+            }
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t(($) => $['modelProvider.clearDefaultModel.title'], {
+                  ns: 'modelProvider',
+                  modelType: target ? t(($) => $[target.labelKey], { ns: 'modelProvider' }) : '',
+                })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(($) => $['modelProvider.clearDefaultModel.description'], {
+                  ns: 'modelProvider',
+                })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                disabled={!canConfigureModels}
+                onClick={() => {
+                  if (target) handleChangeDefaultModel(target.modelType, undefined)
+                  clearDialog.close()
+                }}
+              >
+                {t(($) => $['operation.clear'], { ns: 'common' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
       </AlertDialog>
     </form>
   )
