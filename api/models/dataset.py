@@ -709,6 +709,29 @@ class DatasetKeywordTable(TypeBase):
     data_source_type: Mapped[str] = mapped_column(String(255), nullable=False, default="database")
 
 
+class DatasetKeywordIndex(TypeBase):
+    """Normalized row-based inverted keyword index for economy knowledge bases."""
+
+    __tablename__ = "dataset_keyword_indexes"
+    __table_args__ = (
+        sa.PrimaryKeyConstraint("id", name="dataset_keyword_index_pkey"),
+        sa.UniqueConstraint("dataset_id", "keyword", "node_id", name="dataset_keyword_index_unique_idx"),
+        sa.Index("dataset_keyword_index_dataset_keyword_idx", "dataset_id", "keyword"),
+        sa.Index("dataset_keyword_index_dataset_node_idx", "dataset_id", "node_id"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        StringUUID,
+        primary_key=True,
+        insert_default=lambda: str(uuid4()),
+        default_factory=lambda: str(uuid4()),
+        init=False,
+    )
+    dataset_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    keyword: Mapped[str] = mapped_column(String(255), nullable=False)
+    node_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+
+
 class Embedding(TypeBase):
     __tablename__ = "embeddings"
     __table_args__ = (

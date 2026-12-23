@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.rag.datasource.keyword.jieba import jieba as jieba_module
 from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.models.document import Document
-from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
+from models.dataset import Dataset, DatasetKeywordIndex, DatasetKeywordTable, DocumentSegment
 from repositories.knowledge.dataset_read_repository import get_dataset_keyword_table
-from repositories.knowledge.keyword_table_repository import load_keyword_table
+from repositories.knowledge.keyword_index_repository import search_keyword_index
+from repositories.knowledge.keyword_table_repository import load_keyword_table, persist_keyword_table
 
 
 @dataclass
@@ -110,9 +111,9 @@ def test_keyword_update_refreshes_repeatable_read_snapshot_after_lock(
     with sessions() as caller:
         dataset = caller.get(Dataset, dataset_id)
         assert dataset is not None
-        stale_row = get_dataset_keyword_table(dataset, session=caller)
-        assert stale_row is not None
-        stale_data = stale_row.keyword_table
+        assert search_keyword_index(caller, dataset_id=dataset_id, keywords=["alpha", "beta"]) == {
+            "alpha": {"node-1"},
+        }
 
         def commit_concurrent_update() -> None:
             with sessions() as writer:
@@ -132,30 +133,19 @@ def test_keyword_update_refreshes_repeatable_read_snapshot_after_lock(
             caller,
             keywords_list=[["gamma"]],
         )
-        assert stale_row.keyword_table == stale_data
         caller.commit()
 
     assert locks.triggered is True
     with sessions() as verifier:
-        dataset = verifier.get(Dataset, dataset_id)
-        assert dataset is not None
-        row = get_dataset_keyword_table(dataset, session=verifier)
-        assert row is not None
-        payload = load_keyword_table(
-            storage=storage,
-            tenant_id=tenant_id,
+        assert search_keyword_index(
+            verifier,
             dataset_id=dataset_id,
-            storage_type=row.data_source_type,
-            data=row.keyword_table,
-        )
-        assert payload is not None
-        assert payload["__data__"]["table"] == {
+            keywords=["alpha", "beta", "gamma"],
+        ) == {
             "alpha": {"node-1"},
             "beta": {"node-2"},
             "gamma": {"node-3"},
         }
-    if storage_type == "file":
-        assert len(storage.files) == 1
 
 
 @pytest.mark.parametrize("storage_type", ["database", "file"])
@@ -195,9 +185,9 @@ def test_keyword_read_current_reads_after_repeatable_read_snapshot(
     with sessions() as caller:
         dataset = caller.get(Dataset, dataset_id)
         assert dataset is not None
-        stale_row = get_dataset_keyword_table(dataset, session=caller)
-        assert stale_row is not None
-        stale_data = stale_row.keyword_table
+        assert search_keyword_index(caller, dataset_id=dataset_id, keywords=["alpha", "beta"]) == {
+            "alpha": {"node-1"},
+        }
 
         with sessions.begin() as writer:
             concurrent_dataset = writer.get(Dataset, dataset_id)
@@ -213,10 +203,6 @@ def test_keyword_read_current_reads_after_repeatable_read_snapshot(
             assert [document.metadata["doc_id"] for document in keyword.search("beta", session=caller)] == ["node-2"]
         else:
             assert keyword.text_exists("node-2", session=caller)
-        if storage_type == "database":
-            assert stale_row.keyword_table != stale_data
-        else:
-            assert stale_row.keyword_table == stale_data
         caller.commit()
 
 
@@ -259,5 +245,88 @@ def test_keyword_delete_current_reads_a_row_created_after_repeatable_read_snapsh
 
     assert locks.triggered is True
     with sessions() as verifier:
+        assert verifier.scalar(select(DatasetKeywordIndex).where(DatasetKeywordIndex.dataset_id == dataset_id)) is None
         assert verifier.scalar(select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == dataset_id)) is None
     assert storage.files == {}
+
+
+@pytest.mark.parametrize("storage_type", ["database", "file"])
+def test_legacy_keyword_table_update_and_read_repeatable_read_snapshot(
+    mysql_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_type: str,
+) -> None:
+    sessions = _repeatable_read_sessions(mysql_session)
+    tenant_id = str(uuid4())
+    dataset_id = str(uuid4())
+    storage = KeywordStorage()
+    monkeypatch.setattr(jieba_module, "storage", storage)
+    monkeypatch.setattr(jieba_module, "redis_client", ImmediateLocks())
+    monkeypatch.setattr(jieba_module.dify_config, "KEYWORD_DATA_SOURCE_TYPE", storage_type)
+    with sessions.begin() as session:
+        session.add(
+            Dataset(id=dataset_id, tenant_id=tenant_id, name="Legacy keyword snapshot", created_by=str(uuid4()))
+        )
+
+    def _update_legacy(session: Session, doc_id: str, kw: str) -> None:
+        dataset = session.get(Dataset, dataset_id)
+        assert dataset is not None
+        jieba = Jieba(dataset)
+        jieba.update_texts(
+            [Document(page_content=kw, metadata={"doc_id": doc_id})],
+            read=lambda: jieba._read_keyword_record(session),
+            write=lambda st, data, keywords: persist_keyword_table(
+                session,
+                tenant_id=tenant_id,
+                dataset_id=dataset_id,
+                storage_type=st,
+                data=data,
+                keywords=keywords,
+            ),
+            lock=jieba_module.redis_client.lock(f"keyword_indexing_lock_{dataset_id}", timeout=600),
+            keywords_list=[[kw]],
+        )
+
+    with sessions() as seed:
+        _update_legacy(seed, "node-1", "alpha")
+        seed.commit()
+
+    with sessions() as caller:
+        dataset = caller.get(Dataset, dataset_id)
+        assert dataset is not None
+        stale_row = get_dataset_keyword_table(dataset, session=caller)
+        assert stale_row is not None
+        stale_data = stale_row.keyword_table
+
+        def commit_concurrent_update() -> None:
+            with sessions() as writer:
+                _update_legacy(writer, "node-2", "beta")
+                writer.commit()
+
+        locks = CommitOnFirstLock(commit_concurrent_update)
+        monkeypatch.setattr(jieba_module, "redis_client", locks)
+        _update_legacy(caller, "node-3", "gamma")
+        assert stale_row.keyword_table == stale_data
+        caller.commit()
+
+    assert locks.triggered is True
+    with sessions() as verifier:
+        dataset = verifier.get(Dataset, dataset_id)
+        assert dataset is not None
+        row = get_dataset_keyword_table(dataset, session=verifier)
+        assert row is not None
+        payload = load_keyword_table(
+            storage=storage,
+            tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            storage_type=row.data_source_type,
+            data=row.keyword_table,
+        )
+        assert payload is not None
+        assert payload["__data__"]["table"] == {
+            "alpha": {"node-1"},
+            "beta": {"node-2"},
+            "gamma": {"node-3"},
+        }
+    if storage_type == "file":
+        assert len(storage.files) == 1
