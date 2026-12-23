@@ -254,9 +254,15 @@ describe('streamEvents', () => {
     expect(onNodeStarted).toHaveBeenCalled()
   })
 
-  it('reports a failed read as a stream read error', async () => {
+  it('reports a connection lost while reading the stream', async () => {
     async function* failing() {
-      yield { event: 'message', answer: 'a', id: 'm-1', conversation_id: 'c-1' }
+      yield {
+        event: 'message',
+        answer: 'a',
+        id: 'm-1',
+        message_id: 'm-1',
+        conversation_id: 'c-1',
+      }
       throw new TypeError('network error')
     }
     const onError = vi.fn()
@@ -267,8 +273,12 @@ describe('streamEvents', () => {
     )
     expect(onError).toHaveBeenCalledWith(
       'requestErrors.generic.network',
-      'stream_read_error',
-      expect.anything(),
+      'connection_failed',
+      expect.objectContaining({
+        conversationId: 'c-1',
+        messageId: 'm-1',
+        errorCode: 'connection_failed',
+      }),
     )
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
       id: 'connection-failed',

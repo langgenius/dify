@@ -55,7 +55,6 @@ import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { isSegmentImportStatus, segmentImportStatus } from '@/types/dataset'
-import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import Operations from '../components/operations'
 import { RenameDocumentForm } from '../components/rename-document-form'
@@ -144,9 +143,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
         onError: (e) => {
-          const reason = getErrorMessage(e)
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${reason ? `: ${reason}` : ''}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -170,9 +168,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           checkProcess(res.job_id)
         },
         onError: (e) => {
-          const reason = getErrorMessage(e)
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${reason ? `: ${reason}` : ''}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },

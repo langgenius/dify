@@ -70,10 +70,11 @@ function pruneExpiredQueryToasts(now: number) {
 }
 
 /**
- * Reports a failed first load and a failed background refetch alike, when the catalog, the server or
- * the query's own text explains it. Any other failed read, such as one without a connection, is left
- * to its owner's error state. `meta.errorMessage` is the query's text for codes the catalog does not
- * know; a query whose owner renders its own error state sets `meta.errorToast: false`.
+ * Reports a read the server rejected, a first load and a background refetch alike, when the catalog,
+ * the server or the query's own text explains it. Any other failed read, such as one without a
+ * connection, is left to its owner's error state. `meta.errorMessage` is the query's text for codes
+ * the catalog does not know; a query whose owner renders its own error state sets
+ * `meta.errorToast: false`.
  */
 function reportQueryError(error: unknown, query: AnyQuery) {
   if (query.meta?.errorToast === false) return
@@ -144,14 +145,15 @@ export function reportRequestError(error: unknown, fallback?: string) {
 
 /**
  * Every failed write is a separate user action: one the server rejected, or one that got no
- * response because the connection failed or timed out. A mutation sets `meta.errorMessage` as its
- * text for a failure that neither explains, or `meta.errorToast: false` when its owner
- * presents the failure itself. Another exception from its `mutationFn` is left to its owner.
+ * complete answer because the connection failed or timed out. A mutation sets `meta.errorMessage` as
+ * its text for a failure that neither the catalog nor the connection explains, or
+ * `meta.errorToast: false` when its owner presents the failure itself. Another exception from its
+ * `mutationFn` is left to its owner.
  */
 function reportMutationError(error: unknown, mutation: AnyMutation) {
-  if (mutation.meta?.errorToast === false || isErrorHandled(error)) return
-  if (isUnansweredRequest(error) || getReportableRequestError(error))
-    toastRequestError(error, mutation.meta?.errorMessage)
+  if (mutation.meta?.errorToast === false) return
+  if (isUnansweredRequest(error) || error instanceof ORPCError)
+    reportRequestError(error, mutation.meta?.errorMessage)
 }
 
 /**

@@ -10,7 +10,7 @@ const clientStreamErrorCodes = new Set<string>(Object.values(CLIENT_STREAM_ERROR
 /**
  * Whether a stream error carries a reason written by the server. Server errors (an HTTP error
  * body or an SSE `error` frame) always have a code; browser failures, such as a dropped network
- * connection or a thrown exception, have none or a client code, and their text is not for users.
+ * connection or a thrown exception, have none or a client code.
  */
 export const isServerReportedStreamError = (code?: string): code is string =>
   !!code && !clientStreamErrorCodes.has(code)

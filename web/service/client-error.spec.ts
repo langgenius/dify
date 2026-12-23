@@ -7,6 +7,7 @@ describe('isNetworkError', () => {
     'Failed to fetch (cloud.dify.ai)',
     'network error',
     'NetworkError when attempting to fetch resource.',
+    'Content-Length header of network response exceeds response Body.',
     'Error in input stream',
     'Load failed',
     'The Internet connection appears to be offline.',
@@ -53,5 +54,11 @@ describe('isTimeoutError', () => {
       true,
     )
     expect(isTimeoutError(new DOMException('Aborted', 'AbortError'))).toBe(false)
+  })
+
+  it('recognizes a deadline that passed while oRPC read the body', () => {
+    const cause = new DOMException('Signal timed out.', 'TimeoutError')
+
+    expect(isTimeoutError(new Error('Cannot parse response body', { cause }))).toBe(true)
   })
 })

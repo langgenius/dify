@@ -209,6 +209,11 @@ describe('query cache error toasts', () => {
     ['the session expired', httpError(401, { message: 'Unauthorized' }), undefined],
     ['the body has no message', httpError(502), undefined],
     ['the error is not a request error', new Error('Render failed'), undefined],
+    [
+      'the connection failed',
+      Object.assign(new Error('GET /apps'), { name: 'NetworkError' }),
+      undefined,
+    ],
   ])('does not report a background refetch when %s', async (_case, error, meta) => {
     await loadThenFail(error, meta)
 
@@ -252,8 +257,13 @@ describe('mutation cache error toasts', () => {
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Name already exists')
   })
 
-  it('reports a nested mutation failure once', async () => {
-    const error = httpError(409, { message: 'Version conflict' })
+  it.each([
+    [httpError(409, { message: 'Version conflict' }), 'Version conflict'],
+    [
+      Object.assign(new Error('POST /apps'), { name: 'TimeoutError' }),
+      'requestErrors.generic.timeout',
+    ],
+  ])('reports a nested mutation failure once: %s', async (error, message) => {
     const inner = queryClient
       .getMutationCache()
       .build(queryClient, { mutationFn: () => Promise.reject(error) })
@@ -263,7 +273,7 @@ describe('mutation cache error toasts', () => {
       .execute(undefined)
       .catch(() => {})
 
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Version conflict')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(message)
   })
 
   it('does not report a query failure again when a mutation rethrows it', async () => {

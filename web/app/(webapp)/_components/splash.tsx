@@ -19,6 +19,7 @@ import {
 } from '@/features/app-access-error/state'
 import { AccessMode } from '@/models/access-control'
 import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
+import { isUnansweredRequest } from '@/service/client-error'
 import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { fetchAccessToken } from '@/service/share'
 import { resolveWebAppAddress } from '@/service/webapp-address'
@@ -32,6 +33,7 @@ import {
   webAppLogout,
 } from '@/service/webapp-auth'
 import { restoreWebAppAccountSession } from '@/service/webapp/account-session'
+import { getErrorMessage } from '@/utils/error-message'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
@@ -202,7 +204,9 @@ export default function Splash({ children }: PropsWithChildren) {
         setInitializationError({
           shareCode: effectiveShareCode,
           status: getHttpErrorStatus(error),
-          message: getRequestErrorMessage(error),
+          message: isUnansweredRequest(error)
+            ? getErrorMessage(error)
+            : getRequestErrorMessage(error),
         })
       }
     }

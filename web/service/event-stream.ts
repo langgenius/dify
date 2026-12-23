@@ -236,7 +236,7 @@ const notify = (callbacks: StreamCallbacks, message: string, code?: string) => {
   else toast.error(message)
 }
 
-/** What the callbacks get for a failure in the browser. Every other error keeps its name in front. */
+/** Translated text when the request got no complete answer, otherwise `Name: message`. */
 const browserFailureText = (error: unknown) =>
   (isUnansweredRequest(error) && getErrorMessage(error)) || String(error)
 
@@ -309,8 +309,11 @@ const consumeFrames = async (
 
   const failInBrowser = (error: unknown, moreInfo: IOnDataMoreInfo) => {
     const errorMessage = browserFailureText(error)
-    callbacks.onError?.(errorMessage, moreInfo.errorCode, { ...moreInfo, errorMessage })
-    notifyBrowserFailure(callbacks, error, moreInfo.errorCode)
+    const errorCode = isUnansweredRequest(error)
+      ? CLIENT_STREAM_ERROR_CODES.connection
+      : moreInfo.errorCode
+    callbacks.onError?.(errorMessage, errorCode, { ...moreInfo, errorMessage, errorCode })
+    notifyBrowserFailure(callbacks, error, errorCode)
     void onCompleted?.(true, errorMessage)
   }
 
@@ -435,7 +438,7 @@ const consumeFrames = async (
 
 /**
  * Runs a streaming request made with a generated client and dispatches Dify's events to the
- * callbacks, with the same events, order and error reporting as the legacy `ssePost`/`sseGet`.
+ * callbacks. Failures show a toast unless the caller passes `onNotifyError`.
  */
 export function streamEvents(request: StreamRequest, callbacks: StreamCallbacks): void {
   const abortController = new AbortController()

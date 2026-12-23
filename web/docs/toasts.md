@@ -41,7 +41,7 @@ A success toast is appropriate when the result is not on screen: a background jo
 The code defines which failures are reported automatically, what `meta` changes, and which text is shown: see [query error toasts] and [request error messages]. These rules decide who presents a failure.
 
 - Present a failure once. Do not add a toast in `catch` or `onError` for a failure the query client already reports.
-- Run a user action through a mutation. When a request runs outside TanStack Query, its caller presents the failure.
+- Run a user action through a mutation. When a request runs outside TanStack Query, its caller presents the failure, unless the helper that runs it already does, as event streams do.
 - When a business flow owns the error feedback, opt its requests out of the automatic toast and present the failure at that business boundary. Prefer inline errors; use a business-specific toast only when the feedback cannot live where the user acted. For multi-request actions, let the business flow choose one message for the overall result. An opted-out request with no other error presentation fails without any feedback.
 - Preserve the actionable reason, such as a name conflict, a quota limit, an unsupported file type, or a permission requirement. Take the text of a failed request from [`useRequestErrorMessage`] or the resolver behind it instead of replacing it with a generic message.
 - Failures that are not failed requests, such as a rejected clipboard write or a client-side exception, need their own feedback.

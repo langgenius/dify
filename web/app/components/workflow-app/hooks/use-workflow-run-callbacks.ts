@@ -6,7 +6,7 @@ import {
   hasHumanInputWaitReason,
 } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { streamEvents } from '@/service/event-stream'
-import { isServerReportedStreamError } from '@/service/stream-error'
+import { CLIENT_STREAM_ERROR_CODES } from '@/service/stream-error'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
 
 type ContainerSize = {
@@ -27,9 +27,9 @@ function isExternalRunWaiting(value: unknown): boolean {
   )
 }
 
-/** The text of a browser failure follows the user's language, so analytics gets its code. */
+/** The text of a failed connection follows the user's language, so analytics gets its code. */
 const getFailureReason = (message: string, code?: string) =>
-  code && !isServerReportedStreamError(code) ? code : message
+  code === CLIENT_STREAM_ERROR_CODES.connection ? code : message
 
 type WorkflowRunEventHandlers = {
   handleWorkflowStarted: NonNullable<StreamCallbacks['onWorkflowStarted']>
