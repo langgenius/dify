@@ -231,17 +231,6 @@ def _copy_sqlite_template(template: Path, database_path: Path, lock: Lock) -> No
             database_path.write_bytes(payload)
 
 
-def _configure_fast_sqlite_connection(dbapi_connection: object, _connection_record: object) -> None:
-    """Disable fsync and disk journal files on disposable per-test SQLite databases."""
-    cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
-    try:
-        cursor.execute("PRAGMA synchronous = OFF")
-        cursor.execute("PRAGMA journal_mode = MEMORY")
-        cursor.execute("PRAGMA temp_store = MEMORY")
-    finally:
-        cursor.close()
-
-
 @pytest.fixture
 def _sqlite_engine(_sqlite_database_template: Path) -> Iterator[Engine]:
     """Copy the schema into an isolated directory without pytest's numbered scan.
@@ -263,7 +252,6 @@ def _sqlite_engine(_sqlite_database_template: Path) -> Iterator[Engine]:
             _copy_sqlite_template(_sqlite_database_template, database_path, lock)
 
         event.listen(engine, "do_connect", lambda *_args: copy())
-        event.listen(engine, "connect", _configure_fast_sqlite_connection)
         _sqlite_copiers[engine] = copy
         try:
             yield engine

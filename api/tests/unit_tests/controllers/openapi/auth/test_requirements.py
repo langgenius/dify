@@ -2949,16 +2949,13 @@ class TestAuthMatrixCases:
         import shutil
         from tempfile import TemporaryDirectory
 
-        from sqlalchemy import create_engine, event
+        from sqlalchemy import create_engine
         from sqlalchemy.engine import URL
-
-        from tests.unit_tests.conftest import _configure_fast_sqlite_connection
 
         with TemporaryDirectory(prefix="auth-matrix-", dir=_sqlite_database_template.parent) as directory:
             db_path = Path(directory) / "matrix.sqlite3"
             shutil.copyfile(_sqlite_database_template, db_path)
             engine = create_engine(URL.create("sqlite", database=str(db_path)))
-            event.listen(engine, "connect", _configure_fast_sqlite_connection)
             try:
                 yield sessionmaker(bind=engine, expire_on_commit=False)
             finally:
