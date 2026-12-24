@@ -52,7 +52,7 @@ export function EditorSheet<Payload>({
   return (
     <Sheet<Payload> handle={handle} onOpenChange={handleOpenChange}>
       {({ payload }) => (
-        <SheetContent className="w-180" initialFocus={() => initialFocusRef.current ?? true}>
+        <SheetContent className="w-160" initialFocus={() => initialFocusRef.current ?? true}>
           {payload !== undefined && children(payload, { closeStateRef, initialFocusRef })}
           <AlertDialog handle={discardHandle}>
             <AlertDialogContent>
