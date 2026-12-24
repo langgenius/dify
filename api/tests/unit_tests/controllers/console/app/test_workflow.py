@@ -629,7 +629,10 @@ class TestWorkflowCases:
 
     @staticmethod
     def test_sync_draft_workflow_passes_environment_patch(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
         patched_variable = StringVariable(
@@ -645,11 +648,8 @@ class TestWorkflowCases:
             "build_environment_variable_from_mapping",
             build_environment_variable,
         )
-        monkeypatch.setattr(
-            workflow_module,
-            "WorkflowService",
-            lambda: SimpleNamespace(sync_draft_workflow=sync_draft_workflow),
-        )
+        workflow_service = WorkflowService(session_maker=sqlite_session_factory)
+        monkeypatch.setattr(workflow_service, "sync_draft_workflow", sync_draft_workflow)
 
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
@@ -673,7 +673,9 @@ class TestWorkflowCases:
                 },
             },
         ):
-            response = handler(api, _account(), sqlite_session, app_model=_workflow_app())
+            response = handler(
+                api, _account(), sqlite_session, app_model=_workflow_app(), workflow_service=workflow_service
+            )
 
         assert response["result"] == "success"
         assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
@@ -719,6 +721,7 @@ class TestWorkflowCases:
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
         draft_hash: str | None,
         service_error: Exception,
         http_error: type[HTTPException],
@@ -726,8 +729,8 @@ class TestWorkflowCases:
         def _raise(*_args: object, **_kwargs: object) -> NoReturn:
             raise service_error
 
-        service = SimpleNamespace(sync_draft_workflow=_raise)
-        monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
+        workflow_service = WorkflowService(session_maker=sqlite_session_factory)
+        monkeypatch.setattr(workflow_service, "sync_draft_workflow", _raise)
 
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
@@ -738,7 +741,7 @@ class TestWorkflowCases:
             json={"graph": {}, "features": {}, "hash": draft_hash},
         ):
             with pytest.raises(http_error):
-                handler(api, _account(), sqlite_session, app_model=_workflow_app())
+                handler(api, _account(), sqlite_session, app_model=_workflow_app(), workflow_service=workflow_service)
 
     @staticmethod
     def test_sync_draft_workflow_hash_mismatch(
