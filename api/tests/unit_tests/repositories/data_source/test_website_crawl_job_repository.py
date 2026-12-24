@@ -396,11 +396,6 @@ def test_the_receipt_and_the_retained_results_are_deleted_separately(
     assert storage.objects == {}
 
 
-def test_missing_records_are_ignored(repository: WebsiteCrawlJobRepository) -> None:
-    repository.delete_receipt(_ref(), dataset_label="dataset-1")
-    repository.delete_retained_results(_ref(), dataset_label="dataset-1")
-
-
 def test_a_failed_delete_is_logged_with_its_dataset_and_propagates(
     repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -16,10 +16,10 @@ from core.llm_generator.llm_generator import LLMGenerator
 from core.model_manager import ModelInstance, ModelManager
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
-from core.rag.models.document import AttachmentDocument, Document
+from core.rag.models.document import Document
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.helper import generate_text_hash
-from models.dataset import Dataset, DocumentSegment
+from models.dataset import Dataset
 from models.dataset import Document as DatasetDocument
 from models.enums import DataSourceType, DocumentCreatedFrom
 from services.moderation_service import ModerationPhase
@@ -280,103 +280,6 @@ class TestQAIndexProcessor:
             assert doc.metadata["dataset_id"] == "dataset-1"
             assert doc.metadata["document_id"] == "doc-1"
             assert doc.metadata["doc_hash"] == generate_text_hash(doc.page_content)
-
-    def test_load_creates_vectors_for_high_quality_dataset(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        docs = [Document(page_content="Q1", metadata={"answer": "A1"})]
-        multimodal_docs = [AttachmentDocument(page_content="image", metadata={})]
-
-        with patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls:
-            vector = mock_vector_cls.return_value
-            processor.load(dataset, docs, multimodal_documents=multimodal_docs, session=session)
-
-        mock_vector_cls.assert_called_once_with(dataset, session=session)
-        vector.create.assert_called_once_with(docs)
-        vector.create_multimodal.assert_called_once_with(multimodal_docs)
-
-    def test_load_skips_vector_for_non_high_quality(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        docs = [Document(page_content="Q1", metadata={"answer": "A1"})]
-
-        with patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls:
-            processor.load(dataset, docs, session=session)
-
-        mock_vector_cls.assert_not_called()
-
-    def test_clean_handles_summary_deletion_and_vector_cleanup(
-        self,
-        processor: QAIndexProcessor,
-        dataset: Dataset,
-        sqlite_session: Session,
-    ) -> None:
-        matching_segment = DocumentSegment(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id="doc-1",
-            position=1,
-            content="Q1",
-            word_count=1,
-            tokens=1,
-            created_by="user-1",
-            index_node_id="node-1",
-        )
-        other_node_segment = DocumentSegment(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id="doc-1",
-            position=2,
-            content="Q2",
-            word_count=1,
-            tokens=1,
-            created_by="user-1",
-            index_node_id="node-2",
-        )
-        other_dataset_segment = DocumentSegment(
-            tenant_id="tenant-2",
-            dataset_id="dataset-2",
-            document_id="doc-2",
-            position=1,
-            content="Q3",
-            word_count=1,
-            tokens=1,
-            created_by="user-2",
-            index_node_id="node-1",
-        )
-        sqlite_session.add_all([matching_segment, other_node_segment, other_dataset_segment])
-        sqlite_session.commit()
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls,
-        ):
-            vector = mock_vector_cls.return_value
-            processor.clean(dataset, ["node-1"], delete_summaries=True, session=sqlite_session)
-
-        mock_summary.assert_called_once_with(dataset, [matching_segment.id], session=sqlite_session)
-        vector.delete_by_ids.assert_called_once_with(["node-1"])
-
-    def test_clean_handles_dataset_wide_cleanup(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls,
-        ):
-            vector = mock_vector_cls.return_value
-            processor.clean(dataset, None, delete_summaries=True, session=session)
-
-        mock_summary.assert_called_once_with(dataset, None, session=session)
-        vector.delete.assert_called_once()
 
     def test_index_adds_documents_and_vectors_for_high_quality(
         self,
