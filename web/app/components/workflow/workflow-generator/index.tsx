@@ -468,7 +468,7 @@ function WorkflowGeneratorModal() {
       void navigate(
         getRedirectionPath(
           { id: appId, mode: appMode, permission_keys: permissionKeys },
-          { isRbacEnabled, isAppDeployEnabled: systemFeatures.enable_app_deploy },
+          { isRbacEnabled },
         ),
       )
     } catch (e: unknown) {
@@ -489,17 +489,7 @@ function WorkflowGeneratorModal() {
     } finally {
       setIsApplying(false)
     }
-  }, [
-    current,
-    instruction,
-    mode,
-    navigate,
-    closeGenerator,
-    t,
-    isApplying,
-    isRbacEnabled,
-    systemFeatures.enable_app_deploy,
-  ])
+  }, [current, instruction, mode, navigate, closeGenerator, t, isApplying, isRbacEnabled])
 
   const handleApplyToCurrentConfirmed = useCallback(async () => {
     if (!current?.graph || !currentAppId || isApplying) return

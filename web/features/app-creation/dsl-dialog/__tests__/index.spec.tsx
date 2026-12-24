@@ -314,7 +314,6 @@ describe('CreateFromDSLDialog', () => {
         resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
         isRbacEnabled: false,
-        isAppDeployEnabled: false,
       },
     )
   })
@@ -340,7 +339,6 @@ describe('CreateFromDSLDialog', () => {
         resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
         isRbacEnabled: false,
-        isAppDeployEnabled: false,
       },
     )
   })
@@ -510,7 +508,6 @@ describe('CreateFromDSLDialog', () => {
         resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
         isRbacEnabled: false,
-        isAppDeployEnabled: false,
       },
     )
   })

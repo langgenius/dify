@@ -174,7 +174,6 @@ function CreateApp({
           resourceMaintainer: app.maintainer,
           workspacePermissionKeys,
           isRbacEnabled,
-          isAppDeployEnabled: systemFeatures.enable_app_deploy,
         }),
       )
     } catch (error) {
@@ -198,7 +197,6 @@ function CreateApp({
     navigate,
     workspacePermissionKeys,
     isRbacEnabled,
-    systemFeatures.enable_app_deploy,
     createApp,
   ])
 
