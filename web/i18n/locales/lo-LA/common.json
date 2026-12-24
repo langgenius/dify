@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "ເຄື່ອງມືໃໝ່",
   "provider.encrypted.back": " ເຕັກໂນໂລຊີ.",
   "provider.encrypted.front": "API KEY ຂອງທ່ານຈະຖືກເຂົ້າລະຫັດ ແລະ ເກັບຮັກສາໂດຍໃຊ້",
-  "provider.validating": "ກຳລັງກວດສອບ Key...",
   "resize.editor": "ປັບຂະໜາດຕົວແກ້ໄຂ",
   "resize.editorHelp": "ໃຊ້ປຸ່ມລູກສອນຂຶ້ນ ແລະ ລົງເພື່ອປັບຂະໜາດ. ກົດ Shift ຄ້າງໄວ້ເພື່ອປັບເທື່ອລະຫຼາຍຂຶ້ນ. Home ຫຼື Enter ຈະຄືນຄ່າຄວາມສູງຕ່ຳສຸດ.",
   "resize.height": "ຄວາມສູງ: {{height}} ພິກເຊລ",

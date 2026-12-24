@@ -6,11 +6,10 @@ import { zPostWorkspacesCurrentPluginListInstallationsIdsResponse } from '@dify/
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ModelCredentialDialog } from '@/app/components/header/account-setting/model-provider-page/model-modal/dialog'
-import { PluginCategoryEnum, PluginSource } from '@/app/components/plugins/types'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
-import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
@@ -382,19 +381,18 @@ it('loads GitHub details before checking releases from the summary menu', async 
 })
 
 it('offers a public detail link for marketplace packages', async () => {
-  const { user } = setup({
-    detail: { ...normalizeInstalledPluginDetail(installed), source: PluginSource.marketplace },
-  })
+  const { user } = setup()
   await openActions(user)
   const link = screen.getByRole('menuitem', { name: 'plugin.detailPanel.operation.viewDetail' })
   const url = new URL(link.getAttribute('href')!, window.location.origin)
-  expect(url.pathname).toBe('/plugins/Dify/plugin-entity')
+  expect(url.pathname).toBe('/plugins/langgenius/plugin-entity')
   expect(url.searchParams.get('language')).toBe('en-US')
 })
 
 it('omits the public detail link for local packages', async () => {
   const { user } = setup({
-    detail: { ...normalizeInstalledPluginDetail(installed), source: PluginSource.local },
+    summary: summary({ source: 'package' }),
+    providerLabel: 'Provider Plugin',
   })
   await openActions(user)
   expect(

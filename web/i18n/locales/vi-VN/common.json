@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "Công cụ mới",
   "provider.encrypted.back": " công nghệ.",
   "provider.encrypted.front": "Khóa API của bạn sẽ được mã hóa và lưu trữ bằng",
-  "provider.validating": "Đang xác minh khóa...",
   "resize.editor": "Đổi kích thước trình soạn thảo",
   "resize.editorHelp": "Dùng phím mũi tên lên và xuống để đổi kích thước. Giữ Shift để tăng bước điều chỉnh. Home hoặc Enter khôi phục chiều cao tối thiểu.",
   "resize.height": "Chiều cao: {{height}} pixel",

@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "เครื่องมือใหม่",
   "provider.encrypted.back": "เทคโนโลยี ",
   "provider.encrypted.front": "คีย์ API ของคุณจะถูกเข้ารหัสและจัดเก็บโดยใช้",
-  "provider.validating": "กําลังตรวจสอบความถูกต้องของคีย์...",
   "resize.editor": "ปรับขนาดตัวแก้ไข",
   "resize.editorHelp": "ใช้ปุ่มลูกศรขึ้นและลงเพื่อปรับขนาด กด Shift ค้างไว้เพื่อปรับทีละมากขึ้น Home หรือ Enter จะคืนค่าความสูงต่ำสุด",
   "resize.height": "ความสูง: {{height}} พิกเซล",

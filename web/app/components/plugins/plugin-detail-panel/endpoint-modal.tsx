@@ -201,8 +201,6 @@ function EndpointModalContent({
             formSchemas={formSchemas}
             isEditMode={true}
             readonly={isPending}
-            showOnVariableMap={{}}
-            validating={false}
             inputClassName="bg-components-input-bg-normal hover:bg-components-input-bg-hover"
             fieldMoreInfo={(item) =>
               item.url ? (

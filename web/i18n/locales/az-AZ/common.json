@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "Yeni alət",
   "provider.encrypted.back": " texnologiyası ilə şifrələnəcək və saxlanılacaq.",
   "provider.encrypted.front": "API açarınız ",
-  "provider.validating": "Açar yoxlanılır...",
   "resize.editor": "Redaktorun ölçüsünü dəyiş",
   "resize.editorHelp": "Ölçünü dəyişmək üçün yuxarı və aşağı ox düymələrindən istifadə edin. Daha böyük addımlar üçün Shift düyməsini basılı saxlayın. Home və ya Enter düyməsi hündürlüyü minimuma sıfırlayır.",
   "resize.height": "Hündürlük: {{height}} piksel",

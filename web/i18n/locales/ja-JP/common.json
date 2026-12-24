@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "新しいツール",
   "provider.encrypted.back": "技術を使用して暗号化および保存されます。",
   "provider.encrypted.front": "API KEY は",
-  "provider.validating": "キーの検証中...",
   "resize.editor": "エディターのサイズを変更",
   "resize.editorHelp": "上下の矢印キーで高さを変更します。Shift を押しながら操作すると変更幅が大きくなります。Home または Enter で最小の高さに戻します。",
   "resize.height": "高さ：{{height}}ピクセル",

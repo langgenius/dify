@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "Alat baru",
   "provider.encrypted.back": "Teknologi.",
   "provider.encrypted.front": "API KEY Anda akan dienkripsi dan disimpan menggunakan",
-  "provider.validating": "Memvalidasi kunci...",
   "resize.editor": "Ubah ukuran editor",
   "resize.editorHelp": "Gunakan panah atas dan bawah untuk mengubah ukuran. Tahan Shift untuk langkah lebih besar. Home atau Enter mengembalikan tinggi minimum.",
   "resize.height": "Tinggi: {{height}} piksel",

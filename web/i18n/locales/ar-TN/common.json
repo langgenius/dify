@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "أداة جديدة",
   "provider.encrypted.back": ".",
   "provider.encrypted.front": "سيتم تشفير مفتاح API الخاص بك وتخزينه باستخدام تقنية",
-  "provider.validating": "جارٍ التحقق من المفتاح...",
   "resize.editor": "تغيير حجم المحرر",
   "resize.editorHelp": "استخدم السهمين لأعلى ولأسفل لتغيير الحجم. اضغط مطولاً على Shift لخطوات أكبر. يعيد Home أو Enter الحد الأدنى للارتفاع.",
   "resize.height": "الارتفاع {{height}} بكسل",
