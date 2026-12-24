@@ -21,10 +21,13 @@ const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>(
 vi.mock('@/service/base', () => ({ request }))
 
 const navigation = vi.hoisted(() => ({ params: {} as { token?: string }, pathname: '/chat' }))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => navigation.params,
-  usePathname: () => navigation.pathname,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => navigation.params,
+    pathname: () => navigation.pathname,
+  })
+})
 vi.mock('../utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils')>()),
   fileUpload: vi.fn(),

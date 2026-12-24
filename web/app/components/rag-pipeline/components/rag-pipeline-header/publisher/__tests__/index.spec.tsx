@@ -73,13 +73,15 @@ vi.mock('react-i18next', async () => {
     ),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/datasets/dataset-1/pipeline',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ datasetId: 'dataset-1' }),
+    searchParams: () => new URLSearchParams(),
+    pathname: () => '/datasets/dataset-1/pipeline',
+    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =

@@ -3,7 +3,7 @@ import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import Cookies from 'js-cookie'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { clearOAuthRegistrationGAGuard } from '@/app/components/base/amplitude/registration-session-state'
 import { flushEndUserRegistrationBeforeHandoff } from '@/app/components/base/amplitude/registration-tracking'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -16,8 +16,6 @@ import {
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
@@ -45,9 +43,8 @@ type EndUserHandoff = {
 
 function NormalForm() {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
   const navigate = useNavigate()
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isEndUser = isEndUserSignIn(searchParams)
   const accountInput = getEndUserLoginContext(searchParams, systemFeatures.webapp_url)
@@ -162,7 +159,7 @@ function NormalForm() {
           await navigate({ search: params.toString() }, { replace: true, preventScrollReset: true })
         }
         if (!accountInput?.app_code && !accountInput?.code_challenge) startWebAppAccountSession()
-        replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, router.replace, basePath)
+        replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, navigate, basePath)
       }
 
       if (!handoff.registrationDelivery) {
@@ -176,12 +173,12 @@ function NormalForm() {
     }
     if (isInviteLink) {
       if (!isInvitationForCurrentAccount) return
-      router.replace(`/signin/invite-settings?${searchParams.toString()}`)
+      void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
       return
     }
     if (!isLoggedIn) return
 
-    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
   }, [
     accountSession.data,
     accountCallback,
@@ -192,7 +189,6 @@ function NormalForm() {
     isInviteLink,
     isLoggedIn,
     navigate,
-    router,
     searchParams,
   ])
 
@@ -364,7 +360,7 @@ function NormalForm() {
         {!isEndUser && systemFeatures.is_allow_register && authType === 'password' && (
           <div className="mb-3 text-[13px] leading-4 font-medium text-text-secondary">
             <span>{t(($) => $['signup.noAccount'], { ns: 'login' })}</span>
-            <TextLink render={<Link href={signupHref} />}>
+            <TextLink render={<Link to={signupHref} />}>
               {t(($) => $['signup.signUp'], { ns: 'login' })}
             </TextLink>
           </div>
@@ -398,7 +394,7 @@ function NormalForm() {
                 className="system-xs-medium text-text-secondary hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
-                href="https://dify.ai/terms"
+                to="https://dify.ai/terms"
               >
                 {t(($) => $.tos, { ns: 'login' })}
               </Link>
@@ -407,7 +403,7 @@ function NormalForm() {
                 className="system-xs-medium text-text-secondary hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
-                href="https://dify.ai/privacy"
+                to="https://dify.ai/privacy"
               >
                 {t(($) => $.pp, { ns: 'login' })}
               </Link>
@@ -418,7 +414,7 @@ function NormalForm() {
                 &nbsp;
                 <Link
                   className="system-xs-medium text-text-secondary hover:underline"
-                  href="/install"
+                  to="/install"
                 >
                   {t(($) => $.setAdminAccount, { ns: 'login' })}
                 </Link>

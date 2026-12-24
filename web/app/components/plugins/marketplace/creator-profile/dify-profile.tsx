@@ -3,8 +3,8 @@ import type { MarketplaceSearchSelection } from '../home/marketplace-search-auto
 import type { CreatorCreation, CreatorCreationAction, LoadedCreatorProfile } from './model'
 import type { Plugin } from '@/app/components/plugins/types'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useRouter } from '@/next/navigation'
 import MarketplaceDetailDialog from '../detail-dialog'
 import { toPluginCard } from '../plugin-card-adapter'
 import TemplateDetailDialog from '../templates/template-detail-dialog'
@@ -31,7 +31,7 @@ const normalizePlugin = (plugin: Plugin): Plugin => ({
 })
 
 export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreatorProfileProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const navigation = useMarketplaceDetailNavigation()
   const [selected, setSelected] = useState<SelectedCreation | null>(null)
   const [sourceProfile, setSourceProfile] = useState(loadedProfile)
@@ -137,7 +137,7 @@ export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreato
           template={selectedTemplate}
           onInstall={() => {
             closeSelected()
-            router.push(`/apps?template-id=${encodeURIComponent(selectedTemplate.id)}`)
+            void navigate(`/apps?template-id=${encodeURIComponent(selectedTemplate.id)}`)
           }}
           onOpenChange={(open) => {
             if (!open) closeSelected()

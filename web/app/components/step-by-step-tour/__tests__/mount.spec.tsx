@@ -73,10 +73,13 @@ const setViewportSize = ({ height, width }: { height: number; width: number }) =
   })
 }
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-  useRouter: () => ({ push: mockRouterPush, replace: mockRouterReplace }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => window.location.pathname,
+    navigation: () => ({ push: mockRouterPush, replace: mockRouterReplace }),
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

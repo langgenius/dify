@@ -12,11 +12,13 @@ import { TransferMethod } from '@/types/app'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from '../../context'
 import InputsFormContent from '../content'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-  usePathname: () => '/chat',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+    pathname: () => '/chat',
+  })
+})
 
 vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),

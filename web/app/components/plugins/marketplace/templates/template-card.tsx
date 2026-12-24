@@ -1,13 +1,13 @@
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import {
   getMarketplacePluginIconUrl,
   getMarketplaceTemplateIconUrl,
 } from '@/features/marketplace/api'
-import { useRouter } from '@/next/navigation'
 import { formatNumberAbbreviated } from '@/utils/format'
 import DependencyIcons from '../dependency-icons'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
@@ -21,7 +21,7 @@ type TemplateCardProps = {
 }
 
 export default function TemplateCard({ template, className, partnerText }: TemplateCardProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const navigation = useMarketplaceDetailNavigation()
   const externalHref = navigation.templateHref(template)
   const templateDetailRoute = useOptionalTemplateDetailRoute()
@@ -41,8 +41,8 @@ export default function TemplateCard({ template, className, partnerText }: Templ
   }
   const handleInstall = useCallback(() => {
     setIsDetailOpen(false)
-    router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
-  }, [router, template.id])
+    void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
+  }, [navigate, template.id])
 
   return (
     <>

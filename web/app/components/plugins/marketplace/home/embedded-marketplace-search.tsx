@@ -2,9 +2,9 @@ import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { MarketplaceSearchSelection } from './marketplace-search-autocomplete'
 import type { Plugin } from '@/app/components/plugins/types'
 import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useLocale, useTranslation } from '#i18n'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useRouter } from '@/next/navigation'
 import { useSearchPluginText } from '../atoms'
 import MarketplaceDetailDialog from '../detail-dialog'
 import { toPluginCard } from '../plugin-card-adapter'
@@ -26,7 +26,7 @@ const normalizePlugin = (plugin: Plugin): Plugin => ({
 export default function EmbeddedMarketplaceSearch() {
   const { t } = useTranslation(['plugin'])
   const locale = useLocale()
-  const router = useRouter()
+  const navigate = useNavigate()
   const navigation = useMarketplaceDetailNavigation()
   const [query, setQuery] = useSearchPluginText()
   const [value, setValue] = useState(query ?? '')
@@ -101,7 +101,7 @@ export default function EmbeddedMarketplaceSearch() {
           onInstall={() => {
             const templateId = selectedTemplate.id
             setSelectedTemplate(null)
-            router.push(`/apps?template-id=${encodeURIComponent(templateId)}`)
+            void navigate(`/apps?template-id=${encodeURIComponent(templateId)}`)
           }}
           onOpenChange={(open) => {
             if (!open) setSelectedTemplate(null)

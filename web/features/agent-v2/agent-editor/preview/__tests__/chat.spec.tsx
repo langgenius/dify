@@ -36,11 +36,13 @@ const api = vi.hoisted(() => ({
   record: vi.fn<typeof import('@/app/components/base/voice-input/recorder').startVoiceRecorder>(),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error: api.error, dismiss: api.dismiss } }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ agentId: 'agent-1' }),
-  usePathname: () => '/agents/agent-1/configure',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ agentId: 'agent-1' }),
+    pathname: () => '/agents/agent-1/configure',
+  })
+})
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })

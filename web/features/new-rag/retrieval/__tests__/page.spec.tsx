@@ -85,10 +85,13 @@ vi.mock('../services/knowledge-query-events', () => ({
   streamKnowledgeQuery: apiMock.streamQuery,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/retrieval',
-  useRouter: () => ({ push: apiMock.routerPush }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/datasets/new/space-1/retrieval',
+    navigation: () => ({ push: apiMock.routerPush }),
+  })
+})
 
 vi.mock('../services/research-task-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/research-task-events')>()),

@@ -29,14 +29,16 @@ vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   }),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mocks.pathname,
-  useSelectedLayoutSegment: () => mocks.pathname.split('/').at(-1),
-  useRouter: () => ({
-    back: vi.fn(),
-    replace: mocks.replace,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => mocks.pathname,
+    navigation: () => ({
+      back: vi.fn(),
+      replace: mocks.replace,
+    }),
+  })
+})
 
 vi.mock('@/app/components/app-sidebar/nav-link', () => ({
   default: ({ disabled, href, name }: { disabled?: boolean; href: string; name: string }) =>

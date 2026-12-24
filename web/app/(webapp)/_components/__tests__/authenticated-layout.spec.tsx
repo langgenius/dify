@@ -102,13 +102,16 @@ const accountStatusQueryState: QueryState<LoginStatusResponse> = {
   isFetching: false,
 }
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/workflow/share-code',
-  useRouter: () => ({
-    replace,
-  }),
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/workflow/share-code',
+    navigation: () => ({
+      replace,
+    }),
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 const webAppQueryStates: Record<string, QueryState<unknown>> = {
   appInfo: appInfoQueryState,

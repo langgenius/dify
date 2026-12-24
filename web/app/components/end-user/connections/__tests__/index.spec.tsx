@@ -18,7 +18,12 @@ import ProviderConnectionsPage from '../provider-connections-page'
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn(), info: vi.fn() } }))
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => navigation }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => navigation,
+  })
+})
 const locale = vi.hoisted(() => ({ language: 'en_US' }))
 vi.mock('@/context/i18n', () => ({ useGetLanguage: () => locale.language }))
 

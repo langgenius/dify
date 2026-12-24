@@ -19,10 +19,13 @@ const mocks = vi.hoisted(() => ({
   getUserAccess: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

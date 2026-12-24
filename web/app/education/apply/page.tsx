@@ -1,9 +1,9 @@
-import { Navigate } from 'react-router'
-import { useSearchParams } from '@/next/navigation'
+import { Navigate, useSearchParams } from 'react-router'
 import EducationApplyRoute from './application-entry'
 
 export default function Page() {
-  const token = useSearchParams().get('token')
+  const [searchParams] = useSearchParams()
+  const token = searchParams.get('token')
 
   if (!token) return <Navigate to="/education/verify" replace />
 

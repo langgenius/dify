@@ -97,7 +97,7 @@ If an interactive control cannot be found semantically, first check whether the 
 Keep the production code that owns or transforms the asserted behavior real. Mock only dependencies outside the target contract, where isolation improves the signal:
 
 - Service and network boundaries.
-- Next.js navigation or browser APIs not provided by the test environment.
+- Router navigation or browser APIs not provided by the test environment.
 - External SDKs and expensive providers.
 - Independently tested child boundaries that do not own or transform the asserted behavior and whose setup would otherwise dominate the owner test.
 
@@ -153,7 +153,7 @@ Browser specs serve API data from the fake API in `web/test/fake-api.ts`, never 
 - Shared test helpers must have no import-time side effects: no `beforeEach`/`afterEach` registration, global or fetch stubbing, or assertions. Render helpers accept initial store state and injected props and return the real stores and query client. When two or more specs need the same query-cache seed, extract a side-effect-free preset under `web/test/`, distinct from `__mocks__`, that seeds only the client passed in.
 - The shared `react-i18next` mock is loaded globally. Use `createReactI18nextMock` from `web/test/i18n-mock` only when a test needs custom translations.
 - For `nuqs` behavior, use the helpers in `web/test/nuqs-testing.tsx` and assert URL updates. Mock `nuqs` only when URL synchronization is explicitly outside the test contract.
-- In Browser specs, keep `@/next/navigation` real: render inside the `NavigationProvider` from `createTestNavigation` in `web/test/next-navigation.tsx`, which runs the real hooks and `<Link>` on React Router. Assert navigation through its recorded `router` spies. A navigation within the current pathname updates the URL, because the app keeps that page mounted; one to another pathname is only recorded, because it would replace the page. Use `navigate` for a URL change the component did not start. Pass `params` for `useParams`; each value has to appear in the URL, such as `{ token: 'abc' }` for `/chat/abc`.
+- In Browser specs, keep `react-router` real: render inside the `NavigationProvider` from `createTestNavigation` in `web/test/navigation.tsx`, which runs the real hooks and `<Link>`. Assert navigation through its recorded `router` spies. A navigation within the current pathname updates the URL, because the app keeps that page mounted; one to another pathname is only recorded, because it would replace the page. Use `navigate` for a URL change the component did not start. Pass `params` for `useParams`; each value has to appear in the URL, such as `{ token: 'abc' }` for `/chat/abc`.
 - Do not add another test runner, DOM environment, or network interception library without a demonstrated project-level need.
 
 ## Workflow

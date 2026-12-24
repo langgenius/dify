@@ -17,8 +17,8 @@ import {
 } from '@langgenius/dify-ui/breadcrumb'
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
-import Link from '@/next/link'
 import DefaultCreatorBackground from './assets/default-background.png'
 import CreatorContent from './creator-content'
 import CreatorSidebar from './creator-sidebar'
@@ -65,7 +65,7 @@ export default function CreatorProfileView({
           <BreadcrumbList className="h-full items-end gap-2">
             <BreadcrumbItem className="shrink-0">
               <BreadcrumbLink
-                render={<Link href={homeHref} />}
+                render={<Link to={homeHref} />}
                 aria-label={t(($) => $['marketplace.creatorProfile.home'], { ns: 'plugin' })}
                 className={iconButtonVariants({ size: 'md' })}
               >

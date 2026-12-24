@@ -16,9 +16,12 @@ vi.mock('@/config', () => ({
   DISABLE_UPLOAD_IMAGE_AS_ICON: false,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+  })
+})
 
 vi.mock('@/service/base', () => ({
   request: mocks.request,

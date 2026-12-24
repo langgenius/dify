@@ -257,10 +257,13 @@ vi.mock('@/app/components/billing/upgrade-btn', () => ({
   ),
 }))
 vi.mock('@/app/notifications', () => ({ toast: toastMock }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/documents',
-  useRouter: () => routerMock,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/datasets/new/space-1/documents',
+    navigation: () => routerMock,
+  })
+})
 // Saving a Blob is a browser download boundary.
 vi.mock('@/utils/download', () => ({ downloadBlob: downloadBlobMock }))
 

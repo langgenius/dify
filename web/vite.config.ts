@@ -9,7 +9,6 @@ import { documentPlugin } from './plugins/vite/document.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
 import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
-import { nextStaticImageTestPlugin } from './plugins/vite/next-static-image-test.ts'
 import { spaDevPlugin } from './plugins/vite/spa-html.ts'
 import { loadServerEnvFiles } from './server/load-env.ts'
 
@@ -116,12 +115,7 @@ export default defineConfig(({ mode }) => {
     plugins: lazyPlugins(async () => {
       const { default: react } = await import('@vitejs/plugin-react')
 
-      if (isTest)
-        return [
-          nextStaticImageTestPlugin({ projectRoot, isTest: true }),
-          localeBundles(),
-          react({ compiler: true, exclude: compilerTestExclude }),
-        ]
+      if (isTest) return [localeBundles(), react({ compiler: true, exclude: compilerTestExclude })]
 
       const [{ default: tailwindcss }, { default: Inspect }] = await Promise.all([
         import('@tailwindcss/vite'),
@@ -129,7 +123,6 @@ export default defineConfig(({ mode }) => {
       ])
 
       return [
-        nextStaticImageTestPlugin({ projectRoot, isTest: false }),
         localeBundles(),
         !skipI18nAnalysis &&
           i18nAnalysisPlugin({

@@ -54,10 +54,13 @@ vi.mock('@/service/workflow-events', () => ({
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({
   trackWebAppEvent: mocks.trackEvent,
 }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 const workflowTransport = vi.mocked(sendWorkflowMessage)
 const workflowEvents = mocks.sseGet

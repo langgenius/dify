@@ -38,10 +38,12 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.datasets.byDatasetId.batch.byBatch.indexingStatus.get
     >(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ replace: api.replace, push: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: api.replace, push: vi.fn() }),
+  })
+})
 vi.mock('@tanstack/react-virtual')
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),

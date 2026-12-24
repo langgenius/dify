@@ -14,7 +14,12 @@ const mockPush = vi.fn()
 const mockBack = vi.fn()
 const mockRun = vi.fn()
 const mockLog = vi.fn()
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockPush, back: mockBack }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mockPush, back: mockBack }),
+  })
+})
 vi.mock('@/context/dataset-detail', () => ({
   useDatasetDetailContextWithSelector: (
     select: (state: { dataset: { pipeline_id: string; doc_form: string } }) => unknown,

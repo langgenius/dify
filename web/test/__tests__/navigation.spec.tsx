@@ -1,16 +1,20 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import Link from '@/next/link'
-import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
-import { createTestNavigation } from '../next-navigation'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { createTestNavigation } from '../navigation'
 
 function Probe() {
-  const router = useRouter()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [searchParams] = useSearchParams()
   const { token } = useParams<{ token: string }>()
   return (
     <div>
-      <output>{`${usePathname()}?${useSearchParams()} token=${token}`}</output>
-      <Link href="/chat/abc?tab=link">Same page</Link>
-      <button type="button" onClick={() => router.replace('/apps', { scroll: false })}>
+      <output>{`${pathname}?${searchParams} token=${token}`}</output>
+      <Link to="/chat/abc?tab=link">Same page</Link>
+      <button
+        type="button"
+        onClick={() => void navigate('/apps', { replace: true, preventScrollReset: true })}
+      >
         Leave
       </button>
     </div>
@@ -28,7 +32,9 @@ describe('createTestNavigation', () => {
     expect(screen.getByRole('status')).toHaveTextContent('/chat/abc?tab=link token=abc')
 
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
-    expect(navigation.router.replace).toHaveBeenCalledExactlyOnceWith('/apps', { scroll: false })
+    expect(navigation.router.replace).toHaveBeenCalledExactlyOnceWith('/apps', {
+      preventScrollReset: true,
+    })
     expect(navigation.url()).toBe('/chat/abc?tab=link')
 
     act(() => navigation.navigate('/chat/xyz', { params: { token: 'xyz' } }))

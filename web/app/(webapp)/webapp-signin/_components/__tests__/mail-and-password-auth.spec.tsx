@@ -11,10 +11,13 @@ const searchParams = new URLSearchParams({
   redirect_url: encodeURIComponent('/chatbot/test-app'),
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: replaceMock }),
-  useSearchParams: () => searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: replaceMock }),
+    searchParams: () => searchParams,
+  })
+})
 
 vi.mock('@/context/web-app-context', () => ({
   useWebAppStore: (selector: (state: { embeddedUserId: string }) => unknown) =>

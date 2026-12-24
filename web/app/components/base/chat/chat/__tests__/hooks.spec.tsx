@@ -5,7 +5,6 @@ import { createMultiRoundTrace } from '@/app/components/workflow/__tests__/fixtu
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
-import { useParams, usePathname } from '@/next/navigation'
 import { createHttpError } from '@/service/http-error'
 import { renderHookWithConsoleQuery } from '@/test/console/query-data'
 import {
@@ -50,11 +49,20 @@ vi.mock('@/app/notifications', () => ({
   },
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: vi.fn(() => ({})),
-  usePathname: vi.fn(() => ''),
-  useRouter: vi.fn(() => ({})),
+const mockRouter = vi.hoisted(() => ({
+  params: vi.fn(() => ({})),
+  pathname: vi.fn(() => ''),
+  navigation: vi.fn(() => ({})),
 }))
+
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: mockRouter.params,
+    pathname: mockRouter.pathname,
+    navigation: mockRouter.navigation,
+  })
+})
 
 const createAbortControllerMock = () => {
   const controller = new AbortController()
@@ -128,8 +136,8 @@ describe('useChat', () => {
     audio.getAudioPlayer
       .mockReset()
       .mockReturnValue({ playAudioWithAudio: audio.playAudioWithAudio })
-    vi.mocked(useParams).mockReturnValue({})
-    vi.mocked(usePathname).mockReturnValue('')
+    mockRouter.params.mockReturnValue({})
+    mockRouter.pathname.mockReturnValue('')
   })
 
   afterEach(() => {
@@ -2770,8 +2778,8 @@ describe('useChat', () => {
     ])(
       '%s plays speech from %s with the correct API scope',
       (mode, pathname, params, url, isPublic) => {
-        vi.mocked(usePathname).mockReturnValue(pathname)
-        vi.mocked(useParams).mockReturnValue(params)
+        mockRouter.pathname.mockReturnValue(pathname)
+        mockRouter.params.mockReturnValue(params)
         const tree = [
           {
             id: 'q',

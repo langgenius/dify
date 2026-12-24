@@ -6,12 +6,15 @@ import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-da
 import { render } from '@/test/console/render'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-  useSearchParams: vi.fn(() => new URLSearchParams()),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: vi.fn(),
+    }),
+    searchParams: vi.fn(() => new URLSearchParams()),
+  })
+})
 
 const renderProvider = (features: Parameters<typeof seedFeatures>[1] = {}) => {
   const { wrapper: QueryWrapper, queryClient } = createConsoleQueryWrapper({

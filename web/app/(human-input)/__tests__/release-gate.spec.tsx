@@ -9,9 +9,12 @@ vi.mock('@/config', async (importOriginal) => ({
     return config.enabled
   },
 }))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ formToken: 'token' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ formToken: 'token' }),
+  })
+})
 vi.mock('../form-v2/[token]/form', () => ({
   default: () => {
     config.publicForm()

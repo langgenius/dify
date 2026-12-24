@@ -1,6 +1,7 @@
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import {
   ResourceCard,
   ResourceCardDescription,
@@ -16,7 +17,6 @@ import {
 } from '@/app/components/base/resource-card'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { KnowledgeSpaceIcon } from '../components/knowledge-space-icon'
 import { newKnowledgeOverviewPath } from '../routes'
@@ -66,7 +66,7 @@ export function KnowledgeSpaceCard({
   return (
     <ResourceCard ref={itemRef} highlighted={highlighted}>
       <ResourceCardLink
-        render={<Link href={href} />}
+        render={<Link to={href} />}
         aria-describedby={linkedAppsDescriptionId}
         {...intentHandlers}
       >

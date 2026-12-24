@@ -40,10 +40,13 @@ const post = ssePost
 const get = sseGet
 const ContextProvider = EmbeddedChatbotContext.Provider
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'share-code' }),
-  usePathname: () => '/chat/share-code',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: 'share-code' }),
+    pathname: () => '/chat/share-code',
+  })
+})
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')

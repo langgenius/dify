@@ -12,9 +12,9 @@ import {
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import {
   appWorkflowVersionsAtom,
   appWorkflowVersionsErrorAtom,
@@ -186,7 +186,7 @@ export function VersionList({
               </p>
               {publishHref && (
                 <Link
-                  href={publishHref}
+                  to={publishHref}
                   className={cn(buttonVariants({ size: 'md' }), 'flex items-center gap-1')}
                 >
                   {t(($) => $['studio.accessPoint.goToPublish'])}

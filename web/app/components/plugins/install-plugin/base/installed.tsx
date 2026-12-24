@@ -4,8 +4,8 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import Link from '@/next/link'
 import Card from '../../card'
 import { PluginCategoryEnum } from '../../types'
 import { pluginManifestInMarketToPluginProps, pluginManifestToCardPluginProps } from '../utils'
@@ -133,7 +133,7 @@ const Installed = ({
       <div className="flex shrink-0 items-center justify-end gap-2 self-stretch p-6 pt-5">
         {categoryTarget ? (
           <Link
-            href={categoryTarget.path}
+            to={categoryTarget.path}
             className={cn(buttonVariants({ variant: 'primary' }), 'min-w-18')}
             onClick={handleClose}
           >

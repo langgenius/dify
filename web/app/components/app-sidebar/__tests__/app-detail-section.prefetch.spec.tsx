@@ -20,11 +20,13 @@ const navigationState = vi.hoisted(() => ({
   pathname: '/app/app-1/overview',
 }))
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => navigationState.pathname,
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => navigationState.pathname,
+    navigation: () => ({ replace: vi.fn(), push: vi.fn() }),
+  })
+})
 
 const api = vi.hoisted(() => ({
   workflowLogs: vi.fn(),

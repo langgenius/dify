@@ -16,9 +16,12 @@ vi.mock('@/service/console', () => ({
     account: { profile: { get: mocks.getProfile } },
   },
 }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => window.location.pathname,
+  })
+})
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/webapp-unavailable?source=workflow&app=demo')

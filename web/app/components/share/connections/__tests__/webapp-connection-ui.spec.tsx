@@ -11,11 +11,13 @@ import { ConnectionsContext } from '../use-connections'
 import WebAppConnectionControls from '../webapp-connection-controls'
 import WebAppConnectionSetup from '../webapp-connection-setup'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => '/chat/shared-app',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/chat/shared-app',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 const connectionId = '11111111-1111-4111-8111-111111111111'
 const otherConnectionId = '22222222-2222-4222-8222-222222222222'

@@ -1,5 +1,4 @@
-import { Navigate } from 'react-router'
-import { useParams } from '@/next/navigation'
+import { Navigate, useParams } from 'react-router'
 
 export default function Page() {
   const { agentId = '' } = useParams<{ agentId: string }>()
