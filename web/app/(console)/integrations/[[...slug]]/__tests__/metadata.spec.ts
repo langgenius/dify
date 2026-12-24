@@ -20,7 +20,7 @@ describe('integrations route metadata', () => {
     [['agent-strategy'], 'Agent Strategy · Integrations'],
     [['extension'], 'Extension · Integrations'],
   ])('provides metadata for /integrations/%s', async (slug, expectedTitle) => {
-    await expect(generateMetadata({ params: Promise.resolve({ slug }) })).resolves.toMatchObject({
+    await expect(generateMetadata({ params: { '*': slug.join('/') } })).resolves.toMatchObject({
       title: expectedTitle,
     })
   })

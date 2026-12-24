@@ -1,35 +1,21 @@
-import type { MockedFunction } from 'vite-plus/test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { createHttpError } from '@/service/http-error'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import OneMoreStep from '../one-more-step'
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: vi.fn(),
-  useSearchParams: vi.fn(),
-}))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
-const mockReplace = vi.fn()
 const mockSubmitOneMoreStep = vi.fn()
-
-const mockUseRouter = useRouter as MockedFunction<typeof useRouter>
-const mockUseSearchParams = useSearchParams as MockedFunction<typeof useSearchParams>
 
 describe('OneMoreStep', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockUseRouter.mockReturnValue({ replace: mockReplace } as unknown as ReturnType<
-      typeof useRouter
-    >)
-    mockUseSearchParams.mockReturnValue(
-      new URLSearchParams(
-        'invitation_code=invite-code&redirect_url=%2Fapps%3Ftag%3Dworkflow',
-      ) as ReturnType<typeof useSearchParams>,
-    )
+    navigation.navigate('?invitation_code=invite-code&redirect_url=%2Fapps%3Ftag%3Dworkflow')
     mockSubmitOneMoreStep.mockResolvedValue({ result: 'success' })
   })
 
@@ -52,7 +38,7 @@ describe('OneMoreStep', () => {
       await user.type(invitation, ' updated-invite {Enter}')
 
       await waitFor(() => {
-        expect(mockReplace).toHaveBeenCalledWith('/apps?tag=workflow')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/apps?tag=workflow')
       })
       expect(mockSubmitOneMoreStep).toHaveBeenCalledWith({
         body: {
@@ -112,7 +98,7 @@ describe('OneMoreStep', () => {
       await user.type(screen.getByRole('textbox', { name: 'login.invitationCode' }), '{Enter}')
 
       await waitFor(() => expect(toastError).toHaveBeenCalledWith(expected))
-      expect(mockReplace).not.toHaveBeenCalled()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
     })
   })
 })

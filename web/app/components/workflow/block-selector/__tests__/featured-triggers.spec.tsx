@@ -1,12 +1,15 @@
 import type { TriggerWithProvider } from '../types'
 import type { Plugin } from '@/app/components/plugins/types'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PluginCategoryEnum, SupportedCreationMethods } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { marketplaceLinks } from '@/features/marketplace/links'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { BlockEnum } from '../../types'
 import FeaturedTriggers from '../featured-triggers'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/app/components/workflow/block-selector/marketplace-plugin/action', () => ({
   default: () => <button type="button" aria-label="common.operation.more" />,

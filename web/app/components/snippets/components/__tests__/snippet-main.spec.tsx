@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import codeNodeDefault from '@/app/components/workflow/nodes/code/default'
 import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
@@ -18,10 +18,20 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { captureDownloads } from '@/test/download'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { useSnippetDraftStore } from '../../draft-store'
 import { useSnippetDetailStore } from '../../store'
 import { SnippetDetailSection } from '../snippet-detail-section'
 import SnippetMain from '../snippet-main'
+
+const navigation = createTestNavigation({
+  url: '/snippets/snippet-1/orchestrate',
+  params: { snippetId: 'snippet-1' },
+})
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   exportDSL:
@@ -39,13 +49,6 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.snippets.bySnippetId.workflows.draft.get
     >(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ snippetId: 'snippet-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/snippets/snippet-1/orchestrate',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

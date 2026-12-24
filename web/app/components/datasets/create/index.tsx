@@ -8,6 +8,7 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -24,7 +25,6 @@ import {
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DataSourceProvider } from '@/models/common'
 import { DataSourceType } from '@/models/datasets'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import StepOne from './step-one'
@@ -48,7 +48,7 @@ const DEFAULT_CRAWL_OPTIONS: CrawlOptions = {
 
 const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
   const { t } = useTranslation(['datasetCreation'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const datasetDetail = useDatasetDetailContextWithSelector((state) => state.dataset)
   const { data: currentUserId } = useSuspenseQuery({
@@ -136,8 +136,9 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
   )
 
   useEffect(() => {
-    if (shouldRedirectToDocuments && datasetId) router.replace(`/datasets/${datasetId}/documents`)
-  }, [datasetId, router, shouldRedirectToDocuments])
+    if (shouldRedirectToDocuments && datasetId)
+      void navigate(`/datasets/${datasetId}/documents`, { replace: true })
+  }, [datasetId, navigate, shouldRedirectToDocuments])
 
   if ((!!datasetId && isLoadingWorkspacePermissionKeys) || shouldRedirectToDocuments)
     return <LoadingPlaceholder className="h-full" />

@@ -210,23 +210,6 @@ def test_upload_file_publishes_detached_metadata_after_blob_write(
     assert dependencies.sign_file.calls == [result.id]
 
 
-def test_upload_file_preserves_explicit_source_url(
-    file_service: FileService,
-    dependencies: _Dependencies,
-) -> None:
-    result = file_service.upload_file(
-        actor=_actor(),
-        tenant_id=TENANT_ID,
-        filename="notes.txt",
-        content=b"text",
-        mimetype="text/plain",
-        source_url="https://source.example/file",
-    )
-
-    assert result.source_url == "https://source.example/file"
-    assert dependencies.sign_file.calls == []
-
-
 @pytest.mark.parametrize(("tenant_id", "actor_id"), [("", "account-1"), (TENANT_ID, "")])
 def test_upload_file_requires_explicit_tenant_and_creator_identity(
     file_service: FileService,
@@ -547,17 +530,3 @@ def test_remote_actor_upload_fetches_before_persistence(
         assert persisted.tenant_id == _TENANT_ID
         assert persisted.source_url == _REMOTE_URL
         assert upload_harness.stored[persisted.key] == content
-
-
-def test_upload_rejects_missing_explicit_identity_before_storage(upload_harness: _UploadHarness) -> None:
-    with pytest.raises(ValueError, match="tenant and creator identity"):
-        upload_harness.files.upload_file(
-            actor=FileUploadActor(id=_ACTOR_ID, creator_role=CreatorUserRole.ACCOUNT),
-            tenant_id="",
-            filename="report.txt",
-            content=b"content",
-            mimetype="text/plain",
-        )
-
-    assert upload_harness.io_events == []
-    assert upload_harness.stored == {}

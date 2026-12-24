@@ -1,5 +1,5 @@
+import { useParams } from 'react-router'
 import SnippetEvaluationPage from '@/app/components/snippets/snippet-evaluation-page'
-import { useParams } from '@/next/navigation'
 
 const Page = () => {
   const { snippetId = '' } = useParams<{ snippetId: string }>()

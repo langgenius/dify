@@ -4,6 +4,7 @@ import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import ExtraInfo from '@/app/components/datasets/extra-info'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import DatasetDetailContext from '@/context/dataset-detail'
@@ -11,7 +12,6 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import DatasetInfo, { DatasetInfoSkeleton } from './dataset-info'
@@ -29,7 +29,7 @@ type DatasetDetailSectionProps = {
 
 const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   const { t } = useTranslation(['common', 'navigation', 'evaluation'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const datasetId = getDatasetIdFromPathname(pathname)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: currentUserId } = useSuspenseQuery({

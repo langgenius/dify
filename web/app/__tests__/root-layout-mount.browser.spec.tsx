@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, Link, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
-import Link from '@/next/link'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { setupFakeApi } from '@/test/fake-api'
 import RootLayout from '../layout'
@@ -67,8 +66,8 @@ describe('RootLayout scroll position', () => {
               element: tallPage(
                 'first',
                 <>
-                  <Link href="/second">Next page</Link>
-                  <Link href="/first?tab=2" scroll={false}>
+                  <Link to="/second">Next page</Link>
+                  <Link to="/first?tab=2" preventScrollReset>
                     Next tab
                   </Link>
                 </>,

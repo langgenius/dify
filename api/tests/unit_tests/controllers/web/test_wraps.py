@@ -1,6 +1,7 @@
 from collections.abc import Generator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import cache
 from typing import Never
 from unittest import mock
 from unittest.mock import MagicMock
@@ -58,6 +59,14 @@ class AdmissionHarness:
     session_verify: MagicMock
     metadata_calls: tuple[MagicMock, ...]
     access_repo: WebAppAccessQueryRepository
+
+
+@cache
+def _shared_web_app() -> Flask:
+    flask = Flask(__name__)
+    flask.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    flask.register_blueprint(bp)
+    return flask
 
 
 def _harness(
@@ -199,9 +208,7 @@ def _harness(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
         NETWORK_ACCESS_TRUSTED_PROXY_CIDRS="172.18.0.0/16",
     )
-    flask = Flask(__name__)
-    flask.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-    flask.register_blueprint(bp)
+    flask = _shared_web_app()
     return AdmissionHarness(
         app=app,
         old_user=old_user,

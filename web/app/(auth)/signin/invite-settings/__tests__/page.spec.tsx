@@ -5,16 +5,24 @@ import { toast } from '@/app/notifications'
 import { setLocaleOnClient } from '@/i18n/client'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import InviteSettingsPage from '../page'
+
+const navigation = createTestNavigation({ url: '/signin/invite-settings' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const mocks = vi.hoisted(() => ({
   activate: vi.fn(),
   check: vi.fn(),
-  replace: vi.fn(),
 }))
-let searchParams = new URLSearchParams()
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>()
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
@@ -28,10 +36,6 @@ vi.mock('#i18n', async (importOriginal) => ({
   useLocale: vi.fn(() => 'zh-Hans'),
 }))
 vi.mock('@/i18n/client', () => ({ setLocaleOnClient: vi.fn().mockResolvedValue(undefined) }))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mocks.replace }),
-  useSearchParams: () => searchParams,
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
@@ -89,7 +93,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(useLocale).mockReturnValue('zh-Hans')
   document.title = ''
-  searchParams = new URLSearchParams('invite_token=invite-token')
+  navigation.navigate('?invite_token=invite-token')
   mocks.check.mockResolvedValue(invitation())
   mocks.activate.mockResolvedValue({ result: 'success' })
 })
@@ -121,7 +125,7 @@ describe('Invitation activation', () => {
       const user = userEvent.setup()
       setup({ data: invitation({ account_status: 'active', requires_setup: true }) })
       await user.type(screen.getByLabelText('login.name'), 'Invitee{Enter}')
-      await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'))
+      await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/'))
       expect(mocks.activate).toHaveBeenCalledExactlyOnceWith(
         {
           body: {
@@ -145,7 +149,7 @@ describe('Invitation activation', () => {
       expect(document.title).toBe('Rejoindre Acme - Acme AI')
       expect(screen.queryByLabelText('login.name')).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Rejoindre Acme' }))
-      await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'))
+      await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/'))
       expect(mocks.activate).toHaveBeenCalledExactlyOnceWith(
         { body: { token: 'invite-token' } },
         { context: { handleUnauthorizedLocally: true } },
@@ -167,10 +171,10 @@ describe('Invitation activation', () => {
     await waitFor(() =>
       expect(mocks.check).toHaveBeenCalledWith({ query: { token: 'invite-token' } }),
     )
-    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
     await waitFor(() => expect(submit).toBeEnabled())
     await user.click(submit)
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'))
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/'))
     expect(mocks.activate).toHaveBeenCalledTimes(2)
   })
 
@@ -188,10 +192,10 @@ describe('Invitation activation', () => {
     const submit = screen.getByRole('button', { name: 'Rejoindre Acme' })
     await user.click(submit)
     expect(await screen.findByText('login.invitationWorkspaceFull')).toBeInTheDocument()
-    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
     await waitFor(() => expect(submit).toBeEnabled())
     await user.click(submit)
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'))
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/'))
     expect(screen.queryByText('login.invitationWorkspaceFull')).not.toBeInTheDocument()
   })
 
@@ -225,21 +229,21 @@ describe('Invitation activation', () => {
     setup()
     await user.type(screen.getByLabelText('login.name'), 'Invitee{Enter}')
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expected))
-    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('falls back to console home for an external redirect', async () => {
     const user = userEvent.setup()
-    searchParams.set('redirect_url', 'https://google.com')
+    navigation.navigate(`${navigation.url()}&redirect_url=https://google.com`)
     setup()
     await user.type(screen.getByLabelText('login.name'), 'Invitee{Enter}')
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'))
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/'))
   })
 
   it('returns an unmatched or unauthenticated invitation visitor to sign-in', async () => {
     setup({ data: invitation({ is_current_account: false }) })
     await waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith('/signin?invite_token=invite-token'),
+      expect(navigation.router.replace).toHaveBeenCalledWith('/signin?invite_token=invite-token'),
     )
     expect(screen.queryByRole('button', { name: 'Rejoindre Acme' })).not.toBeInTheDocument()
     expect(mocks.activate).not.toHaveBeenCalled()
@@ -257,7 +261,7 @@ describe('Invitation activation', () => {
     setup({ data: invitation({ requires_setup: false }) })
     await user.click(screen.getByRole('button', { name: 'Rejoindre Acme' }))
     await waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith('/signin?invite_token=invite-token'),
+      expect(navigation.router.replace).toHaveBeenCalledWith('/signin?invite_token=invite-token'),
     )
   })
 })

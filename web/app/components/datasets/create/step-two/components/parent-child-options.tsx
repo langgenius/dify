@@ -89,7 +89,7 @@ export const ParentChildOptions = ({
     <OptionCard
       title={t(($) => $['stepTwo.parentChild'], { ns: 'datasetCreation' })}
       icon={<span aria-hidden className="i-custom-vender-knowledge-parent-child-chunk h-5 w-5" />}
-      effectImg={BlueEffect.src}
+      effectImg={BlueEffect}
       className="text-util-colors-blue-light-blue-light-500"
       activeHeaderClassName="bg-dataset-option-card-blue-gradient"
       description={t(($) => $['stepTwo.parentChildTip'], { ns: 'datasetCreation' })}
@@ -127,7 +127,7 @@ export const ParentChildOptions = ({
           >
             <RadioCard<ParentMode>
               value="paragraph"
-              icon={<img src={Note.src} alt="" />}
+              icon={<img src={Note} alt="" />}
               title={t(($) => $['stepTwo.paragraph'], { ns: 'datasetCreation' })}
               description={t(($) => $['stepTwo.paragraphTip'], { ns: 'datasetCreation' })}
               chosenConfig={
@@ -149,7 +149,7 @@ export const ParentChildOptions = ({
             />
             <RadioCard<ParentMode>
               value="full-doc"
-              icon={<img src={FileList.src} alt="" />}
+              icon={<img src={FileList} alt="" />}
               title={t(($) => $['stepTwo.fullDoc'], { ns: 'datasetCreation' })}
               description={t(($) => $['stepTwo.fullDocTip'], { ns: 'datasetCreation' })}
             />

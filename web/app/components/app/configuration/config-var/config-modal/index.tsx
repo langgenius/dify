@@ -13,9 +13,9 @@ import {
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { toast } from '@/app/components/app/configuration/toast'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import {
   checkKeys,

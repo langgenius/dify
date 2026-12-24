@@ -731,9 +731,7 @@ export function ContactsDirectoryPage() {
                   )}
                   icon={hasFilters && !(kind === 'external' && !search) ? 'i-ri-search-line' : ''}
                   iconSrc={
-                    hasFilters && !(kind === 'external' && !search)
-                      ? undefined
-                      : UserCommunityIcon.src
+                    hasFilters && !(kind === 'external' && !search) ? undefined : UserCommunityIcon
                   }
                   title={t(
                     ($) =>

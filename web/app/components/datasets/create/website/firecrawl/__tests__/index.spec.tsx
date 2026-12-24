@@ -2,32 +2,30 @@ import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import {
   act,
   fireEvent,
-  render as renderWithoutUrlState,
+  render as renderWithoutUrlStateWithoutRouter,
   screen,
   waitFor,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createHttpError } from '@/service/http-error'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
 // Component Import (after mocks)
 import FireCrawl from '../index'
+
+const navigation = createTestNavigation()
+const renderWithoutUrlState = createRouterTestRenderer(
+  renderWithoutUrlStateWithoutRouter,
+  navigation,
+)
 
 // Mock Setup - Only mock API calls and context
 
 // Mock API service
 const mockCreateFirecrawlTask = vi.fn()
 const mockCheckFirecrawlTaskStatus = vi.fn()
-const { mockRouterPush } = vi.hoisted(() => ({
-  mockRouterPush: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-  }),
-}))
 
 const statusInput = (jobId: string) => ({
   params: { job_id: jobId },
@@ -136,7 +134,7 @@ describe('FireCrawl', () => {
       await waitFor(() =>
         expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('data-source'),
       )
-      expect(mockRouterPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
   })
 

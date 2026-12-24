@@ -69,11 +69,7 @@ jobs:
         run: |
           set -o pipefail
           started=$SECONDS
-          if jq -e '.scripts["build:vinext"]' package.json >/dev/null; then
-            pnpm run build:vinext 2>&1 | tee "$RUNNER_TEMP/vinext-build.log"
-          else
-            pnpm exec vp build 2>&1 | tee "$RUNNER_TEMP/vinext-build.log"
-          fi
+          pnpm exec vp build 2>&1 | tee "$RUNNER_TEMP/web-build.log"
           printf 'Full Vite build: **%s seconds**.\n' "$((SECONDS - started))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect sizes
@@ -96,7 +92,7 @@ jobs:
           path: |
             web/dist/client/bundle-analysis.json
             web/dist/client/bundle-analysis.md
-            ${{ runner.temp }}/vinext-build.log
+            ${{ runner.temp }}/web-build.log
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14

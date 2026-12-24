@@ -1,11 +1,11 @@
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense, useDeferredValue } from 'react'
+import { useParams, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { loadCreatorProfile } from '@/app/components/plugins/marketplace/creator-profile/data.server'
 import DifyCreatorProfile from '@/app/components/plugins/marketplace/creator-profile/dify-profile'
 import MarketplaceInstallPermissionProvider from '@/app/components/plugins/marketplace/marketplace-install-permission-provider'
-import { useParams, useSearchParams } from '@/next/navigation'
 import ConsoleNotFound from '../../../not-found'
 
 const creatorProfileQueryOptions = (request: Parameters<typeof loadCreatorProfile>[0]) =>
@@ -16,8 +16,9 @@ const creatorProfileQueryOptions = (request: Parameters<typeof loadCreatorProfil
 
 function CreatorProfile() {
   const { uniqueHandle = '' } = useParams<{ uniqueHandle: string }>()
+  const [currentSearchParams] = useSearchParams()
   // Keeps the current profile on screen while the next sort order loads.
-  const searchParams = useDeferredValue(useSearchParams())
+  const searchParams = useDeferredValue(currentSearchParams)
   const locale = useLocale()
   const { data: loadedProfile } = useSuspenseQuery(
     creatorProfileQueryOptions({

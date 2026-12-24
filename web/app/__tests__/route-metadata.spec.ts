@@ -66,7 +66,7 @@ describe('fixed route metadata', () => {
 
   it('provides dynamic provider connection and unavailable document metadata', async () => {
     await expect(
-      generateProviderConnectionsMetadata({ params: Promise.resolve({ provider: 'github' }) }),
+      generateProviderConnectionsMetadata({ params: { provider: 'github' } }),
     ).resolves.toMatchObject({ title: expect.stringContaining('github') })
   })
 })
@@ -77,8 +77,8 @@ describe('sign-in route metadata', () => {
     ['next', 'One more step'],
     [['next', 'ignored'], 'One more step'],
   ])('uses the request-visible step %s', async (step, expectedTitle) => {
-    await expect(
-      generateSignInMetadata({ searchParams: Promise.resolve({ step }) }),
-    ).resolves.toMatchObject({ title: expectedTitle })
+    await expect(generateSignInMetadata({ searchParams: { step } })).resolves.toMatchObject({
+      title: expectedTitle,
+    })
   })
 })

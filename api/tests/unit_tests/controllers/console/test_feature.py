@@ -33,6 +33,15 @@ from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
+@pytest.fixture(scope="module")
+def console_feature_app() -> Flask:
+    from controllers.console import bp as console_bp
+
+    app = Flask(__name__)
+    app.register_blueprint(console_bp)
+    return app
+
+
 def _request_context() -> RequestContext:
     return RequestContext(
         request_id="request_123",
@@ -213,6 +222,7 @@ class TestSystemFeatureApi:
     ],
 )
 def test_public_system_features_exposes_webapp_url_without_authentication(
+    console_feature_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     account_application_services: ApplicationServices,
     login_enabled: bool,
@@ -220,8 +230,6 @@ def test_public_system_features_exposes_webapp_url_without_authentication(
     console_web_url: str,
     expected_url: str,
 ) -> None:
-    from controllers.console import bp as console_bp
-
     apply_config_overrides(
         monkeypatch,
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
@@ -235,11 +243,9 @@ def test_public_system_features_exposes_webapp_url_without_authentication(
         pytest.fail("public WebApp discovery must not resolve a Console account")
 
     monkeypatch.setattr(login, "_resolve_current_user", forbidden_account)
-    app = Flask(__name__)
-    app.extensions["application_services"] = account_application_services
-    app.register_blueprint(console_bp)
+    monkeypatch.setitem(console_feature_app.extensions, "application_services", account_application_services)
 
-    response = app.test_client().get(
+    response = console_feature_app.test_client().get(
         "/console/api/system-features",
         headers={"Host": "untrusted.example.com", "X-Forwarded-Host": "untrusted.example.com"},
     )

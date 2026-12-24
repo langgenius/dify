@@ -788,6 +788,11 @@ class WorkflowService:
                 plan=publish_entitlement.plan if publish_entitlement is not None else None,
             )
 
+        from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+        tool_checks = WorkflowAgentPublishService.prepare_tool_checks(
+            session=session, tenant_id=app_model.tenant_id, app_id=app_model.id
+        )
         draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
         if not draft_workflow:
             raise ValueError("No valid workflow found.")
@@ -819,9 +824,8 @@ class WorkflowService:
         if workflow_kind == WorkflowKind.EVALUATION:
             self._validate_evaluation_workflow_nodes(draft_workflow)
 
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
         WorkflowAgentPublishService.validate_agent_nodes_for_publish(
+            tool_checks=tool_checks,
             session=session,
             draft_workflow=draft_workflow,
         )
