@@ -51,7 +51,7 @@ type ApiKeyDialogContentProps = {
 export function ApiKeyDialogContent(props: ApiKeyDialogContentProps) {
   return (
     <DialogContent className="w-160">
-      <ApiKeySession {...props} />
+      <ApiKeySession key={props.credential?.id} {...props} />
     </DialogContent>
   )
 }

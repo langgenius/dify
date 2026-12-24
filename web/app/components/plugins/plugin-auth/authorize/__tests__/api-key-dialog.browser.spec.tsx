@@ -3,6 +3,7 @@ import type { Credential } from '../../types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import Authorized from '../../authorized'
@@ -184,4 +185,54 @@ it('keeps the popover that holds the button open while the form is edited', asyn
   await cancel().click()
   await expect.element(dialog()).not.toBeInTheDocument()
   await expect.element(page.getByRole('button', { name: 'Add key' })).toHaveFocus()
+})
+
+it('edits the second credential when it is opened while the dialog of the first one closes', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  await setup(
+    <Authorized
+      pluginPayload={pluginPayload}
+      credentials={[credential('first', 'First key'), credential('second', 'Second key')]}
+    />,
+  )
+  // Called on the element, so the held exit transition cannot get in the way of the pointer.
+  const click = (element: Element) => (element as HTMLElement).click()
+  const openEditor = async (index: number) => {
+    click(
+      page
+        .getByRole('button', { name: /plugin.auth.authorizations/, includeHidden: true })
+        .element(),
+    )
+    const edit = page
+      .getByRole('button', { name: 'common.operation.edit', includeHidden: true })
+      .nth(index)
+    await expect.element(edit).toBeInTheDocument()
+    click(edit.element())
+  }
+  await openEditor(0)
+  await expect.element(nameInput()).toHaveValue('First key')
+  await nameInput().fill('Edited first key')
+  await expect.poll(() => dialog().element().getAnimations().length).toBe(0)
+
+  const closing = dialog().element()
+  // Holds the exit transition so the first dialog is still on screen.
+  closing.addEventListener('transitionrun', (event) => {
+    if (event.target !== closing) return
+    for (const animation of closing.getAnimations()) animation.pause()
+  })
+  await cancel().click()
+  await expect.element(page.elementLocator(closing)).toHaveAttribute('data-closed')
+  await openEditor(1)
+
+  await expect.element(nameInput()).toHaveValue('Second key')
+  await save().click()
+  await expect.poll(() => api().update.post.mock.calls.length).toBe(1)
+  expect(api().update.post).toHaveBeenCalledWith({
+    params: { provider: 'test-provider' },
+    body: expect.objectContaining({ credential_id: 'second', name: 'Second key' }),
+  })
 })
