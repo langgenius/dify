@@ -251,9 +251,90 @@ class Harness:
         )
 
 
+@pytest.fixture(scope="module")
+def _agent_console_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    db.init_app(app)
+    manager = DifyLoginManager()
+    manager.request_loader(load_user_from_request)
+    manager.unauthorized_handler(unauthorized_handler)
+    manager.init_app(app)
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
+    snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
+    api.add_resource(WorkflowAgentComposerApi, workflow_composer)
+    api.add_resource(WorkflowAgentComposerImpactApi, f"{workflow_composer}/impact")
+    api.add_resource(WorkflowAgentComposerCopyFromRosterApi, f"{workflow_composer}/copy-from-roster")
+    api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
+    api.add_resource(WorkflowAgentComposerCandidatesApi, f"{workflow_composer}/candidates")
+    api.add_resource(WorkflowAgentComposerSaveToRosterApi, f"{workflow_composer}/save-to-roster")
+    api.add_resource(SnippetAgentComposerApi, snippet_composer)
+    api.add_resource(SnippetAgentComposerImpactApi, f"{snippet_composer}/impact")
+    api.add_resource(SnippetAgentComposerCopyFromRosterApi, f"{snippet_composer}/copy-from-roster")
+    api.add_resource(SnippetAgentComposerValidateApi, f"{snippet_composer}/validate")
+    api.add_resource(SnippetAgentComposerCandidatesApi, f"{snippet_composer}/candidates")
+    api.add_resource(SnippetAgentComposerSaveToRosterApi, f"{snippet_composer}/save-to-roster")
+    api.add_resource(AgentConfigManifestApi, "/apps/<uuid:app_id>/agent/config/manifest")
+    api.add_resource(AgentConfigFilesUploadApi, "/apps/<uuid:app_id>/agent/config/files/batch")
+    api.add_resource(AgentConfigManifestByAgentApi, "/agent/<uuid:agent_id>/config/manifest")
+    api.add_resource(AgentConfigFilesUploadByAgentApi, "/agent/<uuid:agent_id>/config/files/batch")
+    api.add_resource(
+        AgentConfigSkillFileDownloadByAgentApi, "/agent/<uuid:agent_id>/config/skills/<string:name>/files/download"
+    )
+    api.add_resource(AgentChatMessageApi, "/agent/<uuid:agent_id>/chat-messages")
+    api.add_resource(ChatMessageApi, "/apps/<uuid:app_id>/chat-messages")
+    api.add_resource(AgentBuildChatFinalizeApi, "/agent/<uuid:agent_id>/build-chat/finalize")
+    api.add_resource(AgentChatMessageStopApi, "/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
+    api.add_resource(AgentChatMessageAudioApi, "/agent/<uuid:agent_id>/audio-to-text")
+    api.add_resource(AgentChatMessageTextApi, "/agent/<uuid:agent_id>/text-to-audio")
+    api.add_resource(AgentTextToSpeechVoicesApi, "/agent/<uuid:agent_id>/text-to-audio/voices")
+    api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
+    api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
+    api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
+    api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
+    api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
+    api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
+    api.add_resource(AppWebAppAccessApi, "/apps/<uuid:app_id>/webapp-access")
+    api.add_resource(AppWebAppAccessSubjectsApi, "/apps/<uuid:app_id>/webapp-access/subjects")
+    api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
+    api.add_resource(AgentApiStatusApi, "/agent/<uuid:agent_id>/api-enable")
+    api.add_resource(AgentAppListApi, "/agent")
+    api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
+    api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
+    api.add_resource(AgentLogIdentityOptionsApi, "/agent/<uuid:agent_id>/logs/identity-options")
+    api.add_resource(AgentLogExportPreviewApi, "/agent/<uuid:agent_id>/log-exports/preview")
+    api.add_resource(AgentLogExportApi, "/agent/<uuid:agent_id>/log-exports")
+    api.add_resource(AgentLogExportLatestApi, "/agent/<uuid:agent_id>/log-exports/latest")
+    api.add_resource(AgentLogExportTaskApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>")
+    api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
+    api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
+    api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
+    api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
+    api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
+    api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
+    api.add_resource(AgentAppCopyApi, "/agent/<uuid:agent_id>/copy")
+    api.add_resource(AgentPublishApi, "/agent/<uuid:agent_id>/publish")
+    api.add_resource(AgentAppApi, "/agent/<uuid:agent_id>")
+    api.add_resource(AgentBuildDraftApi, "/agent/<uuid:agent_id>/build-draft")
+    api.add_resource(AgentBuildDraftCheckoutApi, "/agent/<uuid:agent_id>/build-draft/checkout")
+    api.add_resource(AgentBuildDraftApplyApi, "/agent/<uuid:agent_id>/build-draft/apply")
+    api.add_resource(AgentDebugConversationRefreshApi, "/agent/<uuid:agent_id>/debug-conversation/refresh")
+    api.add_resource(AgentRosterVersionsApi, "/agent/<uuid:agent_id>/versions")
+    api.add_resource(AgentRosterVersionDetailApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>")
+    api.add_resource(AgentRosterVersionRestoreApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore")
+    app.register_blueprint(blueprint)
+    return app
+
+
 @pytest.fixture
 def harness(
-    sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session], log_export_redis: LogExportRedisIo
+    _agent_console_app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    log_export_redis: LogExportRedisIo,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[Harness]:
     with config_overrides_context(
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
@@ -265,86 +346,17 @@ def harness(
         CONSOLE_WEB_URL="",
         SERVICE_API_URL="https://api.example.test/v1",
     ):
-        app = Flask(__name__)
-        app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(app)
+        app = _agent_console_app
+        monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", str(sqlite_engine.url))
+        monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
         services = build_application_services(
             database_client=sqlite_session_factory,
             deployment_edition=DeploymentEdition.COMMUNITY,
             initialization_password="",
             redis=log_export_redis.client,
         )
-        app.extensions["application_services"] = services
+        monkeypatch.setitem(app.extensions, "application_services", services)
         bind_account_loader(app, services.accounts.identity.load_user)
-        manager = DifyLoginManager()
-        manager.request_loader(load_user_from_request)
-        manager.unauthorized_handler(unauthorized_handler)
-        manager.init_app(app)
-        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-        api = ExternalApi(blueprint)
-        workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
-        snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
-        api.add_resource(WorkflowAgentComposerApi, workflow_composer)
-        api.add_resource(WorkflowAgentComposerImpactApi, f"{workflow_composer}/impact")
-        api.add_resource(WorkflowAgentComposerCopyFromRosterApi, f"{workflow_composer}/copy-from-roster")
-        api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
-        api.add_resource(WorkflowAgentComposerCandidatesApi, f"{workflow_composer}/candidates")
-        api.add_resource(WorkflowAgentComposerSaveToRosterApi, f"{workflow_composer}/save-to-roster")
-        api.add_resource(SnippetAgentComposerApi, snippet_composer)
-        api.add_resource(SnippetAgentComposerImpactApi, f"{snippet_composer}/impact")
-        api.add_resource(SnippetAgentComposerCopyFromRosterApi, f"{snippet_composer}/copy-from-roster")
-        api.add_resource(SnippetAgentComposerValidateApi, f"{snippet_composer}/validate")
-        api.add_resource(SnippetAgentComposerCandidatesApi, f"{snippet_composer}/candidates")
-        api.add_resource(SnippetAgentComposerSaveToRosterApi, f"{snippet_composer}/save-to-roster")
-        api.add_resource(AgentConfigManifestApi, "/apps/<uuid:app_id>/agent/config/manifest")
-        api.add_resource(AgentConfigFilesUploadApi, "/apps/<uuid:app_id>/agent/config/files/batch")
-        api.add_resource(AgentConfigManifestByAgentApi, "/agent/<uuid:agent_id>/config/manifest")
-        api.add_resource(AgentConfigFilesUploadByAgentApi, "/agent/<uuid:agent_id>/config/files/batch")
-        api.add_resource(
-            AgentConfigSkillFileDownloadByAgentApi, "/agent/<uuid:agent_id>/config/skills/<string:name>/files/download"
-        )
-        api.add_resource(AgentChatMessageApi, "/agent/<uuid:agent_id>/chat-messages")
-        api.add_resource(ChatMessageApi, "/apps/<uuid:app_id>/chat-messages")
-        api.add_resource(AgentBuildChatFinalizeApi, "/agent/<uuid:agent_id>/build-chat/finalize")
-        api.add_resource(AgentChatMessageStopApi, "/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
-        api.add_resource(AgentChatMessageAudioApi, "/agent/<uuid:agent_id>/audio-to-text")
-        api.add_resource(AgentChatMessageTextApi, "/agent/<uuid:agent_id>/text-to-audio")
-        api.add_resource(AgentTextToSpeechVoicesApi, "/agent/<uuid:agent_id>/text-to-audio/voices")
-        api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
-        api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
-        api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
-        api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
-        api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
-        api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
-        api.add_resource(AppWebAppAccessApi, "/apps/<uuid:app_id>/webapp-access")
-        api.add_resource(AppWebAppAccessSubjectsApi, "/apps/<uuid:app_id>/webapp-access/subjects")
-        api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
-        api.add_resource(AgentApiStatusApi, "/agent/<uuid:agent_id>/api-enable")
-        api.add_resource(AgentAppListApi, "/agent")
-        api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
-        api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
-        api.add_resource(AgentLogIdentityOptionsApi, "/agent/<uuid:agent_id>/logs/identity-options")
-        api.add_resource(AgentLogExportPreviewApi, "/agent/<uuid:agent_id>/log-exports/preview")
-        api.add_resource(AgentLogExportApi, "/agent/<uuid:agent_id>/log-exports")
-        api.add_resource(AgentLogExportLatestApi, "/agent/<uuid:agent_id>/log-exports/latest")
-        api.add_resource(AgentLogExportTaskApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>")
-        api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
-        api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
-        api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
-        api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
-        api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
-        api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
-        api.add_resource(AgentAppCopyApi, "/agent/<uuid:agent_id>/copy")
-        api.add_resource(AgentPublishApi, "/agent/<uuid:agent_id>/publish")
-        api.add_resource(AgentAppApi, "/agent/<uuid:agent_id>")
-        api.add_resource(AgentBuildDraftApi, "/agent/<uuid:agent_id>/build-draft")
-        api.add_resource(AgentBuildDraftCheckoutApi, "/agent/<uuid:agent_id>/build-draft/checkout")
-        api.add_resource(AgentBuildDraftApplyApi, "/agent/<uuid:agent_id>/build-draft/apply")
-        api.add_resource(AgentDebugConversationRefreshApi, "/agent/<uuid:agent_id>/debug-conversation/refresh")
-        api.add_resource(AgentRosterVersionsApi, "/agent/<uuid:agent_id>/versions")
-        api.add_resource(AgentRosterVersionDetailApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>")
-        api.add_resource(AgentRosterVersionRestoreApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore")
-        app.register_blueprint(blueprint)
         now = naive_utc_now()
         with sqlite_session_factory.begin() as session:
             account = Account(
@@ -377,7 +389,6 @@ def harness(
             _is_setup_completed.reset_success()
             with app.app_context():
                 db.session.remove()
-                db.engine.dispose()
 
 
 def test_get_access_preserves_response_and_counts_only_owned_or_legacy_app_keys(harness: Harness) -> None:

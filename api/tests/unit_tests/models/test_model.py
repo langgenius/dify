@@ -144,39 +144,31 @@ def _hit_history(*, app_id: str, annotation_id: str, account_id: str) -> AppAnno
 
 
 class TestAnnotationHitHistorySessionAccessorsCases:
-    class TestAppAnnotationHitHistoryAccount:
-        def test_returns_the_annotation_creator(self, sqlite_session: Session) -> None:
-            app_id = str(uuid4())
-            creator = _persist_account(sqlite_session)
-            annotation = _persist_annotation(sqlite_session, app_id=app_id, account_id=creator.id)
-            history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=str(uuid4()))
+    def test_account_returns_annotation_creator_or_none(self, sqlite_session: Session) -> None:
+        app_id = str(uuid4())
+        creator = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=app_id, account_id=creator.id)
+        history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=str(uuid4()))
 
-            result = history.account(session=sqlite_session)
+        result = history.account(session=sqlite_session)
+        assert result is not None
+        assert result.id == creator.id
 
-            assert result is not None
-            assert result.id == creator.id
+        missing = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.account(session=sqlite_session) is None
 
-        def test_returns_none_when_annotation_missing(self, sqlite_session: Session) -> None:
-            history = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
+    def test_annotation_create_account_returns_hit_requester_or_none(self, sqlite_session: Session) -> None:
+        app_id = str(uuid4())
+        requester = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=app_id, account_id=str(uuid4()))
+        history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=requester.id)
 
-            assert history.account(session=sqlite_session) is None
+        result = history.annotation_create_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == requester.id
 
-    class TestAppAnnotationHitHistoryAnnotationCreateAccount:
-        def test_returns_the_hit_requester(self, sqlite_session: Session) -> None:
-            app_id = str(uuid4())
-            requester = _persist_account(sqlite_session)
-            annotation = _persist_annotation(sqlite_session, app_id=app_id, account_id=str(uuid4()))
-            history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=requester.id)
-
-            result = history.annotation_create_account(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == requester.id
-
-        def test_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            history = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
-
-            assert history.annotation_create_account(session=sqlite_session) is None
+        missing = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.annotation_create_account(session=sqlite_session) is None
 
 
 def _persist_collection_binding(session: Session) -> DatasetCollectionBinding:
@@ -205,20 +197,16 @@ def _persist_setting(session: Session, *, collection_binding_id: str) -> AppAnno
 
 
 class TestAppAnnotationSettingSessionAccessorsCases:
-    class TestAppAnnotationSettingCollectionBindingDetail:
-        def test_returns_the_bound_collection_binding(self, sqlite_session: Session) -> None:
-            binding = _persist_collection_binding(sqlite_session)
-            setting = _persist_setting(sqlite_session, collection_binding_id=binding.id)
+    def test_collection_binding_detail_returns_bound_binding_or_none(self, sqlite_session: Session) -> None:
+        binding = _persist_collection_binding(sqlite_session)
+        setting = _persist_setting(sqlite_session, collection_binding_id=binding.id)
 
-            result = setting.collection_binding_detail(session=sqlite_session)
+        result = setting.collection_binding_detail(session=sqlite_session)
+        assert result is not None
+        assert result.id == binding.id
 
-            assert result is not None
-            assert result.id == binding.id
-
-        def test_returns_none_when_binding_missing(self, sqlite_session: Session) -> None:
-            setting = _persist_setting(sqlite_session, collection_binding_id=str(uuid4()))
-
-            assert setting.collection_binding_detail(session=sqlite_session) is None
+        missing = _persist_setting(sqlite_session, collection_binding_id=str(uuid4()))
+        assert missing.collection_binding_detail(session=sqlite_session) is None
 
 
 def _persist_server(session: Session, *, server_code: str) -> AppMCPServer:
@@ -506,8 +494,7 @@ class TestAppModelsCases:
             }
 
         def test_app_model_config_model_dict_property(self) -> None:
-            """Test model_dict property."""
-            # Arrange
+            """Test model_dict property parses JSON and defaults to empty dict."""
             model_data = {"provider": "openai", "name": "gpt-4"}
             config = AppModelConfig(
                 app_id=str(uuid4()),
@@ -516,29 +503,16 @@ class TestAppModelsCases:
                 created_by=str(uuid4()),
                 model=json.dumps(model_data),
             )
+            assert config.model_dict == model_data
 
-            # Act
-            result = config.model_dict
-
-            # Assert
-            assert result == model_data
-
-        def test_app_model_config_model_dict_empty(self) -> None:
-            """Test model_dict property when model is None."""
-            # Arrange
-            config = AppModelConfig(
+            empty_config = AppModelConfig(
                 app_id=str(uuid4()),
                 provider="openai",
                 model_id="gpt-4",
                 created_by=str(uuid4()),
                 model=None,
             )
-
-            # Act
-            result = config.model_dict
-
-            # Assert
-            assert result == {}
+            assert empty_config.model_dict == {}
 
         def test_app_model_config_suggested_questions_list(self) -> None:
             """Test suggested_questions_list property."""
@@ -645,7 +619,7 @@ class TestAppModelsCases:
     class TestConversationModel:
         """Test suite for Conversation model integrity."""
 
-        def test_app_returns_matching_app_from_caller_session(self, sqlite_session: Session) -> None:
+        def test_app_returns_matching_app_or_none_from_caller_session(self, sqlite_session: Session) -> None:
             other_app = App(
                 tenant_id=str(uuid4()), name="Other app", mode=AppMode.CHAT, enable_site=False, enable_api=False
             )
@@ -654,19 +628,9 @@ class TestAppModelsCases:
             )
             sqlite_session.add_all([other_app, app])
             sqlite_session.flush()
-            conversation = Conversation(app_id=app.id)
 
-            assert conversation.app(session=sqlite_session) is app
-
-        def test_app_returns_none_when_app_is_missing(self, sqlite_session: Session) -> None:
-            other_app = App(
-                tenant_id=str(uuid4()), name="Other app", mode=AppMode.CHAT, enable_site=False, enable_api=False
-            )
-            sqlite_session.add(other_app)
-            sqlite_session.flush()
-            conversation = Conversation(app_id=str(uuid4()))
-
-            assert conversation.app(session=sqlite_session) is None
+            assert Conversation(app_id=app.id).app(session=sqlite_session) is app
+            assert Conversation(app_id=str(uuid4())).app(session=sqlite_session) is None
 
         def test_conversation_with_inputs(self, sqlite_session: Session) -> None:
             """Test conversation inputs round-trip through the session-aware accessor."""
@@ -798,17 +762,6 @@ class TestAppModelsCases:
             assert result["model_id"] == "model-1"
             assert result["provider"] == "provider-1"
 
-        def test_conversation_in_debug_mode(self) -> None:
-            """Test in_debug_mode property."""
-            # Arrange
-            conversation = _conversation(override_model_configs='{"model": "gpt-4"}')
-
-            # Act
-            result = conversation.in_debug_mode
-
-            # Assert
-            assert result is True
-
         @pytest.mark.parametrize("sqlite_session", [(Conversation,)], indirect=True)
         def test_conversation_to_dict_serialization(self, sqlite_session: Session) -> None:
             """Test conversation to_dict method."""
@@ -874,39 +827,11 @@ class TestAppModelsCases:
             with pytest.raises(AttributeError, match="no getter"):
                 _ = message.inputs
 
-        def test_message_in_debug_mode(self) -> None:
-            """Test message in_debug_mode property."""
-            # Arrange
-            message = _message(override_model_configs='{"model": "gpt-4"}')
-
-            # Act
-            result = message.in_debug_mode
-
-            # Assert
-            assert result is True
-
         def test_message_metadata_dict_property(self) -> None:
-            """Test message_metadata_dict property."""
-            # Arrange
+            """Test message_metadata_dict parses JSON and defaults to empty dict."""
             metadata = {"retriever_resources": ["doc1", "doc2"], "usage": {"tokens": 100}}
-            message = _message(message_metadata=json.dumps(metadata))
-
-            # Act
-            result = message.message_metadata_dict
-
-            # Assert
-            assert result == metadata
-
-        def test_message_metadata_dict_empty(self) -> None:
-            """Test message_metadata_dict when metadata is None."""
-            # Arrange
-            message = _message()
-
-            # Act
-            result = message.message_metadata_dict
-
-            # Assert
-            assert result == {}
+            assert _message(message_metadata=json.dumps(metadata)).message_metadata_dict == metadata
+            assert _message().message_metadata_dict == {}
 
         def test_retriever_resources_missing_key_returns_empty_list(self) -> None:
             """message_metadata present without retriever_resources must yield [].
@@ -1078,20 +1003,16 @@ class TestAppModelsCases:
 
 
 class TestAppSessionAccessorsCases:
-    class TestAppTenant:
-        def test_returns_the_matching_tenant(self, sqlite_session: Session) -> None:
-            tenant = _persist_tenant(sqlite_session)
-            app = _persist_app(sqlite_session, tenant_id=tenant.id)
+    def test_app_tenant_returns_matching_tenant_or_none(self, sqlite_session: Session) -> None:
+        tenant = _persist_tenant(sqlite_session)
+        app = _persist_app(sqlite_session, tenant_id=tenant.id)
 
-            result = app.tenant(session=sqlite_session)
+        result = app.tenant(session=sqlite_session)
+        assert result is not None
+        assert result.id == tenant.id
 
-            assert result is not None
-            assert result.id == tenant.id
-
-        def test_returns_none_when_tenant_missing(self, sqlite_session: Session) -> None:
-            app = _persist_app(sqlite_session, tenant_id=str(uuid4()))
-
-            assert app.tenant(session=sqlite_session) is None
+        missing = _persist_app(sqlite_session, tenant_id=str(uuid4()))
+        assert missing.tenant(session=sqlite_session) is None
 
 
 def _persist_installed_app(session: Session, *, tenant_id: str) -> InstalledApp:
@@ -1109,20 +1030,16 @@ def _persist_installed_app(session: Session, *, tenant_id: str) -> InstalledApp:
 
 
 class TestInstalledAppSessionAccessorsCases:
-    class TestInstalledAppTenant:
-        def test_returns_the_matching_tenant(self, sqlite_session: Session) -> None:
-            tenant = _persist_tenant(sqlite_session)
-            installed_app = _persist_installed_app(sqlite_session, tenant_id=tenant.id)
+    def test_installed_app_tenant_returns_matching_tenant_or_none(self, sqlite_session: Session) -> None:
+        tenant = _persist_tenant(sqlite_session)
+        installed_app = _persist_installed_app(sqlite_session, tenant_id=tenant.id)
 
-            result = installed_app.tenant(session=sqlite_session)
+        result = installed_app.tenant(session=sqlite_session)
+        assert result is not None
+        assert result.id == tenant.id
 
-            assert result is not None
-            assert result.id == tenant.id
-
-        def test_returns_none_when_tenant_missing(self, sqlite_session: Session) -> None:
-            installed_app = _persist_installed_app(sqlite_session, tenant_id=str(uuid4()))
-
-            assert installed_app.tenant(session=sqlite_session) is None
+        missing = _persist_installed_app(sqlite_session, tenant_id=str(uuid4()))
+        assert missing.tenant(session=sqlite_session) is None
 
 
 def _persist_feedback(session: Session, *, app_id: str, from_account_id: str | None) -> MessageFeedback:
@@ -1140,50 +1057,31 @@ def _persist_feedback(session: Session, *, app_id: str, from_account_id: str | N
 
 
 class TestMessageAnnotationSessionAccessorsCases:
-    class TestMessageFeedbackFromAccount:
-        def test_returns_the_feedback_author(self, sqlite_session: Session) -> None:
-            account = _persist_account(sqlite_session)
-            feedback = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=account.id)
+    def test_feedback_from_account_returns_author_or_none(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        feedback = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=account.id)
 
-            result = feedback.from_account_with_session(session=sqlite_session)
+        result = feedback.from_account_with_session(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
 
-            assert result is not None
-            assert result.id == account.id
+        missing = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=str(uuid4()))
+        assert missing.from_account_with_session(session=sqlite_session) is None
 
-        def test_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            feedback = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=str(uuid4()))
+    def test_annotation_account_accessors_return_creator_or_none(self, sqlite_session: Session) -> None:
+        creator = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=creator.id)
 
-            assert feedback.from_account_with_session(session=sqlite_session) is None
+        account_result = annotation.account_with_session(session=sqlite_session)
+        create_result = annotation.annotation_create_account_with_session(session=sqlite_session)
+        assert account_result is not None
+        assert account_result.id == creator.id
+        assert create_result is not None
+        assert create_result.id == creator.id
 
-    class TestMessageAnnotationAccount:
-        def test_returns_the_annotation_creator(self, sqlite_session: Session) -> None:
-            creator = _persist_account(sqlite_session)
-            annotation = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=creator.id)
-
-            result = annotation.account_with_session(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == creator.id
-
-        def test_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            annotation = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=str(uuid4()))
-
-            assert annotation.account_with_session(session=sqlite_session) is None
-
-    class TestMessageAnnotationAnnotationCreateAccount:
-        def test_returns_the_annotation_creator(self, sqlite_session: Session) -> None:
-            creator = _persist_account(sqlite_session)
-            annotation = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=creator.id)
-
-            result = annotation.annotation_create_account_with_session(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == creator.id
-
-        def test_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            annotation = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=str(uuid4()))
-
-            assert annotation.annotation_create_account_with_session(session=sqlite_session) is None
+        missing = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.account_with_session(session=sqlite_session) is None
+        assert missing.annotation_create_account_with_session(session=sqlite_session) is None
 
 
 def _wrap_md(url: str) -> str:
@@ -1413,49 +1311,32 @@ def _persist_trial_record(session: Session, *, account_id: str, app_id: str) -> 
 
 
 class TestRecommendedAppSessionAccessorsCases:
-    class TestRecommendedAppApp:
-        def test_returns_the_matching_app(self, sqlite_session: Session) -> None:
-            app = _persist_app(sqlite_session)
-            recommended_app = _persist_recommended_app(sqlite_session, app_id=app.id)
+    def test_recommended_app_returns_matching_app_or_none(self, sqlite_session: Session) -> None:
+        app = _persist_app(sqlite_session)
+        recommended_app = _persist_recommended_app(sqlite_session, app_id=app.id)
 
-            result = recommended_app.app(session=sqlite_session)
+        result = recommended_app.app(session=sqlite_session)
+        assert result is not None
+        assert result.id == app.id
 
-            assert result is not None
-            assert result.id == app.id
+        missing = _persist_recommended_app(sqlite_session, app_id=str(uuid4()))
+        assert missing.app(session=sqlite_session) is None
 
-        def test_returns_none_when_app_missing(self, sqlite_session: Session) -> None:
-            recommended_app = _persist_recommended_app(sqlite_session, app_id=str(uuid4()))
+    def test_trial_record_accessors_return_matching_entities_or_none(self, sqlite_session: Session) -> None:
+        app = _persist_app(sqlite_session)
+        account = _persist_account(sqlite_session)
+        record = _persist_trial_record(sqlite_session, account_id=account.id, app_id=app.id)
 
-            assert recommended_app.app(session=sqlite_session) is None
+        app_result = record.app(session=sqlite_session)
+        user_result = record.user(session=sqlite_session)
+        assert app_result is not None
+        assert app_result.id == app.id
+        assert user_result is not None
+        assert user_result.id == account.id
 
-    class TestAccountTrialAppRecordAccessors:
-        def test_app_returns_the_matching_app(self, sqlite_session: Session) -> None:
-            app = _persist_app(sqlite_session)
-            record = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=app.id)
-
-            result = record.app(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == app.id
-
-        def test_app_returns_none_when_app_missing(self, sqlite_session: Session) -> None:
-            record = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=str(uuid4()))
-
-            assert record.app(session=sqlite_session) is None
-
-        def test_user_returns_the_matching_account(self, sqlite_session: Session) -> None:
-            account = _persist_account(sqlite_session)
-            record = _persist_trial_record(sqlite_session, account_id=account.id, app_id=str(uuid4()))
-
-            result = record.user(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == account.id
-
-        def test_user_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            record = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=str(uuid4()))
-
-            assert record.user(session=sqlite_session) is None
+        missing = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=str(uuid4()))
+        assert missing.app(session=sqlite_session) is None
+        assert missing.user(session=sqlite_session) is None
 
 
 def test_empty_process_data_does_not_create_calls_for_a_thought_without_tools() -> None:

@@ -174,40 +174,40 @@ _DIFY_LOGO_URL = "https://assets.dify.ai/images/logo.png"
 
 
 @pytest.mark.parametrize("email_type", list(EmailType))
-@pytest.mark.parametrize("locale", languages)
-@pytest.mark.parametrize("branding_enabled", [False, True])
-def test_all_builtin_emails_render(
-    email_app: Flask, email_config: EmailI18nConfig, email_type: EmailType, locale: str, branding_enabled: bool
-) -> None:
-    service = EmailI18nService(
-        config=email_config,
-        renderer=FlaskEmailRenderer(),
-        branding_service=MockBrandingService(enabled=branding_enabled, application_title="Acme & Co"),
-        sender=MockEmailSender(),
-    )
+def test_all_builtin_emails_render(email_app: Flask, email_config: EmailI18nConfig, email_type: EmailType) -> None:
+    renderer = FlaskEmailRenderer()
+    sender = MockEmailSender()
     variables, expected_html_fragments = _EMAIL_CONTEXTS[email_type]
     with email_app.app_context():
-        content = service.render_email(email_type, locale, variables)
-    direction = "rtl" if locale in {"ar-TN", "fa-IR"} else "ltr"
-    assert content.subject
-    assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
-    assert '<meta charset="UTF-8"' in content.html_content
-    assert f'<body dir="{direction}">' in content.html_content
-    assert "font-family: Inter, -apple-system" in content.html_content
-    assert "max-width: 600px;" in content.html_content
-    assert "<br" not in content.html_content.lower()
-    if email_type in _NO_LOGO_EMAILS:
-        assert _DIFY_LOGO_URL not in content.html_content
-    elif email_type in _FIXED_LOGO_EMAILS:
-        assert _DIFY_LOGO_URL in content.html_content
-    else:
-        assert (_DIFY_LOGO_URL in content.html_content) is not branding_enabled
-    for fragment in expected_html_fragments:
-        assert fragment in content.html_content
-    if _URL_HTML in expected_html_fragments:
-        assert f'href="{_URL_HTML}"' in content.html_content
-    if _CODE in expected_html_fragments:
-        assert f'dir="ltr">{_CODE}' in content.html_content
+        for branding_enabled in (False, True):
+            service = EmailI18nService(
+                config=email_config,
+                renderer=renderer,
+                branding_service=MockBrandingService(enabled=branding_enabled, application_title="Acme & Co"),
+                sender=sender,
+            )
+            for locale in languages:
+                content = service.render_email(email_type, locale, variables)
+                direction = "rtl" if locale in {"ar-TN", "fa-IR"} else "ltr"
+                assert content.subject, (email_type, locale, branding_enabled)
+                assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
+                assert '<meta charset="UTF-8"' in content.html_content
+                assert f'<body dir="{direction}">' in content.html_content
+                assert "font-family: Inter, -apple-system" in content.html_content
+                assert "max-width: 600px;" in content.html_content
+                assert "<br" not in content.html_content.lower()
+                if email_type in _NO_LOGO_EMAILS:
+                    assert _DIFY_LOGO_URL not in content.html_content
+                elif email_type in _FIXED_LOGO_EMAILS:
+                    assert _DIFY_LOGO_URL in content.html_content
+                else:
+                    assert (_DIFY_LOGO_URL in content.html_content) is not branding_enabled
+                for fragment in expected_html_fragments:
+                    assert fragment in content.html_content
+                if _URL_HTML in expected_html_fragments:
+                    assert f'href="{_URL_HTML}"' in content.html_content
+                if _CODE in expected_html_fragments:
+                    assert f'dir="ltr">{_CODE}' in content.html_content
 
 
 @pytest.mark.parametrize(
