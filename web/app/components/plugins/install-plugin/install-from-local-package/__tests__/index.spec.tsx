@@ -1,6 +1,7 @@
 import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { screen, waitFor } from '@testing-library/react'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { API_PREFIX } from '@/config'
 import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
@@ -9,7 +10,7 @@ import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import { PermissionType, TaskStatus } from '../../../types'
-import InstallFromLocalPackage from '../index'
+import { LocalPackageInstallDialog } from '../index'
 
 const { uploadPkg, uploadBundle, install, installedPlugins, uninstall, pollTask, refresh } =
   vi.hoisted(() => ({
@@ -59,25 +60,23 @@ const manifest = createPluginDeclarationFixture({
 const uploadedPackage = { unique_identifier: 'test/local:1.0.0', manifest }
 const file = new File(['package'], 'local.difypkg', { type: 'application/octet-stream' })
 const renderInstaller = (selectedFile = file, options: ConsoleQueryTestOptions = {}) => {
-  const onClose = vi.fn()
-  const { queryClient } = renderWithConsoleQuery(
-    <InstallFromLocalPackage file={selectedFile} onClose={onClose} onSuccess={vi.fn()} />,
-    {
-      accountProfileMeta: { currentVersion: '1.0.0' },
-      currentWorkspace: { id: 'local-install-workspace' },
-      workspacePermissionKeys: ['plugin.install'],
-      systemFeatures: {
-        enable_marketplace: true,
-        rbac_enabled: true,
-        plugin_installation_permission: {
-          plugin_installation_scope: 'all',
-          restrict_to_marketplace_only: false,
-        },
+  const handle = createDialogHandle<File>()
+  const { queryClient } = renderWithConsoleQuery(<LocalPackageInstallDialog handle={handle} />, {
+    accountProfileMeta: { currentVersion: '1.0.0' },
+    currentWorkspace: { id: 'local-install-workspace' },
+    workspacePermissionKeys: ['plugin.install'],
+    systemFeatures: {
+      enable_marketplace: true,
+      rbac_enabled: true,
+      plugin_installation_permission: {
+        plugin_installation_scope: 'all',
+        restrict_to_marketplace_only: false,
       },
-      ...options,
     },
-  )
-  return { onClose, queryClient }
+    ...options,
+  })
+  act(() => handle.openWithPayload(selectedFile))
+  return { queryClient }
 }
 const installButton = () => screen.getByRole('button', { name: 'plugin.installModal.install' })
 const startInstall = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -100,7 +99,7 @@ it('uploads the file, prevents duplicate installs while pending, and shows the c
   const started = createDeferred<PluginInstallTaskStartResponse>()
   uploadPkg.mockReturnValue(uploaded.promise)
   install.mockReturnValue(started.promise)
-  const { onClose } = renderInstaller()
+  renderInstaller()
   expect(screen.getByText(/plugin.installModal.uploadingPackage/)).toHaveTextContent(
     'local.difypkg',
   )
@@ -129,7 +128,7 @@ it('uploads the file, prevents duplicate installs while pending, and shows the c
   )
   expect(pollTask).not.toHaveBeenCalled()
   await user.click(screen.getAllByRole('button', { name: 'common.operation.close' }).at(-1)!)
-  expect(onClose).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
 it.each(['common.operation.cancel', 'common.operation.close'])(
@@ -137,9 +136,9 @@ it.each(['common.operation.cancel', 'common.operation.close'])(
   async (name) => {
     const user = userEvent.setup()
     uploadPkg.mockReturnValue(new Promise(() => {}))
-    const { onClose } = renderInstaller()
+    renderInstaller()
     await user.click(screen.getByRole('button', { name }))
-    expect(onClose).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(install).not.toHaveBeenCalled()
   },
 )
@@ -158,7 +157,7 @@ it.each([
 ])('shows $reason from upload and allows closing the failure', async ({ error, message }) => {
   const user = userEvent.setup()
   uploadPkg.mockRejectedValue(error)
-  const { onClose } = renderInstaller()
+  renderInstaller()
   await screen.findByRole('dialog', { name: 'plugin.installModal.uploadFailed' })
   expect(screen.getAllByText(message).length).toBeGreaterThan(0)
   expect(
@@ -166,7 +165,7 @@ it.each([
   ).not.toBeInTheDocument()
   expect(install).not.toHaveBeenCalled()
   await user.click(screen.getAllByRole('button', { name: 'common.operation.close' }).at(-1)!)
-  expect(onClose).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
 it.each(['local.difypkg', 'local.difybndl'])(

@@ -71,6 +71,30 @@ describe('usePluginsWithLatestVersion', () => {
     expect(result.current).toEqual(plugins)
   })
 
+  it('keeps the known versions while those of a longer list load', async () => {
+    const first = createPlugin()
+    const second = createPlugin({ id: 'plugin-2', plugin_id: 'plugin-2' })
+    const latest = {
+      version: '1.1.0',
+      unique_identifier: 'plugin-1@1.1.0',
+      status: 'active',
+      deprecated_reason: '',
+      alternative_plugin_id: '',
+    }
+    getVersions.mockResolvedValueOnce({ versions: { 'plugin-1': latest } })
+
+    const { result, rerender } = renderHook(
+      ({ plugins }: { plugins: PluginDetail[] }) => usePluginsWithLatestVersion(plugins),
+      { initialProps: { plugins: [first] } },
+    )
+    await waitFor(() => expect(result.current[0]?.latest_version).toBe('1.1.0'))
+
+    rerender({ plugins: [first, second] })
+
+    await waitFor(() => expect(getVersions).toHaveBeenCalledTimes(2))
+    expect(result.current.map((plugin) => plugin.latest_version)).toEqual(['1.1.0', '1.0.0'])
+  })
+
   it('should merge latest version fields for marketplace plugins with version data', async () => {
     const plugins = [
       createPlugin(),

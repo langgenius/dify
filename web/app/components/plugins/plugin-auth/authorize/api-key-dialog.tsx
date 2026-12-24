@@ -18,10 +18,10 @@ import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { FormTypeEnum } from '@/app/components/base/form/types'
+import { LoadError } from '@/app/components/base/load-error'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PermissionLevel } from '@/models/permission'
 import { pluginCredentialSchemaQueryOptions } from '@/service/plugin-credential-queries'
-import { LoadError } from '../../plugin-detail-panel/subscription-list/load-error'
 import { ReadmeEntrance } from '../../readme-panel/entrance'
 import { useAddPluginCredentialHook, useUpdatePluginCredentialHook } from '../hooks/use-credential'
 import { saveApiKeyMutationKey } from '../hooks/use-credential-saving'
@@ -132,6 +132,7 @@ function ApiKeySession({
         )}
         {hasLoadError && (
           <LoadError
+            variant="inline"
             className="h-40"
             isRetrying={schemaQuery.isFetching}
             onRetry={() => void schemaQuery.refetch()}

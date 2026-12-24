@@ -3,12 +3,12 @@ import type { PluginPayload } from '../types'
 import type { WorkspaceConnectionSelectorProps } from './workspace-connection-selector'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import { LoadError } from '../../plugin-detail-panel/subscription-list/load-error'
 import Authorize from '../authorize'
 import Authorized from '../authorized'
 import { AuthCategory } from '../types'
@@ -76,7 +76,7 @@ const WorkspaceAuth = ({
         </p>
       )}
       {loadError && !canOAuth && !canApiKey ? (
-        <LoadError isRetrying={loadError.isRetrying} onRetry={loadError.onRetry} />
+        <LoadError variant="inline" isRetrying={loadError.isRetrying} onRetry={loadError.onRetry} />
       ) : (
         <Authorize
           pluginPayload={pluginPayload}

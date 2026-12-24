@@ -25,7 +25,7 @@ type Props = {
   payload: Plugin
 }
 
-/** Belongs in a marketplace `List`, which owns the dialog that its install button opens. */
+/** Belongs in `PluginListDialogs`, which owns the dialog that its install button opens. */
 const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['plugin'])

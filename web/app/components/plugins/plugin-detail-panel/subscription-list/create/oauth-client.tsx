@@ -15,11 +15,11 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import BaseForm from '@/app/components/base/form/components/base/base-form'
+import { LoadError } from '@/app/components/base/load-error'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
 import { toast } from '@/app/notifications'
 import { triggerOAuthConfigQueryOptions } from '@/service/trigger-queries'
-import { LoadError } from '../load-error'
 import {
   ClientTypeEnum,
   useOAuthClientState as useOAuthClientSettings,
@@ -61,7 +61,12 @@ function OAuthClientSettings(props: Props) {
       ) : (
         <DialogBody>
           {errorUpdateCount > 0 ? (
-            <LoadError className="pb-6" isRetrying={isFetching} onRetry={() => void refetch()} />
+            <LoadError
+              variant="inline"
+              className="pb-6"
+              isRetrying={isFetching}
+              onRetry={() => void refetch()}
+            />
           ) : (
             <LoadingPlaceholder className="pb-6" />
           )}

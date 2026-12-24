@@ -7,7 +7,6 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { render } from '@/test/render-with-router'
-import { MarketplaceInstallPermissionContext } from '../../install-permission'
 import CardWrapper from '../card-wrapper'
 import { PluginListDialogs } from '../plugin-list-dialogs'
 
@@ -79,13 +78,11 @@ describe('CardWrapper', () => {
     return render(
       <ConsoleProvider>
         <ThemeProvider defaultPreference="dark">
-          <MarketplaceInstallPermissionContext value={!!props.showInstallButton}>
-            <div style={{ width: 320 }}>
-              <PluginListDialogs>
-                <CardWrapper plugin={plugin} {...props} />
-              </PluginListDialogs>
-            </div>
-          </MarketplaceInstallPermissionContext>
+          <div style={{ width: 320 }}>
+            <PluginListDialogs canInstall={!!props.showInstallButton}>
+              <CardWrapper plugin={plugin} {...props} />
+            </PluginListDialogs>
+          </div>
         </ThemeProvider>
       </ConsoleProvider>,
     )

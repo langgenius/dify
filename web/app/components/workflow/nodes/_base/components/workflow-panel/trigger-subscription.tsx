@@ -5,10 +5,10 @@ import type {
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
+import { LoadError } from '@/app/components/base/load-error'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { CreateSubscriptionButton } from '@/app/components/plugins/plugin-detail-panel/subscription-list/create'
 import { CreateButtonType } from '@/app/components/plugins/plugin-detail-panel/subscription-list/create/types'
-import { LoadError } from '@/app/components/plugins/plugin-detail-panel/subscription-list/load-error'
 import { SubscriptionSelectorEntry } from '@/app/components/plugins/plugin-detail-panel/subscription-list/selector-entry'
 import { triggerSubscriptionsQueryOptions } from '@/service/trigger-queries'
 
@@ -44,7 +44,9 @@ export const TriggerSubscription = ({
 
   return (
     <div className={cn('px-4', subscriptionCount > 0 && 'flex items-center justify-between pe-3')}>
-      {hasLoadError && <LoadError isRetrying={isFetching} onRetry={() => void refetch()} />}
+      {hasLoadError && (
+        <LoadError variant="inline" isRetrying={isFetching} onRetry={() => void refetch()} />
+      )}
       {!hasLoadError && !subscriptionCount && (
         <CreateSubscriptionButton plugin={plugin} buttonType={CreateButtonType.FULL_BUTTON} />
       )}

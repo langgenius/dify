@@ -1,12 +1,13 @@
 import type { MarketplaceLinks } from '@/features/marketplace/links'
-import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
+import { PluginListDialogs } from '@/app/components/plugins/marketplace/list/plugin-list-dialogs'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import ProviderCard, { ProviderCardListSkeleton } from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
@@ -27,7 +28,7 @@ const InstallFromMarketplace = ({
   searchText,
   stepByStepTourTarget,
 }: InstallFromMarketplaceProps) => {
-  const { t } = useTranslation(['plugin', 'modelProvider', 'common'])
+  const { t } = useTranslation(['plugin', 'modelProvider'])
   const theme = useResolvedTheme()
   const { canInstall } = usePluginAccess()
   const [collapse, setCollapse] = useState(false)
@@ -78,87 +79,82 @@ const InstallFromMarketplace = ({
   }
 
   return (
-    <div
-      ref={sectionRef}
-      id="model-provider-marketplace"
-      className="flex scroll-mt-4 flex-col gap-2"
-    >
-      <Separator className="my-2" />
-      <div className="relative flex flex-col gap-2">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 h-43.5"
-          data-step-by-step-tour-target={stepByStepTourTarget}
-        />
-        <div className="flex h-5 items-center justify-between">
-          <button
-            type="button"
-            className="flex items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
-            onClick={handleToggle}
-            aria-expanded={!collapse}
-          >
-            <span
-              className={cn(
-                'i-ri-arrow-down-s-line size-4',
-                collapse && '-rotate-90 rtl:rotate-90',
-              )}
-            />
-            {t(($) => $['modelProvider.installProvider'], { ns: 'modelProvider' })}
-          </button>
-          <div className="flex items-center gap-1">
-            <span className="system-sm-regular text-text-tertiary">
-              {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
-            </span>
-            <TextLink
-              target="_blank"
-              href={marketplace.category(PluginCategoryEnum.model, { theme })}
-              className="system-sm-medium"
-            >
-              {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-            </TextLink>
-          </div>
-        </div>
-        {!collapse && isLoading && (
-          <ProviderCardListSkeleton
-            cardClassName={CARD_CLASS_NAME}
-            cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
+    <PluginListDialogs canInstall={canInstall}>
+      <div
+        ref={sectionRef}
+        id="model-provider-marketplace"
+        className="flex scroll-mt-4 flex-col gap-2"
+      >
+        <Separator className="my-2" />
+        <div className="relative flex flex-col gap-2">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-43.5"
+            data-step-by-step-tour-target={stepByStepTourTarget}
           />
-        )}
-        {!collapse && hasError && (
-          <div className="flex flex-col items-center gap-2 py-4">
-            <span className="system-sm-regular text-text-tertiary" role="alert">
-              {t(($) => $['errorBoundary.title'], { ns: 'common' })}
-            </span>
-            <Button
-              onClick={() => {
+          <div className="flex h-5 items-center justify-between">
+            <button
+              type="button"
+              className="flex items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
+              onClick={handleToggle}
+              aria-expanded={!collapse}
+            >
+              <span
+                className={cn(
+                  'i-ri-arrow-down-s-line size-4',
+                  collapse && '-rotate-90 rtl:rotate-90',
+                )}
+              />
+              {t(($) => $['modelProvider.installProvider'], { ns: 'modelProvider' })}
+            </button>
+            <div className="flex items-center gap-1">
+              <span className="system-sm-regular text-text-tertiary">
+                {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
+              </span>
+              <TextLink
+                target="_blank"
+                href={marketplace.category(PluginCategoryEnum.model, { theme })}
+                className="system-sm-medium"
+              >
+                {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
+              </TextLink>
+            </div>
+          </div>
+          {!collapse && isLoading && (
+            <ProviderCardListSkeleton
+              cardClassName={CARD_CLASS_NAME}
+              cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
+            />
+          )}
+          {!collapse && hasError && (
+            <LoadError
+              onRetry={() => {
                 if (hasInstalledPluginIdsError) void refetchInstalledPluginIds()
                 if (hasPluginsError) void refetchPlugins()
               }}
-            >
-              {t(($) => $['operation.retry'], { ns: 'common' })}
-            </Button>
-          </div>
-        )}
-        {!collapse && !isLoading && !hasError && (
-          <List
-            marketplaceCollections={[]}
-            marketplaceCollectionPluginsMap={{}}
-            plugins={plugins}
-            showInstallButton={canInstall}
-            cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
-            cardRender={(plugin) => (
-              <ProviderCard
-                key={plugin.plugin_id}
-                className={CARD_CLASS_NAME}
-                marketplace={marketplace}
-                payload={plugin}
-              />
-            )}
-            emptyClassName="h-auto"
-          />
-        )}
+            />
+          )}
+          {!collapse && !isLoading && !hasError && (
+            <List
+              marketplaceCollections={[]}
+              marketplaceCollectionPluginsMap={{}}
+              plugins={plugins}
+              showInstallButton={canInstall}
+              cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
+              cardRender={(plugin) => (
+                <ProviderCard
+                  key={plugin.plugin_id}
+                  className={CARD_CLASS_NAME}
+                  marketplace={marketplace}
+                  payload={plugin}
+                />
+              )}
+              emptyClassName="h-auto"
+            />
+          )}
+        </div>
       </div>
-    </div>
+    </PluginListDialogs>
   )
 }
 
