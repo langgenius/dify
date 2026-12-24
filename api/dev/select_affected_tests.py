@@ -101,6 +101,8 @@ class Definition:
 # Calls and decorators that only build a value. Anything else could register something.
 _PURE_CALLS = frozenset(
     {
+        "Annotated",
+        "ConfigDict",
         "ContextVar",
         "Decimal",
         "Field",
@@ -108,16 +110,23 @@ _PURE_CALLS = frozenset(
         "NewType",
         "ParamSpec",
         "Path",
+        "StringConstraints",
         "TypeAdapter",
         "TypeVar",
+        "abstractmethod",
         "asynccontextmanager",
         "cache",
+        "cached_property",
         "cast",
+        "classmethod",
         "compile",
+        "computed_field",
         "contextmanager",
         "dataclass",
         "dict",
         "field",
+        "field_serializer",
+        "field_validator",
         "final",
         "float",
         "frozenset",
@@ -125,16 +134,23 @@ _PURE_CALLS = frozenset(
         "int",
         "len",
         "lru_cache",
+        "model_serializer",
+        "model_validator",
         "namedtuple",
         "overload",
         "override",
+        "property",
         "runtime_checkable",
         "set",
+        "setter",
         "sorted",
+        "staticmethod",
         "str",
+        "super",
         "timedelta",
         "total_ordering",
         "tuple",
+        "validator",
         "wraps",
     }
 )
@@ -275,11 +291,12 @@ def parse_module(source: str, package: str = "") -> Module:
                     name += "'"
                 if not prefix:
                     bound_names.add(node.name)
+                defaults = [*node.args.defaults, *node.args.kw_defaults]
                 module.functions[name] = Definition(
                     ast.dump(node),
                     _names(node),
                     owner,
-                    calls=_decorated(node),
+                    calls=_decorated(node) or _calls(default for default in defaults if default is not None),
                     fixture=_fixture_name(node),
                     decorators=str([ast.dump(decorator) for decorator in node.decorator_list]),
                     signature=f"{type(node).__name__} {ast.dump(node.args)} {node.returns and ast.dump(node.returns)}",
@@ -289,7 +306,13 @@ def parse_module(source: str, package: str = "") -> Module:
                 name = owner or node.name
                 add_statement(
                     f"{prefix}{ast.dump(shell)}",
-                    Definition("", _names(shell), owner, frozenset({name}), calls=_decorated(node)),
+                    Definition(
+                        "",
+                        _names(shell),
+                        owner,
+                        frozenset({name}),
+                        calls=_decorated(node) or _calls([*node.bases, *node.keywords]),
+                    ),
                 )
                 module.bases[name].update(
                     # A dotted base stays unresolved, because its last part can also name something else here.
@@ -869,15 +892,17 @@ class Selector:
                 result |= self._reading_setting(path, statement.attribute)
                 continue
             traced |= defines & known
-            if statement.effects or (statement.calls and statement.owner is None and not defines & known):
+            if statement.effects or (statement.calls and not defines & known):
                 # A bare call, such as a registration, has effects that no name leads to.
                 result |= self._reaching_module(path)
         for name, origin in old.imports.items():
             # Code that still uses a removed import now fails.
             if not origin[2] and new.imports.get(name) != origin:
                 traced.add(name)
-        if any(item.calls and item.owner is None for name, item in new.functions.items() if name not in old.functions):
-            # The decorator of a new function can register it.
+        if any(
+            item.calls and item.owner not in known for name, item in new.functions.items() if name not in old.functions
+        ):
+            # Defining a function runs its decorators and defaults, which can register something.
             result |= self._reaching_module(path)
         for owner in new.bases.keys() - old.bases.keys():
             result |= self._registering(path, new, owner)
