@@ -2,9 +2,10 @@ import type { ReactNode } from 'react'
 import { act, render as renderWithoutRouter, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
 import { useQueryState } from 'nuqs'
-import { StrictMode } from 'react'
-import { Navigate, useLocation } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
+import { StrictMode, useEffect } from 'react'
+import { createBrowserRouter, Navigate, RouterProvider, useLocation } from 'react-router'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
 
@@ -101,7 +102,7 @@ describe('OAuthRegistrationAnalytics', () => {
     expect(Cookies.get('utm_info')).toBeUndefined()
   })
 
-  it('cleans the URL without stopping a landing page that redirects', async () => {
+  it('does not stop the redirect of a landing page', async () => {
     setSearchParams('oauth_new_user=true')
     function LandingPage() {
       return useLocation().pathname === '/signin' ? <Navigate to="/apps" replace /> : null
@@ -146,6 +147,46 @@ describe('OAuthRegistrationAnalytics', () => {
 
     await waitFor(() => expect(window.location.search).toBe('?source=signin&filter=failed'))
     expect(window.location.hash).toBe('#section')
+  })
+
+  it('keeps a param that the page removes on mount out of the URL when the route has a loader', async () => {
+    function PaymentResult() {
+      const [payment, setPayment] = useQueryState('payment')
+      useEffect(() => {
+        void setPayment(null)
+      }, [setPayment])
+      return <output>{payment}</output>
+    }
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', '/apps?payment=cancelled&oauth_new_user=false')
+    const loader = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      return null
+    })
+    const router = createBrowserRouter([
+      {
+        path: '/apps',
+        loader,
+        HydrateFallback: () => null,
+        element: (
+          <NuqsAdapter>
+            <OAuthRegistrationAnalytics />
+            <PaymentResult />
+          </NuqsAdapter>
+        ),
+      },
+    ])
+    onTestFinished(() => {
+      router.dispose()
+      window.history.replaceState(null, '', originalUrl)
+    })
+
+    renderWithoutRouter(<RouterProvider router={router} />)
+    await waitFor(() => expect(window.location.search).not.toContain('oauth_new_user'))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+
+    expect(window.location.search).toBe('')
+    expect(loader).toHaveBeenCalledOnce()
   })
 
   it('queues immediately with pre-granted consent and keeps only allowlisted UTM fields', async () => {

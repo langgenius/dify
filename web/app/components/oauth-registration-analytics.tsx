@@ -34,7 +34,7 @@ export function OAuthRegistrationAnalytics() {
       params.delete(OAUTH_NEW_USER_PARAM)
       void navigate(
         { search: params.toString(), hash },
-        { replace: true, preventScrollReset: true },
+        { replace: true, preventScrollReset: true, defaultShouldRevalidate: false },
       )
     }
 
