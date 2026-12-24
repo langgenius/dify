@@ -8,6 +8,7 @@ import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/d
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { ToolProviderScrollArea } from '@/app/components/integrations/tool-provider-scroll-area'
 import { ToolProviderToolbar } from '@/app/components/integrations/tool-provider-toolbar'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
@@ -16,7 +17,6 @@ import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
-import { ToolsLoadError } from '../load-error'
 import { CreateEntryCard, CreateEntryCardButton } from '../provider/create-entry-card'
 import { selectToolsWithProvider } from '../utils/query-select'
 import { DeleteMCPDialogContent } from './delete-mcp-dialog-content'
@@ -158,7 +158,7 @@ export function MCPList({ layout }: MCPListProps) {
         body: (
           <ToolProviderScrollArea isLoading={providersQuery.isPending}>
             {providersQuery.isLoadingError ? (
-              <ToolsLoadError
+              <LoadError
                 isRetrying={providersQuery.isFetching}
                 onRetry={() => void providersQuery.refetch()}
               />

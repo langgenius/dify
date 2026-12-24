@@ -6,6 +6,7 @@ import { createSheetHandle, Sheet, SheetTrigger } from '@langgenius/dify-ui/shee
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import {
   toolsContentInsetClassNames,
@@ -13,7 +14,6 @@ import {
 } from '@/app/components/tools/content-inset'
 import { CreateCustomToolSheetContent } from '@/app/components/tools/edit-custom-collection-modal/create-sheet-content'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
-import { ToolsLoadError } from '@/app/components/tools/load-error'
 import {
   CreateEntryCard,
   CreateEntryCardButton,
@@ -86,7 +86,7 @@ export function ToolProviderList({ category, layout }: ToolProviderListProps) {
         body: (
           <ToolProviderScrollArea isLoading={providersQuery.isPending}>
             {providersQuery.isLoadingError ? (
-              <ToolsLoadError
+              <LoadError
                 isRetrying={providersQuery.isFetching}
                 onRetry={() => void providersQuery.refetch()}
               />

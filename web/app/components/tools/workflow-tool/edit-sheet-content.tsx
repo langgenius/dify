@@ -10,9 +10,9 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
-import { ToolsLoadError } from '../load-error'
 import { selectWorkflowToolDetail } from '../utils/query-select'
 import { WorkflowToolForm } from './index'
 
@@ -60,7 +60,7 @@ function WorkflowToolEditor({ tool, getPayload, ...formProps }: EditWorkflowTool
     return (
       <SheetBody>
         {detailQuery.isFetchedAfterMount && detailQuery.isError ? (
-          <ToolsLoadError
+          <LoadError
             isRetrying={detailQuery.isFetching}
             onRetry={() => void detailQuery.refetch()}
           />

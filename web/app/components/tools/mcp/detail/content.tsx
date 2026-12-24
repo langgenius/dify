@@ -20,11 +20,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { consoleQuery } from '@/service/console'
-import { ToolsLoadError } from '../../load-error'
 import { selectToolProviderTools } from '../../utils/query-select'
 import { DeleteMCPDialogContent } from '../delete-mcp-dialog-content'
 import OperationMenu from './operation-menu'
@@ -246,7 +246,7 @@ const MCPDetailContent = ({
         )}
         {!isUpdating && detail.is_team_authorization && toolsQuery.isLoadingError && (
           <div className="flex size-full flex-col items-center justify-center">
-            <ToolsLoadError
+            <LoadError
               isRetrying={toolsQuery.isFetching}
               onRetry={() => void toolsQuery.refetch()}
             />

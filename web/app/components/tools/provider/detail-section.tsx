@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
+import { LoadError } from '@/app/components/base/load-error'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { ToolsLoadError } from '../load-error'
 
 type DetailSectionProps = {
   children: ReactNode
@@ -21,7 +21,7 @@ export function DetailSection({ children, query }: DetailSectionProps) {
           <LoadingPlaceholder className="h-full" />
         </div>
       ) : query.isLoadingError ? (
-        <ToolsLoadError isRetrying={query.isFetching} onRetry={() => void query.refetch()} />
+        <LoadError isRetrying={query.isFetching} onRetry={() => void query.refetch()} />
       ) : (
         children
       )}
