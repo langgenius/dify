@@ -11,7 +11,12 @@ import { createHttpError } from '@/service/http-error'
 import { useInstallFromMarketplaceQuery } from '../use-install-from-marketplace-query'
 
 vi.mock('@/app/components/plugins/plugin-access', () => ({
-  usePluginAccess: () => ({ canInstall: true, isError: false, isPending: false, retry: vi.fn() }),
+  usePluginAccess: () => ({
+    canInstall: true,
+    isInstallError: false,
+    isInstallPending: false,
+    retryInstall: vi.fn(),
+  }),
 }))
 vi.mock('@/features/marketplace/lookups', () => ({
   fetchMarketplaceBundleDetail: vi.fn(),

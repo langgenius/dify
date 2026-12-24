@@ -24,8 +24,8 @@ const policyAdmits = (audience: PermissionType | undefined, isAdminOrOwner: bool
  * on; otherwise the workspace policy also applies, and the member's role where that policy says
  * admins.
  *
- * Every `can*` is false until the answer is known: `isPending` while an input loads, `isError` when
- * one could not be loaded.
+ * A `can*` is false while one of its own inputs is missing. For installing, `isInstallPending` and
+ * `isInstallError` tell that apart from a refusal, and `retryInstall` loads what failed again.
  */
 export function usePluginAccess() {
   const queryClient = useQueryClient()
@@ -52,13 +52,10 @@ export function usePluginAccess() {
   )
 
   const isAdminOrOwner = isManager || isOwner
-  const needsRole =
-    !rbacEnabled &&
-    (policy?.install_permission === PermissionType.admin ||
-      policy?.debug_permission === PermissionType.admin)
+  const installNeedsRole = !rbacEnabled && policy?.install_permission === PermissionType.admin
   const isPolicyError = !rbacEnabled && isPolicyLoadError
   const isPermissionKeysError = permissionKeysError !== null
-  const isRoleError = needsRole && workspaceError !== null
+  const isRoleError = installNeedsRole && workspaceError !== null
 
   const mayInstall = rbacEnabled || policyAdmits(policy?.install_permission, isAdminOrOwner)
   const canInstall = mayInstall && hasPermission(permissionKeys, 'plugin.install')
@@ -76,12 +73,12 @@ export function usePluginAccess() {
       : policyAdmits(policy?.debug_permission, isAdminOrOwner),
     canSetPreferences,
     canSetPolicy: !rbacEnabled && canSetPreferences,
-    isPending:
+    isInstallPending:
       isLoadingPermissionKeys ||
       (!rbacEnabled && isPolicyPending) ||
-      (needsRole && isLoadingWorkspace),
-    isError: isPermissionKeysError || isPolicyError || isRoleError,
-    retry: () => {
+      (installNeedsRole && isLoadingWorkspace),
+    isInstallError: isPermissionKeysError || isPolicyError || isRoleError,
+    retryInstall: () => {
       const { rbac, summary } = consoleQuery.workspaces.current
       if (isPolicyError) void refetchPolicy()
       if (isPermissionKeysError)

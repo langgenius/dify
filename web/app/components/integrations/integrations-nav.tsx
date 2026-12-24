@@ -18,8 +18,8 @@ export function IntegrationsNavigation({ onSectionChange, section }: Integration
   const { t } = useTranslation(['navigation'])
   const desktopTitleId = useId()
   const isAtLeastMd = useMediaQuery('(width >= 48rem)', { defaultMatches: true })
-  const { canInstall, isPending } = usePluginAccess()
-  const reserveInstallActionSlot = canInstall || isPending
+  const { canInstall, isInstallPending } = usePluginAccess()
+  const reserveInstallActionSlot = canInstall || isInstallPending
 
   return (
     <div
