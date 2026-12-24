@@ -9,7 +9,7 @@ import { useSearchPluginText } from '../atoms'
 import { PluginDetailDialogContent } from '../detail-dialog'
 import { toPluginCard } from '../plugin-card-adapter'
 import { TemplateDetailDialogContent } from '../templates/template-detail-dialog'
-import { useOptionalTemplateDetailRoute } from '../templates/use-optional-template-detail-route'
+import { useOptionalTemplateDetailRoute } from '../templates/template-detail-route-context'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import { MarketplaceSearchAutocomplete } from './marketplace-search-autocomplete'
 
