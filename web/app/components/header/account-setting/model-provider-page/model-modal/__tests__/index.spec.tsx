@@ -1,4 +1,5 @@
 import type { CredentialDialogPayload } from '../handle'
+import { useQuery } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
@@ -414,14 +415,20 @@ it('keeps the saved key when an edit to it is undone and its mask changes on the
 it('starts editing from a read made after opening, not from an earlier one', async () => {
   const user = userEvent.setup()
   const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
-  renderCredentialComponent(<ProviderModels />, { queryClient })
   const { credentials } = consoleQuery.workspaces.current.modelProviders.byProvider
   // A refresh still running for the closed dialog keeps the earlier read in the cache.
   const refresh = createDeferred<{ credentials: Record<string, string> }>()
   const options = credentials.get.queryOptions({
     input: { params: { provider: 'openai' }, query: { credential_id: credential.credential_id } },
   })
-  queryClient.setQueryData(options.queryKey, { credentials: { api_key: 'stale-mask' } })
+  // Renders the read's failure in the same update as the form.
+  function ReadStatus() {
+    return useQuery({ ...options, enabled: false }).isError ? <p>Read failed</p> : null
+  }
+  renderCredentialComponent(<ReadStatus />, { queryClient })
+  act(() => {
+    queryClient.setQueryData(options.queryKey, { credentials: { api_key: 'stale-mask' } })
+  })
   requests.providerGet.mockReturnValueOnce(refresh.promise)
   act(() =>
     modelCredentialDialog.openWithPayload({
@@ -437,6 +444,7 @@ it('starts editing from a read made after opening, not from an earlier one', asy
 
   requests.providerGet.mockRejectedValueOnce(new Error('offline'))
   await act(() => queryClient.invalidateQueries({ queryKey: options.queryKey }))
+  expect(await screen.findByText('Read failed')).toBeInTheDocument()
   expect(screen.getByLabelText(/API key/)).toHaveValue('current-mask')
   await press(user, 'common.operation.cancel')
 })
