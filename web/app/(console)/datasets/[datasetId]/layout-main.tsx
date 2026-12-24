@@ -8,10 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import DatasetDetailContext from '@/context/dataset-detail'
-import {
-  permissionContextAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -82,7 +79,7 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
 
   const {
@@ -107,7 +104,7 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const isCheckingRouteAccess =
     !!datasetRes &&
     isPermissionControlledPath &&
-    (isLoadingCurrentWorkspace || !!isLoadingWorkspacePermissionKeys)
+    (isLoadingCurrentWorkspace || isLoadingPermissionContext)
   const shouldRedirectUnauthorizedRoute =
     !!datasetRes &&
     !isCheckingRouteAccess &&

@@ -6,10 +6,6 @@ import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 
-function getAppPath(app: AppPartial, permissionContext: PermissionContext) {
-  return getRedirectionPath(app, permissionContext)
-}
-
 const appIcon = (app: AppPartial) => (
   <div className="relative shrink-0">
     <AppIcon size="large" icon={app} />
@@ -30,7 +26,7 @@ function getAppResults(
     title: app.name,
     description: app.description ?? undefined,
     type: 'app' as const,
-    path: getAppPath(app, permissionContext),
+    path: getRedirectionPath(app, permissionContext),
     icon: appIcon(app),
     data: app,
   }))

@@ -13,7 +13,6 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
-import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { formStateToAgentSoulConfig } from '@/features/agent-v2/agent-composer/conversions'
 import {
@@ -25,6 +24,7 @@ import {
   agentComposerSavedDraftAtom,
   isAgentComposerDirtyAtom,
 } from '@/features/agent-v2/agent-composer/store'
+import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'

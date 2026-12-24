@@ -14,10 +14,7 @@ import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { selectPublishedPipelineNodes } from '@/app/components/rag-pipeline/utils/query-select'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  permissionContextAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
@@ -52,12 +49,12 @@ const CreateFormPipeline = () => {
   )
   const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
   const pipelineId = dataset?.pipeline_id ?? undefined
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
   const dataSourceStore = useDataSourceStore()
   const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset, permissionContext).canUse
   const shouldRedirectToDocuments =
-    !!dataset && !isLoadingWorkspacePermissionKeys && !canAddDocumentsToDataset
+    !!dataset && !isLoadingPermissionContext && !canAddDocumentsToDataset
 
   // Core state
   const [datasource, setDatasource] = useState<Datasource>()
@@ -238,7 +235,7 @@ const CreateFormPipeline = () => {
   // Only the first load: a background refetch must not unmount the form and its edits.
   if (isLoadingPipelineInfo) return <LoadingPlaceholder className="h-full" />
 
-  if (isLoadingWorkspacePermissionKeys || shouldRedirectToDocuments)
+  if (isLoadingPermissionContext || shouldRedirectToDocuments)
     return <LoadingPlaceholder className="h-full" />
 
   return (

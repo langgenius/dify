@@ -8,10 +8,7 @@ import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation } from 'react-router'
 import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import {
-  permissionContextAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { consoleQuery } from '@/service/console'
@@ -82,7 +79,7 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
   const { t } = useTranslation(['common', 'navigation', 'evaluation'])
   const { pathname } = useLocation()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
   const pageTitle = appDetailPageTitle(pathname, t)
@@ -93,7 +90,7 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
     }),
   )
   const isPermissionContextReady =
-    !!currentWorkspace.id && !isLoadingCurrentWorkspace && !isLoadingWorkspacePermissionKeys
+    !!currentWorkspace.id && !isLoadingCurrentWorkspace && !isLoadingPermissionContext
   const redirectPath =
     appDetail && isPermissionContextReady
       ? getAppDetailRedirectPath(appDetail, pathname, permissionContext)

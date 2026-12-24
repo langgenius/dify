@@ -1,9 +1,9 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { agentComposerAppFeaturesAtom } from '@/features/agent-v2/agent-composer/store-modules/app-features'
+import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 
 export function useAgentConfigureData(agentId: string, requestedVersionId: string | null) {

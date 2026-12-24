@@ -168,8 +168,8 @@ export const createPermissionStateModuleMock = (getState: ConsoleStateFixtureRes
     workspacePermissionKeysAtom,
     workspacePermissionKeysLoadingAtom,
     workspacePermissionKeysLoadErrorAtom,
-    resourceAccessConfigAvailableAtom,
     permissionContextAtom,
+    permissionContextLoadingAtom: workspacePermissionKeysLoadingAtom,
   }
 }
 
@@ -181,5 +181,6 @@ export const createSystemFeaturesStateModuleMock = (getState: ConsoleStateFixtur
   return {
     deploymentEditionAtom,
     brandingEnabledAtom,
+    resourceAccessConfigAvailableAtom,
   }
 }

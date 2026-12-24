@@ -32,10 +32,7 @@ import { useChecklistBeforePublish } from '@/app/components/workflow/hooks/use-c
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  permissionContextAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
@@ -74,7 +71,7 @@ export function Popup({
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
   const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
   const mutateDatasetRes = useDatasetDetailContextWithSelector((s) => s.mutateDatasetRes)
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
   const [published, setPublished] = useState(false)
   const { formatTimeFromNow } = useFormatTimeFromNow()
@@ -94,7 +91,7 @@ export function Popup({
   const apiReferenceUrl = useDatasetApiAccessUrl()
   const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset, permissionContext).canUse
   const isAddDocumentsDisabled =
-    !publishedAt || isLoadingWorkspacePermissionKeys || !canAddDocumentsToDataset
+    !publishedAt || isLoadingPermissionContext || !canAddDocumentsToDataset
   const [localConfirmVisible, setLocalConfirmVisible] = useState(false)
   const showLocalConfirm = useCallback(() => setLocalConfirmVisible(true), [])
   const hideLocalConfirm = useCallback(() => setLocalConfirmVisible(false), [])

@@ -1,10 +1,7 @@
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import {
-  canCreateAgentsAtom,
-  canImportAgentsAtom,
-  resourceAccessConfigAvailableAtom,
-} from '@/context/permission-state'
+import { canCreateAgentsAtom, canImportAgentsAtom } from '@/context/permission-state'
+import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { getAgentACLCapabilities } from './acl'
 

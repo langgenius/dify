@@ -45,13 +45,13 @@ import {
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
-import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import {
   getExternalAgentMonitoringPath,
   getExternalAgentOverviewPath,
   getReferencedAppPath,
 } from '@/features/agent-v2/external-agent/routes'
+import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
 import { AgentCardHeader } from './agent-card-header'

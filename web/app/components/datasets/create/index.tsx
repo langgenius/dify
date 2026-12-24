@@ -18,10 +18,7 @@ import {
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  permissionContextAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { DataSourceProvider } from '@/models/common'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -50,13 +47,13 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
   const navigate = useNavigate()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const datasetDetail = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
   const canAddDocumentsToDataset =
     !datasetId || getDatasetACLCapabilities(datasetDetail, permissionContext).canUse
   const shouldRedirectToDocuments =
-    !!datasetId && !!datasetDetail && !isLoadingWorkspacePermissionKeys && !canAddDocumentsToDataset
+    !!datasetId && !!datasetDetail && !isLoadingPermissionContext && !canAddDocumentsToDataset
 
   const [dataSourceType, setDataSourceType] = useState<DataSourceType>(DataSourceType.FILE)
   const [step, setStep] = useState(1)
@@ -130,7 +127,7 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
       void navigate(`/datasets/${datasetId}/documents`, { replace: true })
   }, [datasetId, navigate, shouldRedirectToDocuments])
 
-  if ((!!datasetId && isLoadingWorkspacePermissionKeys) || shouldRedirectToDocuments)
+  if ((!!datasetId && isLoadingPermissionContext) || shouldRedirectToDocuments)
     return <LoadingPlaceholder className="h-full" />
 
   if (fetchingAuthedDataSourceListError)

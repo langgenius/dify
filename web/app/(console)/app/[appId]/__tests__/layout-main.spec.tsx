@@ -1,9 +1,11 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { QueryClient } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import { Suspense } from 'react'
 import { consoleQuery } from '@/service/console'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
@@ -28,15 +30,24 @@ let resolvePermissions: (() => void) | undefined
 
 const render = (
   ui: ReactElement,
-  { cachedAppDetail }: { cachedAppDetail?: AppDetailWithSite } = {},
+  {
+    cachedAppDetail,
+    queryClient = createConsoleQueryClient(),
+    accountProfile = { id: 'user-1' },
+    workspacePermissionKeys = [],
+  }: {
+    cachedAppDetail?: AppDetailWithSite
+    queryClient?: QueryClient
+    accountProfile?: { id: string } | null
+    workspacePermissionKeys?: string[]
+  } = {},
 ) => {
-  const queryClient = createConsoleQueryClient()
   if (cachedAppDetail) seedAppDetail(queryClient, cachedAppDetail)
   return renderWithConsoleQuery(ui, {
     queryClient,
     currentWorkspace: { id: 'workspace-1' },
-    accountProfile: { id: 'user-1' },
-    workspacePermissionKeys: permissionsPending ? null : [],
+    accountProfile,
+    workspacePermissionKeys: permissionsPending ? null : workspacePermissionKeys,
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
       deployment_edition: mockDeploymentEdition,
@@ -83,6 +94,7 @@ describe('AppDetailLayout', () => {
           dataset: { default_permission_keys: [], overrides: [] },
         })
       }
+      if (path.endsWith('/account/profile')) return new Promise<Response>(() => {})
       if (!/\/apps\/app-[12]$/.test(path)) throw new Error(`Unexpected request: ${url}`)
       const response = await mockAppResponse(url)
       return response instanceof Response ? response : Response.json(response)
@@ -519,6 +531,33 @@ describe('AppDetailLayout', () => {
     await waitFor(() => {
       expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
+  })
+
+  it('should wait for the account profile before redirecting an app maintainer', async () => {
+    navigation.navigate('/app/app-1/overview')
+    const queryClient = createConsoleQueryClient()
+
+    render(
+      <AppDetailLayout appId="app-1">
+        <div>App page content</div>
+      </AppDetailLayout>,
+      {
+        queryClient,
+        cachedAppDetail: createAppDetail({ maintainer: 'user-1', permission_keys: [] }),
+        accountProfile: null,
+        workspacePermissionKeys: ['app.create_and_management'],
+      },
+    )
+
+    expect(navigation.router.replace).not.toHaveBeenCalled()
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+
+    act(() => {
+      seedAccountProfileQuery(queryClient, { id: 'user-1' })
+    })
+
+    await waitForAppContent()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('should allow users with monitor access to open overview directly', async () => {
