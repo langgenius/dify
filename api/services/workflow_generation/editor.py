@@ -1199,7 +1199,8 @@ class DraftEditor:
 
         roots = {n.id for n in self.nodes.values() if n.kind == "start" or n.kind.startswith("trigger-")}
         terminal = "answer" if self.chat else "end"
-        if roots and not any(n.kind == terminal for n in self.nodes.values()):
+        cleared_to_roots = bool(self.deleted) and len(self.nodes) == len(roots)
+        if roots and not cleared_to_roots and not any(n.kind == terminal for n in self.nodes.values()):
             yield f"Missing {terminal} output."
         if len(roots) > 1 and any(self.nodes[k].kind == "start" for k in roots):
             yield "Start cannot coexist with another Start or trigger."

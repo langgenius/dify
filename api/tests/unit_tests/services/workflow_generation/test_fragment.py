@@ -2299,3 +2299,79 @@ def test_update_llm_syncs_structured_output_enabled_for_console_ui() -> None:
     assert llm_nodes[-1].data["structured_output_enabled"] is True
     assert llm_nodes[-1].data["structured_output_switch_on"] is True
     assert end_nodes[-1].data["outputs"][0]["value_selector"] == ["screen", "structured_output", "risk_level"]
+
+
+def test_update_infers_missing_node_type_and_normalizes_input_alias() -> None:
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {
+                    "id": "s",
+                    "data": {
+                        "type": "start",
+                        "title": "Start",
+                        "variables": [{"variable": "q", "label": "q", "type": "text-input", "required": True}],
+                    },
+                },
+                {
+                    "id": "e",
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [{"variable": "out", "value_selector": ["s", "q"]}],
+                    },
+                },
+            ],
+            "links": [{"source": "s", "target": "e", "handle": "source"}],
+        }
+    )
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield tool_chunk(
+            (
+                "apply_edits",
+                json.dumps(
+                    {
+                        "operations": [
+                            {"kind": "delete", "id": "e"},
+                            {"kind": "update", "id": "s", "config": {"variables": []}},
+                        ]
+                    }
+                ),
+            ),
+            ("final_result", "{}"),
+        )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(ScriptedModel(invoke), "tenant", "清空画布", "{}", draft=draft)
+        if isinstance(event, tuple)
+    ]
+    assert frames[-1][1]
+    start_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.id == "s"]
+    assert start_nodes[-1].data["variables"] == []
+
+    # update with node_type="input" normalizes to "start"
+    resolved = fragment._resolve_plan(
+        fragment.FragmentPlan(
+            operations=[
+                fragment.FragmentOperation(kind="update", id="s", node_type="input", config={"variables": []}),
+            ]
+        ),
+        {},
+    )
+    assert resolved.operations[0].node_type == "start"
+
+    # invalid / missing node_type produces an actionable diagnostic
+    with pytest.raises(fragment.FragmentError, match="missing node_type for node"):
+        fragment._resolve_plan(
+            fragment.FragmentPlan(operations=[fragment.FragmentOperation(kind="node", id="n1")]),
+            {},
+        )
+    with pytest.raises(fragment.FragmentError, match='unsupported node_type "custom-note"'):
+        fragment._resolve_plan(
+            fragment.FragmentPlan(
+                operations=[fragment.FragmentOperation(kind="node", id="n1", node_type="custom-note")]
+            ),
+            {},
+        )

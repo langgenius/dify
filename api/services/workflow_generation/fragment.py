@@ -293,7 +293,16 @@ def _validate_config(op: FragmentOperation, index: int) -> None:
     """Validate supplied settings only. Unset fields come from the editor or the existing node."""
     node_type, model = _authoring_model(op.node_type)
     if model is None or node_type in {"loop-start", "iteration-start", "datasource", "knowledge-index"}:
-        raise FragmentError(f"Operation {index}: use an available editor node type.")
+        if not op.node_type:
+            raise FragmentError(
+                f"Operation {index}: missing node_type for {op.kind}. "
+                'Specify an available editor node type (e.g. "start", "llm", "code", "end", "answer").'
+            )
+        safe_type = op.node_type if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", op.node_type) else "<invalid>"
+        raise FragmentError(
+            f'Operation {index}: unsupported node_type "{safe_type}". '
+            'Use an available editor node type (e.g. "start", "llm", "code", "end", "answer").'
+        )
     if op.kind == "node" and node_type == "tool":
         raise FragmentError(f"Operation {index}: use kind=tool with the discovered provider and tool.")
     editable = model.model_fields.keys() - _RESERVED_FIELDS
@@ -331,6 +340,7 @@ def _resolve_plan(
     models: set[tuple[str, str]] | None = None,
     *,
     offset: int = 0,
+    node_types: Callable[[str], str] | None = None,
 ) -> ResolvedFragmentPlan:
     """Resolve a candidate against this task's discovered models and packages.
 
@@ -339,6 +349,12 @@ def _resolve_plan(
     required: dict[str, FragmentDependency] = {}
     edits = []
     for index, op in enumerate(plan.operations, offset + 1):
+        if op.kind == "update" and not op.node_type and node_types is not None:
+            inferred = node_types(op.id)
+            if inferred:
+                op = op.model_copy(update={"node_type": inferred})
+        if op.kind == "update" and op.node_type == "input":
+            op = op.model_copy(update={"node_type": "start"})
         if op.kind in {"node", "update"} and op.node_type == "assigner":
             items = op.config.get("items")
             if isinstance(items, list):
@@ -1265,10 +1281,25 @@ def generate_fragment(
         dependencies: dict[str, FragmentDependency] = {}
         parameters = _edit_parameters(instance, reasoning_effort)
 
+        def existing_node_type(node_id: str) -> str:
+            if editor:
+                node = editor.nodes.get(editor.resolve(node_id))
+                if node:
+                    if node.kind in {"agent", "human-input"} and str(node.data.get("version", "")) == "2":
+                        return f"{node.kind}-v2"
+                    return node.kind
+            return str(nodes.get(node_id, {}).get("type", ""))
+
         def accept(operations: list[FragmentOperation]) -> None:
             """Stage a well-formed tool call atomically. Cross-operation references may still be incomplete."""
             nonlocal cumulative
-            delta = _resolve_plan(FragmentPlan(operations=operations), packages, choices, offset=len(staged))
+            delta = _resolve_plan(
+                FragmentPlan(operations=operations),
+                packages,
+                choices,
+                offset=len(staged),
+                node_types=existing_node_type,
+            )
             if editor:
                 editor.apply(delta.operations)
             staged.extend(operations)
@@ -1404,6 +1435,7 @@ def generate_fragment(
                             ),
                             packages,
                             choices,
+                            node_types=existing_node_type,
                         )
                         if editor and not completion.clarification:
                             issues = editor.issues()
