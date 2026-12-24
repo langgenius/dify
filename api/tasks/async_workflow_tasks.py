@@ -29,7 +29,12 @@ from services.system_feature_service import SystemFeatureService
 from services.workflow.entities import TriggerData, WorkflowTaskData
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
-from tasks.app_generate.workflow_execute_task import WorkflowTriggerPublicationError, _resume_app_execution
+from tasks.app_generate.workflow_execute_task import (
+    ResumeAppExecution,
+    ResumeWorkflowPayload,
+    WorkflowTriggerPublicationError,
+    _resume_app_execution,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -374,12 +379,19 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
     retry_backoff=True,
     max_retries=None,
 )
-def resume_workflow_execution(self: Task, task_data_dict: dict[str, Any]) -> None:
+def resume_workflow_execution(
+    self: Task,
+    task_data_dict: ResumeWorkflowPayload,
+    *,
+    resume_executor: ResumeAppExecution | None = None,
+) -> None:
     """Consume legacy messages with this task's own retry context."""
     from extensions.ext_application_services import application_services
 
-    _resume_app_execution(
+    executor = _resume_app_execution if resume_executor is None else resume_executor
+    executor(
         task_data_dict,
         knowledge_retrieval=application_services().knowledge.retrieval,
+        session_maker=session_factory.get_session_maker(),
         reconcile_only=self.request.retries > 0,
     )
