@@ -773,3 +773,141 @@ class TestApiToolPathParameterEncodingCases:
             tool.do_http_request(tool.api_bundle.server_url, "GET", {}, {"id": raw})
 
         assert captured[0].url.raw_path.decode() == expected_path
+
+
+class TestApiToolUnsetParameterCases:
+    """Unset query, header and cookie parameters, checked on the request that reaches the HTTP transport."""
+
+    @staticmethod
+    def _send(
+        monkeypatch: pytest.MonkeyPatch,
+        engine: Engine,
+        entrypoint: str,
+        declared: list[dict[str, Any]],
+        tool_parameters: dict[str, Any],
+    ) -> list[httpx.Request]:
+        """Import a GET operation, call it through the preview or the runtime, and return the sent requests."""
+        schema = {
+            "openapi": "3.0.3",
+            "info": {"title": "demo", "version": "1"},
+            "servers": [{"url": "https://api.example.com"}],
+            "paths": {"/items": {"get": {"operationId": "listItems", "parameters": declared}}},
+        }
+        bundle = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(schema)[0]
+        tool = _build_tool()
+        tool.api_bundle = bundle
+        assert bundle.parameters is not None
+        tool.entity.parameters = bundle.parameters
+        sent: list[httpx.Request] = []
+
+        def capture_request(request: httpx.Request) -> httpx.Response:
+            sent.append(request)
+            return httpx.Response(200, text="ok")
+
+        with Session(engine) as session, httpx.Client(transport=httpx.MockTransport(capture_request)) as client:
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda ssl_verify_enabled: client)
+            try:
+                if entrypoint == "preview":
+                    tool.validate_credentials({}, tool_parameters)
+                else:
+                    list(tool.invoke(session=session, user_id="user-1", tool_parameters=tool_parameters))
+            except ToolParameterValidationError:
+                assert sent == []
+                raise
+        return sent
+
+    @staticmethod
+    def _sent_value(request: httpx.Request, location: str) -> str | None:
+        """Return the sent value of the parameter ``X-Value``, or None if it was omitted."""
+        match location:
+            case "query":
+                return request.url.params.get("X-Value")
+            case "header":
+                return request.headers.get("X-Value")
+            case _:
+                cookie = request.headers.get("Cookie")
+                return None if cookie is None else cookie.removeprefix("X-Value=")
+
+    @pytest.mark.parametrize("entrypoint", ["preview", "runtime"])
+    def test_parameters_that_were_not_provided_are_omitted(
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, entrypoint: str
+    ) -> None:
+        declared = [
+            {"name": "q", "in": "query", "schema": {"type": "string", "default": None}},
+            {"name": "X-Request-Id", "in": "header", "required": False, "schema": {"type": "string"}},
+            {"name": "X-Tenant", "in": "header", "required": False, "schema": {"type": "string", "default": None}},
+            {"name": "X-Dry-Run", "in": "header", "required": False, "schema": {"type": "boolean"}},
+            {"name": "session", "in": "cookie", "required": False, "schema": {"type": "string"}},
+        ]
+
+        [request] = self._send(monkeypatch, sqlite_engine, entrypoint, declared, {"X-Dry-Run": True})
+
+        assert request.url.query == b""
+        assert "X-Request-Id" not in request.headers
+        assert "X-Tenant" not in request.headers
+        assert "Cookie" not in request.headers
+        assert request.headers["X-Dry-Run"] == "true"
+
+    @pytest.mark.parametrize("entrypoint", ["preview", "runtime"])
+    @pytest.mark.parametrize("location", ["query", "header", "cookie"])
+    @pytest.mark.parametrize(
+        ("schema_type", "value"),
+        [("string", None), ("boolean", None), ("boolean", ""), ("integer", None), ("integer", "")],
+    )
+    def test_null_or_blank_input_counts_as_not_provided(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_engine: Engine,
+        entrypoint: str,
+        location: str,
+        schema_type: str,
+        value: str | None,
+    ) -> None:
+        optional = {"name": "X-Value", "in": location, "required": False, "schema": {"type": schema_type}}
+        required = {**optional, "required": True}
+
+        [request] = self._send(monkeypatch, sqlite_engine, entrypoint, [optional], {"X-Value": value})
+        assert self._sent_value(request, location) is None
+
+        with pytest.raises(ToolParameterValidationError, match="Missing required parameter X-Value"):
+            self._send(monkeypatch, sqlite_engine, entrypoint, [required], {"X-Value": value})
+
+    @pytest.mark.parametrize("entrypoint", ["preview", "runtime"])
+    @pytest.mark.parametrize("required", [True, False])
+    def test_null_input_uses_the_schema_default(
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, entrypoint: str, required: bool
+    ) -> None:
+        declared = {
+            "name": "X-Value",
+            "in": "header",
+            "required": required,
+            "schema": {"type": "integer", "default": 5},
+        }
+
+        [request] = self._send(monkeypatch, sqlite_engine, entrypoint, [declared], {"X-Value": None})
+
+        assert self._sent_value(request, "header") == "5"
+
+    @pytest.mark.parametrize("entrypoint", ["preview", "runtime"])
+    @pytest.mark.parametrize("location", ["header", "cookie"])
+    @pytest.mark.parametrize("required", [True, False])
+    @pytest.mark.parametrize(
+        ("schema_type", "value", "expected"),
+        [("string", "", ""), ("boolean", False, "false"), ("boolean", True, "true"), ("integer", 0, "0")],
+    )
+    def test_explicit_values_are_sent(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_engine: Engine,
+        entrypoint: str,
+        location: str,
+        required: bool,
+        schema_type: str,
+        value: str | bool | int,
+        expected: str,
+    ) -> None:
+        declared = {"name": "X-Value", "in": location, "required": required, "schema": {"type": schema_type}}
+
+        [request] = self._send(monkeypatch, sqlite_engine, entrypoint, [declared], {"X-Value": value})
+
+        assert self._sent_value(request, location) == expected
