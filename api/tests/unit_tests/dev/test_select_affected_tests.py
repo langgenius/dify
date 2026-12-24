@@ -388,6 +388,46 @@ def test_setting_reaches_tests_through_constants_and_direct_use() -> None:
     assert f"{UNIT}/test_free.py" not in selection.tests
 
 
+@pytest.mark.parametrize("path", ["api/providers/conftest.py", "api/providers/vdb/conftest.py", "api/conftest.py"])
+def test_conftest_outside_a_tests_directory_affects_the_tests_below_it(path: str) -> None:
+    test = "api/providers/vdb/sample/tests/unit_tests/test_sample.py"
+    before = "import pytest\n"
+    after = before + "\n@pytest.fixture(autouse=True)\ndef prepared(): ...\n"
+    selection = Selector({**SOURCES, path: after, test: ""}, _map(), {test}).select([Change(path, before, after)])
+    assert selection.tests == {test}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("mock = Mock()\nmock.get = 1\n", "mock.get = 1\nmock = Mock()\n"),
+        ("def build(): ...\nVALUE = build()\n", "VALUE = build()\ndef build(): ...\n"),
+        ("import builder\nVALUE = builder.make()\n", "VALUE = builder.make()\nimport builder\n"),
+    ],
+)
+def test_moved_statement_counts_as_a_change(before: str, after: str) -> None:
+    test = f"{UNIT}/inner/test_request.py"
+    conftest = f"{UNIT}/inner/conftest.py"
+    selector = Selector({conftest: after, test: ""}, None, {test})
+    assert selector.select([Change(conftest, before, after)]).tests == {test}
+
+    module = "api/libs/ordered.py"
+    use = "def use():\n    return mock, VALUE\n"
+    sources = {module: after + use, test: ""}
+    record = CoverageMap({test}, {module: {"use": {test}, "build": set()}}, {}, _digests(sources))
+    selection = Selector(sources, record, {test}).select([Change(module, before + use, after + use)])
+    assert selection.tests == {test}
+
+
+def test_reordered_functions_and_imports_select_nothing() -> None:
+    before = "import a\nimport b\n\ndef one():\n    return a\n\ndef two():\n    return b\n"
+    after = "import b\nimport a\n\ndef two():\n    return b\n\ndef one():\n    return a\n"
+    path, test = "api/libs/ordered.py", f"{UNIT}/test_free.py"
+    sources = {path: after, test: ""}
+    record = CoverageMap({test}, {path: {"one": {test}, "two": {test}}}, {}, _digests(sources))
+    assert Selector(sources, record, {test}).select([Change(path, before, after)]).tests == set()
+
+
 @pytest.mark.parametrize("name", ["account", "tmp_path"])
 def test_new_fixture_can_override_one_from_anywhere(name: str) -> None:
     path = f"{UNIT}/inner/conftest.py"

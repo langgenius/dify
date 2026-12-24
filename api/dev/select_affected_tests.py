@@ -19,6 +19,7 @@ import sys
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from fnmatch import fnmatchcase
 from functools import cached_property
 from pathlib import Path
@@ -101,6 +102,8 @@ class Module:
     imports: dict[str, tuple[str, str | None, bool]] = field(default_factory=dict)
     # Imports that run with the module: (bound name, module, original name).
     loads: set[tuple[str, str, str | None]] = field(default_factory=set)
+    # Statements in order, each with the functions and imports that it uses and that precede it.
+    layout: list[tuple[str, frozenset[str]]] = field(default_factory=list)
     # Every import in the file, including those inside functions.
     edges: list[tuple[str, str | None, str]] = field(default_factory=list)
     classes_with_bases: set[str] = field(default_factory=set)
@@ -181,6 +184,11 @@ def parse_module(source: str, package: str = "") -> Module:
     property setters, get a `'` suffix, so that `record` and `select` name them alike.
     """
     module = Module()
+    bound_names: set[str] = set()
+
+    def add_statement(key: str, definition: Definition) -> None:
+        module.statements[key] = definition
+        module.layout.append((key, definition.names & bound_names))
 
     def visit(body: Iterable[ast.stmt], prefix: str, owner: str | None, type_checking: bool) -> None:
         for node in body:
@@ -188,6 +196,8 @@ def parse_module(source: str, package: str = "") -> Module:
                 name = prefix + node.name
                 while name in module.functions:
                     name += "'"
+                if not prefix:
+                    bound_names.add(node.name)
                 module.functions[name] = Definition(
                     ast.dump(node),
                     _names(node),
@@ -198,9 +208,7 @@ def parse_module(source: str, package: str = "") -> Module:
             elif isinstance(node, ast.ClassDef):
                 shell = ast.ClassDef(node.name, node.bases, node.keywords, [], node.decorator_list, node.type_params)
                 name = owner or node.name
-                module.statements[f"{prefix}{ast.dump(shell)}"] = Definition(
-                    "", _names(shell), owner, frozenset({name})
-                )
+                add_statement(f"{prefix}{ast.dump(shell)}", Definition("", _names(shell), owner, frozenset({name})))
                 if node.bases:
                     module.classes_with_bases.add(name)
                 visit(node.body, f"{prefix}{node.name}.", name, type_checking)
@@ -208,6 +216,7 @@ def parse_module(source: str, package: str = "") -> Module:
                 for bound, target, original in _import_bindings(node, package):
                     module.imports[bound] = (target, original, type_checking)
                     if not type_checking:
+                        bound_names.add(bound)
                         module.loads.add((bound, target, original))
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
                 continue  # A docstring.
@@ -218,8 +227,9 @@ def parse_module(source: str, package: str = "") -> Module:
                 hidden = type_checking or _is_type_checking(node)
                 if not hidden:
                     # Its condition decides which of the definitions below exist.
-                    module.statements[f"{prefix}{_outline(node)}"] = Definition(
-                        "", _names(node), owner, frozenset({owner}) if owner else frozenset(), effects=True
+                    add_statement(
+                        f"{prefix}{_outline(node)}",
+                        Definition("", _names(node), owner, frozenset({owner}) if owner else frozenset(), effects=True),
                     )
                 for block in _blocks(node):
                     visit(block, prefix, owner, hidden if block is node.body else type_checking)
@@ -233,14 +243,17 @@ def parse_module(source: str, package: str = "") -> Module:
                 attribute = None
                 if owner and isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
                     attribute = node.target.id
-                module.statements[f"{prefix}{ast.dump(node)}"] = Definition(
-                    "",
-                    _names(node),
-                    owner,
-                    defines,
-                    attribute,
-                    effects=not defines
-                    or not isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign | ast.TypeAlias),
+                add_statement(
+                    f"{prefix}{ast.dump(node)}",
+                    Definition(
+                        "",
+                        _names(node),
+                        owner,
+                        defines,
+                        attribute,
+                        effects=not defines
+                        or not isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign | ast.TypeAlias),
+                    ),
                 )
 
     tree = ast.parse(source)
@@ -329,6 +342,18 @@ class CoverageMap:
         return merged
 
 
+def _changed_statements(old: Module, new: Module) -> list[Definition]:
+    """Statements that were added, removed, or moved past something they may depend on."""
+    keys = old.statements.keys() ^ new.statements.keys()
+    before, after = ([item for item in module.layout if item[0] not in keys] for module in (old, new))
+    if before != after:
+        for tag, *spans in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+            if tag != "equal":
+                moved = before[spans[0] : spans[1]] + after[spans[2] : spans[3]]
+                keys = keys | {key for key, _ in moved}
+    return [old.statements.get(key) or new.statements[key] for key in keys]
+
+
 def digest(source: str) -> str:
     return hashlib.sha256(source.encode()).hexdigest()[:12]
 
@@ -349,7 +374,7 @@ def record(data_file: Path, output: Path, *, suite: str, shard: int, shards: int
     imported: dict[str, list[str]] = {}
     sources = read_sources(root)
     for filename, source in sources.items():
-        if "/tests/" in filename or any(fnmatchcase(filename, pattern) for pattern in omitted):
+        if _is_support(filename) or any(fnmatchcase(filename, pattern) for pattern in omitted):
             continue
         # A file without coverage data was never even imported, so no test depends on it.
         lines = function_lines(source)
@@ -447,13 +472,13 @@ class Selector:
         """Test support file -> files that import it or name it, as `pytest_plugins` does."""
         result: dict[str, set[str]] = defaultdict(set)
         for path, source in self.sources.items():
-            if "/tests/" not in path:
+            if not _is_support(path):
                 continue
             for name in re.findall(r"""["'](tests(?:\.\w+)+)["']""", source):
                 if target := self.module_paths.get(name):
                     result[target].add(path)
         for target, edges in self.importers.items():
-            if "/tests/" in target:
+            if _is_support(target):
                 result[target].update(path for path, _, _ in edges)
         return result
 
@@ -487,7 +512,7 @@ class Selector:
             symbols = self._changed_symbols(change)
             # Requiring an import keeps common names, such as `get`, from matching everywhere.
             for path in newer & {importer for importer, _, _ in self.importers.get(change.path, ())}:
-                if "/tests/" in path:
+                if _is_support(path):
                     result |= self._test_closure(path)
                     continue
                 module = self.module(path)
@@ -509,15 +534,14 @@ class Selector:
             if old.functions.get(name) != new.functions.get(name):
                 owner, _, method = name.rstrip("'").rpartition(".")
                 symbols.add(owner.split(".")[0] if owner and method.startswith("__") else method)
-        for key in old.statements.keys() ^ new.statements.keys():
-            statement = old.statements.get(key) or new.statements[key]
+        for statement in _changed_statements(old, new):
             symbols |= {statement.attribute} if statement.attribute else statement.defines
         return symbols
 
     @staticmethod
     def _is_production(path: str) -> bool:
         """Whether the running application can read the file."""
-        return path.startswith(("api/", "docker/")) and "/tests/" not in path
+        return path.startswith(("api/", "docker/")) and not _is_support(path)
 
     def _affected_by(self, change: Change) -> set[str]:
         path = change.path
@@ -528,7 +552,7 @@ class Selector:
                 return self._rule_targets(path, targets) if targets else _NOTHING
         if not path.startswith("api/"):
             return _NOTHING
-        if "/tests/" in path or path == "api/conftest.py":
+        if _is_support(path):
             return self._test_change(change)
         if not path.endswith(".py"):
             return self._data_change(path)
@@ -542,10 +566,10 @@ class Selector:
                 found = {
                     test
                     for source, text in self.sources.items()
-                    if "/tests/" in source and word.search(text)
+                    if _is_support(source) and word.search(text)
                     for test in self._test_closure(source)
                 }
-            elif "/tests/" in target:
+            elif _is_support(target):
                 found = {test for test in self.tests if test.startswith(target)}
             else:
                 found = self._executing_module(target)
@@ -562,7 +586,7 @@ class Selector:
             raise RunEverythingError(f"no rule or code names {path}")
         result: set[str] = set()
         for reader in readers:
-            result |= self._test_closure(reader) if "/tests/" in reader else self._reaching_module(reader)
+            result |= self._test_closure(reader) if _is_support(reader) else self._reaching_module(reader)
         return result
 
     # Tests and their support files. Coverage does not measure these, so imports decide.
@@ -574,7 +598,7 @@ class Selector:
             directory = path.rsplit("/", 2)[0]
             found = {test for test in self.sources if test.startswith(f"{directory}/") and _is_test_file(test)}
             for source, text in self.sources.items():
-                if "/tests/" in source and name in text:
+                if _is_support(source) and name in text:
                     found |= self._test_closure(source)
             if not found:
                 raise RunEverythingError(f"no test names {path}")
@@ -620,7 +644,7 @@ class Selector:
             return consumers
         package = self._package(path)
         old, new = parse_module(change.old, package), parse_module(change.new, package)
-        if set(old.statements) != set(new.statements):
+        if _changed_statements(old, new):
             return consumers
         names = {name for name in old.functions if new.functions.get(name) != old.functions[name]}
         names |= {name for name, origin in old.imports.items() if new.imports.get(name) != origin}
@@ -654,7 +678,7 @@ class Selector:
             names |= users
         result: set[str] = set()
         for source, text in self.sources.items():
-            if source != path and "/tests/" in source and _mentions(text, names):
+            if source != path and _is_support(source) and _mentions(text, names):
                 result |= self._test_closure(source)
         result &= consumers
         # A new import can stop the file from loading, which any test below it shows.
@@ -666,7 +690,7 @@ class Selector:
             return module.functions[name].source
         target, original, _ = module.imports.get(name, ("", None, False))
         path = self.module_paths.get(target)
-        if original is None or path not in self.sources or "/tests/" not in path:
+        if original is None or path not in self.sources or not _is_support(path):
             return ""
         function = self.module(path).functions.get(original)
         return function.source if function else ""
@@ -703,7 +727,7 @@ class Selector:
             if current not in self.sources:
                 raise RunEverythingError(f"{current} was not measured")
             for importer, _, _ in self.importers.get(current, ()):
-                if "/tests/" in importer:
+                if _is_support(importer):
                     result |= self._test_closure(importer)
                 elif importer not in seen:
                     seen.add(importer)
@@ -736,8 +760,7 @@ class Selector:
                 else:
                     result |= self._calling(path, definition.owner, method)
         known = old.defined | set(old.imports)
-        for key in old.statements.keys() ^ new.statements.keys():
-            statement = old.statements.get(key) or new.statements[key]
+        for statement in _changed_statements(old, new):
             defines = statement.defines
             if path.startswith("api/configs/") and statement.attribute:
                 result |= self._reading_setting(path, statement.attribute)
@@ -785,7 +808,7 @@ class Selector:
         for source, text in self.sources.items():
             if not _mentions(text, {name}):
                 continue
-            if "/tests/" in source:
+            if _is_support(source):
                 result |= self._test_closure(source)
                 continue
             module = self.module(source)
@@ -807,7 +830,7 @@ class Selector:
             # The substring check is much cheaper and rules out most files.
             if method not in text or not _mentions(text, {method}):
                 continue
-            if "/tests/" in source:
+            if _is_support(source):
                 result |= self._test_closure(source)
                 continue
             module = self.module(source)
@@ -835,7 +858,7 @@ class Selector:
         """Tests that execute a module or one of its direct importers."""
         result = set(self._executing_module(path))
         for importer, _, _ in self.importers.get(path, ()):
-            if "/tests/" in importer:
+            if _is_support(importer):
                 result |= self._test_closure(importer)
             else:
                 result |= self._executing_module(importer)
@@ -873,7 +896,7 @@ class Selector:
             for importer, original, bound in self.importers.get(current, ()):
                 if original not in (None, "*", symbol):
                     continue
-                if "/tests/" in importer:
+                if _is_support(importer):
                     if original == symbol or _mentions(self.sources[importer], {symbol}):
                         result |= self._test_closure(importer)
                 else:
@@ -889,6 +912,11 @@ _NOTHING: set[str] = set()
 def _mentions(text: str, names: Iterable[str]) -> bool:
     pattern = "|".join(re.escape(name) for name in sorted(names))
     return bool(pattern) and re.search(rf"\b(?:{pattern})\b", text) is not None
+
+
+def _is_support(path: str) -> bool:
+    """Whether a file belongs to the tests rather than to the application."""
+    return "/tests/" in path or path.endswith("/conftest.py")
 
 
 def _is_test_file(path: str) -> bool:
