@@ -7,6 +7,7 @@ from core.tools.utils.text_processing_utils import remove_leading_symbols
     ("input_text", "expected_output"),
     [
         ("...Hello, World!", "Hello, World!"),
+        (".First sentence", "First sentence"),
         ("。测试中文标点", "测试中文标点"),
         # Note: ! is not in the removal pattern, only @# are removed, leaving "!Test symbols"
         # The pattern intentionally excludes ! as per #11868 fix
@@ -98,6 +99,7 @@ def test_remove_leading_symbols(input_text: str, expected_output: str) -> None:
         "* First item",
         "+ Second item",
         "$100 per seat",
+        ".5 seconds",
         ".NET is a framework",
     ],
 )

@@ -6,7 +6,7 @@ _CONTENT_PREFIX = re.compile(
     | (?:`{3,}+|~{3,}+)\s*\S                   # A fence can close in another chunk
     | (?P<marker>\*{1,3}+|_{1,3}+|`{1,2}+|~~)  # Paired inline markers
       (?!\s|(?P=marker)).+?(?P=marker)
-    | \$\d | \.\w                              # Prices and identifiers such as .NET
+    | [$.]\d | \.[A-Z]{2}                     # Prices, decimals and acronyms such as .NET
     """,
     re.VERBOSE | re.DOTALL,
 )
