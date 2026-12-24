@@ -1,5 +1,5 @@
-import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
+import { RetryButton } from '@/app/components/base/retry-button'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 
 type CredentialLoadErrorProps = {
@@ -17,7 +17,7 @@ export function CredentialLoadError({ error, onRetry }: CredentialLoadErrorProps
       <p role="alert" className="text-sm text-text-destructive">
         {message ?? t(($) => $['errorBoundary.title'], { ns: 'common' })}
       </p>
-      <Button onClick={onRetry}>{t(($) => $['operation.retry'], { ns: 'common' })}</Button>
+      <RetryButton onRetry={onRetry} />
     </div>
   )
 }

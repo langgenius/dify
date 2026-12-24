@@ -14,8 +14,9 @@ export function ToolProviderScrollArea({ children, isLoading }: ToolProviderScro
       <div
         aria-label={t(($) => $['menus.tools'], { ns: 'navigation' })}
         aria-busy={isLoading}
-        className="flex min-h-0 grow flex-col overflow-y-auto overscroll-contain bg-components-panel-bg"
+        className="flex min-h-0 grow flex-col overflow-y-auto overscroll-contain bg-components-panel-bg outline-none"
         role="region"
+        tabIndex={-1}
       >
         {children}
       </div>

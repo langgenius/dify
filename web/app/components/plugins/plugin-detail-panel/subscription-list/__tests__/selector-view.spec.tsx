@@ -60,6 +60,17 @@ function renderSelector(initiallySelected = false) {
   )
   return renderWithConsoleQuery(<Caller initiallySelected={initiallySelected} />, { queryClient })
 }
+async function confirmDeletion(user: ReturnType<typeof userEvent.setup>) {
+  const confirm = await screen.findByRole('button', { name: /deleteConfirm.confirm/ })
+  await waitFor(() => expect(confirm).toBeEnabled())
+  await user.click(confirm)
+}
+/** Makes the deletion succeed, after which the server lists `remaining`. */
+const removeLeaves = (remaining: (typeof subscription)[]) =>
+  requests.remove.mockImplementation(async () => {
+    requests.list.mockResolvedValue(remaining)
+    return {}
+  })
 beforeEach(() => {
   requests.info.mockResolvedValue(createTriggerProviderResponseFixture())
   requests.list.mockReset().mockResolvedValue([subscription])
@@ -85,7 +96,7 @@ it('omits the header for an empty subscription response', async () => {
 })
 it('removes the deleted subscription from the live list and clears the selection', async () => {
   const user = userEvent.setup()
-  requests.list.mockResolvedValueOnce([subscription]).mockResolvedValue([])
+  removeLeaves([])
   renderSelector(true)
   await screen.findByRole('button', { name: 'Subscription One' })
   await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
@@ -93,7 +104,7 @@ it('removes the deleted subscription from the live list and clears the selection
   expect(screen.getByLabelText('Selected subscription')).toHaveTextContent(
     'sub-1: Subscription One',
   )
-  await user.click(screen.getByRole('button', { name: /deleteConfirm.confirm/ }))
+  await confirmDeletion(user)
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Subscription One' })).not.toBeInTheDocument(),
@@ -125,7 +136,7 @@ it('deletes the row whose button opened the dialog, which stays open while delet
   await screen.findByRole('button', { name: 'Subscription Two' })
   await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[1]!)
   expect(await screen.findByRole('alertdialog')).toHaveAccessibleName(/Subscription Two/)
-  await user.click(screen.getByRole('button', { name: /deleteConfirm.confirm/ }))
+  await confirmDeletion(user)
   await user.keyboard('{Escape}')
   expect(screen.getByRole('alertdialog')).toBeInTheDocument()
   removal.resolve({})
@@ -135,11 +146,12 @@ it('deletes the row whose button opened the dialog, which stays open while delet
 it('keeps the selection when another subscription is deleted', async () => {
   const user = userEvent.setup()
   const second = { ...subscription, id: 'sub-2', name: 'Subscription Two' }
-  requests.list.mockResolvedValueOnce([subscription, second]).mockResolvedValue([subscription])
+  requests.list.mockResolvedValue([subscription, second])
+  removeLeaves([subscription])
   renderSelector(true)
   await screen.findByRole('button', { name: 'Subscription Two' })
   await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[1]!)
-  await user.click(await screen.findByRole('button', { name: /deleteConfirm.confirm/ }))
+  await confirmDeletion(user)
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Subscription Two' })).not.toBeInTheDocument(),
   )

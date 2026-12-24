@@ -154,6 +154,7 @@ it('offers to retry a failed catalog instead of the empty state', async () => {
   expect(screen.queryByRole('link', { name: 'tools.mcp.create.cardLink' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
   expect(await screen.findByRole('button', { name: /Weather MCP/ })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'navigation.menus.tools' })).toHaveFocus()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
