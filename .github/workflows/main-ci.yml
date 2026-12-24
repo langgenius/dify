@@ -75,6 +75,9 @@ jobs:
               - '.github/workflows/style.yml'
               - '.github/workflows/main-ci.yml'
               - '.github/workflows/api-tests.yml'
+              # A contract test compares the image types in these two files.
+              - '.github/workflows/image-resources.yml'
+              - 'packages/image-resources/check-image-resources.ts'
               - 'docker/.env.example'
               - 'docker/envs/middleware.env.example'
               - 'docker/docker-compose.middleware.yaml'
