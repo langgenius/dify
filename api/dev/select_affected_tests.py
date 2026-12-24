@@ -868,7 +868,7 @@ class Selector:
             if functions := record.functions.get(current):
                 result = result.union(*functions.values())
                 continue
-            if current not in self.sources:
+            if current not in self.sources and current not in record.functions:
                 raise RunEverythingError(f"{current} was not measured")
             for importer, _, _ in self.importers.get(current, ()):
                 if _is_support(importer):
@@ -891,6 +891,9 @@ class Selector:
         result: set[str] = set()
         traced: set[str] = set()
         during_import = self._record().imported.get(path, set())
+        if change.new is None:
+            # Whatever still imports the module fails, even if it uses nothing from it.
+            result |= self._reaching_module(path)
         for name, definition in old.functions.items():
             current = new.functions.get(name)
             if current == definition:
@@ -911,7 +914,7 @@ class Selector:
                 result |= self._reading_setting(path, statement.attribute)
                 continue
             traced |= defines & known
-            if statement.effects or (statement.calls and not defines & known):
+            if statement.effects or statement.calls:
                 # A bare call, such as a registration, has effects that no name leads to.
                 result |= self._reaching_module(path)
         for name, origin in old.imports.items():

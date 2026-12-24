@@ -563,6 +563,29 @@ def test_registered_conftest_callback_affects_every_test_below(decorator: str, e
     assert _names(selection) == expected
 
 
+@pytest.mark.parametrize("functions", [{"unused": set[str]()}, {}])
+def test_deleted_module_selects_the_tests_of_its_importers(functions: dict[str, set[str]]) -> None:
+    path, direct, through = "api/libs/gone.py", f"{UNIT}/test_direct_import.py", f"{UNIT}/test_through_import.py"
+    sources = {
+        "api/libs/uses_gone.py": "import libs.gone\n\ndef use(): ...\n",
+        direct: "import libs.gone\n",
+        through: "",
+    }
+    record = CoverageMap({direct, through}, {path: functions, "api/libs/uses_gone.py": {"use": {through}}}, {}, {})
+    selector = Selector(sources, record, record.tests, [path])
+    old = "def unused(): ...\n" if functions else "KIND = 1\n"
+    assert selector.select([Change(path, old, None)]).tests == {direct, through}
+
+
+def test_changed_registration_reaches_the_module_even_if_its_name_is_unused() -> None:
+    path, test = "api/libs/plugins.py", f"{UNIT}/test_plugins.py"
+    before = "ENTRY = registry.register('a')\n\ndef load(): ...\n"
+    after = before.replace("'a'", "'b'")
+    record = CoverageMap({test}, {path: {"load": {test}}}, {}, _digests({path: after, test: ""}))
+    selection = Selector({path: after, test: ""}, record, {test}).select([Change(path, before, after)])
+    assert selection.tests == {test}
+
+
 def test_production_change_runs_tests_that_start_python() -> None:
     path = "api/services/uses_max.py"
     direct, indirect = f"{UNIT}/test_child_process.py", f"{UNIT}/test_worker_process.py"
