@@ -4,11 +4,12 @@ from unittest.mock import Mock, patch
 
 import pytest
 from flask import Flask
+from pydantic import JsonValue
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from core.workflow.nodes.knowledge_index.protocols import Preview, PreviewItem
+from core.workflow.nodes.knowledge_index.protocols import Preview, PreviewItem, QaPreview
 from enums.knowledge import IndexStructureType, IndexTechniqueType
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader
@@ -25,6 +26,7 @@ from services.knowledge.indexing.adapters import index_processor as index_proces
 from services.knowledge.indexing.adapters import paragraph_index_processor as paragraph
 from services.knowledge.indexing.adapters import qa_index_processor as qa
 from services.knowledge.indexing.adapters.index_processor import IndexProcessor, IndexProcessorFactory
+from services.knowledge.indexing.adapters.index_processor_base import BaseIndexProcessor
 from services.knowledge.indexing.adapters.paragraph_index_processor import ParagraphIndexProcessor
 from services.knowledge.indexing.adapters.parent_child_index_processor import ParentChildIndexProcessor
 from services.knowledge.indexing.adapters.qa_index_processor import QAIndexProcessor
@@ -185,17 +187,49 @@ def test_pipeline_publishes_initial_vector_route_with_document_completion(
 
 
 class TestIndexProcessor:
-    def test_format_preview_supports_qa_preview_shape(self, processor: IndexProcessor) -> None:
-        preview = processor.format_preview(
-            "qa_model",
-            {"qa_chunks": [{"question": "Q1", "answer": "A1"}]},
-        )
-
-        assert preview.chunk_structure == "qa_model"
-        assert preview.total_segments == 1
-        assert len(preview.qa_preview) == 1
-        assert preview.qa_preview[0].question == "Q1"
-        assert preview.qa_preview[0].answer == "A1"
+    @pytest.mark.parametrize(
+        ("chunk_structure", "chunks", "expected"),
+        [
+            pytest.param(
+                "qa_model",
+                {"qa_chunks": [{"question": "Q1", "answer": "A1"}]},
+                Preview(
+                    chunk_structure="qa_model",
+                    total_segments=1,
+                    qa_preview=[QaPreview(question="Q1", answer="A1")],
+                ),
+                id="qa",
+            ),
+            pytest.param(
+                "text_model",
+                ["chunk-1", "chunk-2"],
+                Preview(
+                    chunk_structure="text_model",
+                    total_segments=2,
+                    preview=[PreviewItem(content="chunk-1"), PreviewItem(content="chunk-2")],
+                ),
+                id="paragraph",
+            ),
+            pytest.param(
+                "hierarchical_model",
+                {
+                    "parent_mode": "full-doc",
+                    "parent_child_chunks": [{"parent_content": "parent", "child_contents": ["child-1", "child-2"]}],
+                },
+                Preview(
+                    chunk_structure="hierarchical_model",
+                    total_segments=1,
+                    parent_mode="full-doc",
+                    preview=[PreviewItem(content="parent", child_chunks=["child-1", "child-2"])],
+                ),
+                id="parent-child",
+            ),
+        ],
+    )
+    def test_format_preview_supports_every_chunk_structure(
+        self, processor: IndexProcessor, chunk_structure: str, chunks: JsonValue, expected: Preview
+    ) -> None:
+        assert processor.format_preview(chunk_structure, chunks) == expected
 
     def test_index_and_clean_ends_transactions_around_index_io(
         self,
@@ -428,35 +462,26 @@ class TestIndexProcessor:
 
 
 class TestIndexProcessorFactory:
-    def test_requires_index_type(self) -> None:
-        factory = IndexProcessorFactory(index_type=None)
+    @pytest.mark.parametrize(
+        ("index_type", "processor_class"),
+        [
+            (IndexStructureType.PARAGRAPH_INDEX, ParagraphIndexProcessor),
+            (IndexStructureType.QA_INDEX, QAIndexProcessor),
+            (IndexStructureType.PARENT_CHILD_INDEX, ParentChildIndexProcessor),
+        ],
+    )
+    def test_builds_the_processor_for_the_index_type(
+        self, index_type: IndexStructureType, processor_class: type[BaseIndexProcessor]
+    ) -> None:
+        assert type(IndexProcessorFactory(index_type=index_type).init_index_processor()) is processor_class
 
-        with pytest.raises(ValueError, match="Index type must be specified"):
-            factory.init_index_processor()
-
-    def test_builds_paragraph_processor(self) -> None:
-        factory = IndexProcessorFactory(index_type=IndexStructureType.PARAGRAPH_INDEX)
-
-        processor = factory.init_index_processor()
-
-        assert isinstance(processor, ParagraphIndexProcessor)
-
-    def test_builds_qa_processor(self) -> None:
-        factory = IndexProcessorFactory(index_type=IndexStructureType.QA_INDEX)
-
-        processor = factory.init_index_processor()
-
-        assert isinstance(processor, QAIndexProcessor)
-
-    def test_builds_parent_child_processor(self) -> None:
-        factory = IndexProcessorFactory(index_type=IndexStructureType.PARENT_CHILD_INDEX)
-
-        processor = factory.init_index_processor()
-
-        assert isinstance(processor, ParentChildIndexProcessor)
-
-    def test_rejects_unsupported_index_type(self) -> None:
-        factory = IndexProcessorFactory(index_type="unsupported")
-
-        with pytest.raises(ValueError, match="is not supported"):
-            factory.init_index_processor()
+    @pytest.mark.parametrize(
+        ("index_type", "message"),
+        [
+            (None, r"^Index type must be specified\.$"),
+            ("unsupported", r"^Index type unsupported is not supported\.$"),
+        ],
+    )
+    def test_rejects_missing_or_unsupported_index_type(self, index_type: str | None, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            IndexProcessorFactory(index_type=index_type).init_index_processor()

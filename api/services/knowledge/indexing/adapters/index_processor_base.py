@@ -69,7 +69,7 @@ def publish_index_vectors(
     """Publish materialized chunks without retaining a database session during vector I/O."""
     documents = chunks
     if doc_form == IndexStructureType.PARENT_CHILD_INDEX:
-        documents = [Document.model_validate(child.model_dump()) for chunk in chunks for child in chunk.children or []]
+        documents = [child.to_document() for chunk in chunks for child in chunk.children or []]
     if documents:
         vector.create(documents)
     if multimodal:

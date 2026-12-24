@@ -1,5 +1,3 @@
-'use client'
-
 import type { RangeSelection } from 'lexical'
 import type { AriaAttributes } from 'react'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'

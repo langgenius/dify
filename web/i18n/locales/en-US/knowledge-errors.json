@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "Document processing failed before a usable revision was created. Retry the task; if it still fails, contact an administrator.",
   "taskFailure.documentSourceMissing": "The original file is no longer available. Upload the document again.",
   "taskFailure.embeddingDimension": "The embedding model's vector size no longer matches this Agent Knowledge Base's index. Restore the previous embedding model, or rebuild the index for the new one.",
+  "taskFailure.embeddingModelChanged": "The embedding model changed while this document was processing. Retry to rebuild its vectors with the current model.",
   "taskFailure.failedAtStage": "Failed while {{stage}}",
   "taskFailure.internal": "An internal Agent Knowledge Base error stopped this task. Retry it; if it still fails, contact an administrator.",
   "taskFailure.invalid": "The task input could not be processed. Review the file or settings and try again.",

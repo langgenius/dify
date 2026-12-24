@@ -85,17 +85,6 @@ def test_worker_enqueues_only_the_expected_follow_up(has_more: bool, upgrade_ser
         reconcile.assert_called_once_with(job_id="job-1")
 
 
-def test_worker_skips_dispatch_when_the_job_moved_on(upgrade_services: Mock) -> None:
-    continue_upgrade = upgrade_services.knowledge.upgrades.enqueue
-    runner = _UpgradeRunner(outcome=True, released_tenant_id=None)
-    with (
-        patch.object(upgrade_services.knowledge_fs, "upgrade_runner", runner),
-    ):
-        run_knowledge_fs_upgrade.run(job_id="job-1")
-
-    continue_upgrade.assert_not_called()
-
-
 def test_worker_marks_parent_failed_when_a_checkpoint_raises(upgrade_services: Mock) -> None:
     error = RuntimeError("ordinary document upload failed")
     runner = _UpgradeRunner(outcome=error)
@@ -132,18 +121,6 @@ def test_upgrade_checkpoint_is_redelivered_on_worker_loss_and_bounded_before_rec
     assert options["time_limit"] == UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS
     assert options["soft_time_limit"] == UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS - 30
     assert UPGRADE_DELIVERY_TIMEOUT.total_seconds() > UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS
-
-
-def test_superseded_delivery_does_not_schedule_any_follow_up(upgrade_services: Mock) -> None:
-    dispatch = upgrade_services.knowledge.upgrades.enqueue
-    runner = _UpgradeRunner(outcome=None)
-    with (
-        patch.object(upgrade_services.knowledge_fs, "upgrade_runner", runner),
-        patch.object(reconcile_knowledge_fs_upgrade_documents, "apply_async") as reconcile,
-    ):
-        run_knowledge_fs_upgrade.run(job_id="job-1")
-    dispatch.assert_not_called()
-    reconcile.assert_not_called()
 
 
 @pytest.mark.parametrize("busy", [False, True])

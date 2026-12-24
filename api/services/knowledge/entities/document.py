@@ -17,6 +17,14 @@ class ChildDocument(BaseModel):
     """
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    def to_document(self) -> "Document":
+        """Return an indexable document with the child's content, vector and a separate metadata mapping."""
+        return Document(
+            page_content=self.page_content,
+            vector=self.vector,
+            metadata=dict(self.metadata),
+        )
+
 
 class AttachmentDocument(BaseModel):
     """Class for storing a piece of text and associated metadata."""

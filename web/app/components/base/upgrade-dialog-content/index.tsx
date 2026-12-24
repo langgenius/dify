@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'

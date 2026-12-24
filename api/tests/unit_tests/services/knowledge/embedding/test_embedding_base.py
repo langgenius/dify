@@ -1,4 +1,4 @@
-"""Tests for the abstract Embeddings contract."""
+"""Unit tests for embedding_base.py - the abstract Embeddings base class."""
 
 import asyncio
 from typing import override
@@ -32,24 +32,13 @@ class _SuperCallingEmbeddings(Embeddings):
         return Embeddings.embed_multimodal_query(self, multimodel_document)
 
 
-class TestEmbeddingsBase:
-    """Test suite for the abstract Embeddings base class."""
-
-    def test_embed_documents_is_abstract(self) -> None:
-        """Test that embed_documents is an abstract method."""
-        assert "embed_documents" in Embeddings.__abstractmethods__
-
-    def test_embed_multimodal_documents_is_abstract(self) -> None:
-        """Test that embed_multimodal_documents is an abstract method."""
-        assert "embed_multimodal_documents" in Embeddings.__abstractmethods__
-
-    def test_embed_query_is_abstract(self) -> None:
-        """Test that embed_query is an abstract method."""
-        assert "embed_query" in Embeddings.__abstractmethods__
-
-    def test_embed_multimodal_query_is_abstract(self) -> None:
-        """Test that embed_multimodal_query is an abstract method."""
-        assert "embed_multimodal_query" in Embeddings.__abstractmethods__
+def test_sync_methods_are_abstract_and_async_methods_are_optional() -> None:
+    assert Embeddings.__abstractmethods__ == {
+        "embed_documents",
+        "embed_multimodal_documents",
+        "embed_query",
+        "embed_multimodal_query",
+    }
 
 
 class TestEmbeddingsNotImplemented:

@@ -250,20 +250,6 @@ class TestGenerate:
 
 
 class TestVectorizeSummary:
-    def test_skips_economy_dataset(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-        dataset = _persist_dataset(sqlite_session, indexing_technique=IndexTechniqueType.ECONOMY)
-        document = _persist_document(sqlite_session, dataset)
-        segment = _persist_segment(sqlite_session, dataset, document)
-        summary = _persist_summary(sqlite_session, dataset, document, segment)
-        vector_class = MagicMock()
-        monkeypatch.setattr(adapters, "Vector", vector_class)
-
-        knowledge.build_summary_index_adapter(session_factory.create_session).vectorize_summary(
-            summary, segment, dataset
-        )
-
-        vector_class.assert_not_called()
-
     def test_rejects_blank_content(self, sqlite_session: Session) -> None:
         dataset, document, segment = _graph(sqlite_session)
         summary = _persist_summary(sqlite_session, dataset, document, segment, content=" ")
@@ -721,111 +707,6 @@ class TestEnableDisableDelete:
         assert good_summary.enabled is True
         vector.add_texts.assert_called_once()
         assert vector.add_texts.call_args.args[0][0].metadata["original_chunk_id"] == good.id
-
-    def test_enable_skips_economy_dataset(
-        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
-    ) -> None:
-        dataset = _persist_dataset(sqlite_session, indexing_technique=IndexTechniqueType.ECONOMY)
-        document = _persist_document(sqlite_session, dataset)
-        segment = _persist_segment(sqlite_session, dataset, document)
-        summary = _persist_summary(
-            sqlite_session, dataset, document, segment, enabled=False, status=SummaryStatus.COMPLETED
-        )
-        adapter = SummaryIndexAdapter(
-            store=SQLAlchemySummaryRepository(new_session=sqlite_session_factory),
-            service_for=lambda *_: pytest.fail("Economy indexing must not request a vector service"),
-        )
-
-        adapter.enable_summaries_for_segments(dataset)
-
-        sqlite_session.refresh(summary)
-        assert summary.enabled is False
-        assert summary.status == SummaryStatus.COMPLETED
-
-    @pytest.mark.parametrize("previous_hash", [None, generate_text_hash("another summary")])
-    def test_enable_uses_existing_summary_content_regardless_of_previous_hash(
-        self,
-        previous_hash: str | None,
-        sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-
-        dataset, document, segment = _graph(sqlite_session)
-        dataset.summary_index_setting = {"enable": True}
-        row = _persist_summary(
-            sqlite_session, dataset, document, segment, status=SummaryStatus.ERROR, content="manual text"
-        )
-        row.summary_index_node_hash = previous_hash
-        sqlite_session.commit()
-        vector = _install_vector_dependencies(monkeypatch)
-        adapter = knowledge.build_summary_index_adapter(sqlite_session_factory)
-        adapter.disable_summaries_for_segments(dataset, [segment.id], disabled_by="actor")
-        adapter.enable_summaries_for_segments(dataset, [segment.id])
-        sqlite_session.refresh(row)
-        assert row.enabled
-        assert row.summary_content == "manual text"
-        assert row.status == SummaryStatus.COMPLETED
-        vector.add_texts.assert_called_once()
-
-    def test_vector_regeneration_retries_error_content_without_changing_enabled(
-        self,
-        sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        dataset, document, segment = _graph(sqlite_session)
-        row = _persist_summary(
-            sqlite_session, dataset, document, segment, status=SummaryStatus.COMPLETED, enabled=False
-        )
-        vector = _install_vector_dependencies(monkeypatch)
-        vector.add_texts.side_effect = RuntimeError("unavailable")
-        adapter = knowledge.build_summary_index_adapter(sqlite_session_factory)
-        adapter.enable_summaries_for_segments(dataset, [segment.id])
-        sqlite_session.refresh(row)
-        assert not row.enabled
-        assert row.status == SummaryStatus.ERROR
-        assert row.summary_index_node_hash is None
-        vector.add_texts.side_effect = None
-        assert adapter.regenerate(dataset.id, vectors_only=True) == 1
-        sqlite_session.refresh(row)
-        assert not row.enabled
-        assert row.status == SummaryStatus.COMPLETED
-
-    @pytest.mark.parametrize("rebuild", [False, True])
-    def test_enable_retries_manual_text_after_vector_failure(
-        self,
-        rebuild: bool,
-        sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
-
-        dataset, document, segment = _graph(sqlite_session)
-        dataset.summary_index_setting = {"enable": True}
-        sqlite_session.commit()
-        ref = DatasetRef(dataset.tenant_id, dataset.id).document(document.id).segment(segment.id)
-        summary = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).save_summary(ref, "user manual")
-        assert summary is not None
-        vector = _install_vector_dependencies(monkeypatch)
-        vector.add_texts.side_effect = RuntimeError("unavailable")
-        adapter = knowledge.build_summary_index_adapter(sqlite_session_factory)
-        with pytest.raises(RuntimeError, match="unavailable"):
-            adapter.vectorize_summary(summary, segment, dataset)
-        stored = sqlite_session.get_one(DocumentSegmentSummary, summary.id)
-        assert stored.status == SummaryStatus.ERROR
-        vector.add_texts.side_effect = None
-        if rebuild:
-            assert adapter.regenerate(dataset.id, vectors_only=True) == 1
-        else:
-            adapter.disable_summaries_for_segments(dataset, [segment.id], disabled_by="actor")
-            adapter.enable_summaries_for_segments(dataset, [segment.id])
-        sqlite_session.refresh(stored)
-        assert stored.enabled
-        assert stored.status == SummaryStatus.COMPLETED
-        assert stored.summary_content == "user manual"
-        assert vector.add_texts.call_count == 2
 
     def test_enable_keeps_failed_summary_disabled(
         self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch

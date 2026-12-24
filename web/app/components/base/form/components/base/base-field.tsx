@@ -1,5 +1,5 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
-import type { FieldState, FormSchema, TypeWithI18N } from '@/app/components/base/form/types'
+import type { FieldState, FormSchema } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -35,27 +35,8 @@ import { secretInputProps } from '@/app/components/base/secret-input/secret-inpu
 import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
-
-const getTranslatedContent = ({
-  content,
-  render,
-}: {
-  content:
-    | React.ReactNode
-    | string
-    | null
-    | undefined
-    | TypeWithI18N<string>
-    | Record<string, string>
-  render: (content: TypeWithI18N<string> | Record<string, string>) => string
-}): string => {
-  if (isValidElement(content) || typeof content === 'string') return content as string
-
-  if (typeof content === 'object' && content !== null)
-    return render(content as TypeWithI18N<string>)
-
-  return ''
-}
+import { matchesShowOn } from '../../utils/show-on'
+import { getTranslatedContent } from '../../utils/translated-content'
 
 type SelectOption = {
   label: string
@@ -214,13 +195,7 @@ const BaseField = ({
   const memorizedOptions = useMemo(() => {
     return (
       options
-        ?.filter((option) => {
-          if (!option.show_on?.length) return true
-
-          return option.show_on.every((condition) => {
-            return watchedValues[condition.variable] === condition.value
-          })
-        })
+        ?.filter((option) => matchesShowOn(option.show_on, watchedValues))
         .map((option) => {
           return {
             label: getTranslatedContent({ content: option.label, render: renderI18nObject }),
@@ -557,28 +532,33 @@ const BaseField = ({
 
   if (!isSelect) return content
 
-  return multiple ? (
-    <Select<string, true>
-      multiple
-      items={selectOptions}
-      value={Array.isArray(value) ? value : []}
-      disabled={selectDisabled}
-      onValueChange={handleSelectChange}
-    >
-      {content}
-    </Select>
-  ) : (
-    <Select<string>
-      items={selectOptions}
-      value={getSingleSelectValue(value, selectOptions)}
-      disabled={selectDisabled}
-      onValueChange={(next) => {
-        if (next == null) return
-        handleSelectChange(next)
-      }}
-    >
-      {content}
-    </Select>
+  // Keeps the hidden input Select renders after its content out of the form's `space-y` margins.
+  return (
+    <div>
+      {multiple ? (
+        <Select<string, true>
+          multiple
+          items={selectOptions}
+          value={Array.isArray(value) ? value : []}
+          disabled={selectDisabled}
+          onValueChange={handleSelectChange}
+        >
+          {content}
+        </Select>
+      ) : (
+        <Select<string>
+          items={selectOptions}
+          value={getSingleSelectValue(value, selectOptions)}
+          disabled={selectDisabled}
+          onValueChange={(next) => {
+            if (next == null) return
+            handleSelectChange(next)
+          }}
+        >
+          {content}
+        </Select>
+      )}
+    </div>
   )
 }
 

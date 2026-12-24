@@ -1,4 +1,3 @@
-'use client'
 import type { RetrievalConfig } from '@/types/app'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -232,8 +231,8 @@ const RetrievalParamConfig = ({
                   <img
                     src={
                       option.value === RerankingModeEnum.WeightedScore
-                        ? ProgressIndicator.src
-                        : Reranking.src
+                        ? ProgressIndicator
+                        : Reranking
                     }
                     alt=""
                   />

@@ -1,6 +1,6 @@
 import type { ComponentProps, ProfilerOnRenderCallback } from 'react'
 import type { ChatItem } from '../../types'
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { memo, Profiler, useState } from 'react'
 import MarkdownButton from '@/app/components/base/markdown-blocks/button'
@@ -9,6 +9,7 @@ import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Answer from '../answer'
 import Operation from '../answer/operation'
 import SuggestedQuestions from '../answer/suggested-questions'
@@ -16,6 +17,9 @@ import { ChatContext, useChatContext } from '../context'
 import { ChatContextProvider } from '../context-provider'
 import Chat from '../index'
 import Question from '../question'
+
+const navigation = createTestNavigation({ url: '/apps/test-app', params: { appId: 'test-app' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const { contentSwitchRenderSpy } = vi.hoisted(() => ({
   contentSwitchRenderSpy: vi.fn(),
@@ -32,11 +36,6 @@ vi.mock('../content-switch', async (importOriginal) => {
     },
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useParams: vi.fn(() => ({ appId: 'test-app' })),
-  usePathname: vi.fn(() => '/apps/test-app'),
-}))
 
 const createConversation = (turns = 10): ChatItem[] => {
   const items: ChatItem[] = []

@@ -22,32 +22,11 @@ this is more specific text.
         extractor = MarkdownExtractor(file_path="dummy_path")
         updated_output = extractor.markdown_to_tups(markdown)
 
-        assert len(updated_output) == 3
-        first = updated_output[0]
-        assert first[0] is None
-        assert first[1].strip() == "this is some text without header"
-
-        title_1, value = updated_output[1]
-        assert title_1 is not None
-        assert title_1.strip() == "title 1"
-        assert value.strip() == "this is balabala text"
-
-    def test_markdown_to_tups_keeps_code_block_headers_literal(self) -> None:
-        markdown = """# Header
-before
-```python
-# this is not a heading
-print('x')
-```
-after
-"""
-        extractor = MarkdownExtractor(file_path="dummy_path")
-
-        tups = extractor.markdown_to_tups(markdown)
-
-        assert len(tups) == 2
-        assert tups[1][0] == "Header"
-        assert "# this is not a heading" in tups[1][1]
+        assert updated_output == [
+            (None, "\nthis is some text without header\n\n"),
+            ("title 1", "this is balabala text\n\n"),
+            ("title 2", "this is more specific text.\n        \n"),
+        ]
 
     @pytest.mark.parametrize(
         "fence",
@@ -56,6 +35,7 @@ after
             "  ```python\n# example comment\n  ```",
             "````python\n```\n# example comment\n````",
             "~~~python\n```\n# example comment\n~~~",
+            "```python\n# example comment\nprint('x')\n```\nafter fence",
         ],
     )
     def test_extract_ignores_headings_inside_fenced_code(self, fence: str, tmp_path: Path) -> None:
@@ -66,12 +46,13 @@ after
         documents = MarkdownExtractor(
             file_path=str(markdown_file), encoding="utf-8", autodetect_encoding=False
         ).extract()
-        nonempty_documents = [document.page_content for document in documents if document.page_content]
 
-        assert len(nonempty_documents) == 2
-        assert nonempty_documents[0].startswith("\n\nIntro\n")
-        assert "# example comment" in nonempty_documents[0]
-        assert nonempty_documents[1].startswith("\n\nNext\n")
+        # The first document is the empty text before the first heading.
+        assert [document.page_content for document in documents] == [
+            "",
+            f"\n\nIntro\nbefore\n{fence.rstrip()}",
+            "\n\nNext\nafter",
+        ]
 
     def test_markdown_to_tups_does_not_open_backtick_fence_with_backtick_in_info(self) -> None:
         markdown = "# Intro\n```py`thon\n# Next\nafter"
@@ -102,10 +83,7 @@ after
 
         tups = extractor.parse_tups(str(markdown_file))
 
-        assert len(tups) == 2
-        assert tups[1][0] == "Header"
-        assert "[link]" not in tups[1][1]
-        assert "img.png" not in tups[1][1]
+        assert tups == [(None, ""), ("Header", "Text with link and \n")]
 
     def test_parse_tups_autodetects_encoding_after_decode_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=True)
@@ -129,7 +107,7 @@ after
 
         tups = extractor.parse_tups("dummy_path")
 
-        assert len(tups) == 2
+        assert tups == [(None, ""), ("H", "content\n")]
         assert calls == [None, "bad-encoding", "utf-8"]
 
     def test_parse_tups_decode_error_with_autodetect_disabled_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:

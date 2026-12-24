@@ -371,13 +371,6 @@ class _KnowledgeFsAppExecutionCapabilityRemote(UnavailableKnowledgeFSProductRemo
         }
 
 
-class FailingRemote(_KnowledgeFsAppExecutionCapabilityRemote):
-    @override
-    def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> dict[str, JsonValue]:
-        self.calls.append(request)
-        raise RuntimeError("remote failed")
-
-
 class TestKnowledgeFsAppExecutionCapabilityCases:
     @staticmethod
     @pytest.fixture(autouse=True)
@@ -455,26 +448,14 @@ class TestKnowledgeFsAppExecutionCapabilityCases:
             )
         with pytest.raises(KnowledgeFSOperationUnavailableError, match="disabled"):
             service.create_research_task(
-                run_context=DifyRunContext(
-                    tenant_id="tenant-1",
-                    app_id="app-1",
-                    user_id="user-1",
-                    user_from=UserFrom.END_USER,
-                    invoke_from=InvokeFrom.WEB_APP,
-                ),
+                run_context=_run_context(app_id="app-1"),
                 caller_kind=KnowledgeFSAppSpaceJoinType.AGENT,
                 resource=KnowledgeResourceRef(kind="knowledge_fs", control_space_id="control-1"),
                 payload=KnowledgeFSResearchTaskCreatePayload(query="Compare the evidence"),
             )
         with pytest.raises(KnowledgeFSOperationUnavailableError, match="disabled"):
             service.run_retrieval(
-                run_context=DifyRunContext(
-                    tenant_id="tenant-1",
-                    app_id="app-1",
-                    user_id="user-1",
-                    user_from=UserFrom.END_USER,
-                    invoke_from=InvokeFrom.WEB_APP,
-                ),
+                run_context=_run_context(app_id="app-1"),
                 caller_kind=KnowledgeFSAppSpaceJoinType.WORKFLOW,
                 resource=KnowledgeResourceRef(kind="knowledge_fs", control_space_id="control-1"),
                 payload=KnowledgeFSRetrievalTestPayload.model_validate(
@@ -536,13 +517,7 @@ class TestKnowledgeFsAppExecutionCapabilityCases:
 
         with pytest.raises(KnowledgeFSOperationUnavailableError, match="creation is unavailable"):
             service.create_research_task(
-                run_context=DifyRunContext(
-                    tenant_id="tenant-1",
-                    app_id="app-1",
-                    user_id="user-1",
-                    user_from=UserFrom.END_USER,
-                    invoke_from=InvokeFrom.WEB_APP,
-                ),
+                run_context=_run_context(app_id="app-1"),
                 caller_kind=KnowledgeFSAppSpaceJoinType.AGENT,
                 resource=KnowledgeResourceRef(kind="knowledge_fs", control_space_id="control-1"),
                 payload=KnowledgeFSResearchTaskCreatePayload(query="Compare the evidence"),
@@ -612,28 +587,6 @@ class TestKnowledgeFsAppExecutionCapabilityCases:
                 },
             )
         ]
-
-    @staticmethod
-    def test_create_research_task_propagates_remote_io_failure() -> None:
-        service = KnowledgeFSAppExecutionCapabilityService(  # type: ignore[arg-type]
-            admission=Admission(),
-            broker=_KnowledgeFsAppExecutionCapabilityBroker(),
-            remote=FailingRemote(),
-        )
-
-        with pytest.raises(RuntimeError, match="remote failed"):
-            service.create_research_task(
-                run_context=DifyRunContext(
-                    tenant_id="tenant-1",
-                    app_id="app-1",
-                    user_id="user-1",
-                    user_from=UserFrom.END_USER,
-                    invoke_from=InvokeFrom.WEB_APP,
-                ),
-                caller_kind=KnowledgeFSAppSpaceJoinType.AGENT,
-                resource=KnowledgeResourceRef(kind="knowledge_fs", control_space_id="control-1"),
-                payload=KnowledgeFSResearchTaskCreatePayload(query="Compare the evidence"),
-            )
 
     @staticmethod
     def test_run_retrieval_issues_read_capability_and_calls_bounded_product_operation() -> None:

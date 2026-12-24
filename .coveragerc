@@ -8,11 +8,3 @@ omit =
     api/providers/vdb/vector_backend_registry.py
     api/providers/vdb/vector_base.py
     api/services/knowledge/embedding/vector.py
-
-[paths]
-# Cache lifecycle tests execute an unchanged helper in an isolated backend.
-# Only that helper is measured there; fixture modules are omitted by the tests.
-openapi_export_tools =
-    api/dev
-    */pytest-*/test_*/api/dev
-    */pytest-*/popen-*/test_*/api/dev

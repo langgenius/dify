@@ -5,7 +5,7 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { ChunkingMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import TemplateCard from '../index'
 
 const pipeline: PipelineTemplate = {

@@ -1,5 +1,3 @@
-'use client'
-
 import { useMutation } from '@tanstack/react-query'
 import ChangeEmailDialog from '@/app/components/account/change-email-dialog'
 import { logoutMutationOptions } from '@/service/common-queries'
@@ -12,10 +10,9 @@ type Props = {
 }
 
 export default function EmailChangeModal({ open = true, email, onClose }: Props) {
-  const { mutateAsync: logout } = useMutation({
-    ...logoutMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutateAsync: logout } = useMutation(
+    logoutMutationOptions({ meta: { errorToast: false } }),
+  )
   const { mutateAsync: sendCode } = useMutation(
     consoleQuery.account.changeEmail.post.mutationOptions({ meta: { errorToast: false } }),
   )

@@ -1,5 +1,3 @@
-'use client'
-
 import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
@@ -13,15 +11,10 @@ import { IntegrationInstallActions, IntegrationUtilityActions } from './sidebar-
 
 type IntegrationsNavigationProps = {
   onSectionChange?: (section: IntegrationSection) => void
-  onSwitchToMarketplace: () => void
   section: IntegrationSection
 }
 
-export function IntegrationsNavigation({
-  onSectionChange,
-  onSwitchToMarketplace,
-  section,
-}: IntegrationsNavigationProps) {
+export function IntegrationsNavigation({ onSectionChange, section }: IntegrationsNavigationProps) {
   const { t } = useTranslation(['navigation'])
   const desktopTitleId = useId()
   const isAtLeastMd = useMediaQuery('(width >= 48rem)', { defaultMatches: true })
@@ -50,11 +43,7 @@ export function IntegrationsNavigation({
           </div>
         </div>
       </div>
-      <IntegrationInstallActions
-        isAtLeastMd={isAtLeastMd}
-        onSwitchToMarketplace={onSwitchToMarketplace}
-        section={section}
-      />
+      <IntegrationInstallActions isAtLeastMd={isAtLeastMd} section={section} />
       {!canInstallPlugin && reserveInstallActionSlot && (
         <div aria-hidden="true" className="hidden h-8 w-46 shrink-0 md:mt-0.5 md:block" />
       )}

@@ -1,4 +1,3 @@
-'use client'
 import type { TFunction } from 'i18next'
 import type { ChangeEvent } from 'react'
 import type { Item as SelectOptionItem } from './type-select'

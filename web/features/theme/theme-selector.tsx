@@ -1,5 +1,3 @@
-'use client'
-
 import type { ThemePreference } from './theme'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

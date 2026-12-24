@@ -1,4 +1,3 @@
-'use client'
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'

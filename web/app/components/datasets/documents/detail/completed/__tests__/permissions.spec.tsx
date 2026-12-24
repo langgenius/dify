@@ -14,11 +14,14 @@ import { ChunkingMode } from '@/models/datasets'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as render,
+  renderWithConsoleQuery as renderWithoutRouter,
 } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { DocumentContext } from '../../context'
 import Completed from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const childChunk: ChildChunkResponse = {
   id: 'child-1',

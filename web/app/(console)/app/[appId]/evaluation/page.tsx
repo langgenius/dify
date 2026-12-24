@@ -1,8 +1,9 @@
+import { useParams } from 'react-router'
 import EvaluationPlanGuard from '@/app/components/billing/evaluation-plan-guard'
 import Evaluation from '@/app/components/evaluation'
 
-const Page = async (props: { params: Promise<{ appId: string }> }) => {
-  const { appId } = await props.params
+const Page = () => {
+  const { appId = '' } = useParams<{ appId: string }>()
 
   return (
     <EvaluationPlanGuard fallbackHref={`/app/${appId}/overview`} resourceType="apps">

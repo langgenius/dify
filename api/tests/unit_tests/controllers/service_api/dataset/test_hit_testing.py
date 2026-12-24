@@ -1,9 +1,8 @@
 """Thin Service API hit-testing controller tests."""
 
-from dataclasses import dataclass, field
-from inspect import unwrap
+from dataclasses import dataclass
 from unittest.mock import Mock, create_autospec
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from flask import Flask, request
@@ -14,20 +13,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Unauthorized
 from werkzeug.test import TestResponse
 
-from controllers.common.errors import ForbiddenError, InternalServerError, NotFoundError, ServiceUnavailableError
 from controllers.service_api import bp as service_api_bp
 from controllers.service_api import flask_admission
-from controllers.service_api.app.error import (
-    CompletionRequestError,
-    ProviderModelCurrentlyNotSupportError,
-    ProviderNotInitializeError,
-    ProviderQuotaExceededError,
-)
 from controllers.service_api.dataset import hit_testing as controller
-from controllers.service_api.dataset.error import DatasetNotInitializedError
 from enums.knowledge import KnowledgeProviderFailure
 from fields.hit_testing_fields import HitTestingPayload
-from machinery.context import RequestContext
+from fields.hit_testing_fields import HitTestingResponse as HitTestingResponseModel
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.dataset import Dataset
 from models.enums import ApiTokenType
@@ -206,9 +197,6 @@ def _request(
     )
 
 
-CONTEXT = RequestContext("request", "trace", "account", "tenant")
-
-
 def hit_testing_record() -> dict[str, object]:
     return {
         "segment": {
@@ -254,167 +242,22 @@ def empty_hit_testing_response() -> HitTestingResponse:
     return {"query": {"content": "query"}, "records": []}
 
 
-@dataclass
-class HitTestingServiceStub:
-    result: HitTestingResponse = field(default_factory=empty_hit_testing_response)
-    error: Exception | None = None
-    calls: list[tuple[RequestContext, str, HitTestingRequest]] = field(default_factory=list)
-
-    def retrieve(
-        self,
-        context: RequestContext,
-        *,
-        dataset_id: str,
-        request: HitTestingRequest,
-    ) -> HitTestingResponse:
-        self.calls.append((context, dataset_id, request))
-        if self.error is not None:
-            raise self.error
-        return self.result
-
-
-@dataclass(frozen=True)
-class KnowledgeStub:
-    hit_testing: HitTestingServiceStub
-
-
-@dataclass(frozen=True)
-class ApplicationServicesStub:
-    knowledge: KnowledgeStub
-
-
-def _call_post(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    service: HitTestingServiceStub,
-    payload: HitTestingPayload,
-    dataset_id: UUID,
-) -> dict[str, object]:
-    monkeypatch.setattr(
-        controller,
-        "application_services",
-        lambda: ApplicationServicesStub(KnowledgeStub(service)),
-    )
-    method = unwrap(controller.HitTestingApi.post)
-    with app.test_request_context():
-        return method(controller.HitTestingApi(), payload, CONTEXT, dataset_id)
-
-
-def test_post_forwards_transport_values_to_the_application_service(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    service = HitTestingServiceStub()
-    dataset_id = uuid4()
-    retrieval_model = RetrievalModel.model_validate(
-        {
-            "search_method": "semantic_search",
-            "reranking_enable": False,
-            "score_threshold_enabled": True,
-            "score_threshold": 0.8,
-            "top_k": 10,
-            "metadata_filtering_conditions": {
-                "logical_operator": "and",
-                "conditions": [{"name": "category", "comparison_operator": "is", "value": "finance"}],
-            },
-        }
-    )
-    payload = HitTestingPayload(
-        query="query",
-        retrieval_model=retrieval_model,
-        external_retrieval_model={"top_k": 3},
-        attachment_ids=["9c603550-52be-46d6-8078-f5047c6b631c"],
-    )
-
-    assert _call_post(app, monkeypatch, service, payload, dataset_id) == service.result
-    assert service.calls == [
-        (
-            CONTEXT,
-            str(dataset_id),
-            HitTestingRequest(
-                "query",
-                retrieval_model.model_dump(exclude_none=True),
-                ExternalRetrievalConfig(top_k=3),
-                ["9c603550-52be-46d6-8078-f5047c6b631c"],
-            ),
-        )
-    ]
-
-
-def test_empty_external_retrieval_settings_preserve_dataset_defaults(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    service = HitTestingServiceStub()
-    payload = HitTestingPayload.model_validate({"query": "query", "external_retrieval_model": {}})
-
-    _call_post(app, monkeypatch, service, payload, uuid4())
-
-    assert service.calls[0][2].external_retrieval_model is None
-
-
-def test_response_preserves_external_knowledge_records(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_response_preserves_external_knowledge_records(runtime: _Runtime) -> None:
     result: HitTestingResponse = {
         "query": {"content": "query"},
         "records": [{"content": "External text", "title": "Guide", "score": 0.8, "metadata": {"source": "remote"}}],
     }
-    service = HitTestingServiceStub(result=result)
+    runtime.service.retrieve.return_value = result
 
-    response = _call_post(app, monkeypatch, service, HitTestingPayload(query="query"), uuid4())
+    response = _request(runtime)
 
-    assert response == result
+    assert response.status_code == 200
+    assert response.get_json() == result
 
 
-def test_invalid_internal_record_cannot_fall_back_to_external_schema(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    service = HitTestingServiceStub(result={"query": {"content": "query"}, "records": [{"segment": {"id": "bad"}}]})
-
+def test_invalid_internal_record_cannot_fall_back_to_external_schema() -> None:
     with pytest.raises(ValueError, match="document_id"):
-        _call_post(app, monkeypatch, service, HitTestingPayload(query="query"), uuid4())
-
-
-@pytest.mark.parametrize(
-    ("failure", "transport_error"),
-    [
-        (DatasetNotFoundError(), NotFoundError),
-        (DatasetAccessDeniedError(), ForbiddenError),
-        (IndexNotInitializedError(), DatasetNotInitializedError),
-        (KnowledgeRetrievalUnavailableError(KnowledgeUnavailableReason.INDEXING), ServiceUnavailableError),
-        (HitTestingProviderError("missing", kind=KnowledgeProviderFailure.UNINITIALIZED), ProviderNotInitializeError),
-        (HitTestingProviderError("quota", kind=KnowledgeProviderFailure.QUOTA), ProviderQuotaExceededError),
-        (
-            HitTestingProviderError("unsupported", kind=KnowledgeProviderFailure.UNSUPPORTED),
-            ProviderModelCurrentlyNotSupportError,
-        ),
-        (HitTestingInvocationError("invoke"), CompletionRequestError),
-        (HitTestingUpstreamError("upstream"), InternalServerError),
-        (HitTestingFailedError("failed"), InternalServerError),
-    ],
-)
-def test_domain_errors_are_translated_at_the_transport_boundary(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    failure: Exception,
-    transport_error: type[Exception],
-) -> None:
-    service = HitTestingServiceStub(error=failure)
-
-    with pytest.raises(transport_error):
-        _call_post(app, monkeypatch, service, HitTestingPayload(query="query"), uuid4())
-
-
-def test_payload_preserves_public_validation_and_compatibility() -> None:
-    assert HitTestingPayload.model_validate({"query": "query", "top_k": 3}).model_dump(exclude_none=True) == {
-        "query": "query"
-    }
-    assert len(HitTestingPayload(query="x" * 250).query) == 250
-    with pytest.raises(ValueError, match="query"):
-        HitTestingPayload(query="x" * 251)
+        HitTestingResponseModel.model_validate({"query": {"content": "query"}, "records": [{"segment": {"id": "bad"}}]})
 
 
 @pytest.mark.parametrize("suffix", ["retrieve", "hit-testing"])
@@ -458,6 +301,7 @@ def test_preserves_retrieval_options_and_metadata_filters(runtime: _Runtime) -> 
         payload={
             "query": "query",
             "retrieval_model": model,
+            "external_retrieval_model": {"top_k": 3},
             "attachment_ids": ["9c603550-52be-46d6-8078-f5047c6b631c"],
         },
     )
@@ -466,7 +310,7 @@ def test_preserves_retrieval_options_and_metadata_filters(runtime: _Runtime) -> 
     assert request == HitTestingRequest(
         "query",
         RetrievalModel.model_validate(model).model_dump(exclude_none=True),
-        None,
+        ExternalRetrievalConfig(top_k=3),
         ["9c603550-52be-46d6-8078-f5047c6b631c"],
     )
 
@@ -555,6 +399,19 @@ def test_billing_rate_limit_precedes_application(runtime: _Runtime) -> None:
         (DatasetAccessDeniedError(), 403, "forbidden"),
         (IndexNotInitializedError(), 400, "dataset_not_initialized"),
         (KnowledgeRetrievalUnavailableError(KnowledgeUnavailableReason.INDEXING), 503, "service_unavailable"),
+        (
+            HitTestingProviderError("missing", kind=KnowledgeProviderFailure.UNINITIALIZED),
+            400,
+            "provider_not_initialize",
+        ),
+        (HitTestingProviderError("quota", kind=KnowledgeProviderFailure.QUOTA), 400, "provider_quota_exceeded"),
+        (
+            HitTestingProviderError("unsupported", kind=KnowledgeProviderFailure.UNSUPPORTED),
+            400,
+            "model_currently_not_support",
+        ),
+        (HitTestingInvocationError("invoke"), 400, "completion_request_error"),
+        (HitTestingUpstreamError("upstream"), 500, "internal_server_error"),
         (HitTestingFailedError("failed"), 500, "internal_server_error"),
         (HitTestingUnsupportedInputError("unsupported input"), 400, "invalid_param"),
         (ValueError("invalid"), 400, "invalid_param"),
@@ -600,16 +457,6 @@ def test_unavailable_index_uses_standard_safe_service_response(runtime: _Runtime
 
 
 class TestHitTestingPayload:
-    def test_required_query(self) -> None:
-        assert HitTestingPayload(query="query").query == "query"
-
-    def test_optional_fields(self) -> None:
-        payload = HitTestingPayload(query="", attachment_ids=["9c603550-52be-46d6-8078-f5047c6b631c"])
-        assert payload.attachment_ids == ["9c603550-52be-46d6-8078-f5047c6b631c"]
-
-    def test_schema_advertises_external_retrieval_settings(self) -> None:
-        assert "external_retrieval_model" in HitTestingPayload.model_json_schema()["properties"]
-
     def test_query_max_length(self) -> None:
         assert len(HitTestingPayload(query="x" * 250).query) == 250
         with pytest.raises(ValueError, match="1 validation error for HitTestingPayload\\\nquery"):
@@ -625,9 +472,3 @@ class TestHitTestingPayload:
                 "top_k": 3,
             },
         }
-
-    def test_empty_external_settings_inherit_dataset_configuration(self) -> None:
-        payload = HitTestingPayload.model_validate({"query": "query", "external_retrieval_model": {}})
-        assert payload.external_retrieval_model is not None
-        assert payload.external_retrieval_model.to_domain() is None
-        assert payload.model_dump(exclude_none=True) == {"query": "query", "external_retrieval_model": {}}

@@ -1,4 +1,3 @@
-'use client'
 import type { ApiProviderSchemaType } from '@dify/contracts/api/console/workspaces/types.gen'
 import type {
   Credential,

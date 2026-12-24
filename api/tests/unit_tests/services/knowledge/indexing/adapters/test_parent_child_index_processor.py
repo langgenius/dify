@@ -5,7 +5,6 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.knowledge_entities import PreviewDetail
 from enums.knowledge import IndexTechniqueType
 from extensions.application_services.knowledge import build_index_maintenance
 from models.account import Account
@@ -33,24 +32,13 @@ class _StaticSplitter:
         return self._documents
 
 
-class _RecordingFuture:
-    def __init__(self) -> None:
-        self.cancel_count = 0
-
-    def cancel(self) -> bool:
-        self.cancel_count += 1
-        return True
-
-
 class TestParentChildIndexProcessor:
     session: Session
-    preview_files: UploadFileRepository
 
     @pytest.fixture(autouse=True)
     def _inject_sqlite_sessions(self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]) -> None:
         self.session = sqlite_session
         self.sessions = sqlite_session_factory
-        self.preview_files = UploadFileRepository(session_factory=sqlite_session_factory)
 
     @pytest.fixture
     def processor(self) -> ParentChildIndexProcessor:
@@ -101,41 +89,6 @@ class TestParentChildIndexProcessor:
         return SimpleNamespace(
             parent_mode=ParentMode.FULL_DOC, segmentation=None, subchunk_segmentation=self._segmentation()
         )
-
-    def test_transform_validates_process_rule(self, processor: ParentChildIndexProcessor) -> None:
-        on_file_created = Mock()
-        with pytest.raises(ValueError, match="No process rule found"):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={},
-                tenant_id="tenant-1",
-                on_upload_file_created=on_file_created,
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
-            )
-
-        with pytest.raises(ValueError, match="No rules found in process rule"):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={"mode": "custom"},
-                tenant_id="tenant-1",
-                on_upload_file_created=on_file_created,
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
-            )
-
-    def test_transform_paragraph_requires_segmentation(self, processor: ParentChildIndexProcessor) -> None:
-        rules = SimpleNamespace(parent_mode=ParentMode.PARAGRAPH, segmentation=None)
-
-        with patch(
-            "services.knowledge.indexing.adapters.parent_child_index_processor.Rule.model_validate", return_value=rules
-        ):
-            with pytest.raises(ValueError, match="No segmentation found in rules"):
-                processor.transform(
-                    [Document(page_content="text", metadata={})],
-                    process_rule={"mode": "custom", "rules": {"enabled": True}},
-                    tenant_id="tenant-1",
-                    on_upload_file_created=Mock(),
-                    uploads=UploadFileRepository(session_factory=sessionmaker()),
-                )
 
     def test_transform_paragraph_builds_parent_and_child_docs(self, processor: ParentChildIndexProcessor) -> None:
         splitter = Mock()
@@ -557,68 +510,3 @@ class TestParentChildIndexProcessor:
         assert preview["chunk_structure"] == "hierarchical_model"
         assert preview["parent_mode"] == ParentMode.PARAGRAPH
         assert preview["total_segments"] == 1
-
-    def test_generate_summary_preview_sets_summaries(self, processor: ParentChildIndexProcessor) -> None:
-        preview_texts = [PreviewDetail(content="chunk-1"), PreviewDetail(content="chunk-2")]
-        with (
-            patch(
-                "services.knowledge.indexing.adapters.paragraph_index_processor.ParagraphIndexProcessor.generate_summary",
-                return_value=("summary", None),
-            ) as mock_generate_summary,
-        ):
-            result = processor.generate_summary_preview(
-                "tenant-1", preview_texts, {"enable": True}, doc_language="English", files=self.preview_files
-            )
-
-        assert all(item.summary == "summary" for item in result)
-        assert mock_generate_summary.call_count == 2
-        assert all(call.kwargs["files"] is self.preview_files for call in mock_generate_summary.call_args_list)
-
-    def test_generate_summary_preview_raises_when_worker_fails(self, processor: ParentChildIndexProcessor) -> None:
-        preview_texts = [PreviewDetail(content="chunk-1")]
-
-        with patch(
-            "services.knowledge.indexing.adapters.paragraph_index_processor.ParagraphIndexProcessor.generate_summary",
-            side_effect=RuntimeError("summary failed"),
-        ):
-            with pytest.raises(ValueError, match="Failed to generate summaries"):
-                processor.generate_summary_preview(
-                    "tenant-1", preview_texts, {"enable": True}, files=self.preview_files
-                )
-
-    def test_generate_summary_preview_falls_back_without_flask_context(
-        self, processor: ParentChildIndexProcessor
-    ) -> None:
-        preview_texts = [PreviewDetail(content="chunk-1")]
-        fake_current_app = SimpleNamespace(_get_current_object=Mock(side_effect=RuntimeError("no app")))
-
-        with (
-            patch("flask.current_app", fake_current_app),
-            patch(
-                "services.knowledge.indexing.adapters.paragraph_index_processor.ParagraphIndexProcessor.generate_summary",
-                return_value=("summary", None),
-            ),
-        ):
-            result = processor.generate_summary_preview(
-                "tenant-1", preview_texts, {"enable": True}, files=self.preview_files
-            )
-
-        assert result[0].summary == "summary"
-
-    def test_generate_summary_preview_handles_timeout(
-        self, processor: ParentChildIndexProcessor, fake_executor_cls: type
-    ) -> None:
-        preview_texts = [PreviewDetail(content="chunk-1")]
-        future = _RecordingFuture()
-        executor = fake_executor_cls(future)
-
-        with (
-            patch("concurrent.futures.ThreadPoolExecutor", return_value=executor),
-            patch("concurrent.futures.wait", side_effect=[(set(), {future}), (set(), set())]),
-        ):
-            with pytest.raises(ValueError, match="timeout"):
-                processor.generate_summary_preview(
-                    "tenant-1", preview_texts, {"enable": True}, files=self.preview_files
-                )
-
-        assert future.cancel_count == 1

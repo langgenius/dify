@@ -103,13 +103,12 @@ def confirm(
     return result, repo, session.id
 
 
-@pytest.mark.parametrize("failure", ["model_unavailable", "inventory_unknown", "selected_resource_unavailable"])
-def test_unusable_reconciliation_keeps_resource_gate_and_does_not_offer_approval(failure: str) -> None:
-    # The cognition/catalog owner returns no usable replacement for each case;
+def test_unusable_reconciliation_keeps_resource_gate_and_does_not_offer_approval() -> None:
+    # The cognition/catalog owner returns no usable replacement;
     # handler must not turn that absence into a successful plan or checkpoint.
     agent = ReconciliationAgent(None)
     result, repo, session_id = confirm(agent)
-    assert result.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION, failure
+    assert result.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
     _, context = repo.get_session(session_id)
     assert context.plan_items == ABSTRACT.items
     assert context.plan_title == ABSTRACT.title

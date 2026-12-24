@@ -28,7 +28,7 @@ export const TipCard = ({ title, description, dismissLabel, onDismiss }: TipCard
     <div className="relative flex gap-3 overflow-hidden rounded-xl border border-divider-regular bg-linear-to-b from-components-chat-input-audio-bg-alt to-components-chat-input-audio-bg py-3 ps-3 pe-0.75 shadow-xs">
       <div className="relative size-9 shrink-0">
         <img
-          src={PictureFrame.src}
+          src={PictureFrame}
           alt=""
           className="absolute -inset-s-1.5 -top-1.5 size-12 max-w-none"
           aria-hidden="true"

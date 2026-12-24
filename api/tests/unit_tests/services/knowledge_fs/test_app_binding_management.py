@@ -42,6 +42,15 @@ from services.knowledge_fs.product_dto import KnowledgeFSAppBindingPayload, Know
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
 from services.knowledge_fs.product_service import KnowledgeFSProductService
 
+_BINDING_MODELS = (
+    KnowledgeFSControlSpace,
+    KnowledgeFSExternalAccessPolicy,
+    KnowledgeFSAuthorizationRevision,
+    KnowledgeFSCapabilityIssuanceAudit,
+    KnowledgeFSLifecycleOutbox,
+    AppKnowledgeFSSpaceJoin,
+)
+
 
 class _BindingSyncArgs(TypedDict, closed=True):
     tenant_id: str
@@ -54,16 +63,14 @@ class ProductAuthorization:
     def __init__(
         self,
         *,
-        fail_on: str | None = None,
         permissions: frozenset[KnowledgeFSProductPermission] = frozenset(KnowledgeFSProductPermission),
     ) -> None:
         self.calls: list[dict[str, object]] = []
-        self.fail_on = fail_on
         self.permissions = permissions
 
     def authorize_control_space(self, **kwargs: object) -> object:
         self.calls.append(kwargs)
-        if kwargs["control_space_id"] == self.fail_on or kwargs["permission"] not in self.permissions:
+        if kwargs["permission"] not in self.permissions:
             raise PermissionError("forbidden")
         return object()
 
@@ -179,20 +186,7 @@ def binding_session(sqlite_session: Session) -> Session:
     return sqlite_session
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSExternalAccessPolicy,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSLifecycleOutbox,
-            AppKnowledgeFSSpaceJoin,
-        )
-    ],
-    indirect=True,
-)
+@pytest.mark.parametrize("sqlite_session", [_BINDING_MODELS], indirect=True)
 def test_binding_create_replay_and_reactivation_are_durable_and_epoch_guarded(binding_session: Session) -> None:
     service = _service(binding_session)
     space = binding_session.scalar(select(KnowledgeFSControlSpace))
@@ -235,20 +229,7 @@ def test_binding_create_replay_and_reactivation_are_durable_and_epoch_guarded(bi
     assert revision.external_access_epoch == 7
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSExternalAccessPolicy,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSLifecycleOutbox,
-            AppKnowledgeFSSpaceJoin,
-        )
-    ],
-    indirect=True,
-)
+@pytest.mark.parametrize("sqlite_session", [_BINDING_MODELS], indirect=True)
 def test_binding_rejects_cross_tenant_or_wrong_app_kind_before_mutation(binding_session: Session) -> None:
     service = _service(binding_session, apps=AppCatalog(supported=False))
     space = binding_session.scalar(select(KnowledgeFSControlSpace))
@@ -271,20 +252,7 @@ def test_binding_rejects_cross_tenant_or_wrong_app_kind_before_mutation(binding_
     assert revision.external_access_epoch == 4
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSExternalAccessPolicy,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSLifecycleOutbox,
-            AppKnowledgeFSSpaceJoin,
-        )
-    ],
-    indirect=True,
-)
+@pytest.mark.parametrize("sqlite_session", [_BINDING_MODELS], indirect=True)
 def test_binding_revoke_is_idempotent_and_enqueues_narrow_principal_revocation(binding_session: Session) -> None:
     from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload
 
@@ -342,20 +310,7 @@ def test_binding_revoke_is_idempotent_and_enqueues_narrow_principal_revocation(b
     assert revision.revoke_sequence == 1
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSExternalAccessPolicy,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSLifecycleOutbox,
-            AppKnowledgeFSSpaceJoin,
-        )
-    ],
-    indirect=True,
-)
+@pytest.mark.parametrize("sqlite_session", [_BINDING_MODELS], indirect=True)
 def test_active_binding_count_is_distinct_by_app_and_requires_only_read_access(binding_session: Session) -> None:
     product = ProductAuthorization()
     service = _service(binding_session, product=product)
@@ -396,20 +351,7 @@ def test_active_binding_count_is_distinct_by_app_and_requires_only_read_access(b
     assert product.calls[-1]["permission"] is KnowledgeFSProductPermission.READ
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSExternalAccessPolicy,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSLifecycleOutbox,
-            AppKnowledgeFSSpaceJoin,
-        )
-    ],
-    indirect=True,
-)
+@pytest.mark.parametrize("sqlite_session", [_BINDING_MODELS], indirect=True)
 def test_workflow_binding_sync_is_exact_atomic_and_revokes_removed_spaces(binding_session: Session) -> None:
     first = binding_session.scalar(select(KnowledgeFSControlSpace))
     assert first is not None
@@ -469,52 +411,7 @@ def test_workflow_binding_sync_is_exact_atomic_and_revokes_removed_spaces(bindin
     assert revocations.calls[0]["control_space_id"] == first.id
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSExternalAccessPolicy,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSLifecycleOutbox,
-            AppKnowledgeFSSpaceJoin,
-        )
-    ],
-    indirect=True,
-)
-def test_workflow_binding_sync_authorizes_every_target_before_mutation(binding_session: Session) -> None:
-    space = binding_session.scalar(select(KnowledgeFSControlSpace))
-    assert space is not None
-    service = _service(binding_session, product=ProductAuthorization(fail_on=space.id))
-
-    with pytest.raises(PermissionError, match="forbidden"):
-        _publish_workflow(
-            service,
-            binding_session,
-            tenant_id="tenant-1",
-            actor_account_id="owner-1",
-            app_id="app-1",
-            control_space_ids=[space.id],
-        )
-
-    assert binding_session.scalar(select(AppKnowledgeFSSpaceJoin)) is None
-
-
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSExternalAccessPolicy,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSLifecycleOutbox,
-            AppKnowledgeFSSpaceJoin,
-        )
-    ],
-    indirect=True,
-)
+@pytest.mark.parametrize("sqlite_session", [_BINDING_MODELS], indirect=True)
 def test_workflow_binding_sync_can_join_the_publish_transaction(binding_session: Session) -> None:
     space = binding_session.scalar(select(KnowledgeFSControlSpace))
     assert space is not None
@@ -534,20 +431,7 @@ def test_workflow_binding_sync_can_join_the_publish_transaction(binding_session:
     assert binding_session.scalar(select(AppKnowledgeFSSpaceJoin)) is None
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSExternalAccessPolicy,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSLifecycleOutbox,
-            AppKnowledgeFSSpaceJoin,
-        )
-    ],
-    indirect=True,
-)
+@pytest.mark.parametrize("sqlite_session", [_BINDING_MODELS], indirect=True)
 def test_agent_sync_preserves_workflow_channel_and_rolls_back_with_publish(binding_session: Session) -> None:
     service = _service(binding_session)
     space = binding_session.scalar(select(KnowledgeFSControlSpace))

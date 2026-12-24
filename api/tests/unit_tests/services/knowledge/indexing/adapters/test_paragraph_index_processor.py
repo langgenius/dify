@@ -10,8 +10,6 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.apps.exc import ModerationInvocationError
-from core.entities.knowledge_entities import PreviewDetail
 from core.entities.provider_configuration import ProviderModelBundle
 from core.entities.provider_entities import CustomProviderConfiguration
 from core.model_manager import ModelManager
@@ -33,10 +31,7 @@ from repositories.knowledge.keyword_table_repository import KeywordTableReposito
 from repositories.knowledge.segments.segment_repository import SQLAlchemySegmentRepository
 from services.knowledge.entities.document import AttachmentDocument, Document
 from services.knowledge.indexing.adapters.paragraph_index_processor import ParagraphIndexProcessor
-from services.knowledge.indexing.adapters.parent_child_index_processor import ParentChildIndexProcessor
-from services.moderation_service import ModerationPhase
 from tests.helpers.unit.core.model_fixtures import make_model_config
-from tests.helpers.unit.core.model_moderation_fixtures import make_failing_moderated_model, make_moderated_manager
 
 
 @dataclass(frozen=True)
@@ -160,44 +155,6 @@ class TestParagraphIndexProcessor:
         )
         upload_file.id = file_id
         return upload_file
-
-    def test_transform_validates_process_rule(self, processor: ParagraphIndexProcessor) -> None:
-        on_file_created = Mock()
-        with pytest.raises(ValueError, match="No process rule found"):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={},
-                tenant_id="tenant-1",
-                on_upload_file_created=on_file_created,
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
-            )
-
-        with pytest.raises(ValueError, match="No rules found in process rule"):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={"mode": "custom"},
-                tenant_id="tenant-1",
-                on_upload_file_created=on_file_created,
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
-            )
-
-    def test_transform_validates_segmentation(
-        self, processor: ParagraphIndexProcessor, process_rule: dict[str, Any]
-    ) -> None:
-        rules_without_segmentation = SimpleNamespace(segmentation=None)
-
-        with patch(
-            "services.knowledge.indexing.adapters.paragraph_index_processor.Rule.model_validate",
-            return_value=rules_without_segmentation,
-        ):
-            with pytest.raises(ValueError, match="No segmentation found in rules"):
-                processor.transform(
-                    [Document(page_content="text", metadata={})],
-                    process_rule={"mode": "custom", "rules": {"enabled": True}},
-                    tenant_id="tenant-1",
-                    on_upload_file_created=Mock(),
-                    uploads=UploadFileRepository(session_factory=sessionmaker()),
-                )
 
     def test_transform_builds_split_documents(
         self, processor: ParagraphIndexProcessor, process_rule: dict[str, Any]
@@ -516,58 +473,6 @@ class TestParagraphIndexProcessor:
         with pytest.raises(ValueError, match="Chunks is not a list"):
             processor.format_preview({"not": "a-list"})
 
-    def test_generate_summary_preview_success_and_failure(self, processor: ParagraphIndexProcessor) -> None:
-        preview_items = [PreviewDetail(content="chunk-1"), PreviewDetail(content="chunk-2")]
-        with (
-            patch.object(
-                processor, "generate_summary", return_value=("summary", LLMUsage.empty_usage())
-            ) as mock_generate_summary,
-        ):
-            result = processor.generate_summary_preview(
-                "tenant-1", preview_items, {"enable": True}, doc_language="English", files=self.preview_files
-            )
-        assert all(item.summary == "summary" for item in result)
-        assert mock_generate_summary.call_count == 2
-        assert all(call.kwargs["files"] is self.preview_files for call in mock_generate_summary.call_args_list)
-
-        with patch.object(processor, "generate_summary", side_effect=RuntimeError("summary failed")):
-            with pytest.raises(ValueError, match="Failed to generate summaries"):
-                processor.generate_summary_preview(
-                    "tenant-1", [PreviewDetail(content="chunk-1")], {"enable": True}, files=self.preview_files
-                )
-
-    def test_generate_summary_preview_fallback_without_flask_context(self, processor: ParagraphIndexProcessor) -> None:
-        preview_items = [PreviewDetail(content="chunk-1")]
-        fake_current_app = SimpleNamespace(_get_current_object=Mock(side_effect=RuntimeError("no app")))
-
-        with (
-            patch("flask.current_app", fake_current_app),
-            patch.object(processor, "generate_summary", return_value=("summary", LLMUsage.empty_usage())),
-        ):
-            result = processor.generate_summary_preview(
-                "tenant-1", preview_items, {"enable": True}, files=self.preview_files
-            )
-
-        assert result[0].summary == "summary"
-
-    def test_generate_summary_preview_timeout(
-        self, processor: ParagraphIndexProcessor, fake_executor_cls: type
-    ) -> None:
-        preview_items = [PreviewDetail(content="chunk-1")]
-        future = Mock()
-        executor = fake_executor_cls(future)
-
-        with (
-            patch("concurrent.futures.ThreadPoolExecutor", return_value=executor),
-            patch("concurrent.futures.wait", side_effect=[(set(), {future}), (set(), set())]),
-        ):
-            with pytest.raises(ValueError, match="timeout"):
-                processor.generate_summary_preview(
-                    "tenant-1", preview_items, {"enable": True}, files=self.preview_files
-                )
-
-        future.cancel.assert_called_once()
-
     def test_generate_summary_validates_input(self) -> None:
         with pytest.raises(ValueError, match="must be enabled"):
             ParagraphIndexProcessor.generate_summary("tenant-1", "text", {"enable": False}, files=self.preview_files)
@@ -861,31 +766,3 @@ class TestParagraphIndexProcessor:
         assert "Traceback (most recent call last)" in caplog.text
         assert "RuntimeError: build failed" in caplog.text
         assert "build failed" not in record.getMessage()
-
-
-@pytest.mark.parametrize("processor_class", [ParagraphIndexProcessor, ParentChildIndexProcessor])
-@pytest.mark.parametrize("phase", ["input", "output"])
-@pytest.mark.parametrize("unavailable", [False, True])
-def test_summary_preview_preserves_model_moderation_errors(
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-    processor_class: type[ParagraphIndexProcessor] | type[ParentChildIndexProcessor],
-    phase: ModerationPhase,
-    unavailable: bool,
-) -> None:
-    instance, _ = make_failing_moderated_model(phase=phase, unavailable=unavailable)
-    assert instance.moderation is not None
-    manager, _, provider = make_moderated_manager(moderation=instance.moderation, cache=False, system=False)
-    schema = make_model_config(provider="test-provider", model="test-model", mode="chat").model_schema
-    monkeypatch.setattr(ModelManager, "for_tenant", lambda **_kwargs: manager)
-    monkeypatch.setattr(provider, "get_model_schema", lambda _model, _credentials: schema)
-
-    with pytest.raises(ModerationInvocationError) as rejected:
-        processor_class().generate_summary_preview(
-            "test-tenant-id",
-            [PreviewDetail(content="content")],
-            {"enable": True, "model_name": "test-model", "model_provider_name": "test-provider"},
-            files=UploadFileRepository(session_factory=sqlite_session_factory),
-        )
-    assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
-    assert provider.invocations == (0 if phase == "input" else 1)

@@ -1,4 +1,3 @@
-'use client'
 import type { SelectProps } from '@langgenius/dify-ui/select'
 import type { ChangeEvent } from 'react'
 import type {

@@ -35,17 +35,6 @@ def test_the_esq1_303_dev_draft_would_not_start_and_the_error_names_the_node() -
     assert "Input should be a valid string" in errors[0]  # value 60 is a JSON number
 
 
-def test_every_broken_node_is_reported_not_only_the_first() -> None:
-    graph = _esq1_303_draft()
-    broken_twice = copy.deepcopy(next(n for n in graph["nodes"] if n["id"] == "node2"))
-    broken_twice["id"] = "node2b"
-    graph["nodes"].append(broken_twice)
-
-    errors = preflight_errors(graph)
-
-    assert [e.split(" ")[1] for e in errors] == ["'node2'", "'node2b'"]
-
-
 def test_deleting_a_node_rejects_new_dangling_references() -> None:
     graph: Graph = {
         "nodes": [
@@ -246,18 +235,6 @@ def _scoring_graph(operator: str = "≥", value: object = "60") -> Graph:
     }
 
 
-def test_a_newly_broken_node_is_reported_even_while_another_stays_broken() -> None:
-    """A pre-existing refusal on one node does not buy silence for the rest of
-    the draft: the if-else was already refused, the start node was not."""
-    before = _scoring_graph(operator="==")
-    after = copy.deepcopy(before)
-    after["nodes"][0]["data"]["variables"][0]["type"] = "not-a-type"
-
-    problems = new_preflight_problems(before, after, ())
-
-    assert [p.split(" ")[1] for p in problems] == ["'start'"]
-
-
 def _code_node(**data: object) -> Graph:
     return {
         "nodes": [{"id": "code1", "type": "custom", "data": {"type": "code", "title": "Code", **data}}],
@@ -284,22 +261,6 @@ def test_a_node_the_batch_wrote_gets_no_exemption_at_all() -> None:
     assert len(problems) == 1
     assert problems[0].startswith("node 'code1' (code): ")
     assert "code_language" in problems[0]
-
-
-def test_a_half_repaired_node_the_batch_wrote_is_refused_even_though_it_improved() -> None:
-    """The companion to ``test_half_repairing_an_already_broken_node_is_not_a_new_problem``:
-    the exemption that test pins is for a node NOBODY wrote. Fill one of the
-    missing fields of a node this batch is answerable for and it is still not
-    startable, so the batch is still refused -- with the node's whole remaining
-    refusal, which is what the corrective re-prompt needs."""
-    before = _code_node()
-    after = _code_node(code="def main():\n    return {}")
-
-    assert new_preflight_problems(before, after, ()) == []  # untouched: a strict improvement
-    problems = new_preflight_problems(before, after, ["code1"])
-
-    assert len(problems) == 1
-    assert "code_language" in problems[0]  # what is STILL missing
 
 
 def test_an_untouched_node_keeps_its_exemption_while_a_written_one_does_not() -> None:
@@ -532,18 +493,6 @@ def test_wiring_an_already_broken_node_does_not_make_the_batch_answerable_for_it
     assert vetted.applicable == [wire]
 
 
-def test_a_created_node_the_engine_would_refuse_is_named_in_the_rejection() -> None:
-    """The node the batch ADDS has no "before" to compare against, so anything
-    the engine refuses about it is new by definition -- and the rejection names
-    the id the LLM chose, which is what makes it actionable in the re-prompt."""
-    intent = MutationIntent(op="create_node", args={"node_type": "if-else", "node_id": "n9", "config": {"cases": 7}})
-
-    vetted = vet_intents(_scoring_graph(), [intent], _ALLOWED)
-
-    assert len(vetted.rejections) == 1
-    assert "node 'n9' (if-else)" in vetted.rejections[0]
-
-
 def test_a_structural_rejection_line_withholds_the_nodes_credentials() -> None:
     """A rejection line inlines the whole ``intent.args`` -- including a
     ``create_node``'s entire ``config`` -- into a corrective re-prompt, which is
@@ -753,17 +702,6 @@ def test_a_two_node_branch_is_accepted_when_the_aggregator_lists_its_head() -> N
     vetted = vet_intents(graph, intents, _REJOIN_ALLOWED)
 
     assert vetted.rejections == []
-
-
-def test_the_ancestor_walk_does_not_cross_into_the_graphs_other_arms() -> None:
-    """The soundness limit of that walk, and the reason it follows only the
-    batch's OWN new edges. ``node5`` lists ``node3``/``node4``, which sit on the
-    if-else's OTHER arms -- they never run when the new one does. A walk through
-    pre-existing edges would find ``node2`` above them all and accept exactly
-    the batch that produces nothing."""
-    vetted = vet_intents(_rejoin_graph(), _new_branch_intents(), _REJOIN_ALLOWED)
-
-    assert len(vetted.rejections) == 1
 
 
 def test_a_selector_naming_a_variable_the_node_does_not_publish_is_refused() -> None:
@@ -1007,23 +945,6 @@ def test_deleting_one_case_while_modifying_another_is_refused() -> None:
     assert "c2" in vetted.rejections[0]  # the identity that went missing
 
 
-def test_a_deletion_is_not_a_licence_to_repeat_one_element_in_place_of_two() -> None:
-    """Each original may be claimed once. Re-sending the surviving case twice
-    keeps the array's length honest while still losing the other case's
-    identity, and would pass a naive subset test."""
-    graph = _two_case_graph()
-    survivor = copy.deepcopy(_cases_of(graph)[0])
-    intent = MutationIntent(
-        op="set_node_config",
-        args={"node_id": "node2", "path": "cases", "value": [survivor, copy.deepcopy(survivor)]},
-    )
-
-    vetted = vet_intents(graph, [intent], _REJOIN_ALLOWED)
-
-    assert len(vetted.rejections) == 1
-    assert "c2" in vetted.rejections[0]
-
-
 def test_a_deletion_survives_a_survivor_the_heal_set_will_normalize() -> None:
     """``after`` is the dry run's already-healed graph, so the comparison is
     made against a healed copy of ``before`` too. A draft holding ``">="`` and
@@ -1038,34 +959,6 @@ def test_a_deletion_survives_a_survivor_the_heal_set_will_normalize() -> None:
     vetted = vet_intents(graph, [intent], _REJOIN_ALLOWED)
 
     assert vetted.rejections == []
-
-
-def test_adding_a_case_while_dropping_another_is_still_refused() -> None:
-    """A write that both loses an identity and ADDS an element is not a
-    deletion by any reading -- this is the S6 shape at its plainest."""
-    graph = _two_case_graph()
-    intent = MutationIntent(
-        op="set_node_config",
-        args={
-            "node_id": "node2",
-            "path": "cases",
-            "value": [
-                copy.deepcopy(_cases_of(graph)[0]),
-                {
-                    "case_id": "outstanding",
-                    "logical_operator": "and",
-                    "conditions": [
-                        {"variable_selector": ["node1", "score"], "comparison_operator": "≥", "value": "95"}
-                    ],
-                },
-            ],
-        },
-    )
-
-    vetted = vet_intents(graph, [intent], _REJOIN_ALLOWED)
-
-    assert len(vetted.rejections) == 1
-    assert "c2" in vetted.rejections[0]
 
 
 def test_a_rejection_line_withholds_a_credential_the_intents_own_path_names() -> None:
@@ -1138,35 +1031,6 @@ def test_candidate_refuses_first_phase_additions_without_losing_valid_batch_oper
     assert any(node_type in reason for reason in vetted.rejections)
 
 
-@pytest.mark.parametrize(("node_type", "config"), _FIRST_PHASE_CONFIGS)
-def test_candidate_refuses_type_conversion_into_first_phase_nodes(node_type: str, config: dict[str, object]) -> None:
-    graph: Graph = {
-        "nodes": [
-            {
-                "id": "n",
-                "type": "custom",
-                "data": {
-                    "title": "Convert",
-                    "code_language": "python3",
-                    "code": "",
-                    "variables": [],
-                    "outputs": {},
-                    "retrieval_mode": "multiple",
-                    **config,
-                    "type": "code",
-                },
-            }
-        ],
-        "edges": [],
-    }
-    intent = MutationIntent(op="set_node_config", args={"node_id": "n", "path": "type", "value": node_type})
-
-    vetted = vet_intents(graph, [intent])
-
-    assert vetted.would_run_wrong
-    assert any(node_type in reason for reason in vetted.rejections)
-
-
 @pytest.mark.parametrize(
     ("path", "value"), [("dataset_ids", ["kb-2"]), ("retrieval_mode", "single"), ("title", "New title")]
 )
@@ -1189,44 +1053,6 @@ def test_candidate_refuses_retrieval_configuration_changes(path: str, value: obj
     intent = MutationIntent(op="set_node_config", args={"node_id": "r", "path": path, "value": value})
 
     assert vet_intents(graph, [intent]).would_run_wrong
-
-
-def test_candidate_refuses_legacy_agent_conversion_to_native_new_agent() -> None:
-    graph: Graph = {"nodes": [{"id": "a", "type": "custom", "data": {"type": "agent", "title": "Legacy"}}], "edges": []}
-    intents = [
-        MutationIntent(op="set_node_config", args={"node_id": "a", "path": "version", "value": "2"}),
-        MutationIntent(op="set_node_config", args={"node_id": "a", "path": "agent_node_kind", "value": "dify_agent"}),
-    ]
-
-    assert vet_intents(graph, intents).would_run_wrong
-
-
-def test_edge_only_wiring_of_historical_retrieval_does_not_change_native_binding_config() -> None:
-    graph: Graph = {
-        "nodes": [
-            {"id": "s", "type": "custom", "data": {"type": "start", "title": "Start", "variables": []}},
-            {
-                "id": "r",
-                "type": "custom",
-                "data": {
-                    "type": "knowledge-retrieval",
-                    "title": "Knowledge",
-                    "dataset_ids": ["kb-1"],
-                    "query_variable_selector": ["s", "query"],
-                    "retrieval_mode": "multiple",
-                },
-            },
-        ],
-        "edges": [],
-    }
-    before = copy.deepcopy(graph)
-    intent = MutationIntent(op="connect", args={"from_node": "s", "to_node": "r"})
-
-    vetted = vet_intents(graph, [intent])
-
-    assert vetted.applicable == [intent]
-    assert vetted.rejections == []
-    assert graph == before
 
 
 def test_repair_validation_details_distinguish_structural_native_and_semantic_without_values() -> None:

@@ -163,6 +163,28 @@ it('requires settings before saving and preserves the draft across the parameter
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ settingParam: 'Unsaved draft' })
 })
 
+it('requires a new choice instead of saving an invalid Agent tool default', async () => {
+  const parameter = {
+    name: 'model',
+    label: { en_US: 'Model' },
+    type: 'select',
+    form: 'form',
+    required: true,
+    options: [{ value: 'active', label: { en_US: 'Active' } }],
+    default: 'retired',
+  }
+  const collection = selectToolProvider(
+    createToolProviderFixture({
+      ...provider,
+      tools: [zToolApiEntity.parse({ ...tool, parameters: [parameter] })],
+    }),
+  )
+  const { onSave } = renderTool({ agentV2: true, setting: {}, collection })
+  expect(await screen.findByText(/agentTool.invalidDefault/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeDisabled()
+  expect(onSave).not.toHaveBeenCalled()
+})
+
 it('limits the default read-only view to action parameters', async () => {
   renderTool({ readonly: true })
   expect(await screen.findByText('Query')).toBeInTheDocument()

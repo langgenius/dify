@@ -1,12 +1,13 @@
 'use client'
 
-import type * as React from 'react'
 import type { NonNullableVariantProps } from '../internal/variant-props'
+import type { SkeletonProps } from '../skeleton'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 import { checkedControlFocusClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
+import { Skeleton } from '../skeleton'
 
 const switchRootVariants = cva(
   [
@@ -124,7 +125,7 @@ function Switch({
   )
 }
 
-const switchSkeletonVariants = cva('bg-text-quaternary opacity-20', {
+const switchSkeletonVariants = cva('', {
   variants: {
     /**
      * The size of the switch the skeleton stands in for.
@@ -142,15 +143,14 @@ const switchSkeletonVariants = cva('bg-text-quaternary opacity-20', {
   },
 })
 
-type SwitchSkeletonProps = React.ComponentProps<'div'> &
-  NonNullableVariantProps<typeof switchSkeletonVariants>
+type SwitchSkeletonProps = SkeletonProps & NonNullableVariantProps<typeof switchSkeletonVariants>
 
 /**
- * A loading placeholder in the shape of a switch.
- * Renders a `<div>` element.
+ * A loading placeholder in the shape of a switch, hidden from assistive technology.
+ * Renders a `<span>` element.
  */
 function SwitchSkeleton({ size = 'md', className, ...props }: SwitchSkeletonProps) {
-  return <div className={cn(switchSkeletonVariants({ size }), className)} {...props} />
+  return <Skeleton {...props} className={cn(switchSkeletonVariants({ size }), className)} />
 }
 
 export { Switch, SwitchSkeleton }

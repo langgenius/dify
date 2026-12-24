@@ -41,8 +41,19 @@ def rbac_enabled(request: pytest.FixtureRequest) -> bool:
         return False
 
 
+@pytest.fixture(scope="module")
+def _pat_app() -> DifyApp:
+    app = DifyApp(__name__)
+    app.config["TESTING"] = True
+    login_manager.init_app(app)
+    app.register_blueprint(bp)
+    app.register_blueprint(openapi_bp)
+    return app
+
+
 @pytest.fixture
 def client(
+    _pat_app: DifyApp,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     account_application_services: ApplicationServices,
@@ -72,27 +83,26 @@ def client(
     account = make_account(account_id=str(uuid4()), tenant=None)
     with sqlite_session_factory.begin() as session:
         session.add(account)
-    app = DifyApp(__name__)
-    app.config["TESTING"] = True
-    app.config["TEST_BROWSER_ACCOUNT"] = account
-    login_manager.init_app(app)
-    bind_account_loader(app, account_application_services.accounts.identity.load_user)
-    bind_account_only_loader(app, account_application_services.accounts.identity.load_account)
+    monkeypatch.setitem(_pat_app.config, "TEST_BROWSER_ACCOUNT", account)
+    bind_account_loader(_pat_app, account_application_services.accounts.identity.load_user)
+    bind_account_only_loader(_pat_app, account_application_services.accounts.identity.load_account)
     services = build_application_services(
         database_client=sqlite_session_factory,
         deployment_edition=DeploymentEdition.COMMUNITY,
         initialization_password="",
         redis=redis_transport[0],
     )
-    app.extensions["application_services"] = replace(
-        services,
-        accounts=account_application_services.accounts,
-        workspaces=account_application_services.workspaces,
+    monkeypatch.setitem(
+        _pat_app.extensions,
+        "application_services",
+        replace(
+            services,
+            accounts=account_application_services.accounts,
+            workspaces=account_application_services.workspaces,
+        ),
     )
-    app.register_blueprint(bp)
-    app.register_blueprint(openapi_bp)
 
-    with app.test_client() as browser:
+    with _pat_app.test_client() as browser:
         browser.set_cookie("access_token", PassportService().issue({"user_id": account.id}))
         csrf = generate_csrf_token(account.id)
         browser.set_cookie("csrf_token", csrf)

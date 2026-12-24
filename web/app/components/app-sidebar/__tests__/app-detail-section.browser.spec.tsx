@@ -14,7 +14,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { installFakeApi, route } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AppDetailSection from '../app-detail-section'
@@ -55,7 +55,6 @@ async function renderSection({
   )
   const { NavigationProvider } = createTestNavigation({
     url: '/app/app-1/logs',
-    segments: ['logs'],
   })
   return render(
     <NavigationProvider>
@@ -69,14 +68,12 @@ async function renderSection({
 async function renderPrefetchSection({
   mode,
   url,
-  segments,
   permissions,
   workflow = null,
   evaluationEnabled = false,
 }: {
   mode: AppDetailWithSite['mode']
   url: string
-  segments: string[]
   permissions: string[]
   workflow?: AppDetailWithSite['workflow']
   evaluationEnabled?: boolean
@@ -104,7 +101,7 @@ async function renderPrefetchSection({
     }),
   )
 
-  const { NavigationProvider } = createTestNavigation({ url, segments })
+  const { NavigationProvider } = createTestNavigation({ url })
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <AppDetailSection />
@@ -324,7 +321,6 @@ describe('AppDetailSection', () => {
         const { screen, queryClient } = await renderPrefetchSection({
           mode: 'chat',
           url: `/app/${TEST_APP_ID}/access-config`,
-          segments: ['access-config'],
           permissions: [
             AppACLPermission.ViewLayout,
             AppACLPermission.AccessPointView,
@@ -461,7 +457,6 @@ describe('AppDetailSection', () => {
         const { screen } = await renderPrefetchSection({
           mode: 'workflow',
           url: `/app/${TEST_APP_ID}/logs`,
-          segments: ['logs'],
           workflow: null,
           evaluationEnabled: true,
           permissions: [AppACLPermission.ViewLayout, AppACLPermission.LogAndAnnotation],

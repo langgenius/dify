@@ -14,8 +14,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -57,7 +56,7 @@ import WorkflowChildren from './workflow-children'
 import { WorkflowEditorLayout } from './workflow-editor-layout'
 import WorkflowPanel from './workflow-panel'
 
-const DifyBuilderPanel = dynamic(() => import('@/features/dify-builder/panel'), { ssr: false })
+const DifyBuilderPanel = lazy(() => import('@/features/dify-builder/panel'))
 
 type WorkflowMainProps = Pick<WorkflowProps, 'nodes' | 'edges' | 'viewport'>
 type WorkflowDataUpdatePayload = Pick<
@@ -280,13 +279,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&
         collaborationManager.getIsLeader()
       ) {
-        let syncSucceeded = false
-        await doSyncWorkflowDraft(false, {
-          onSuccess: () => {
-            syncSucceeded = true
-          },
-        })
-        if (syncSucceeded)
+        const saved = await doSyncWorkflowDraft(false, undefined, { forceLocal: true })
+        if (saved)
           varsUpdateCompletedSyncRef.current = Math.max(
             varsUpdateCompletedSyncRef.current,
             snapshot.syncRequest,
@@ -411,7 +405,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         return
       }
 
-      collaborationManager.refreshGraphSynchronously()
       void doSyncWorkflowDraft(false, undefined, { forceLocal: true })
         .then((result) => {
           acknowledge(
@@ -499,8 +492,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const {
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -508,7 +499,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -537,8 +527,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       handleWorkflowRunAllTriggersInWorkflow,
       availableNodesMetaData,
       fetchInspectVars,
-      hasNodeInspectVars,
-      hasSetInspectVar,
       fetchInspectVarValue,
       editInspectVarValue,
       renameInspectVarName,
@@ -546,7 +534,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       deleteInspectVar,
       deleteNodeInspectorVars,
       deleteAllInspectorVars,
-      isInspectVarEdited,
       resetToLastRunVar,
       invalidateSysVarValues,
       resetConversationVar,
@@ -580,8 +567,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
     fetchInspectVars,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -589,7 +574,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,

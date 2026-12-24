@@ -895,7 +895,7 @@ def _query_content(query: DatasetQuery) -> list[dict[str, Any]]:
     raw_records = decoded if isinstance(decoded, list) else [decoded]
     if not raw_records or not all(
         isinstance(item, dict)
-        and item.get("content_type") in {QueryType.TEXT_QUERY, QueryType.IMAGE_QUERY}
+        and item.get("content_type") in (QueryType.TEXT_QUERY, QueryType.IMAGE_QUERY)
         and isinstance(item.get("content"), str)
         for item in raw_records
     ):

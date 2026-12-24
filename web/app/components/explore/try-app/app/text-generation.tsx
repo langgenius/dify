@@ -1,4 +1,3 @@
-'use client'
 import type { InputValueTypes, Task } from '@/app/components/share/text-generation/types'
 import type { MoreLikeThisConfig, PromptConfig, TextToSpeechConfig } from '@/models/debug'
 import type { AppData, CustomConfigValueType, SiteInfo } from '@/models/share'

@@ -10,11 +10,14 @@ import { createFeaturesStore, FeaturesContext } from '@/app/components/base/feat
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import {
+  baseRunningData,
+  renderWorkflowComponent as renderWorkflowComponentWithoutRouter,
+} from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createSocket } from '@/app/components/workflow/collaboration/core/__tests__/test-socket'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
@@ -33,9 +36,16 @@ import { createDeferred } from '@/test/deferred'
 import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { createWorkflowSlice } from '../../store/workflow/workflow-slice'
 import WorkflowMain from '../workflow-main'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   exportDSL: vi.fn(),
@@ -50,13 +60,6 @@ const socketIo = vi.hoisted(() => vi.fn<typeof import('socket.io-client').io>())
 vi.mock('socket.io-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('socket.io-client')>()),
   io: socketIo,
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/app/app-1/workflow',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }))
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
@@ -500,6 +503,34 @@ it('saves the trusted graph on a directed request and acknowledges the persisted
   expect(collaborationManager.refreshGraphSynchronously).toHaveBeenCalled()
 })
 
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'saves simultaneous directed requests in order while the preview is %s',
+  async (status) => {
+    await renderMain({
+      initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+    })
+    api.saveDraft.mockResolvedValueOnce({ result: 'success', hash: 'first-hash', updated_at: 1 })
+    const firstAck = vi.fn()
+    const secondAck = vi.fn()
+
+    act(() => {
+      events.sync.forEach((handler) => {
+        handler({ requestId: 'save-1', acknowledge: firstAck })
+        handler({ requestId: 'save-2', acknowledge: secondAck })
+      })
+    })
+
+    await waitFor(() =>
+      expect(secondAck).toHaveBeenCalledWith({ success: true, hash: 'saved-hash', updatedAt: 2 }),
+    )
+    expect(firstAck).toHaveBeenCalledWith({ success: true, hash: 'first-hash', updatedAt: 1 })
+    expect(api.saveDraft.mock.calls[1]?.[0].body).toMatchObject({
+      _is_collaborative: true,
+      hash: 'first-hash',
+    })
+  },
+)
+
 it('replaces the canvas from a workflow update and records its revision', async () => {
   const { store } = await renderMain({ initialStoreState: { syncWorkflowDraftIsEmpty: true } })
   api.fetchDraft.mockResolvedValue(
@@ -554,6 +585,48 @@ it('saves newly applied features when a follower requests synchronization', asyn
     }),
   )
 })
+
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'saves the merged graph after a follower updates a variable while the preview is %s',
+  async (status) => {
+    await renderMain({
+      initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+    })
+    api.fetchDraft.mockResolvedValue(modelSnapshot('latest-model'))
+    vi.mocked(collaborationManager.refreshGraphSynchronously).mockRestore()
+    vi.spyOn(collaborationManager, 'getNodes').mockReturnValue([
+      createStartNode({ id: 'start', data: { title: 'Updated by peer', variables: [] } }),
+    ])
+
+    await act(async () => {
+      await updateVars(true)
+    })
+
+    expect(api.saveDraft).toHaveBeenCalledOnce()
+    expect(api.saveDraft.mock.calls[0]?.[0].body).toMatchObject({
+      graph: { nodes: [{ data: { title: 'Updated by peer' } }] },
+      features: { opening_statement: 'latest-model' },
+    })
+  },
+)
+
+it.each([
+  { leader: false, trusted: true },
+  { leader: true, trusted: false },
+])(
+  'skips a requested variable save with leader=$leader and trusted=$trusted',
+  async ({ leader, trusted }) => {
+    await renderMain()
+    vi.mocked(collaborationManager.getIsLeader).mockReturnValue(leader)
+    vi.mocked(collaborationManager.canPersistLocalGraph).mockReturnValue(trusted)
+    api.fetchDraft.mockResolvedValue(modelSnapshot('latest-model'))
+    await act(async () => {
+      await updateVars(true)
+    })
+    expect(collaborationManager.refreshGraphSynchronously).not.toHaveBeenCalled()
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  },
+)
 
 it('ignores an older environment refresh that resolves after the latest update', async () => {
   const first = createDeferred<FetchWorkflowDraftResponse>()

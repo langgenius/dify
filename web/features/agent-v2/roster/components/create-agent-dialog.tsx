@@ -1,4 +1,3 @@
-'use client'
 import type { AgentAppCreatePayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Ref } from 'react'
@@ -19,8 +18,8 @@ import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { AgentScope } from '@/features/agent-v2/analytics'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getAgentDetailPath } from '../../agent-detail/routes'
@@ -105,7 +104,7 @@ function CreateAgentFormSession({
 }
 
 export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDialogProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const actionsRef = useRef<DialogActions>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const preparingRef = useRef(false)
@@ -139,7 +138,7 @@ export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDia
             agentScope: AgentScope.Global,
           })
           actionsRef.current?.close()
-          router.push(getAgentDetailPath(createdAgent.id, 'configure'))
+          void navigate(getAgentDetailPath(createdAgent.id, 'configure'))
         },
         onSettled: () => {
           mutatingRef.current = false

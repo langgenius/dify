@@ -31,10 +31,14 @@ import {
 } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderConsole,
+  renderWithConsoleQuery as renderConsoleWithoutRouter,
 } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { KnowledgeSettingsPage } from '../page'
+
+const navigation = createTestNavigation()
+const renderConsole = createRouterTestRenderer(renderConsoleWithoutRouter, navigation)
 
 const serviceMock = vi.hoisted(() => ({
   deleteSpace: vi.fn(),
@@ -55,11 +59,6 @@ const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
 }))
 
-const routerMock = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-}))
-
 const knowledgeQueryMock = vi.hoisted(() => ({
   externalAccess: undefined as KnowledgeFsExternalAccessResponse | undefined,
   permissions: { data: [] } as { data: KnowledgeFsPermissionResponse[] },
@@ -68,11 +67,6 @@ const knowledgeQueryMock = vi.hoisted(() => ({
 }))
 
 const membersQueryMock = vi.hoisted(() => ({ accounts: [] as AccountWithRoleResponse[] }))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => routerMock,
-  useSearchParams: () => new URLSearchParams(),
-}))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -1158,7 +1152,7 @@ describe('KnowledgeSettingsPage workflows', () => {
         params: { control_space_id: 'space-1' },
       })
     })
-    expect(routerMock.replace).toHaveBeenCalledWith('/datasets?view=agent')
+    expect(navigation.router.replace).toHaveBeenCalledWith('/datasets?view=agent')
   })
 
   // spec: knowledge-spaces/deletion-is-confirmed-from-settings
@@ -1173,7 +1167,9 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.type(within(dialog).getByRole('textbox'), 'Camera Technical Spec')
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 
-    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/datasets?view=agent'))
+    await waitFor(() =>
+      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets?view=agent'),
+    )
     await waitFor(() => expect(screen.getByLabelText('Knowledge list: all')).toBeEmptyDOMElement())
   })
 
@@ -1188,9 +1184,11 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
     expect(within(dialog).getByRole('textbox')).toHaveValue('Camera Technical Spec')
-    expect(routerMock.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
-    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/datasets?view=agent'))
+    await waitFor(() =>
+      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets?view=agent'),
+    )
     expect(serviceMock.deleteSpace).toHaveBeenCalledTimes(2)
   })
 
@@ -1235,10 +1233,12 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.click(cancelButton)
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-    expect(routerMock.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
 
     finishDeletion()
-    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/datasets?view=agent'))
+    await waitFor(() =>
+      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets?view=agent'),
+    )
   })
 
   it('keeps edits and shows a standard error toast after saving fails', async () => {
@@ -1587,6 +1587,46 @@ describe('KnowledgeSettingsPage workflows', () => {
         params: { control_space_id: 'space-1' },
       }),
     )
+  })
+
+  // spec: knowledge-space-settings/score-threshold
+  it('adjusts Top K and the score threshold with their sliders', async () => {
+    const user = userEvent.setup()
+    await renderForm()
+
+    const topKSlider = screen.getByRole('slider', { name: 'knowledgeSpace.settings.topKLabel' })
+    const thresholdSlider = screen.getByRole('slider', {
+      name: 'appDebug.datasetConfig.score_threshold',
+    })
+    const topKInput = screen.getByRole('textbox', { name: 'knowledgeSpace.settings.topKLabel' })
+    const thresholdInput = screen.getByRole('textbox', {
+      name: 'appDebug.datasetConfig.score_threshold',
+    })
+    expect(topKInput).toHaveValue('3')
+    expect(thresholdInput).toHaveValue('0.5')
+    expect(thresholdSlider).toBeDisabled()
+
+    act(() => topKSlider.focus())
+    await user.keyboard('{ArrowRight}')
+    expect(topKInput).toHaveValue('4')
+
+    const thresholdSwitch = screen.getByRole('switch', {
+      name: 'appDebug.datasetConfig.score_threshold',
+    })
+    await user.click(thresholdSwitch)
+    expect(thresholdSlider).toBeEnabled()
+    act(() => thresholdSlider.focus())
+    await user.keyboard('{ArrowRight}')
+    expect(thresholdInput).toHaveValue('0.51')
+    await user.keyboard('{PageUp}')
+    expect(thresholdInput).toHaveValue('0.61')
+    await user.click(thresholdSwitch)
+    expect(thresholdSlider).toBeDisabled()
+
+    await user.clear(topKInput)
+    await user.type(topKInput, '8')
+    await user.tab()
+    expect(topKSlider).toHaveValue('8')
   })
 
   // spec: knowledge-space-settings/confirmed-change-is-only-staged

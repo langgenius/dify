@@ -4,7 +4,7 @@ from itertools import pairwise
 from threading import Event
 from types import SimpleNamespace
 from typing import Any, override
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import ANY, patch
 
 import pytest
 from flask import Flask, g
@@ -138,28 +138,8 @@ class TestQAIndexProcessor:
         segmentation = SimpleNamespace(max_tokens=256, chunk_overlap=10, separator="\n")
         return SimpleNamespace(segmentation=segmentation)
 
-    def test_transform_rejects_empty_process_rule(self, processor: QAIndexProcessor) -> None:
-        with pytest.raises(ValueError, match="No process rule found"):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={},
-                tenant_id="tenant-1",
-                on_upload_file_created=_ignore_created_file,
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
-            )
-
-    def test_transform_rejects_missing_rules_key(self, processor: QAIndexProcessor) -> None:
-        with pytest.raises(ValueError, match="No rules found in process rule"):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={"mode": "custom"},
-                tenant_id="tenant-1",
-                on_upload_file_created=Mock(),
-                uploads=UploadFileRepository(session_factory=sessionmaker()),
-            )
-
     def test_transform_preview_calls_formatter_once(
-        self, processor: QAIndexProcessor, process_rule: dict[str, Any], fake_flask_app: Flask
+        self, processor: QAIndexProcessor, process_rule: dict[str, Any], app: Flask
     ) -> None:
         document = Document(page_content="raw text", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"})
         split_node = Document(page_content=".question", metadata={})
@@ -192,7 +172,7 @@ class TestQAIndexProcessor:
                 side_effect=lambda text: text.lstrip("."),
             ),
             patch.object(processor, "_format_qa_document", side_effect=_append_document) as mock_format,
-            fake_flask_app.app_context(),
+            app.app_context(),
         ):
             result = processor.transform(
                 [document],
@@ -209,7 +189,7 @@ class TestQAIndexProcessor:
         mock_format.assert_called_once()
 
     def test_transform_non_preview_uses_thread_batches(
-        self, processor: QAIndexProcessor, process_rule: dict[str, Any], fake_flask_app: Flask
+        self, processor: QAIndexProcessor, process_rule: dict[str, Any], app: Flask
     ) -> None:
         documents = [
             Document(page_content="doc-1", metadata={"document_id": "doc-1", "dataset_id": "dataset-1"}),
@@ -245,7 +225,7 @@ class TestQAIndexProcessor:
                 side_effect=lambda text: text,
             ),
             patch.object(processor, "_format_qa_document", side_effect=_append_document) as mock_format,
-            fake_flask_app.app_context(),
+            app.app_context(),
         ):
             result = processor.transform(
                 documents,
@@ -482,17 +462,15 @@ class TestQAIndexProcessor:
             is preview_items
         )
 
-    def test_format_qa_document_ignores_blank_text(self, processor: QAIndexProcessor, fake_flask_app: Flask) -> None:
+    def test_format_qa_document_ignores_blank_text(self, processor: QAIndexProcessor, app: Flask) -> None:
         all_qa_documents: list[Document] = []
         blank_document = Document(page_content="   ", metadata={})
 
-        processor._format_qa_document(fake_flask_app, "tenant-1", blank_document, all_qa_documents, "English")
+        processor._format_qa_document(app, "tenant-1", blank_document, all_qa_documents, "English")
 
         assert all_qa_documents == []
 
-    def test_format_qa_document_builds_question_answer_documents(
-        self, processor: QAIndexProcessor, fake_flask_app: Flask
-    ) -> None:
+    def test_format_qa_document_builds_question_answer_documents(self, processor: QAIndexProcessor, app: Flask) -> None:
         all_qa_documents: list[Document] = []
         source_document = Document(page_content="source text", metadata={"origin": "doc-1"})
 
@@ -505,7 +483,7 @@ class TestQAIndexProcessor:
                 "services.knowledge.indexing.adapters.qa_index_processor.helper.generate_text_hash", return_value="hash"
             ),
         ):
-            processor._format_qa_document(fake_flask_app, "tenant-1", source_document, all_qa_documents, "English")
+            processor._format_qa_document(app, "tenant-1", source_document, all_qa_documents, "English")
 
         assert len(all_qa_documents) == 2
         assert all_qa_documents[0].page_content == "What is this?"
@@ -513,7 +491,7 @@ class TestQAIndexProcessor:
         assert all_qa_documents[1].metadata["answer"] == "Coverage."
 
     def test_format_qa_document_logs_errors(
-        self, processor: QAIndexProcessor, fake_flask_app: Flask, caplog: pytest.LogCaptureFixture
+        self, processor: QAIndexProcessor, app: Flask, caplog: pytest.LogCaptureFixture
     ) -> None:
         all_qa_documents: list[Document] = []
         source_document = Document(page_content="source text", metadata={"origin": "doc-1"})
@@ -525,7 +503,7 @@ class TestQAIndexProcessor:
             ),
             caplog.at_level(logging.ERROR, logger="services.knowledge.indexing.adapters.qa_index_processor"),
         ):
-            processor._format_qa_document(fake_flask_app, "tenant-1", source_document, all_qa_documents, "English")
+            processor._format_qa_document(app, "tenant-1", source_document, all_qa_documents, "English")
 
         assert all_qa_documents == []
         assert len(caplog.records) == 1

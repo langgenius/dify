@@ -7,6 +7,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import ListWithCollection from '../list-with-collection'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 const createPlugin = (name: string) =>
   createMarketplacePluginFixture({ plugin_id: name, name, label: { en_US: name } })
@@ -46,11 +47,13 @@ it('hydrates deferred collections without throwing when IntersectionObserver is 
       <ConsoleProvider>
         <UrlState>
           <section id="marketplace-container" aria-label="Marketplace collections">
-            <ListWithCollection
-              marketplaceCollections={collections}
-              marketplaceCollectionPluginsMap={pluginsMap}
-              deferOffscreenCollections
-            />
+            <PluginListDialogs>
+              <ListWithCollection
+                marketplaceCollections={collections}
+                marketplaceCollectionPluginsMap={pluginsMap}
+                deferOffscreenCollections
+              />
+            </PluginListDialogs>
           </section>
         </UrlState>
       </ConsoleProvider>
