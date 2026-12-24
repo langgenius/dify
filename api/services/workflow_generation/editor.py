@@ -1250,7 +1250,10 @@ class DraftEditor:
                     var_name = str(out.get("variable") or "") if isinstance(out, dict) else ""
                     if var_name:
                         if var_name in seen_end_outputs:
-                            yield f"{key}: duplicate End output variable '{var_name}'."
+                            yield (
+                                f"{key}: duplicate End output variable '{var_name}'. "
+                                f'Use kind="update" with node_type="end" and id="{key}" to rename it in config.outputs.'
+                            )
                         else:
                             seen_end_outputs[var_name] = key
             if node.kind == "answer" and not node.data.get("answer"):
