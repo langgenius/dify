@@ -994,8 +994,6 @@ class RetrievalService:
 
             # Deduplicate documents for hybrid search to avoid duplicate chunks
             if retrieval_method == RetrievalMethod.HYBRID_SEARCH:
-                if attachment_id and reranking_mode == RerankMode.WEIGHTED_SCORE:
-                    all_documents.extend(all_documents_item)
                 all_documents_item = self._deduplicate_documents(all_documents_item)
 
                 if query:
@@ -1015,6 +1013,24 @@ class RetrievalService:
                     session_factory=sessionmaker(bind=db.engine),
                     dataset_document_filters={dataset.id: allowed_document_ids_filter},
                 )
+                # Weighted text reranking only scores text chunks. Keep the non-text
+                # attachment hits it skips, but do not let raw candidates bypass the
+                # score threshold.
+                skipped_documents: list[Document] = []
+                if (
+                    query
+                    and attachment_id
+                    and reranking_mode == RerankMode.WEIGHTED_SCORE
+                    and data_post_processor.rerank_runner is not None
+                ):
+                    skipped_documents = [
+                        document
+                        for document in all_documents_item
+                        if document.provider == "dify"
+                        and document.metadata is not None
+                        and document.metadata.get("doc_id")
+                        and document.metadata.get("doc_type") not in {None, DocType.TEXT}
+                    ]
                 all_documents_item = data_post_processor.invoke(
                     query=rerank_query,
                     documents=all_documents_item,
@@ -1025,6 +1041,11 @@ class RetrievalService:
                 if not data_post_processor.rerank_runner and score_threshold:
                     all_documents_item = self._filter_documents_by_vector_score_threshold(
                         all_documents_item, score_threshold
+                    )
+                if skipped_documents:
+                    # Same vector-score rule as the attachment-only image rerank path.
+                    all_documents_item.extend(
+                        self._filter_documents_by_vector_score_threshold(skipped_documents, score_threshold)
                     )
 
             all_documents.extend(all_documents_item)
