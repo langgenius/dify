@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "Izberi vse",
   "stepOne.website.totalPageScraped": "Skupaj preiskanih strani:",
   "stepOne.website.unknownError": "Neznana napaka",
-  "stepOne.website.useSitemap": "Uporabi sitemap",
-  "stepOne.website.useSitemapTooltip": "Sledi zemljevidu spletne strani (sitemap) za iskanje strani. Če ne, bo Jina Reader iterativno iskal strani na podlagi pomembnosti, kar bo prineslo manj, a bolj relevantnih strani.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl ni konfiguriran",
   "stepOne.website.waterCrawlNotConfiguredDescription": "Konfigurirajte Watercrawl z API ključem, da ga uporabite.",
   "stepOne.website.watercrawlDoc": "Watercrawl dokumentacija",

@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "Выбрать все",
   "stepOne.website.totalPageScraped": "Всего просканировано страниц:",
   "stepOne.website.unknownError": "Неизвестная ошибка",
-  "stepOne.website.useSitemap": "Использовать карту сайта",
-  "stepOne.website.useSitemapTooltip": "Следуйте карте сайта, чтобы просканировать сайт. Если нет, Jina Reader будет сканировать итеративно в зависимости от релевантности страницы, выдавая меньшее количество страниц, но более высокого качества.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl не настроен",
   "stepOne.website.waterCrawlNotConfiguredDescription": "Настройте Watercrawl с помощью ключа API для его использования.",
   "stepOne.website.watercrawlDoc": "Документация Watercrawl",

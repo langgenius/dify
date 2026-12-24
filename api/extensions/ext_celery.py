@@ -29,6 +29,7 @@ DATASET_TASK_MODULES = (
     "tasks.deal_dataset_vector_index_task",
     "tasks.document_indexing_sync_task",
     "tasks.document_indexing_update_task",
+    "tasks.jina_website_crawl_task",
     "tasks.recover_document_indexing_task",
     "tasks.remove_document_from_index_task",
     "tasks.retry_document_indexing_task",

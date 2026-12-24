@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import override
 from unittest.mock import MagicMock, create_autospec, patch
 
+import httpx
 import pytest
 from flask import Flask
 from sqlalchemy import Connection, Engine, event, inspect, select
@@ -28,7 +29,6 @@ from models.enums import DataSourceType, IndexingStatus, ProcessRuleMode, Segmen
 from models.model import UploadFile
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
-from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import (
@@ -671,10 +671,18 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
         session.add(rule)
 
     crawl_world = CrawlWorld()
-    jina = crawl_world.gateways[WebsiteCrawlProvider.JINA_READER]
+    crawl_world.configure(WebsiteCrawlProvider.JINA_READER, tenant_id=job.ref.dataset.tenant_id, api_key="sync-key")
     # A scrape source is read afresh, not from a job.
-    jina.scraped = CrawledPage(
-        title="Current page", description=None, source_url="https://example.com/current", markdown="fresh Jina content"
+    crawl_world.jina_handler = lambda _: httpx.Response(
+        200,
+        json={
+            "code": 200,
+            "data": {
+                "title": "Current page",
+                "url": "https://example.com/current",
+                "content": "fresh Jina content",
+            },
+        },
     )
     sources = CompositeStoredSourceResolver(
         adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(stored_sources=crawl_world.stored_sources)}
@@ -704,10 +712,9 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     ):
         service.run([job.ref])
 
-    [(credential, url, only_main_content)] = jina.scrape_calls
-    assert credential.instance_id == provider_instance_id
-    assert (url, only_main_content) == ("https://example.com/current", True)
-    assert jina.job_page_calls == []
+    [request] = crawl_world.jina_requests
+    assert (request.method, str(request.url)) == ("GET", "https://r.jina.ai/https://example.com/current")
+    assert request.headers["Authorization"] == "Bearer sync-key"
     with sqlite_session_factory() as session:
         document = session.get_one(Document, "document-1")
         assert document.indexing_status == IndexingStatus.COMPLETED

@@ -4,6 +4,8 @@ Only the proxy's own transport is replaced, so these tests prove that every outb
 the shared client, carries its timeout, and stops when the proxy refuses the destination.
 """
 
+import datetime
+import json
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from typing import Never
@@ -20,7 +22,9 @@ from services.data_source.entities.api_key_auth import DataSourceApiKeyAuthCrede
 from services.data_source.website_crawl.contracts import CrawlOptions, ProviderCredential
 from services.data_source.website_crawl.errors import WebsiteCrawlProviderAnswerError
 from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
+from services.data_source.website_crawl.gateways.jina_site_crawl import crawl_jina_site
 from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
+from tests.unit_tests.services.data_source.website_crawl.conftest import NOW, Clock
 
 FIRECRAWL = WebsiteCrawlProvider.FIRECRAWL
 WATERCRAWL = WebsiteCrawlProvider.WATERCRAWL
@@ -155,6 +159,25 @@ def test_requests_carry_the_bounded_timeout(proxy_transport: Install) -> None:
         (5.0, 30.0),
         (5.0, 30.0),
     ]
+
+
+def test_jina_subpage_reads_use_the_fixed_proxy_endpoint_without_redirects(proxy_transport: Install) -> None:
+    requests = proxy_transport(lambda _: httpx.Response(302, headers={"Location": "https://other.example.com/reader"}))
+    attempted, pages = crawl_jina_site(
+        ssrf_proxy,
+        "https://docs.example.com/",
+        "test-key",
+        3,
+        NOW + datetime.timedelta(minutes=1),
+        clock=Clock(),
+    )
+
+    assert (attempted, pages) == (1, ())
+    [request] = requests
+    assert str(request.url) == "https://r.jina.ai/"
+    assert json.loads(request.content) == {"url": "https://docs.example.com/"}
+    assert request.extensions["timeout"]["connect"] == 5.0
+    assert request.extensions["timeout"]["read"] == 20.0
 
 
 def test_the_status_stream_is_read_without_a_read_timeout_and_closed_after_the_first_result(

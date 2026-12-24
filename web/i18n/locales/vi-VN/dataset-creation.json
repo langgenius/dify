@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "Chọn tất cả",
   "stepOne.website.totalPageScraped": "Tổng số trang được cạo:",
   "stepOne.website.unknownError": "Lỗi không xác định",
-  "stepOne.website.useSitemap": "Sử dụng sơ đồ trang web",
-  "stepOne.website.useSitemapTooltip": "Thực hiện theo sơ đồ trang web để thu thập dữ liệu trang web. Nếu không, Jina Reader sẽ thu thập dữ liệu lặp đi lặp lại dựa trên mức độ liên quan của trang, mang lại ít trang hơn nhưng chất lượng cao hơn.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl chưa được cấu hình",
   "stepOne.website.waterCrawlNotConfiguredDescription": "Cấu hình Watercrawl với khóa API để sử dụng nó.",
   "stepOne.website.watercrawlDoc": "Tài liệu Watercrawl",

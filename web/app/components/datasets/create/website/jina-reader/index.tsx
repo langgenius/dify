@@ -185,6 +185,7 @@ const JinaReader = ({
             ],
             time_consuming: (Date.now() - startTime) / 1000,
           }
+          onJobIdChange('')
           setCrawlResult(data)
           onCheckedCrawlResultChange(data.data || [])
           setCrawlFailure(undefined)
