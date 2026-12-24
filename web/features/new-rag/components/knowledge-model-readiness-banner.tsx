@@ -2,9 +2,10 @@ import type { KnowledgeModelCapability } from '../routes'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
+import { useOptimisticSearchParams } from 'nuqs/adapters/react-router/v8'
 import { useTranslation } from 'react-i18next'
 import Link from '@/next/link'
-import { usePathname, useSearchParams } from '@/next/navigation'
+import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { newKnowledgeSettingsReturnPath } from '../routes'
 
@@ -20,8 +21,7 @@ export function KnowledgeModelReadinessBanner({
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const search = searchParams.toString()
+  const search = useOptimisticSearchParams().toString()
   const returnTo = `${pathname}${search ? `?${search}` : ''}`
   const query = useQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.settings.get.queryOptions({

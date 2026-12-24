@@ -1,6 +1,7 @@
 import Cookies from 'js-cookie'
+import { parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef } from 'react'
-import { useSearchParams } from '@/next/navigation'
+import { useSearchParams } from 'react-router'
 import { sendGAEvent } from '@/utils/gtag'
 import {
   clearOAuthRegistrationGAGuard,
@@ -12,13 +13,15 @@ import { useAnalyticsConsent } from './base/analytics-consent/consent-store'
 import {
   OAUTH_NEW_USER_PARAM,
   readOAuthRegistrationAttribution,
-  removeOAuthNewUserParam,
 } from './oauth-registration-attribution'
 
 export function OAuthRegistrationAnalytics() {
   const analyticsConsent = useAnalyticsConsent()
-  const searchParams = useSearchParams()
-  const oauthNewUserParam = searchParams.get(OAUTH_NEW_USER_PARAM)
+  const [searchParams] = useSearchParams()
+  const [oauthNewUserParam, setOauthNewUserParam] = useQueryState(
+    OAUTH_NEW_USER_PARAM,
+    parseAsString,
+  )
   const gaHandledRef = useRef(false)
   const amplitudeHandledRef = useRef(false)
   const cleanedRef = useRef(false)
@@ -37,7 +40,7 @@ export function OAuthRegistrationAnalytics() {
       if (!cleanedRef.current) {
         cleanedRef.current = true
         clearOAuthRegistrationGAGuard()
-        removeOAuthNewUserParam()
+        void setOauthNewUserParam(null)
       }
       return
     }
@@ -76,9 +79,9 @@ export function OAuthRegistrationAnalytics() {
     if (!cleanedRef.current) {
       cleanedRef.current = true
       Cookies.remove('utm_info')
-      removeOAuthNewUserParam()
+      void setOauthNewUserParam(null)
     }
-  }, [analyticsConsent, oauthNewUserParam, searchParams])
+  }, [analyticsConsent, oauthNewUserParam, searchParams, setOauthNewUserParam])
 
   return null
 }
