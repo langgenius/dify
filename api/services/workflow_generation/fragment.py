@@ -69,7 +69,7 @@ class FragmentField(BaseModel, extra="forbid"):
 class FragmentOperation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: str = Field(
-        pattern="^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail|note|"
+        pattern="^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail|"
         "move_to_container|replace_variable_reference|bind_alias|add_variable)$"
     )
     node_type: str = Field(default="", max_length=64)
@@ -183,9 +183,6 @@ class ResolvedFragmentPlan(FragmentPlan):
 # See skills/difyctl/references/build-workflow/dsl.md. The editor owns serialization.
 INSTRUCTIONS = """Edit the Dify canvas using only native tool calls. Never run the workflow or request secrets.
 Send all known edits in order in a single response, ending with final_result. No narration or summary.
-Never mix lookup tools and edit tools in the same turn.
-For multi-step builds or when explaining design, you may place a concise canvas note (kind=note)
-summarizing the design rationale.
 For built-in chains skip lookups: use input, llm, code, end or answer. Discover plugins before using tool.
 For outside services prefer an installed tool, then an official or partner marketplace plugin, then a workflow tool;
 use http-request or code last. Never silently substitute http-request, code or prompt text for a missing tool,
@@ -423,8 +420,6 @@ def _resolve_plan(
                 raise FragmentError(f"Operation {index}: collect_via requires an assignment node id.")
         elif op.kind == "llm" and op.config.keys() == {"model"}:
             _validate_config(op.model_copy(update={"node_type": "llm", "kind": "update"}), index)
-        elif op.kind == "note" and set(op.config) <= {"theme"}:
-            pass
         elif op.config:
             raise FragmentError(f"Operation {index}: use node or update for native configuration.")
         if op.kind == "input" and not op.fields:
@@ -732,7 +727,7 @@ def _operation_tool() -> PromptMessageTool:
     """Add authoring hints to the native tool without changing the canvas transport schema."""
     schema = FragmentOperation.model_json_schema()
     hints = {
-        "kind": "Create via input/llm/tool/code/end/answer/fail/note or node. Use bind_alias for a missing link ID.",
+        "kind": "Create via input/llm/tool/code/end/answer/fail or node. Use bind_alias for a missing link ID.",
         "id": "Fresh alias for creation; existing ID for input, update, move or delete; source for link/unlink.",
         "target": "Destination for link/unlink; optional reference node for move offsets.",
         "handle": "Source branch ID for link/unlink. Defaults to source.",
@@ -741,7 +736,7 @@ def _operation_tool() -> PromptMessageTool:
         "config": "Native settings only. Objects merge, arrays replace. For collect_via see /workflow/loop.md.",
         "inputs": 'Incoming bindings, e.g. [{"name":"result","source":"a","output":"text"}]. Tool: non-secret params.',
         "fields": "Start variables for input, code return fields, or scalar LLM structured outputs.",
-        "prompt": "LLM instruction (using {{input_name}} or {{#node.output#}}), fail message, or canvas note text.",
+        "prompt": "LLM instruction, optionally using {{input_name}} or {{#node.output#}}, or short fail message.",
         "code": "Python def main with named inputs returning a dict matching fields.",
         "provider": "Discovered tool provider_name.",
         "tool": "Discovered tool_name.",

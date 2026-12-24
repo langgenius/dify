@@ -49,12 +49,6 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 - **WHEN** the author requests a search followed by an LLM with named structured fields
 - **THEN** the first new node appears at the original canvas point, the search output feeds the linked LLM, and the requested fields are configured
 
-#### Scenario: Place a canvas note explaining design rationale
-
-- **WHEN** the assistant creates a multi-step flow or the author asks to document the design on the canvas
-- **THEN** the assistant can place a non-executable sticky note on the canvas explaining the design rationale without connecting edges to it or failing graph reachability checks
-- **AND** notes cannot be placed inside loop or iteration containers or linked to executable nodes
-
 #### Scenario: Open voice input in either editor
 
 - **WHEN** an author selects the AI sparkles icon in the left toolbar of an editable Workflow or Chatflow with speech recognition configured
