@@ -19,6 +19,13 @@ AGENT_TOOL_ACTIVITY_META_KEY = "agent_v2_tool_activity"
 AgentToolActivityStatus = Literal["started", "running", "succeeded", "failed", "cancelled", "not_executed"]
 
 
+def tool_call_digest(value: str) -> str:
+    """Hash a validated stable identity or call id without retaining its content."""
+    if not value.strip():
+        raise ValueError("tool identity and call id must not be blank")
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
 class ToolCallLimitMetadata(BaseModel):
     """Usage at this call's dispatch boundary and its authoritative disposition."""
 

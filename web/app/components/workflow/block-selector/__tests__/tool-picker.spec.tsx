@@ -14,13 +14,17 @@ import { ToolTrigger } from '@/app/components/plugins/plugin-detail-panel/tool-s
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithQuery,
+  renderWithConsoleQuery as renderWithQueryWithoutRouter,
 } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createRouterTestRenderer } from '@/test/navigation'
 import ToolPicker, { ToolPickerContent } from '../tool-picker'
+
+const renderWithQuery = createRouterTestRenderer(renderWithQueryWithoutRouter)
 
 let mockWorkspacePermissionKeys: string[] = ['tool.manage', 'plugin.install']
 let queryClient = createConsoleQueryClient()
@@ -68,6 +72,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.toolProvider.api.add.post': api.createCustom,
       'workspaces.current.tools.builtin.get': getBuiltInTools,
       'workspaces.current.tools.api.get': getCustomTools,
       'workspaces.current.tools.workflow.get': getWorkflowTools,
@@ -80,7 +85,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.toolProvider.api.add.post': api.createCustom,
       'workspaces.current.toolProvider.api.schema.post': api.parseSchema,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: 'everyone',
@@ -254,7 +258,8 @@ const renderToolPicker = (props: Partial<React.ComponentProps<typeof ToolPicker>
 describe('ToolPicker', () => {
   beforeEach(() => {
     mockWorkspacePermissionKeys = ['tool.manage', 'plugin.install']
-    queryClient = createConsoleQueryClient()
+    // The app's client refreshes the custom tool catalog after a tool is created.
+    queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
     seedToolProviders(queryClient, { builtInTools, customTools, workflowTools, mcpTools })
     seedModelProviderQueries(queryClient)
     getBuiltInTools.mockReset().mockResolvedValue(builtInTools)
@@ -470,8 +475,8 @@ describe('ToolPicker', () => {
       if (filter === 'search') {
         await user.type(screen.getByRole('searchbox', { name: 'plugin.searchTools' }), 'plugin')
       } else {
-        await user.click(screen.getByRole('button', { name: 'pluginTags.allTags' }))
-        await user.click(screen.getByRole('checkbox', { name: 'pluginTags.tags.weather' }))
+        await user.click(screen.getByRole('combobox', { name: 'pluginTags.allTags' }))
+        await user.click(screen.getByRole('option', { name: 'pluginTags.tags.weather' }))
         await user.keyboard('{Escape}')
       }
 

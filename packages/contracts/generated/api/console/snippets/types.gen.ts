@@ -208,6 +208,11 @@ export type AgentNameConflictError = ErrorResponse & {
   status: 409
 }
 
+export type AgentVersionConflictError = ErrorResponse & {
+  code: 'agent_version_conflict_error'
+  status: 409
+}
+
 export type AgentComposerCandidatesResponse = {
   allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
   allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
@@ -222,11 +227,6 @@ export type WorkflowComposerCopyFromRosterPayload = {
   source_snapshot_id?: string | null
 }
 
-export type AgentVersionConflictError = ErrorResponse & {
-  code: 'agent_version_conflict_error'
-  status: 409
-}
-
 export type AgentComposerImpactResponse = {
   bindings?: Array<AgentComposerImpactBindingResponse>
   current_snapshot_id?: string | null
@@ -236,7 +236,8 @@ export type AgentComposerImpactResponse = {
 export type AgentComposerValidateResponse = {
   errors?: Array<string>
   knowledge_retrieval_placeholder?: Array<ComposerKnowledgePlaceholderResponse>
-  result: 'success'
+  result: ComposerValidationResult
+  tool_issues?: Array<AgentToolIssueResponse>
   warnings?: Array<ComposerValidationWarningResponse>
 }
 
@@ -307,6 +308,16 @@ export type WorkflowDraftVariableResponse = {
 export type WorkflowDraftVariableUpdatePayload = {
   name?: string | null
   value?: unknown | null
+}
+
+export type ConflictError = ErrorResponse & {
+  code: 'conflict'
+  status: 409
+}
+
+export type SecretVariableResetUnsupportedError = ErrorResponse & {
+  code: 'secret_variable_reset_unsupported'
+  status: 409
 }
 
 export type SnippetPublishWorkflowPayload = {
@@ -579,6 +590,19 @@ export type AgentComposerImpactBindingResponse = {
 export type ComposerKnowledgePlaceholderResponse = {
   id: string
   placeholder_name: string
+}
+
+export type ComposerValidationResult = 'invalid' | 'success'
+
+export type AgentToolIssueResponse = {
+  code: string
+  parameter: string | null
+  provider_id: string
+  provider_type: string
+  remediation: string
+  retryable: boolean
+  severity: string
+  tool_name: string | null
 }
 
 export type ComposerValidationWarningResponse = {
@@ -1011,6 +1035,8 @@ export type AgentSoulDifyToolConfig = {
       | Array<number>
       | Array<number>
       | Array<boolean>
+      | AgentToolModelSelection
+      | AgentToolAppSelection
       | null
   }
   tool_name?: string | null
@@ -1148,6 +1174,26 @@ export type ToolProviderType =
   | 'mcp'
   | 'plugin'
   | 'workflow'
+
+export type AgentToolModelSelection = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  language?: string
+  mode?: string
+  model: string
+  model_type: string
+  provider: string
+  voice?: string
+}
+
+export type AgentToolAppSelection = {
+  app_id: string
+  files?: Array<unknown>
+  inputs?: {
+    [key: string]: unknown
+  }
+}
 
 export type AgentModerationIoConfig = {
   enabled?: boolean
@@ -1641,7 +1687,7 @@ export type PutSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerErrors
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1748,7 +1794,7 @@ export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveT
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2048,6 +2094,7 @@ export type PatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdData = {
 
 export type PatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdErrors = {
   404: ErrorResponse
+  409: ConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2073,6 +2120,7 @@ export type PutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetData =
 
 export type PutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetErrors = {
   404: ErrorResponse
+  409: SecretVariableResetUnsupportedError | ErrorResponse
   default: ErrorResponse
 }
 

@@ -2,11 +2,20 @@ import type { EvaluationRunResponse } from '@dify/contracts/api/console/evaluate
 import type { EvaluationResourceProps } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { Pagination } from '@langgenius/dify-ui/pagination'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
@@ -158,7 +167,10 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
     <div className="flex min-h-full flex-col">
       {/* Pull the table out by its cell padding so column text lines up with the panel title. */}
       <div className="-mx-3 min-h-0 flex-1 overflow-hidden">
-        <table className="w-full table-fixed border-collapse overflow-hidden rounded-md">
+        <table
+          className="w-full table-fixed border-collapse overflow-hidden rounded-md"
+          aria-busy={isInitialLoading || undefined}
+        >
           <colgroup>
             <col className="w-[140px]" />
             <col className="w-[100px]" />
@@ -189,9 +201,18 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
             {isInitialLoading &&
               LOADING_ROW_IDS.map((rowId) => (
                 <tr key={rowId} className="border-b border-divider-subtle">
-                  <td colSpan={4} className="h-10 px-3">
-                    <div className="h-4 animate-pulse rounded bg-background-section" />
+                  <td className="h-10 px-3">
+                    <SkeletonText className="w-24 system-sm-regular" />
                   </td>
+                  <td className="h-10 px-3">
+                    <SkeletonText className="w-14 system-sm-regular" />
+                  </td>
+                  <td className="h-10 px-3">
+                    <div className="flex h-10 items-center justify-center">
+                      <Skeleton className="size-4 rounded-full" />
+                    </div>
+                  </td>
+                  <td />
                 </tr>
               ))}
             {!isInitialLoading &&
@@ -211,7 +232,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                       <button
                         type="button"
                         aria-label={`${t(($) => $['results.title'])} ${formatCreatedAt(record.created_at, formatTime)}`}
-                        className="max-w-full truncate rounded-sm text-start focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-accent"
+                        className="max-w-full truncate rounded-sm text-start outline-offset-2 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
                         onClick={(event) => {
                           event.stopPropagation()
                           handleSelectRun(record.id, event.currentTarget)
@@ -236,7 +257,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                             <button
                               type="button"
                               aria-label={getStatusDescription(record)}
-                              className="inline-flex rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-accent"
+                              className="inline-flex rounded-sm outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
                               onClick={(event) => event.stopPropagation()}
                             >
                               <span
@@ -340,7 +361,16 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
           page={page + 1}
           totalPages={Math.ceil(total / PAGE_SIZE)}
           onPageChange={(nextPage) => setPage(nextPage - 1)}
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
       )}
       {hasResultsPreview && (
         <PipelineResultsDialog

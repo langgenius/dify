@@ -1,10 +1,10 @@
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import CheckCode from '../page'
 
 let navigation: TestNavigation
@@ -88,6 +88,6 @@ it('keeps native pattern failure associated with the focused code field', async 
   await expect.element(code).toHaveAttribute('aria-invalid', 'true')
   await expect.element(code).toHaveAccessibleDescription('login.checkCode.invalidCode')
   await expect.element(code).toHaveFocus()
-  expect(((await code.element()) as HTMLInputElement).validity.patternMismatch).toBe(true)
+  expect((code.element() as HTMLInputElement).validity.patternMismatch).toBe(true)
   expect(fake.console.emailRegister.validity.post).not.toHaveBeenCalled()
 })

@@ -11,14 +11,13 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -39,7 +38,7 @@ const Conversion = () => {
       meta: { errorToast: false },
     }),
   )
-  const datasetACLCapabilities = React.useMemo(
+  const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(dataset?.permission_keys, {
         currentUserId,
@@ -147,4 +146,4 @@ const Conversion = () => {
     </div>
   )
 }
-export default React.memo(Conversion)
+export default memo(Conversion)

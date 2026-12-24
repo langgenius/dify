@@ -40,44 +40,16 @@ def collect_agent_resources(
     The task stops retrying after five attempts beyond the initial delivery.
     """
 
-    # Agent retirement services also import the enqueue function in this module.
-    from services.agent.deletion_service import AgentDeletionService
-    from services.agent.home_snapshot_service import AgentHomeSnapshotService
-    from services.agent.workspace_service import AgentWorkspaceService
+    # The application services and Agent retirement services import this module's enqueue function.
+    from extensions.ext_application_services import application_services
 
-    collectors = (
-        (workspace_ids, "workspace_id", AgentWorkspaceService.collect_retired_workspace),
-        (binding_ids, "binding_id", AgentWorkspaceService.collect_retired_binding),
-        (
-            home_snapshot_ids,
-            "home_snapshot_id",
-            AgentHomeSnapshotService.collect_retired_home_snapshot,
-        ),
+    application_services().agent_resource_collection.collect_batch(
+        tenant_id=tenant_id,
+        binding_ids=binding_ids,
+        workspace_ids=workspace_ids,
+        home_snapshot_ids=home_snapshot_ids,
+        purge_agent_ids=purge_agent_ids or (),
     )
-    failures: list[str] = []
-    first_error: Exception | None = None
-    for resource_ids, argument_name, collector in collectors:
-        for resource_id in resource_ids:
-            try:
-                collector(tenant_id=tenant_id, **{argument_name: resource_id})
-            except Exception as exc:
-                resource_type = argument_name.removesuffix("_id")
-                failures.append(f"{resource_type}:{resource_id}")
-                if first_error is None:
-                    first_error = exc
-                logger.exception(
-                    "Failed to collect retired Agent resource",
-                    extra={
-                        "tenant_id": tenant_id,
-                        "resource_type": resource_type,
-                        "resource_id": resource_id,
-                    },
-                )
-    if failures:
-        raise RuntimeError(
-            f"Failed to collect {len(failures)} retired Agent resource(s): {', '.join(failures)}"
-        ) from first_error
-    AgentDeletionService.purge_archived_agents(tenant_id=tenant_id, agent_ids=purge_agent_ids or ())
 
 
 def enqueue_agent_resource_collection(

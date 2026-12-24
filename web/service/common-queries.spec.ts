@@ -11,17 +11,12 @@ import { clearPageLeaveGuards } from '@/utils/page-leave-guard'
 import { logoutMutationOptions } from './common-queries'
 
 const mocks = vi.hoisted(() => ({
-  post: vi.fn(),
   request: vi.fn(),
   resetUser: vi.fn(),
   basePath: '',
 }))
 
 vi.mock('./base', () => ({
-  del: vi.fn(),
-  get: vi.fn(),
-  patch: vi.fn(),
-  post: mocks.post,
   request: mocks.request,
 }))
 

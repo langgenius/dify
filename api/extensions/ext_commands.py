@@ -6,6 +6,7 @@ def init_app(app: DifyApp):
         add_qdrant_index,
         archive_workflow_runs,
         archive_workflow_runs_plan,
+        backfill_account_normalized_email,
         backfill_plugin_auto_upgrade,
         backfill_workflow_run_archive_bundles,
         clean_expired_messages,
@@ -17,7 +18,7 @@ def init_app(app: DifyApp):
         create_tenant,
         data_migrate,
         delete_archived_workflow_runs,
-        export_app_messages,
+        export_app_logs,
         export_migration_data,
         export_migration_data_template,
         extract_plugins,
@@ -49,10 +50,13 @@ def init_app(app: DifyApp):
         upgrade_db,
         vdb_migrate,
     )
+    from commands.deployment_credentials import provision_deployment_credential_key
 
     cmds_to_register = [
+        provision_deployment_credential_key,
         reset_password,
         reset_email,
+        backfill_account_normalized_email,
         reset_encrypt_key_pair,
         vdb_migrate,
         convert_to_agent_apps,
@@ -90,7 +94,7 @@ def init_app(app: DifyApp):
         restore_workflow_runs,
         clean_workflow_runs,
         clean_expired_messages,
-        export_app_messages,
+        export_app_logs,
         export_migration_data,
         export_migration_data_template,
         import_migration_data,

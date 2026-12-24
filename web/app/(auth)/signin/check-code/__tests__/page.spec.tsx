@@ -1,47 +1,40 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { ComponentProps } from 'react'
+import type { TurnstileApi, TurnstileRenderOptions } from '../../_components/turnstile'
+import type { Script } from '@/app/components/base/script'
 import { noop, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedSystemFeatures } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import CheckCode from '../page'
 
-const navigationMocks = vi.hoisted(() => ({
-  back: vi.fn(),
-  replace: vi.fn(),
-  searchParams: new URLSearchParams(),
-}))
+const navigation = createTestNavigation({ url: '/signin/check-code' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const serviceBaseMocks = vi.hoisted(() => ({
   request: vi.fn(),
 }))
 
-type ScriptProps = {
-  id: string
-  src: string
-  onReady?: () => void
-  onError?: () => void
-}
-
-type TurnstileOptions = {
-  action: string
-  callback: (token: string) => void
-}
+type ScriptProps = ComponentProps<typeof Script>
 
 const turnstileMocks = vi.hoisted(() => ({
   deploymentEdition: 'COMMUNITY' as DeploymentEdition,
-  remove: vi.fn(),
-  render: vi.fn(),
+  remove: vi.fn<TurnstileApi['remove']>(),
+  render: vi.fn<TurnstileApi['render']>(),
+  reset: vi.fn<TurnstileApi['reset']>(),
   scriptProps: undefined as ScriptProps | undefined,
   siteKey: '',
 }))
 const turnstileWidgets = new Map<string, HTMLElement>()
+let turnstileTokenVersion = 0
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -52,19 +45,11 @@ vi.mock('@/config', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/next/script', () => ({
-  default: (props: ScriptProps) => {
+vi.mock('@/app/components/base/script', () => ({
+  Script: (props: ScriptProps) => {
     turnstileMocks.scriptProps = props
     return null
   },
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    back: navigationMocks.back,
-    replace: navigationMocks.replace,
-  }),
-  useSearchParams: () => navigationMocks.searchParams,
 }))
 
 vi.mock('@/service/base', () => serviceBaseMocks)
@@ -84,7 +69,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-vi.mock('@/utils/timezone', () => ({
+vi.mock('@/utils/browser-timezone', () => ({
   getBrowserTimezone: () => 'Asia/Singapore',
 }))
 
@@ -116,6 +101,7 @@ function installTurnstileApi() {
     value: {
       remove: turnstileMocks.remove,
       render: turnstileMocks.render,
+      reset: turnstileMocks.reset,
     },
   })
 }
@@ -145,29 +131,36 @@ describe('CheckCode', () => {
       .mockResolvedValue({ result: 'success' })
     vi.mocked(consoleClient.emailCodeLogin.post).mockReset()
     turnstileWidgets.clear()
-    navigationMocks.searchParams = new URLSearchParams({
-      email: 'user@example.com',
-      redirect_url: '/apps',
-      token: 'email-login-token',
-    })
+    turnstileTokenVersion = 0
+    navigation.navigate(
+      `?${new URLSearchParams({
+        email: 'user@example.com',
+        redirect_url: '/apps',
+        token: 'email-login-token',
+      })}`,
+    )
     turnstileMocks.deploymentEdition = 'COMMUNITY'
     turnstileMocks.scriptProps = undefined
     turnstileMocks.siteKey = ''
     turnstileMocks.render.mockImplementation(
-      (container: HTMLElement, options: TurnstileOptions) => {
+      (container: HTMLElement, options: TurnstileRenderOptions) => {
         const widgetId = `widget-${turnstileMocks.render.mock.calls.length}`
+        turnstileTokenVersion += 1
         const verifyButton = document.createElement('button')
         verifyButton.type = 'button'
         verifyButton.dataset.widgetId = widgetId
         verifyButton.textContent = `verify-turnstile-${options.action}`
         verifyButton.addEventListener('click', () =>
-          options.callback(`${options.action}-token-${turnstileMocks.render.mock.calls.length}`),
+          options.callback(`${options.action}-token-${turnstileTokenVersion}`),
         )
         container.appendChild(verifyButton)
         turnstileWidgets.set(widgetId, verifyButton)
         return widgetId
       },
     )
+    turnstileMocks.reset.mockImplementation(() => {
+      turnstileTokenVersion += 1
+    })
     turnstileMocks.remove.mockImplementation((widgetId: string) => {
       turnstileWidgets.get(widgetId)?.remove()
       turnstileWidgets.delete(widgetId)
@@ -228,7 +221,7 @@ describe('CheckCode', () => {
 
   it('carries the invitation token so sign-in can join the inviting workspace', async () => {
     const user = userEvent.setup()
-    navigationMocks.searchParams.set('invite_token', 'invite-token')
+    navigation.navigate(`${navigation.url()}&invite_token=invite-token`)
     vi.mocked(consoleClient.emailCodeLogin.validity.post).mockResolvedValue({ result: 'fail' })
     render(
       <QueryClientProvider client={createQueryClient()}>
@@ -354,8 +347,9 @@ describe('CheckCode', () => {
     expect(codeInput).toHaveValue('123456')
     await waitFor(() => {
       expect(verifyButton).toBeDisabled()
-      expect(turnstileMocks.remove).toHaveBeenCalledWith('widget-1')
-      expect(turnstileMocks.render).toHaveBeenCalledTimes(2)
+      expect(turnstileMocks.reset).toHaveBeenCalledWith('widget-1')
+      expect(turnstileMocks.remove).not.toHaveBeenCalled()
+      expect(turnstileMocks.render).toHaveBeenCalledTimes(1)
     })
     expect(turnstileMocks.render).toHaveBeenLastCalledWith(
       expect.any(HTMLElement),
@@ -461,7 +455,7 @@ describe('CheckCode', () => {
     const initialScriptSrc = turnstileMocks.scriptProps?.src
 
     act(() => {
-      turnstileMocks.scriptProps?.onError?.()
+      turnstileMocks.scriptProps?.onError?.(new Event('error'))
     })
 
     expect(screen.getByRole('alert')).toHaveTextContent('login.turnstile.loadError')
@@ -486,6 +480,40 @@ describe('CheckCode', () => {
           turnstile_token: 'signin_code-token-1',
         },
       })
+    })
+  })
+
+  it('ignores duplicate resend Turnstile verifications while a Cloud resend request is in flight', async () => {
+    const user = userEvent.setup()
+    turnstileMocks.deploymentEdition = 'CLOUD'
+    turnstileMocks.siteKey = 'cloud-site-key'
+    const queryClient = createQueryClient()
+    const resendRequest =
+      createDeferred<Awaited<ReturnType<typeof consoleClient.emailCodeLogin.post>>>()
+    vi.mocked(consoleClient.emailCodeLogin.post).mockReturnValue(resendRequest.promise)
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CheckCode />
+      </QueryClientProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.resend' }))
+    const resendTurnstileButton = await screen.findByRole('button', {
+      name: 'verify-turnstile-signin_code',
+    })
+    await user.click(resendTurnstileButton)
+    await user.click(resendTurnstileButton)
+
+    expect(consoleClient.emailCodeLogin.post).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      resendRequest.resolve({ result: 'success', data: 'new-login-token' })
+    })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'verify-turnstile-signin_code' }),
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -519,7 +547,7 @@ describe('CheckCode', () => {
     )
     expect(Number(localStorage.getItem(COUNT_DOWN_KEY))).toBeGreaterThan(0)
     expect(Number(localStorage.getItem(COUNT_DOWN_KEY))).toBeLessThanOrEqual(COUNT_DOWN_TIME_MS)
-    const redirect = new URL(navigationMocks.replace.mock.calls[0]![0], 'http://localhost')
+    const redirect = new URL(navigation.router.replace.mock.calls[0]![0], 'http://localhost')
     expect(redirect.pathname).toBe('/signin/check-code')
     expect(redirect.searchParams.get('token')).toBe('new-login-token')
   })
@@ -544,12 +572,14 @@ describe('CheckCode', () => {
         redirect_url:
           'https://agent-app.dify.dev/web-prefix/chat/my-webapp?conversation=current#history',
       }
-      navigationMocks.searchParams = new URLSearchParams({
-        ...target,
-        email: 'account@example.com',
-        token: 'email-login-token',
-        invite_token: 'unrelated-invite',
-      })
+      navigation.navigate(
+        `?${new URLSearchParams({
+          ...target,
+          email: 'account@example.com',
+          token: 'email-login-token',
+          invite_token: 'unrelated-invite',
+        })}`,
+      )
       const queryClient = createQueryClient()
       render(
         <QueryClientProvider client={queryClient}>
@@ -576,7 +606,7 @@ describe('CheckCode', () => {
       expect(resume.origin).toBe(window.location.origin)
       expect(resume.pathname).toBe('/signin')
       expect(Object.fromEntries(resume.searchParams)).toEqual(target)
-      expect(navigationMocks.replace).not.toHaveBeenCalled()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
     })
 
     it('should resolve an inactive profile query before navigating to the console home', async () => {
@@ -610,7 +640,7 @@ describe('CheckCode', () => {
         fetchStatus: 'fetching',
         status: 'pending',
       })
-      expect(navigationMocks.replace).not.toHaveBeenCalled()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
 
       resolveProfileResponse(
         new Response(JSON.stringify(accountProfile), {
@@ -624,7 +654,7 @@ describe('CheckCode', () => {
       )
 
       await waitFor(() => {
-        expect(navigationMocks.replace).toHaveBeenCalledWith('/apps')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/apps')
       })
       expect(queryClient.getQueryState(profileQueryKey)?.status).toBe('success')
     })
@@ -633,10 +663,12 @@ describe('CheckCode', () => {
       const user = userEvent.setup()
       const queryClient = createQueryClient()
       const locationReplace = vi.fn()
-      navigationMocks.searchParams = new URLSearchParams({
-        email: 'hanxujiang%2B4%40dify.ai',
-        token: 'email-login-token',
-      })
+      navigation.navigate(
+        `?${new URLSearchParams({
+          email: 'hanxujiang%2B4%40dify.ai',
+          token: 'email-login-token',
+        })}`,
+      )
       serviceBaseMocks.request.mockResolvedValue(
         new Response(JSON.stringify(accountProfile), {
           headers: {
@@ -648,10 +680,13 @@ describe('CheckCode', () => {
         }),
       )
       vi.stubGlobal('location', {
-        ...window.location,
+        href: window.location.href,
+        pathname: window.location.pathname,
+        search: window.location.search,
+        hash: window.location.hash,
         origin: 'https://saas.dify.dev',
         replace: locationReplace,
-      } as unknown as Location)
+      })
 
       render(
         <QueryClientProvider client={queryClient}>
@@ -663,7 +698,7 @@ describe('CheckCode', () => {
       await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
 
       await waitFor(() => {
-        expect(navigationMocks.replace).toHaveBeenCalledWith('/')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/')
       })
       expect(locationReplace).not.toHaveBeenCalled()
     })

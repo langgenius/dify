@@ -129,16 +129,16 @@ export function EditConnectionConflict({
         </div>
       ) : latest ? (
         <div className="overflow-hidden rounded-lg border border-divider-subtle">
-          <table className="w-full table-fixed text-start system-xs-regular text-text-secondary">
+          <table className="w-full table-fixed system-xs-regular text-text-secondary">
             <thead className="bg-background-section text-text-tertiary">
               <tr>
-                <th scope="col" className="px-3 py-2 text-start font-normal">
+                <th scope="col" className="px-3 py-2">
                   {t(($) => $['external.connection.conflict.property'])}
                 </th>
-                <th scope="col" className="px-3 py-2 text-start font-normal">
+                <th scope="col" className="px-3 py-2">
                   {t(($) => $['external.connection.conflict.yourChanges'])}
                 </th>
-                <th scope="col" className="px-3 py-2 text-start font-normal">
+                <th scope="col" className="px-3 py-2">
                   {t(($) => $['external.connection.conflict.latestConfiguration'])}
                 </th>
               </tr>
@@ -150,7 +150,7 @@ export function EditConnectionConflict({
                   <tr key={row.key}>
                     <th
                       scope="row"
-                      className="px-3 py-2 text-start align-top font-normal wrap-anywhere text-text-tertiary"
+                      className="px-3 py-2 align-top wrap-anywhere text-text-tertiary"
                     >
                       {row.label}
                     </th>

@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -16,8 +15,6 @@ import { useTranslation } from 'react-i18next'
 import DSLConfirmModal from './dsl-confirm-modal'
 import { CreateFromDSLModalTab, useDSLImport } from './hooks/use-dsl-import'
 import Uploader from './uploader'
-
-export { CreateFromDSLModalTab }
 
 type CreateFromDSLModalProps = {
   show: boolean
@@ -126,14 +123,13 @@ const CreateFromDSLModal = ({
           </form>
         </DialogContent>
       </Dialog>
-      {showConfirmModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onCancel={handleCancelConfirm}
-          onConfirm={onDSLConfirm}
-          confirmDisabled={isConfirming}
-        />
-      )}
+      <DSLConfirmModal
+        open={showConfirmModal}
+        versions={versions}
+        onCancel={handleCancelConfirm}
+        onConfirm={onDSLConfirm}
+        confirmDisabled={isConfirming}
+      />
     </>
   )
 }

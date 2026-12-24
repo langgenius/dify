@@ -65,7 +65,7 @@ const useSingleRunFormParams = ({
   const forms = useMemo(() => {
     const forms: FormProps[] = [
       {
-        label: t(($) => $[`${i18nPrefix}.singleRun.label`], { ns: 'workflowHumanInput' })!,
+        label: t(($) => $[`${i18nPrefix}.singleRun.label`], { ns: 'workflowHumanInput' }),
         inputs: generatedInputs,
         values: runInputData,
         onChange: setRunInputData,
@@ -157,7 +157,7 @@ const useSingleRunFormParams = ({
       isWorkflowMode,
       submitWorkflowForm,
       submitChatflowForm,
-      formData?.inputs,
+      formData,
       inputs.inputs,
       requiredInputs,
     ],

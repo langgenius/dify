@@ -447,7 +447,7 @@ const getApiComparisonOperator = (operator: ComparisonOperator): SupportedCompar
 
   if (operator === 'is not null') return 'not null'
 
-  return operator as SupportedComparisonOperator
+  return operator
 }
 
 const getCustomMetricScopeId = (metric: EvaluationMetric) => {

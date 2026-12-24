@@ -3,19 +3,19 @@ import { HotkeysProvider } from '@tanstack/react-hotkeys'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { seedFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import CollaborationDemoPage from '../page'
 
 // boundary: collaboration analytics stop at the telemetry adapter.
-vi.mock('@/app/components/base/amplitude', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/amplitude')>()),
+vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
   trackEvent: vi.fn(),
 }))
 

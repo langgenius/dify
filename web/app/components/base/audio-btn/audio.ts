@@ -4,7 +4,7 @@ import { AppSourceType, textToAudioStream } from '@/service/share'
 const DEFAULT_AUDIO_CONTENT_TYPE = 'audio/mpeg'
 
 declare global {
-  // oxlint-disable-next-line typescript/consistent-type-definitions
+  // oxlint-disable-next-line typescript/consistent-type-definitions -- Augmenting the global Window interface via declaration merging requires an interface rather than a type alias.
   interface Window {
     ManagedMediaSource?: typeof MediaSource
   }
@@ -142,12 +142,13 @@ export class AudioPlayer {
     this.releaseObjectUrl()
   }
 
-  private failLoad() {
+  private resetLoad(event: 'ended' | 'error') {
+    this.playWhenReady = false
     this.cacheBuffers = []
     this.streamEnded = false
     this.releaseMediaSource()
     this.isLoadData = false
-    this.callback?.('error')
+    this.callback?.(event)
   }
 
   private flushBuffers = () => {
@@ -226,8 +227,12 @@ export class AudioPlayer {
         },
       )
       if (this.destroyed) return
+      if (audioResponse === null) {
+        this.resetLoad('ended')
+        return
+      }
       if (audioResponse.status !== 200) {
-        this.failLoad()
+        this.resetLoad('error')
         return
       }
       this.setAudioMimeType(audioResponse.headers.get('content-type'))
@@ -245,7 +250,7 @@ export class AudioPlayer {
       }
     } catch (error) {
       if (this.destroyed) return
-      this.failLoad()
+      this.resetLoad('error')
       // Provider and quota errors come back as request errors.
       reportRequestError(error)
     } finally {
@@ -355,7 +360,8 @@ export class AudioPlayer {
 
     URL.revokeObjectURL(this.objectUrl)
     this.objectUrl = ''
-    this.audio.src = ''
+    this.audio.removeAttribute('src')
+    this.audio.load()
   }
 
   private byteArrayToArrayBuffer(byteArray: Uint8Array): ArrayBuffer {

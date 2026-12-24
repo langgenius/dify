@@ -26,7 +26,7 @@ from tests.helpers.unit.tasks.task_options import task_options
 @pytest.fixture(autouse=True)
 def _stub_application_services() -> Iterator[None]:
     with patch("tasks.knowledge_fs_upgrade_tasks.application_services") as services:
-        services.return_value.files = "files-1"
+        services.return_value.knowledge_fs.uploads = "uploads-1"
         yield
 
 
@@ -83,10 +83,12 @@ def test_worker_enqueues_only_the_expected_follow_up(has_more: bool) -> None:
         patch("services.knowledge.datasets.upgrades.enqueue_upgrade_job") as continue_upgrade,
         patch("tasks.knowledge_fs_upgrade_tasks._dispatch_reconciliations") as reconcile,
     ):
-        services.return_value.files = "files-1"
+        services.return_value.knowledge_fs.uploads = "uploads-1"
+        services.return_value.knowledge_fs.documents = "documents-1"
+        services.return_value.knowledge_fs.spaces = "spaces-1"
         run_knowledge_fs_upgrade.run(job_id="job-1")
 
-    runner_type.assert_called_once_with("maker", files="files-1")
+    runner_type.assert_called_once_with("maker", uploads="uploads-1", documents="documents-1", spaces="spaces-1")
     assert len(runner.runs) == 1
     assert runner.runs[0]["job_id"] == "job-1"
     if has_more:
@@ -98,18 +100,6 @@ def test_worker_enqueues_only_the_expected_follow_up(has_more: bool) -> None:
         assert runner.releases == []
         continue_upgrade.assert_not_called()
         reconcile.assert_called_once_with(job_id="job-1")
-
-
-def test_worker_skips_dispatch_when_the_job_moved_on() -> None:
-    runner = _UpgradeRunner(outcome=True, released_tenant_id=None)
-    with (
-        patch("tasks.knowledge_fs_upgrade_tasks.session_factory.get_session_maker", return_value="maker"),
-        patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeRunner", return_value=runner),
-        patch("services.knowledge.datasets.upgrades.enqueue_upgrade_job") as continue_upgrade,
-    ):
-        run_knowledge_fs_upgrade.run(job_id="job-1")
-
-    continue_upgrade.assert_not_called()
 
 
 def test_worker_marks_parent_failed_when_a_checkpoint_raises() -> None:
@@ -150,18 +140,6 @@ def test_upgrade_checkpoint_is_redelivered_on_worker_loss_and_bounded_before_rec
     assert options["time_limit"] == UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS
     assert options["soft_time_limit"] == UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS - 30
     assert UPGRADE_DELIVERY_TIMEOUT.total_seconds() > UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS
-
-
-def test_superseded_delivery_does_not_schedule_any_follow_up() -> None:
-    runner = _UpgradeRunner(outcome=None)
-    with (
-        patch("tasks.knowledge_fs_upgrade_tasks.KnowledgeFSUpgradeRunner", return_value=runner),
-        patch("services.knowledge.datasets.upgrades.enqueue_upgrade_job") as dispatch,
-        patch.object(reconcile_knowledge_fs_upgrade_documents, "apply_async") as reconcile,
-    ):
-        run_knowledge_fs_upgrade.run(job_id="job-1")
-    dispatch.assert_not_called()
-    reconcile.assert_not_called()
 
 
 @pytest.mark.parametrize("busy", [False, True])

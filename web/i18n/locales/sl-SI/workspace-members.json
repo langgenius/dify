@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "Na ta e-poštni naslov bomo poslali začasno verifikacijsko kodo za ponovno overitev.",
   "members.transferModal.verifyEmail": "Potrdite svoj trenutni e-poštni naslov",
   "members.transferModal.warning": "Pripravljate se prenesti lastništvo nad \"{{workspace}}\". To začne veljati takoj in tega ni mogoče razveljaviti.",
-  "members.transferModal.warningTip": "Postali boste član administracije, novi lastnik pa bo imel popoln nadzor.",
+  "members.transferModal.warningTip": "Po prenosu boste izgubili lastniške pravice za ta delovni prostor. Prejemnik bo postal novi lastnik.",
   "members.transferOwnership": "Prenos lastništva",
   "members.you": "(Vi)"
 }

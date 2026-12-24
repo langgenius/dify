@@ -13,12 +13,13 @@ client.
 import logging
 import time
 import urllib.request
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from http.client import HTTPResponse
 from http.cookiejar import Cookie, CookieJar
-from typing import Any, override
+from types import MappingProxyType
+from typing import Any, Final, override
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
@@ -355,17 +356,27 @@ def make_request(
     raise error
 
 
-def buffer_response(response: httpx.Response, *, max_response_bytes: int) -> httpx.Response:
-    """Consume one open identity response under a decoded byte limit and close its stream."""
+# The pooled client offers gzip/br/zstd by default; requests read through buffer_response must ask for identity.
+IDENTITY_ENCODING_HEADERS: Final[Mapping[str, str]] = MappingProxyType({"Accept-Encoding": "identity"})
+
+
+def buffer_response(
+    response: httpx.Response, *, max_response_bytes: int, check_deadline: Callable[[], object] | None = None
+) -> httpx.Response:
+    """Buffer an open identity response within the byte limit; close it even if the caller's deadline check raises."""
     if max_response_bytes <= 0:
         raise ValueError("max_response_bytes must be positive")
 
     try:
+        if check_deadline is not None:
+            check_deadline()
         content_encoding = response.headers.get("content-encoding", "identity").strip().lower()
         if content_encoding not in {"", "identity"}:
             raise UnsupportedResponseEncodingError(f"content encoding {content_encoding} cannot be safely bounded")
         content = bytearray()
         for chunk in response.iter_bytes():
+            if check_deadline is not None:
+                check_deadline()
             if len(content) + len(chunk) > max_response_bytes:
                 raise ResponseTooLargeError(f"response exceeded {max_response_bytes} bytes")
             content.extend(chunk)

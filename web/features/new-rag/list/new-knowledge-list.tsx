@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeUpgrade } from '../upgrade/knowledge-upgrade-context-value'
 import {
   AlertDialog,
@@ -8,24 +6,30 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useInfiniteQuery, useMutation, useQueries, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { createParser, parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { ResourceCardGrid } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { SearchInput } from '@/app/components/base/search-input'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
 import { creatorIdsParser } from '@/app/components/datasets/creator-filter-query'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { hasPermission } from '@/utils/permission'
 import { DeleteKnowledgeForm } from '../delete-knowledge-form'
 import { KnowledgeUpgradeCard } from '../upgrade/knowledge-upgrade-card'
@@ -111,7 +115,7 @@ export function NewKnowledgeList() {
   const canConnect = hasPermission(workspacePermissionKeys, 'dataset.external.connect')
   const createLabel = tCommon(($) => $['operation.create'])
   const [searchValue, setSearchValue] = useQueryState('query', searchParser)
-  const debouncedSearchValue = useDebounce(searchValue.trim(), { wait: 300 })
+  const debouncedSearchValue = useDebouncedValue(searchValue.trim(), 300)
   const [creatorIds, setCreatorIds] = useQueryState('creator_ids', creatorIdsParser)
   const [tagIds, setTagIds] = useQueryState('tag_ids', tagIdsParser)
   const knowledgeSpacesQuery = useInfiniteQuery(
@@ -127,6 +131,7 @@ export function NewKnowledgeList() {
       }),
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
       initialPageParam: 1,
+      placeholderData: keepPreviousData,
     }),
   )
   const upgradeJobsQuery = useQuery(consoleQuery.datasets.knowledgeFsUpgradeJobs.get.queryOptions())
@@ -272,9 +277,9 @@ export function NewKnowledgeList() {
         <div className="flex items-center gap-2">
           {canCreate && (
             <Link
-              href="/datasets/new/create"
+              to="/datasets/new/create"
               className={cn(
-                buttonVariants({ variant: 'primary', size: 'medium' }),
+                buttonVariants({ variant: 'primary', size: 'md' }),
                 'w-24 gap-0.5 overflow-hidden p-2!',
               )}
             >
@@ -285,7 +290,9 @@ export function NewKnowledgeList() {
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col">
-        {knowledgeSpacesQuery.isPending || (upgradeRecoveryPending && !hasVisibleKnowledge) ? (
+        {knowledgeSpacesQuery.isPending ||
+        (knowledgeSpacesQuery.isPlaceholderData && !hasVisibleKnowledge) ||
+        (upgradeRecoveryPending && !hasVisibleKnowledge) ? (
           <div className="px-4 pt-2 pb-8 sm:px-8">
             <NewKnowledgeLoadingState />
           </div>
@@ -356,11 +363,11 @@ export function NewKnowledgeList() {
                 </Button>
               </div>
             )}
-            <ul
-              // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-              // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
-              role="list"
-              className={cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
+            <ResourceCardGrid
+              aria-busy={knowledgeSpacesQuery.isPlaceholderData || undefined}
+              className={
+                knowledgeSpacesQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined
+              }
               aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
             >
               {pendingUpgradeCards.map((upgrade) => (
@@ -381,9 +388,7 @@ export function NewKnowledgeList() {
                       id: knowledgeSpace.control_space_id,
                       name:
                         knowledgeSpace.technical_summary?.name ?? knowledgeSpace.control_space_id,
-                      adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-                        sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-                      ),
+                      adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                       fallbackFocus: { current: null },
                     })
                   }
@@ -391,7 +396,7 @@ export function NewKnowledgeList() {
                   onOpenTagManagement={() => setShowTagManagementDialog(true)}
                 />
               ))}
-            </ul>
+            </ResourceCardGrid>
             {knowledgeSpacesQuery.isFetchNextPageError ? (
               <div className="mt-6 flex items-center justify-center gap-3" role="alert">
                 <span>{t(($) => $.errorDescription)}</span>

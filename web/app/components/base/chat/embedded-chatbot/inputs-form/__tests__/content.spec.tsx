@@ -4,20 +4,24 @@ import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { InputVarType } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDatasetConfigsFixture } from '@/test/fixtures/debug-configuration'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { EmbeddedChatbotContext } from '../../context'
 import InputsFormContent from '../content'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'test-token' }),
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-}))
+const navigation = createTestNavigation({
+  url: '/chat/test-token',
+  params: { token: 'test-token' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
@@ -124,7 +128,8 @@ function render(ui: ReactElement) {
     const [newInputs, setNewInputs] = useState(context.newConversationInputs)
     const newInputsRef = useRef(newInputs)
     return (
-      <EmbeddedChatbotContext.Provider
+      <ContextSelectorProvider
+        context={EmbeddedChatbotContext}
         value={{
           ...context,
           currentConversationInputs: currentInputs,
@@ -142,15 +147,15 @@ function render(ui: ReactElement) {
         {children}
         <output aria-label="Current conversation inputs">{JSON.stringify(currentInputs)}</output>
         <output aria-label="New conversation inputs">{JSON.stringify(newInputs)}</output>
-      </EmbeddedChatbotContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return renderWithConsoleQuery(<Wrapper>{ui}</Wrapper>)
 }
 
 const currentInputs = () =>
-  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent!)
-const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent!)
+  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent)
+const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent)
 
 describe('InputsFormContent', () => {
   let user: ReturnType<typeof userEvent.setup>
@@ -293,7 +298,7 @@ describe('InputsFormContent', () => {
   it('should handle JSON object change', async () => {
     render(<InputsFormContent />)
     // Monaco is the external editor boundary provided by vitest.setup.ts.
-    const jsonEditor = screen.getByTestId('monaco-editor')
+    const jsonEditor = await screen.findByTestId('monaco-editor')
     await user.click(jsonEditor)
     await user.paste('{ "a": 1 }')
     expect(jsonEditor).toHaveValue('{ "a": 1 }')

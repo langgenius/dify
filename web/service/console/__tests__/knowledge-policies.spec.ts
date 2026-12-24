@@ -404,7 +404,7 @@ describe('knowledge space mutation policies', () => {
           mutationFn: async () => {
             await new Promise((resolve) => setTimeout(resolve, index))
             if (index === 4) throw new Error('failed')
-            return {} as never
+            return {}
           },
         }),
       ).mutate({ params: { ...params, question_id: `question-${index}` } }),
@@ -507,10 +507,10 @@ describe('knowledge space mutation policies', () => {
     seed(spaces, knowledgeTags, appTags)
 
     await space().tags.put.mutationOptions().onSettled!(
-      undefined as never,
+      undefined,
       error,
       { params, body: { tag_ids: [] } },
-      undefined as never,
+      undefined,
       { client: queryClient, meta: undefined },
     )
 
@@ -528,10 +528,10 @@ describe('knowledge space mutation policies', () => {
     seed(access, workspace)
 
     await consoleQuery.knowledgeFs.agentAccess.workspace.patch.mutationOptions().onSettled!(
-      undefined as never,
+      undefined,
       error,
       { body: { enabled: true } },
-      undefined as never,
+      undefined,
       { client: queryClient, meta: undefined },
     )
 

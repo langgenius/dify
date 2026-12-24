@@ -63,7 +63,8 @@ function mutate(client: QueryClient, spec: MutationSpec) {
   return observer.mutate(undefined)
 }
 
-const appsListKey = () => consoleQuery.apps.get.queryKey({ input: { query: { page: 1 } } })
+const appsListKey = (): QueryKey =>
+  consoleQuery.apps.get.queryKey({ input: { query: { page: 1 } } })
 const appDetailKey = (): QueryKey =>
   consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-1' } } })
 const datasetsListKey = () => consoleQuery.datasets.get.queryKey({ input: { query: {} } })
@@ -165,7 +166,7 @@ describe('mutation invalidation fallback', () => {
       mutationKey: renameApp(),
       onSuccess: () => {
         tick()
-        client.setQueryData(appsListKey() as QueryKey, 'patched row')
+        client.setQueryData(appsListKey(), 'patched row')
       },
     })
     await settle()
@@ -212,6 +213,22 @@ describe('mutation invalidation fallback', () => {
     expect(queryFn).toHaveBeenCalledTimes(2)
   })
 
+  it('gives a caller awaiting an observed first load the read that replaces it', async () => {
+    const client = createClient()
+    const firstLoad = createDeferred<string>()
+    const queryFn = vi.fn().mockReturnValueOnce(firstLoad.promise).mockResolvedValue('after write')
+    const observer = new QueryObserver(client, { queryKey: appsListKey(), queryFn })
+    cleanups.push(observer.subscribe(() => undefined))
+    // Such as a publish click that checks the references still loading on screen.
+    const awaited = client.query({ queryKey: appsListKey(), queryFn })
+    tick()
+
+    await mutate(client, { mutationKey: renameApp() })
+
+    await expect(awaited).resolves.toBe('after write')
+    expect(queryFn).toHaveBeenCalledTimes(2)
+  })
+
   it('leaves an unobserved read running instead of cancelling it', async () => {
     const client = createClient()
     const running = createDeferred<string>()
@@ -233,7 +250,7 @@ describe('mutation invalidation fallback', () => {
     const queryFn = vi.fn(async ({ pageParam }: { pageParam: number }) => `page ${pageParam}`)
     const observer = new InfiniteQueryObserver(client, {
       queryKey: appsListKey(),
-      queryFn: queryFn as never,
+      queryFn,
       initialPageParam: 1,
       getNextPageParam: (_last: unknown, pages: unknown[]) => pages.length + 1,
     })
@@ -337,10 +354,10 @@ describe('mutation invalidation fallback', () => {
       client,
       consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-2' } } }),
     )
-    const unobservedKey = consoleQuery.apps.byAppId.workflows.publish.get.queryKey({
+    const unobservedKey: QueryKey = consoleQuery.apps.byAppId.workflows.publish.get.queryKey({
       input: { params: { app_id: 'app-1' } },
     })
-    client.setQueryData(unobservedKey as QueryKey, { id: 'published' })
+    client.setQueryData(unobservedKey, { id: 'published' })
 
     const observer = new MutationObserver<unknown, Error, { params: Record<string, string> }>(
       client,
@@ -573,7 +590,7 @@ describe('mutation invalidation fallback', () => {
       new MutationObserver(
         client,
         consoleQuery.rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.preview.post.mutationOptions(
-          { mutationFn: preview as never },
+          { mutationFn: preview },
         ),
       )
         .mutate({ params: { pipeline_id: 'pipeline-1', node_id: 'node-1' }, body: {} } as never)
@@ -606,6 +623,12 @@ describe('mutation invalidation fallback', () => {
           input: { params: { pipeline_id: 'pipeline-1' } },
         }),
       )
+      const documents = await mountQuery(
+        client,
+        consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+          input: { params: { dataset_id: 'dataset-1' } },
+        }),
+      )
 
       await new MutationObserver(
         client,
@@ -620,6 +643,7 @@ describe('mutation invalidation fallback', () => {
 
       // A preview only computes chunks; refetching the pipeline would reset the edited form.
       expect(published).toHaveBeenCalledTimes(calls)
+      expect(documents).toHaveBeenCalledTimes(calls)
     },
   )
 
@@ -680,10 +704,10 @@ describe('mutation invalidation with console policies', () => {
     const observer = new MutationObserver(
       client,
       consoleQuery.apps.byAppId.workflows.publish.post.mutationOptions({
-        mutationFn: async () => ({ result: 'success', created_at: 1 }) as never,
+        mutationFn: async () => ({ result: 'success', created_at: 1 }),
       }),
     )
-    await observer.mutate({ params: { app_id: 'app-1' }, body: {} } as never)
+    await observer.mutate({ params: { app_id: 'app-1' }, body: {} })
     await settle()
 
     expect(agents).toHaveBeenCalledTimes(2)
@@ -703,7 +727,7 @@ describe('mutation invalidation with console policies', () => {
     })
     client.setQueryData(detailKey, skill as never)
     const search = vi.fn(async () => ({ data: search.mock.calls.length === 1 ? [skill] : [] }))
-    const observer = new QueryObserver(client, { queryKey: searchKey, queryFn: search as never })
+    const observer = new QueryObserver(client, { queryKey: searchKey, queryFn: search })
     cleanups.push(observer.subscribe(() => undefined))
     await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true))
     tick()
@@ -713,7 +737,7 @@ describe('mutation invalidation with console policies', () => {
       consoleQuery.workspaces.current.skills.bySkillId.patch.mutationOptions({
         mutationFn: async () => ({ ...skill, display_name: 'Renamed' }) as never,
       }),
-    ).mutate({ params: { skill_id: 'skill-1' }, body: { display_name: 'Renamed' } } as never)
+    ).mutate({ params: { skill_id: 'skill-1' }, body: { display_name: 'Renamed' } })
 
     await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual({ data: [] }))
     expect(search).toHaveBeenCalledTimes(2)
@@ -745,7 +769,7 @@ describe('mutation invalidation with console policies', () => {
     ).mutate({
       params: { app_id: 'app-1', workflow_id: 'workflow-1' },
       body: { marked_name: 'Renamed' },
-    } as never)
+    })
 
     await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true))
     expect(detail).toHaveBeenCalledTimes(2)

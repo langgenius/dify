@@ -1,11 +1,11 @@
 import type { consoleClient } from '@/service/console'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { render } from '@/test/render-with-router'
 import { AppPublisher } from '../index'
 
 // boundary: uses the real translation hooks with the publishing test's locale resources.
@@ -99,10 +99,9 @@ it.each([false, true])(
       .element(screen.getByRole('dialog', { name: 'navigation.common.workflowAsTool' }))
       .not.toBeInTheDocument()
     expect(onPublish).not.toHaveBeenCalled()
-    if (toolPublished)
-      await expect
-        .element(screen.getByRole('link', { name: 'workflow.common.manageInTools' }))
-        .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('link', { name: 'workflow.common.manageInTools' }))
+      .not.toBeInTheDocument()
 
     await screen.rerender(content(false))
     await expect.element(action).not.toHaveAttribute('aria-disabled', 'true')

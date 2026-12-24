@@ -1,0 +1,96 @@
+---
+title: Drawer
+description: A panel that slides in from a screen edge and dismisses with a swipe.
+---
+
+import { DrawerHeroDemo } from './demos/hero'
+import { DrawerNavigationDemo } from './demos/navigation'
+import { DrawerSnapPointsDemo } from './demos/snap-points'
+
+<Demo preview={<DrawerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Drawer` when the panel needs gestures: the user swipes it away or drags it between snap points, as with a bottom sheet or mobile navigation. A panel that slides in from a screen edge without gestures uses [`Sheet`](/components/sheet).
+- Set `swipeDirection` to the edge the drawer dismisses toward: `down` for a bottom sheet (the default), `left` or `right` for a full-height side panel, `up` for a panel at the top.
+- Put the panel's content in `DrawerContent`, which scrolls and lets mouse users select text without starting a swipe. Keep the title and the handle outside it, so they stay in place and can be dragged.
+- Every drawer has a `DrawerTitle`, which names it. Add a `DrawerDescription` when a sentence of context helps.
+- Give every drawer a `DrawerClose`, because screen reader and keyboard users cannot swipe. A side drawer shows it as a close icon. A bottom sheet with a handle can hide it until it receives keyboard focus.
+- Use `DrawerTrigger` under the root for a dedicated button. Items of a list share one drawer through `payload`, as in [`Dialog`](/components/dialog); a trigger outside the root connects through `createDrawerHandle`.
+- Set `modal={false}` when the page behind the drawer stays usable while it is open. Pair it with `disablePointerDismissal` when clicks on the page should not close it.
+- A drawer inset from the screen edges needs `[--drawer-bleed:0px]` on `DrawerPopup`. By default the background extends past the docked edge, so no gap shows when the user drags too far.
+
+## Anatomy
+
+```tsx
+import {
+  Drawer,
+  DrawerBackdrop,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerPopup,
+  DrawerPortal,
+  DrawerTitle,
+  DrawerTrigger,
+  DrawerViewport,
+} from '@langgenius/dify-ui/drawer'
+```
+
+```tsx
+<Drawer>
+  <DrawerTrigger />
+  <DrawerPortal>
+    <DrawerBackdrop />
+    <DrawerViewport>
+      <DrawerPopup>
+        <DrawerContent>
+          <DrawerTitle />
+          <DrawerDescription />
+          <DrawerClose />
+        </DrawerContent>
+      </DrawerPopup>
+    </DrawerViewport>
+  </DrawerPortal>
+</Drawer>
+```
+
+`DrawerSwipeArea`, `DrawerProvider`, `DrawerIndent`, `DrawerIndentBackground` and `DrawerVirtualKeyboardProvider` add swipe-to-open, the indent effect and software keyboard handling from Base UI.
+
+## Examples
+
+### Snap points
+
+`snapPoints` lists the heights the user can drag a bottom sheet between; it opens at the first one. A number up to `1` is a fraction of the viewport height, a larger number is pixels, and a string takes `px` or `rem`. A fast swipe can skip a point unless `snapToSequentialPoints` is set.
+
+The sheet needs three styles of its own:
+
+- A fixed height on `DrawerPopup`, so every snap point is measured from the same size.
+- Bottom padding from the snap offset, as in the example, so the list still scrolls to its last item at the lower point.
+- A backdrop that stays visible at the lower point. It fades out completely there by default, although the page is still blocked.
+
+<Demo preview={<DrawerSnapPointsDemo />}>
+  <include meta='title="snap-points.tsx"'>./demos/snap-points.tsx</include>
+</Demo>
+
+### Side navigation
+
+`swipeDirection="left"` docks the drawer to the left edge, and the user swipes it back toward that edge to dismiss it. `swipeDirection` is physical, so pass the opposite side in a right-to-left layout.
+
+<Demo preview={<DrawerNavigationDemo />}>
+  <include meta='title="navigation.tsx"'>./demos/navigation.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                    | Action                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `Enter`, `Space`       | Opens the drawer from a focused trigger.                                                       |
+| `Tab`, `Shift` + `Tab` | Moves focus between the drawer's controls. Focus stays inside a modal drawer while it is open. |
+| `Escape`               | Closes the drawer and returns focus to the trigger.                                            |
+
+## API reference
+
+<ApiReference module="drawer" />

@@ -1,24 +1,26 @@
 import type { ReactNode } from 'react'
 import type { Features } from '@/app/components/base/features/types'
 import type { TestEditorResource } from '@/app/components/workflow/editor-resource/__tests__/fixture-resource'
-import type { Shape } from '@/app/components/workflow/store'
+import type { Shape } from '@/app/components/workflow/store/workflow'
 import type { Node } from '@/app/components/workflow/types'
 import { act } from '@testing-library/react'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import {
   baseRunningData,
   renderWorkflowCanvasHook,
 } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
+import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
+import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { createDeferred } from '@/test/deferred'
 import { useWorkflowStartRun } from '../use-workflow-start-run'
 
 // Draft persistence and the run stream are owned by their own hooks and suites.
 const mockHandleRun = vi.fn()
 const mockDoSyncWorkflowDraft = vi.fn()
 const useStartRun = () => useWorkflowStartRun(mockHandleRun, mockDoSyncWorkflowDraft)
+const useStartRunWithPanel = () => ({ ...useStartRun(), ...useWorkflowInteractions() })
 
 let workflowStoreState: Partial<Shape>
 let canvasNodes: Node[]
@@ -338,6 +340,51 @@ describe('useWorkflowStartRun', () => {
     },
   )
 
+  it.each([BlockEnum.Start, BlockEnum.TriggerSchedule])(
+    'keeps Test Run closed when history cancels a %s run during draft sync',
+    async (type) => {
+      canvasNodes = toNodes([{ id: 'start', data: { type, variables: [] } }])
+      const sync = createDeferred<void>()
+      mockDoSyncWorkflowDraft.mockReturnValueOnce(sync.promise)
+      const { result } = renderHook(useStartRunWithPanel, {
+        resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+      })
+
+      await act(async () => {
+        const start =
+          type === BlockEnum.Start
+            ? result.current.handleWorkflowStartRunInWorkflow()
+            : result.current.handleWorkflowTriggerScheduleRunInWorkflow('start')
+        expect(mockDoSyncWorkflowDraft).toHaveBeenCalledOnce()
+        result.current.handleCancelDebugAndPreviewPanel()
+        sync.resolve()
+        await start
+      })
+
+      expect(mockHandleRun).not.toHaveBeenCalled()
+      expect(workflowStore.getState().showDebugAndPreviewPanel).toBe(false)
+    },
+  )
+
+  it('ignores a pending trigger start if the preview closes and reopens during draft sync', async () => {
+    const sync = createDeferred<void>()
+    mockDoSyncWorkflowDraft.mockReturnValueOnce(sync.promise)
+    const { result } = renderHook(useStartRunWithPanel, {
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    })
+    await act(async () => {
+      const first = result.current.handleWorkflowRunAllTriggersInWorkflow(['first'])
+      result.current.handleCancelDebugAndPreviewPanel()
+      await result.current.handleWorkflowRunAllTriggersInWorkflow(['second'])
+      sync.resolve()
+      await first
+    })
+    expect(mockHandleRun).toHaveBeenCalledExactlyOnceWith({ node_ids: ['second'] }, undefined, {
+      mode: TriggerType.All,
+      allNodeIds: ['second'],
+    })
+  })
+
   it('should run all triggers and mark the listener state as global', async () => {
     const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
@@ -394,5 +441,60 @@ describe('useWorkflowStartRun', () => {
     expect(workflowStore.getState().showDebugAndPreviewPanel).toEqual(true)
     expect(workflowStore.getState().historyWorkflowData).toEqual(undefined)
     expect(mockHandleRun).not.toHaveBeenCalled()
+  })
+
+  it.each([BlockEnum.Code, BlockEnum.Agent])(
+    'shows the checklist instead of opening Chatflow Preview for an invalid %s node',
+    async (type) => {
+      workflowStoreState = createWorkflowStoreState({
+        checklistItems: [
+          {
+            id: 'invalid-node',
+            type,
+            title: 'Invalid node',
+            errorMessages: ['Node configuration is incomplete'],
+            canNavigate: true,
+          },
+        ],
+      })
+      const { result } = renderHook(useStartRun, {
+        resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+      })
+
+      await act(async () => result.current.handleWorkflowStartRunInChatflow())
+
+      expect(workflowStore.getState()).toMatchObject({
+        checklistOpen: true,
+        showDebugAndPreviewPanel: false,
+        showEnvPanel: true,
+        showChatVariablePanel: true,
+        showGlobalVariablePanel: true,
+      })
+    },
+  )
+
+  it('closes an open Chatflow Preview even when the checklist has errors', async () => {
+    workflowStoreState = createWorkflowStoreState({
+      checklistItems: [
+        {
+          id: 'invalid-node',
+          type: BlockEnum.Code,
+          title: 'Code',
+          errorMessages: ['Node configuration is incomplete'],
+          canNavigate: true,
+        },
+      ],
+      showDebugAndPreviewPanel: true,
+    })
+    const { result } = renderHook(useStartRun, {
+      resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+    })
+
+    await act(async () => result.current.handleWorkflowStartRunInChatflow())
+
+    expect(workflowStore.getState()).toMatchObject({
+      checklistOpen: false,
+      showDebugAndPreviewPanel: false,
+    })
   })
 })

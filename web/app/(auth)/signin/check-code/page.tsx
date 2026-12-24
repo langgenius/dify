@@ -1,29 +1,29 @@
-'use client'
+import type { TurnstileActions } from '../_components/turnstile'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Countdown from '@/app/components/signin/countdown'
 import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
 import { TURNSTILE_SITE_KEY } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { encryptVerificationCode } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
-import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
-import Turnstile from '../components/turnstile'
-import { isEndUserSignIn } from '../utils/end-user-login'
-import { resolvePostLoginRedirect } from '../utils/post-login-redirect'
+import Turnstile from '../_components/turnstile'
+import { isEndUserSignIn } from '../_utils/end-user-login'
+import { resolvePostLoginRedirect } from '../_utils/post-login-redirect'
 
 type CheckCodeFormValues = {
   code: string
@@ -31,10 +31,10 @@ type CheckCodeFormValues = {
 
 export default function CheckCode() {
   const { t, i18n } = useTranslation(['login'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const email = decodeURIComponent(searchParams.get('email') as string)
   const token = decodeURIComponent(searchParams.get('token') as string)
   const invite_token = isEndUserSignIn(searchParams)
@@ -49,7 +49,8 @@ export default function CheckCode() {
     consoleQuery.emailCodeLogin.post.mutationOptions(),
   )
   const [verifyTurnstileToken, setVerifyTurnstileToken] = useState('')
-  const [verifyTurnstileGeneration, setVerifyTurnstileGeneration] = useState(0)
+  const turnstileActionsRef = useRef<TurnstileActions>(null)
+  const isResendingRef = useRef(false)
   const [showResendTurnstile, setShowResendTurnstile] = useState(false)
   const [countdownGeneration, setCountdownGeneration] = useState(0)
   const locale = useLocale()
@@ -90,10 +91,10 @@ export default function CheckCode() {
 
         if (invite_token) {
           queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
-          router.replace(`/signin/invite-settings?${searchParams.toString()}`)
+          void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
         } else {
           if (!isEndUserSignIn(searchParams)) await queryClient.query(userProfileQueryOptions())
-          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
         }
       }
     } catch (error) {
@@ -102,12 +103,14 @@ export default function CheckCode() {
       setLoading(false)
       if (shouldResetTurnstile) {
         setVerifyTurnstileToken('')
-        setVerifyTurnstileGeneration((value) => value + 1)
+        turnstileActionsRef.current?.reset()
       }
     }
   }
 
   const resendCode = async (turnstileToken?: string) => {
+    if (isResendingRef.current) return
+    isResendingRef.current = true
     try {
       const ret = await resendLoginCode({
         body: {
@@ -122,11 +125,12 @@ export default function CheckCode() {
         setCountdownGeneration((value) => value + 1)
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(ret.data))
-        router.replace(`/signin/check-code?${params.toString()}`)
+        void navigate(`/signin/check-code?${params.toString()}`, { replace: true })
       }
     } catch (error) {
       console.error(error)
     } finally {
+      isResendingRef.current = false
       setShowResendTurnstile(false)
     }
   }
@@ -186,8 +190,8 @@ export default function CheckCode() {
         </Field>
         {shouldRenderTurnstile && (
           <Turnstile
+            actionsRef={turnstileActionsRef}
             action={showResendTurnstile ? 'signin_code' : 'signin_code_verify'}
-            resetKey={verifyTurnstileGeneration}
             siteKey={turnstileSiteKey}
             onVerify={(turnstileToken) => {
               if (showResendTurnstile) {
@@ -198,7 +202,7 @@ export default function CheckCode() {
             }}
             onInvalidate={() => {
               if (showResendTurnstile) {
-                setShowResendTurnstile(false)
+                if (!isResendingRef.current) setShowResendTurnstile(false)
                 return
               }
               setVerifyTurnstileToken('')
@@ -236,8 +240,8 @@ export default function CheckCode() {
       </div>
       <button
         type="button"
-        onClick={() => router.back()}
-        className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        onClick={() => void navigate(-1)}
+        className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="inline-block rounded-full bg-background-default-dimmed p-1">
           <span className="i-ri-arrow-left-line size-3" aria-hidden="true" />

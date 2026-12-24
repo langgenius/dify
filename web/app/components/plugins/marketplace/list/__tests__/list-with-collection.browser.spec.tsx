@@ -8,6 +8,7 @@ import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import ListWithCollection from '../list-with-collection'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 const createPlugin = (name: string) =>
   createMarketplacePluginFixture({ plugin_id: name, name, label: { en_US: name } })
@@ -56,7 +57,7 @@ async function renderCollections(
           aria-label="Marketplace collections"
           style={{ height: 400, overflowY: 'auto' }}
         >
-          {content ?? <ListWithCollection {...props} />}
+          <PluginListDialogs>{content ?? <ListWithCollection {...props} />}</PluginListDialogs>
         </section>
       </UrlState>
     </ConsoleProvider>,
@@ -130,7 +131,9 @@ it('offers the partner application link only from the partner collection', async
       featured: [createPlugin('Featured Plugin')],
     },
   })
-  const link = screen.getByRole('link', { name: 'plugin.marketplace.becomePartner' })
+  const link = screen.getByRole('link', {
+    name: /^plugin\.marketplace\.becomePartner\b/,
+  })
   await expect
     .element(link)
     .toHaveAttribute('href', 'https://share-na2.hsforms.com/1NiS4r9lsSqGcuNBB77DeEQ40s9fk')

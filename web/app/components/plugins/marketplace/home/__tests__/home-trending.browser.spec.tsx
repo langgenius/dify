@@ -1,12 +1,12 @@
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type { i18n as I18n } from 'i18next'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -16,11 +16,11 @@ import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, installFakeApi, route } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import HomeTrending from '../home-trending'
 
 // boundary: banner analytics stop at the telemetry adapter.
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -390,35 +390,37 @@ describe('Marketplace home trending carousel', () => {
     await expect.poll(() => errorToast.mock.calls).toEqual([['Marketplace unavailable']])
   })
 
-  it.each([
-    ['standalone', true, 'CLOUD'],
-    ['community console', false, 'COMMUNITY'],
-  ] as const)(
-    'keeps %s recommendations on the public navigation contract',
-    async (_, standalone, edition) => {
-      const screen = await renderTrending({
-        banners: [mixedRecommendations],
-        edition,
-        isMarketplacePlatform: standalone,
-      })
-      const plugin = screen.getByRole('link', { name: 'Dropbox' })
-      const template = screen.getByRole('link', { name: 'Support Bot' })
+  it('keeps standalone recommendations on the public navigation contract', async () => {
+    const screen = await renderTrending({
+      banners: [mixedRecommendations],
+      edition: 'CLOUD',
+      isMarketplacePlatform: true,
+    })
+    await expect
+      .element(screen.getByRole('link', { name: 'Dropbox' }))
+      .toHaveAttribute('href', '/plugin/langgenius/dropbox')
+    await expect
+      .element(screen.getByRole('link', { name: 'Support Bot' }))
+      .toHaveAttribute('href', '/template/aisa-team/tpl-1')
+  })
 
-      if (standalone) {
-        await expect.element(plugin).toHaveAttribute('href', '/plugin/langgenius/dropbox')
-        await expect.element(template).toHaveAttribute('href', '/template/aisa-team/tpl-1')
-      } else {
-        expect(new URL(plugin.element().getAttribute('href')!, window.location.origin).origin).toBe(
-          'https://marketplace.dify.ai',
-        )
-        expect(
-          new URL(template.element().getAttribute('href')!, window.location.origin).origin,
-        ).toBe('https://marketplace.dify.ai')
-        await expect.element(plugin).toHaveAttribute('target', '_blank')
-        await expect.element(template).toHaveAttribute('target', '_blank')
-      }
-    },
-  )
+  it('keeps community console recommendations on the public navigation contract', async () => {
+    const screen = await renderTrending({
+      banners: [mixedRecommendations],
+      edition: 'COMMUNITY',
+      isMarketplacePlatform: false,
+    })
+    const plugin = screen.getByRole('link', { name: 'Dropbox' })
+    const template = screen.getByRole('link', { name: 'Support Bot' })
+    expect(new URL(plugin.element().getAttribute('href')!, window.location.origin).origin).toBe(
+      'https://marketplace.dify.ai',
+    )
+    expect(new URL(template.element().getAttribute('href')!, window.location.origin).origin).toBe(
+      'https://marketplace.dify.ai',
+    )
+    await expect.element(plugin).toHaveAttribute('target', '_blank')
+    await expect.element(template).toHaveAttribute('target', '_blank')
+  })
 
   it('clamps a selected slide after a delivered banner refresh without leaving blank space', async () => {
     const screen = await renderTrending()

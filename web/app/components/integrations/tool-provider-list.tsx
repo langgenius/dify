@@ -1,10 +1,9 @@
-'use client'
 import type { ReactNode } from 'react'
-import type { ToolCategory } from '@/app/components/integrations/routes'
+import type { ToolCategory } from './routes'
 import type { ToolsContentInset } from '@/app/components/tools/content-inset'
 import type { Collection } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isSearchResultEmpty } from '@/app/components/base/search-input/search-state'
@@ -32,7 +31,7 @@ import {
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { useToolProviderCategory } from './hooks/use-tool-provider-category'
 import ToolProviderCreateAction from './tool-provider-create-action'
 import { ToolProviderToolbar } from './tool-provider-toolbar'
@@ -151,7 +150,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
       enabled: !!currentProvider?.plugin_id,
     }),
   )
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
+  const queryClient = useQueryClient()
   const currentPluginDetail = useMemo(() => {
     return checkedInstalledData?.plugins?.[0]
   }, [checkedInstalledData])
@@ -193,6 +192,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
         <div
           ref={containerRef}
           aria-label={t(($) => $['menus.tools'], { ns: 'navigation' })}
+          aria-busy={isCollectionListLoading}
           className="flex min-h-0 grow flex-col overflow-y-auto overscroll-contain bg-components-panel-bg"
           role="region"
         >
@@ -246,17 +246,15 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
           )}
         </div>
       </div>
-      {currentProvider && !currentProvider.plugin_id && (
-        <ProviderDetail
-          collection={currentProvider}
-          onHide={() => setCurrentProviderId(undefined)}
-          onRefreshData={refetch}
-        />
-      )}
+      <ProviderDetail
+        collection={currentProvider && !currentProvider.plugin_id ? currentProvider : undefined}
+        onHide={() => setCurrentProviderId(undefined)}
+        onRefreshData={refetch}
+      />
       <PluginDetailPanel
         detail={currentPluginDetail}
         onUpdate={() => {
-          invalidateInstalledPluginList(PluginCategoryEnum.tool)
+          void invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
         }}
         onHide={() => setCurrentProviderId(undefined)}
         canDeletePlugin={canDeletePlugin}

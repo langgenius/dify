@@ -18,6 +18,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   ScrollArea,
+  ScrollAreaCorner,
   ScrollAreaScrollbar,
   ScrollAreaThumb,
   ScrollAreaViewport,
@@ -43,13 +44,13 @@ import {
 import WorkflowHiddenInputFields from '../workflow-hidden-input-fields'
 import style from './style.module.css'
 
-type EmbeddedDialogContentProps = Readonly<{
+type EmbeddedDialogContentProps = {
   siteInfo?: Partial<Pick<AppDetailSiteResponse, 'chat_color_theme' | 'chat_color_theme_inverted'>>
   accessToken: string
   appBaseUrl?: string
   webAppRoute?: EmbeddedWebAppRoute
   hiddenInputs?: WorkflowHiddenStartVariable[]
-}>
+}
 
 const OPTION_KEYS = ['iframe', 'scripts', 'chromePlugin'] as const
 const prefixEmbedded = 'overview.appInfo.embedded'
@@ -343,7 +344,7 @@ const EmbeddedContent = ({
                     </TooltipContent>
                   </Tooltip>
                 </div>
-                <ScrollArea className="relative w-full rounded-b-lg">
+                <ScrollArea className="w-full rounded-b-lg">
                   <ScrollAreaViewport
                     role="region"
                     aria-labelledby={`${previewLabelId}-${v}`}
@@ -366,12 +367,13 @@ const EmbeddedContent = ({
                       </pre>
                     </div>
                   </ScrollAreaViewport>
-                  <ScrollAreaScrollbar orientation="vertical" className="inset-e-0">
+                  <ScrollAreaScrollbar orientation="vertical">
                     <ScrollAreaThumb />
                   </ScrollAreaScrollbar>
-                  <ScrollAreaScrollbar orientation="horizontal" className="bottom-0">
+                  <ScrollAreaScrollbar orientation="horizontal">
                     <ScrollAreaThumb />
                   </ScrollAreaScrollbar>
+                  <ScrollAreaCorner />
                 </ScrollArea>
               </div>
             </TabsPanel>

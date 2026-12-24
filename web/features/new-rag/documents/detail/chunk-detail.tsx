@@ -97,7 +97,7 @@ function DocumentSectionSummary({ children }: { children: React.ReactNode }) {
       <button
         aria-expanded={expanded}
         className={cn(
-          'flex w-full items-center gap-1.5 px-3.5 pt-3 text-start system-xs-regular text-text-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset',
+          'flex w-full items-center gap-1.5 px-3.5 pt-3 text-start system-xs-regular text-text-secondary outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           !expanded && 'pb-3',
         )}
         type="button"
@@ -179,7 +179,7 @@ export function DocumentReadingPane() {
       className="min-h-72 min-w-0 overflow-hidden bg-background-default xl:px-6"
     >
       {contentBlocks.length || multimodalPlacement.unplaced.length ? (
-        <ScrollArea className="relative max-h-[70vh] min-h-0 min-w-0 xl:h-full xl:max-h-none">
+        <ScrollArea className="max-h-[70vh] min-h-0 min-w-0 xl:h-full xl:max-h-none">
           <ScrollAreaViewport
             ref={contentScrollRef}
             className="max-h-[70vh] overscroll-contain xl:max-h-none"

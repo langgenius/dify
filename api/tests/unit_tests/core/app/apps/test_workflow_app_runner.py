@@ -4,6 +4,7 @@ import json
 from collections.abc import Generator, Mapping
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
 from typing import Protocol, override, runtime_checkable
@@ -47,6 +48,7 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
+from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
 from core.repositories.human_input_repository import HumanInputFormRepositoryImpl, HumanInputFormSubmissionRepository
@@ -71,8 +73,8 @@ from core.workflow.system_variables import default_system_variables
 from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from extensions.storage.storage_type import StorageType
 from graphon.engine import Engine
+from graphon.engine.command import PauseCommand
 from graphon.engine.layer import Layer
-from graphon.engine.ready_queue import StartTask
 from graphon.engine_events import (
     EngineEvent,
     GraphRunAbortedEvent,
@@ -107,11 +109,11 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variable_loader import VariableLoader
 from graphon.variables.variables import StringVariable
 from models import Account, UploadFile
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import CreatorUserRole, MessageStatus, WorkflowRunTriggeredFrom
 from models.execution_extra_content import HumanInputContent
 from models.human_input import HumanInputForm
 from models.model import AppMode
-from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom
+from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from services.external_agents.io_contracts import JsonObject
@@ -122,7 +124,7 @@ from services.workflow_run_index import WorkflowRunIndex
 from tests.helpers.unit.model_factories import make_workflow
 from tests.unit_tests.core.app.apps.advanced_chat.test_generate_task_pipeline import (
     _build_generate_entity,
-    _build_pipeline,
+    _build_message_pipeline,
 )
 from tests.unit_tests.core.app.apps.common.test_workflow_response_converter import (
     _workflow_response_converter_human_input_build_converter as _build_converter,
@@ -968,37 +970,77 @@ class TestWorkflowAppRunnerCoreCases:
                         event.node_id
                     ]
 
-        def test_handle_nested_answer_success_publishes_text_chunk(self):
-            published: list[object] = []
-
-            class _QueueManager:
-                def publish(self, event, publish_from):
-                    published.append(event)
-
-            runner = _workflow_app_runner(queue_manager=_QueueManager(), app_id="app")
-            workflow_entry = _workflow_entry(runner)
-
-            runner.handle_event(
-                workflow_entry,
-                NodeRunSucceededEvent(
-                    id="exec",
-                    node_id="answer-in-iteration",
-                    node_type=BuiltinNodeTypes.ANSWER,
-                    start_at=datetime.now(UTC),
-                    finished_at=datetime.now(UTC),
-                    node_run_result=NodeRunResult(
-                        outputs={"answer": "inside iteration"}, metadata={"iteration_id": "iteration"}
-                    ),
-                    container_id="iteration",
-                ),
+        @pytest.mark.parametrize("container_type", [BuiltinNodeTypes.LOOP, BuiltinNodeTypes.ITERATION])
+        def test_nested_answers_stream_once_per_container_item(self, container_type: str) -> None:
+            """Run a real container and publish each child reply once before the root reply."""
+            queue = WorkflowAppQueueManager(
+                task_id="nested-answer", user_id="account", invoke_from=InvokeFrom.DEBUGGER, app_mode=AppMode.WORKFLOW
             )
+            runner = WorkflowBasedAppRunner(
+                queue_manager=queue, app_id="app", knowledge_retrieval=make_knowledge_retriever()
+            )
+            pool = VariablePool()
+            pool.add(("start", "items"), ["one", "two"])
+            state = RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0.0)
+            container_settings = (
+                {"loop_count": 2, "break_conditions": [], "logical_operator": "and"}
+                if container_type == BuiltinNodeTypes.LOOP
+                else {"iterator_selector": ["start", "items"], "output_selector": ["answer", "answer"]}
+            )
+            config = {
+                "nodes": [
+                    {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+                    {
+                        "id": "container",
+                        "data": {
+                            "type": container_type,
+                            "title": "Container",
+                            "start_node_id": "container-start",
+                            **container_settings,
+                        },
+                    },
+                    {
+                        "id": "container-start",
+                        "data": {
+                            "type": f"{container_type}-start",
+                            "title": "Container start",
+                            "container_id": "container",
+                        },
+                    },
+                    {
+                        "id": "answer",
+                        "data": {
+                            "type": "answer",
+                            "title": "Nested Answer",
+                            "answer": "inside|",
+                            "container_id": "container",
+                        },
+                    },
+                    {"id": "after", "data": {"type": "answer", "title": "Root Answer", "answer": "after"}},
+                ],
+                "edges": [
+                    {"source": "start", "target": "container"},
+                    {"source": "container-start", "target": "answer"},
+                    {"source": "container", "target": "after"},
+                ],
+            }
+            graph = runner._init_graph(
+                graph_config=config,
+                graph_runtime_state=state,
+                user_from=UserFrom.ACCOUNT,
+                invoke_from=InvokeFrom.DEBUGGER,
+                call_depth=0,
+            )
+            entry = WorkflowEntry(graph_config=graph.graph_config, graph=graph, call_depth=0, graph_runtime_state=state)
+            events = list(entry.run())
+            assert isinstance(events[-1], GraphRunSucceededEvent)
+            for event in events:
+                runner.handle_event(entry, event)
+            published = [message.event for message in queue.listen()]
 
-            text_chunk = published[0]
-            assert isinstance(text_chunk, QueueTextChunkEvent)
-            assert text_chunk.text == "inside iteration"
-            assert text_chunk.from_variable_selector == ["answer-in-iteration", "answer"]
-            assert text_chunk.in_iteration_id == "iteration"
-            assert any(isinstance(event, QueueNodeSucceededEvent) for event in published)
+            assert "".join(event.text for event in published if isinstance(event, QueueTextChunkEvent)) == (
+                "inside|inside|after"
+            )
 
         def test_handle_root_answer_success_does_not_publish_extra_text_chunk(self):
             published: list[object] = []
@@ -1453,13 +1495,25 @@ def _save_form(session: Session, *, status: HumanInputFormStatus) -> HumanInputF
 def _make_paused_workflow(
     runner: WorkflowBasedAppRunner, forms: list[HumanInputForm], *, human_input_form: HumanInputForm | None = None
 ) -> WorkflowEntry:
+    """Run to a real pause before arranging the supplied form-completion cases.
+
+    The initial execution advances the response filter together with the runtime.
+    A successor keeps resumable node work even if Start finishes before the pause
+    command is consumed. The drained entry retains both states for resumption.
+    """
     state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=perf_counter())
     state.variable_pool.add(("sys", "workflow_run_id"), "run-1")
     state.variable_pool.add(("sys", "app_id"), "app")
     graph = runner._init_graph(
         graph_config={
-            "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
-            "edges": [],
+            "nodes": [
+                {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+                {
+                    "id": "after-pause",
+                    "data": {"type": "end", "title": "After pause", "outputs": []},
+                },
+            ],
+            "edges": [{"source": "start", "target": "after-pause"}],
         },
         graph_runtime_state=state,
         tenant_id="tenant",
@@ -1501,22 +1555,27 @@ def _make_paused_workflow(
         state.graph_execution.get_or_create_node_execution(
             frame_id=ROOT_FRAME_ID, node_id=human_input_form.node_id
         ).execution_id = human_input_form.id
-    state.graph_execution.start()
-    for form in forms:
-        state.graph_execution.pause(HitlRequired(session_id=form.id, node_id=form.node_id, node_title="Approval"))
-        state.variable_pool.add(human_input_container_selector(form.id), "outer-tool")
-    state.defer_ready_task(StartTask(frame_id=ROOT_FRAME_ID, node_id=graph.root_node.id))
-    return WorkflowEntry(
+    entry = WorkflowEntry(
         graph=graph,
         graph_config=graph.graph_config or {},
         call_depth=0,
         graph_runtime_state=state,
     )
+    entry.command_channel.send_command(PauseCommand(reason="Prepare form-completion cases"))
+    initial_events = list(entry.run())
+    assert isinstance(initial_events[-1], GraphRunPausedEvent), initial_events
+    state.graph_execution.pause_reasons = []
+    for form in forms:
+        state.graph_execution.pause(HitlRequired(session_id=form.id, node_id=form.node_id, node_title="Approval"))
+        state.variable_pool.add(human_input_container_selector(form.id), "outer-tool")
+    return entry
 
 
-def _resume_events(runner: WorkflowBasedAppRunner, entry: WorkflowEntry) -> Generator[EngineEvent]:
+def _resume_events(
+    runner: WorkflowBasedAppRunner, entry: WorkflowEntry, entity: WorkflowAppGenerateEntity | None = None
+) -> Generator[EngineEvent]:
     """Resume through orchestration with actual repositories and the real Engine."""
-    entity = WorkflowAppGenerateEntity(
+    entity = entity or WorkflowAppGenerateEntity(
         user_from=UserFrom.ACCOUNT,
         task_id="task",
         app_config=WorkflowUIBasedAppConfig(
@@ -1558,6 +1617,53 @@ def _resume_events(runner: WorkflowBasedAppRunner, entry: WorkflowEntry) -> Gene
         workflow_execution_repository=runs,
         workflow_node_execution_repository=nodes,
     ).iter_events()
+
+
+def test_pre_filter_pause_finishes_the_original_run(sqlite_session: Session) -> None:
+    # Dify 1.15.0 wrote this envelope after Start, with only the Answer left to run.
+    fixture = Path(__file__).with_name("fixtures") / "dify_1_15_scheduling_pause.json"
+    saved = WorkflowResumptionContext.loads(fixture.read_text())
+    entity = saved.get_generate_entity()
+    assert isinstance(entity, WorkflowAppGenerateEntity)
+    state = RuntimeState.from_snapshot(saved.serialized_graph_runtime_state)
+    queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
+    runner = _workflow_app_runner(queue_manager=queue, app_id=entity.app_config.app_id)
+    graph_config = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "start", "variables": []}},
+            {"id": "done", "data": {"type": "answer", "title": "done", "answer": "done"}},
+        ],
+        "edges": [{"source": "start", "target": "done"}],
+    }
+    root_node_id = saved.legacy_workflow_root_node_id(graph_config)
+    assert root_node_id == "start"
+    graph = runner._init_graph(
+        graph_config=graph_config,
+        root_node_id=root_node_id,
+        graph_runtime_state=state,
+        workflow_id=entity.app_config.workflow_id,
+        tenant_id=entity.app_config.tenant_id,
+        user_id=entity.user_id,
+        user_from=entity.user_from,
+        invoke_from=entity.invoke_from,
+        call_depth=entity.call_depth,
+    )
+    entry = WorkflowEntry(
+        graph=graph,
+        graph_config=graph.graph_config or {},
+        graph_runtime_state=state,
+        call_depth=entity.call_depth,
+        response_stream_filter=saved.get_response_stream_filter(),
+    )
+    for event in _resume_events(runner, entry, entity):
+        runner.handle_event(entry, event)
+    events = [message.event for message in queue.listen()]
+    assert isinstance(events[-1], QueueWorkflowSucceededEvent), events[-1]
+    assert [event.node_id for event in events if isinstance(event, QueueNodeStartedEvent)] == ["done"]
+    assert "".join(event.text for event in events if isinstance(event, QueueTextChunkEvent)) == "done"
+    run = sqlite_session.get(WorkflowRun, entity.workflow_execution_id)
+    assert run is not None
+    assert run.status == "succeeded"
 
 
 class TestWorkflowHumanInputCompletionCases:
@@ -1712,6 +1818,7 @@ class TestWorkflowHumanInputCompletionCases:
         for event in _resume_events(runner, entry):
             runner.handle_event(entry, event)
 
+        assert isinstance(publish_spy.call_args_list[-1].args[0], QueueWorkflowSucceededEvent)
         completions = [
             call.args[0]
             for call in publish_spy.call_args_list
@@ -1745,12 +1852,16 @@ class TestWorkflowHumanInputCompletionCases:
         runner = _workflow_app_runner(queue_manager=queue, app_id="app")
         entry = _make_paused_workflow(runner, [first, second])
 
+        late_completed = False
+
         def complete_second_form_during_execution(event: AppQueueEvent, publish_from: PublishFrom) -> None:
+            nonlocal late_completed
             WorkflowAppQueueManager.publish(queue, event, publish_from)
             # The second submission arrives after the initial completion query,
             # while this real Engine attempt is already processing node events.
-            if not isinstance(event, QueueNodeStartedEvent):
+            if late_completed or not isinstance(event, QueueNodeStartedEvent):
                 return
+            late_completed = True
             repository = HumanInputFormSubmissionRepository()
             if late_status == HumanInputFormStatus.SUBMITTED:
                 repository.mark_submitted(
@@ -1804,9 +1915,8 @@ class TestWorkflowHumanInputCompletionCases:
 
     @staticmethod
     def test_chat_history_keeps_repeated_forms_by_form_id(sqlite_session: Session) -> None:
-        pipeline = _build_pipeline()
-        pipeline._workflow_tenant_id = "tenant"
-        pipeline._application_generate_entity = _build_generate_entity()
+        pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+        pipeline._workflow_run_id = "run-1"
         pipeline._workflow_response_converter = _build_converter()
         pipeline._workflow_response_converter.workflow_start_to_stream_response(
             task_id="task-1", workflow_run_id="run-1", workflow_id="workflow-1", reason=WorkflowStartReason.INITIAL

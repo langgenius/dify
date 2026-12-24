@@ -1,20 +1,13 @@
-import type { FC } from 'react'
-import type { VersionHistoryPanelProps } from '@/app/components/workflow/panel/version-history-panel'
-import dynamic from 'next/dynamic'
-import { memo, useCallback, useEffect } from 'react'
+import type { VersionHistoryPanelProps } from './version-history-panel'
+import { lazy, memo, Suspense, useCallback, useEffect } from 'react'
 import { useStore as useReactflow } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
 import NodePanel from '../nodes/panel'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import EnvPanel from './env-panel'
 import { getPreviewPanelMaxWidth } from './panel-width'
 
-const VersionHistoryPanel = dynamic(
-  () => import('@/app/components/workflow/panel/version-history-panel'),
-  {
-    ssr: false,
-  },
-)
+const VersionHistoryPanel = lazy(() => import('./version-history-panel'))
 
 export type PanelProps = {
   components?: {
@@ -70,7 +63,7 @@ const useResizeObserver = (callback: (width: number) => void) =>
     [callback],
   )
 
-const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
+const Panel = ({ components, versionHistoryPanelProps }: PanelProps) => {
   const selectedNode = useReactflow(
     useShallow((s) => {
       const nodes = s.getNodes()
@@ -122,7 +115,9 @@ const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
       <div className="relative" ref={otherPanelRef}>
         {components?.right}
         {showWorkflowVersionHistoryPanel && versionHistoryPanelProps && (
-          <VersionHistoryPanel {...versionHistoryPanelProps} />
+          <Suspense fallback={null}>
+            <VersionHistoryPanel {...versionHistoryPanelProps} />
+          </Suspense>
         )}
         {showEnvPanel && <EnvPanel />}
       </div>

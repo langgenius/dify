@@ -2,10 +2,13 @@ import type { ReactElement } from 'react'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CollectionType } from '@/app/components/tools/types'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import ToolBrowser from '../tool-browser'
 import { createPlugin, createTool, createToolProvider } from './factories'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const { search } = vi.hoisted(() => ({
   search: vi.fn<typeof import('@/service/marketplace').marketplaceClient.searchAdvanced>(),

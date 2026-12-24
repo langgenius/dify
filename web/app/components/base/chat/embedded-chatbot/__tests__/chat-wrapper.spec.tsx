@@ -14,13 +14,14 @@ import {
   submitHumanInputForm,
 } from '@/service/share'
 import { submitHumanInputForm as submitInstalledHumanInput } from '@/service/workflow'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import {
   checkedRevision,
@@ -31,6 +32,15 @@ import {
 import ChatWrapper from '../chat-wrapper'
 import { EmbeddedChatbotContext } from '../context'
 
+const navigation = createTestNavigation({
+  url: '/chat/share-code',
+  params: { token: 'share-code' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const { sseGet, ssePost } = vi.hoisted(() => ({
   sseGet: vi.fn<RecordedStreamCall>(),
   ssePost: vi.fn<RecordedStreamCall>(),
@@ -40,10 +50,6 @@ const post = ssePost
 const get = sseGet
 const ContextProvider = EmbeddedChatbotContext.Provider
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'share-code' }),
-  usePathname: () => '/chat/share-code',
-}))
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
@@ -197,28 +203,32 @@ describe('Embedded chatbot orchestration', () => {
   })
 
   it.each([
-    [InputVarType.textInput, '', true],
-    [InputVarType.textInput, 'Ada', false],
-    [InputVarType.number, 0, false],
-    [InputVarType.checkbox, false, false],
-    [InputVarType.multiFiles, [], true],
-    [
-      InputVarType.multiFiles,
-      [createChatFileFixture({ uploadedId: undefined, progress: 0 })],
-      true,
-    ],
-    [InputVarType.multiFiles, [createChatFileFixture()], false],
-    [InputVarType.singleFile, createChatFileFixture({ uploadedId: undefined, progress: 0 }), true],
-    [InputVarType.singleFile, createChatFileFixture(), false],
-  ])('enforces required %s input readiness for %j', (type, value, disabled) => {
+    [InputVarType.textInput, ''],
+    [InputVarType.multiFiles, []],
+    [InputVarType.multiFiles, [createChatFileFixture({ uploadedId: undefined, progress: 0 })]],
+    [InputVarType.singleFile, createChatFileFixture({ uploadedId: undefined, progress: 0 })],
+  ])('disables composer for incomplete required %s input (%j)', (type, value) => {
     renderSubject({
       inputsForms: [{ variable: 'value', label: 'Value', required: true, type }],
       newConversationInputs: { value },
       newConversationInputsRef: { current: { value } },
     })
-    const input = screen.getByPlaceholderText('Ask the assistant')
-    if (disabled) expect(input).toBeDisabled()
-    else expect(input).toBeEnabled()
+    expect(screen.getByPlaceholderText('Ask the assistant')).toBeDisabled()
+  })
+
+  it.each([
+    [InputVarType.textInput, 'Ada'],
+    [InputVarType.number, 0],
+    [InputVarType.checkbox, false],
+    [InputVarType.multiFiles, [createChatFileFixture()]],
+    [InputVarType.singleFile, createChatFileFixture()],
+  ])('enables composer for satisfied required %s input (%j)', (type, value) => {
+    renderSubject({
+      inputsForms: [{ variable: 'value', label: 'Value', required: true, type }],
+      newConversationInputs: { value },
+      newConversationInputsRef: { current: { value } },
+    })
+    expect(screen.getByPlaceholderText('Ask the assistant')).toBeEnabled()
   })
 
   it('uses saved conversation inputs and the last answer when sending', async () => {

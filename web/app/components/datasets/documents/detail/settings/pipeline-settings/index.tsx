@@ -2,10 +2,11 @@ import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datas
 import type { NotionPage } from '@/models/common'
 import type { CrawlResultItem, CustomFile } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
@@ -15,7 +16,6 @@ import {
 } from '@/app/components/rag-pipeline/utils/query-select'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { DatasourceType } from '@/models/pipeline'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import ChunkPreview from '../../../create-from-pipeline/preview/chunk-preview'
 import LeftHeader from './left-header'
@@ -28,18 +28,14 @@ type PipelineSettingsProps = {
 
 const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
   const { t } = useTranslation(['datasetCreation', 'datasetPipeline'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const [estimateData, setEstimateData] = useState<IndexingEstimateResponse | undefined>(undefined)
   const pipelineId = useDatasetDetailContextWithSelector((state) => state.dataset?.pipeline_id)
 
   const isPreview = useRef(false)
   const formRef = useRef<any>(null)
 
-  const {
-    data: lastRunData,
-    isFetching: isFetchingLastRunData,
-    isError,
-  } = useQuery(
+  const { data: lastRunData, isError } = useQuery(
     consoleQuery.datasets.byDatasetId.documents.byDocumentId.pipelineExecutionLog.get.queryOptions({
       input: { params: { dataset_id: datasetId, document_id: documentId } },
       select: selectPipelineExecutionLog,
@@ -135,17 +131,6 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
     [lastRunData, pipelineId, runPublishedPipeline],
   )
 
-  const queryClient = useQueryClient()
-  const invalidDocumentList = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({
-        input: { params: { dataset_id: datasetId } },
-      }),
-    })
-  const invalidDocumentDetail = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
-    })
   const handleProcess = useCallback(
     async (data: Record<string, any>) => {
       if (!lastRunData) return
@@ -167,23 +152,12 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
         },
         {
           onSuccess: () => {
-            invalidDocumentList()
-            invalidDocumentDetail()
-            push(`/datasets/${datasetId}/documents`)
+            void navigate(`/datasets/${datasetId}/documents`)
           },
         },
       )
     },
-    [
-      datasetId,
-      documentId,
-      invalidDocumentDetail,
-      invalidDocumentList,
-      lastRunData,
-      pipelineId,
-      push,
-      runPublishedPipeline,
-    ],
+    [datasetId, documentId, lastRunData, pipelineId, navigate, runPublishedPipeline],
   )
 
   const onClickProcess = useCallback(() => {
@@ -204,17 +178,16 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
     [handlePreviewChunks, handleProcess],
   )
 
-  if (isFetchingLastRunData) {
-    return <LoadingPlaceholder className="h-full" />
-  }
+  if (!lastRunData) {
+    if (!isError) return <LoadingPlaceholder className="h-full" />
 
-  if (isError)
     return (
       <AppUnavailable
         code={500}
         unknownReason={t(($) => $['error.unavailable'], { ns: 'datasetCreation' }) as string}
       />
     )
+  }
 
   return (
     <div className="relative flex h-[calc(100vh-56px)] min-w-5xl overflow-x-auto rounded-t-2xl border-t border-effects-highlight bg-background-default-subtle">
@@ -224,8 +197,8 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
           <div className="grow overflow-y-auto">
             <ProcessDocuments
               ref={formRef}
-              lastRunInputData={lastRunData!.input_data}
-              datasourceNodeId={lastRunData!.datasource_node_id}
+              lastRunInputData={lastRunData.input_data}
+              datasourceNodeId={lastRunData.datasource_node_id}
               onProcess={onClickProcess}
               onPreview={onClickPreview}
               onSubmit={handleSubmit}
@@ -238,7 +211,7 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
       <div className="h-full min-w-0 flex-1">
         <div className="flex h-full flex-col ps-2 pt-2">
           <ChunkPreview
-            dataSourceType={lastRunData!.datasource_type}
+            dataSourceType={lastRunData.datasource_type}
             localFiles={files}
             onlineDocuments={onlineDocuments}
             websitePages={websitePages}

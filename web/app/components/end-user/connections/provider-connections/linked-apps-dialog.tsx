@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConsumerAppResponse } from '@dify/contracts/api/web/types.gen'
 import type { EndUserConnection } from '../model'
 import { Button } from '@langgenius/dify-ui/button'
@@ -20,6 +18,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getEndUserAppHref } from '@/app/components/end-user/app-link'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
+import { getErrorMessage } from '@/utils/error-message'
 
 type Props = {
   connection: EndUserConnection
@@ -38,7 +37,7 @@ function LinkedAppItem({ app }: { app: ConsumerAppResponse }) {
         rel="noopener noreferrer"
         aria-labelledby={nameId}
         aria-describedby={descriptionId}
-        className="-ms-2 flex h-full items-center gap-3 rounded-md py-3 ps-2 hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+        className="-ms-2 flex h-full items-center gap-3 rounded-md py-3 ps-2 hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <AppIcon size="small" icon={app} decorative />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -97,7 +96,7 @@ function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
       {apps.isError && (
         <div className="space-y-2">
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {apps.error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+            {getErrorMessage(apps.error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
           <Button onClick={() => apps.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}

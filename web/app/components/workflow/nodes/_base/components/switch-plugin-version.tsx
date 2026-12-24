@@ -1,8 +1,8 @@
-'use client'
-
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
-import type { FC, ReactNode } from 'react'
+import type { QueryKey } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -24,12 +24,12 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
-import { Badge as VersionBadge } from '@/app/components/base/badge/index'
+import { Link } from 'react-router'
 import Card from '@/app/components/plugins/card'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
@@ -38,12 +38,11 @@ import { pluginManifestToCardPluginProps } from '@/app/components/plugins/instal
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
 import useTimestamp from '@/hooks/use-timestamp'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import {
-  normalizeInstalledPluginDetail,
-  useInvalidateInstalledPluginList,
-} from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
+import { getErrorMessage } from '@/utils/error-message'
 
 type PluginVersionSelection = {
   plugin: PluginDetail
@@ -56,7 +55,7 @@ type SwitchPluginVersionProps = {
   className?: string
 }
 
-export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
+export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
   const { uniqueIdentifier, tooltip, className } = props
 
   const [pluginId] = uniqueIdentifier.split(':')
@@ -65,7 +64,6 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
   const [installDialog] = useState(() => createDialogHandle<PluginVersionSelection>())
   const { getIconUrl } = useGetIcon()
   const queryClient = useQueryClient()
-  const invalidatePluginList = useInvalidateInstalledPluginList()
   const { canUpdatePlugin } = useWorkspacePluginInstallPermission()
   const marketplace = useMarketplace()
   const pluginDetails = useQuery(
@@ -117,17 +115,16 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
     },
     onSuccess: (_data, { plugin }) => {
       const category = plugin.declaration.category
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
-      })
-      void invalidatePluginList(category)
+      const workspace = consoleQuery.workspaces.current
+      const queryKeys: QueryKey[] = [workspace.plugin.list.installations.ids.post.key()]
       if (category === PluginCategoryEnum.agent) {
-        const workspace = consoleQuery.workspaces.current
-        void queryClient.invalidateQueries({ queryKey: workspace.agentProviders.get.key() })
-        void queryClient.invalidateQueries({
-          queryKey: workspace.agentProvider.byProviderName.get.key(),
-        })
+        queryKeys.push(
+          workspace.agentProviders.get.key(),
+          workspace.agentProvider.byProviderName.get.key(),
+        )
       }
+      void invalidateQueryKeys(queryClient, queryKeys)
+      void invalidateInstalledPluginList(queryClient, category)
     },
   })
   const versionMenuLabelId = useId()
@@ -140,6 +137,7 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
 
   return (
     <div
+      role="presentation"
       className={cn('flex w-fit items-center justify-center', className)}
       onClick={(e) => e.stopPropagation()}
     >
@@ -177,15 +175,15 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
                     })}
                     className="w-full"
                     titleLeft={
-                      <VersionBadge className="mx-1" size="s" variant="warning">
+                      <Badge className="mx-1" tone="warning">
                         {`${selection.plugin.version} -> ${selection.target.version}`}
-                      </VersionBadge>
+                      </Badge>
                     }
                   />
                 </div>
                 {upgrade.isError && (
                   <p role="alert" className="mt-2 text-text-destructive">
-                    {upgrade.error.message}
+                    {getErrorMessage(upgrade.error)}
                   </p>
                 )}
               </DialogBody>
@@ -193,7 +191,7 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
                 {marketplace && (
                   <Link
                     className="me-auto flex items-center justify-center gap-1"
-                    href={marketplace.plugin({
+                    to={marketplace.plugin({
                       org: selection.plugin.declaration.author,
                       name: selection.plugin.declaration.name,
                     })}
@@ -241,13 +239,17 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
                   render={
                     <Button
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       disabled={!canSwitchVersion}
                       focusableWhenDisabled
                       loading={loadingVersions}
                       className="relative mx-1 h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-2xs-medium-uppercase text-text-tertiary"
                     >
-                      <span className="absolute -inset-e-0.5 -top-0.5 size-1.5 rounded-xs border border-components-badge-status-light-error-border-inner bg-components-badge-status-light-error-bg shadow-sm" />
+                      <StatusDot
+                        status="error"
+                        size="sm"
+                        className="absolute -inset-e-0.5 -top-0.5"
+                      />
                       <span className="sr-only">
                         {t(($) => $['detailPanel.switchVersion'], { ns: 'plugin' })}{' '}
                       </span>
@@ -282,9 +284,7 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
                   }
                 >
                   <span>{item.version}</span>
-                  {pluginDetail.version === item.version && (
-                    <Badge className="shrink-0" variant="dimm" text="CURRENT" />
-                  )}
+                  {pluginDetail.version === item.version && <Badge>CURRENT</Badge>}
                   <span className="ms-auto text-text-tertiary">
                     {formatDate(item.created_at, dateFormat)}
                   </span>

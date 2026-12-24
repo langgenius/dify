@@ -50,7 +50,7 @@ function settle(callback: () => unknown): Promise<unknown> {
   try {
     return Promise.resolve(callback())
   } catch (error) {
-    return Promise.reject(error)
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)))
   }
 }
 

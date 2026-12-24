@@ -2,12 +2,21 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { createEmptyDataset } from '@/service/datasets'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import EmptyDatasetCreationContent from '../index'
+
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const { mockNotify, mockToast } = vi.hoisted(() => {
   const mockNotify = vi.fn()
@@ -27,22 +36,22 @@ vi.mock('@/app/notifications', () => ({
   toast: mockToast,
 }))
 
-// Mock Next.js router
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
-
-// Mock createEmptyDataset API
-vi.mock('@/service/datasets', () => ({
-  createEmptyDataset: vi.fn(),
-}))
+const mockCreate = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/console').consoleClient.datasets.post>(),
+)
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.post': mockCreate,
+    }),
+  }
+})
 
 const dataset = createDatasetFixture({ id: 'created-dataset', name: 'New Dataset' })
 const listKey = consoleQuery.datasets.get.queryKey({ input: { query: { page: 1, limit: 20 } } })
-const mockCreate = vi.mocked(createEmptyDataset)
 const field = () => screen.getByRole('textbox', { name: 'datasetCreation.stepOne.modal.input' })
 const confirm = () =>
   screen.getByRole('button', { name: 'datasetCreation.stepOne.modal.confirmButton' })
@@ -80,7 +89,7 @@ it.each(['', 'A'.repeat(41)])('rejects invalid name length %s before submitting'
   })
   expect(mockCreate).not.toHaveBeenCalled()
   expect(onHide).not.toHaveBeenCalled()
-  expect(mockPush).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
 })
 
@@ -91,9 +100,11 @@ it('creates a name at the length limit, invalidates the list and opens its docum
   await user.type(field(), name)
   await user.click(confirm())
   await waitFor(() => expect(onHide).toHaveBeenCalledOnce())
-  expect(mockCreate).toHaveBeenCalledExactlyOnceWith({ name })
+  expect(mockCreate).toHaveBeenCalledExactlyOnceWith({ body: { name } })
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
-  expect(mockPush).toHaveBeenCalledExactlyOnceWith('/datasets/created-dataset/documents')
+  expect(navigation.router.push).toHaveBeenCalledExactlyOnceWith(
+    '/datasets/created-dataset/documents',
+  )
 })
 
 it('submits with Enter and prevents duplicate requests until creation completes', async () => {
@@ -104,7 +115,7 @@ it('submits with Enter and prevents duplicate requests until creation completes'
   await user.type(field(), 'New Dataset{Enter}')
   await user.keyboard('{Enter}')
   await user.click(confirm())
-  expect(mockCreate).toHaveBeenCalledExactlyOnceWith({ name: 'New Dataset' })
+  expect(mockCreate).toHaveBeenCalledExactlyOnceWith({ body: { name: 'New Dataset' } })
   expect(onHide).not.toHaveBeenCalled()
   await act(async () => pending.resolve(dataset))
   await waitFor(() => expect(onHide).toHaveBeenCalledOnce())
@@ -124,7 +135,7 @@ it('keeps a failed draft available for retry without navigating or invalidating 
   )
   expect(field()).toHaveValue('Retry me')
   expect(onHide).not.toHaveBeenCalled()
-  expect(mockPush).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
   await user.click(confirm())
   await waitFor(() => expect(onHide).toHaveBeenCalledOnce())

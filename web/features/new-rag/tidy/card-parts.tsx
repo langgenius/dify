@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   KnowledgeFsTidyDocumentCardResponse,
   KnowledgeFsTidyEvidenceResponse,
@@ -13,7 +11,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { newKnowledgeDocumentDetailPath } from '../routes'
 import { FINDING_KINDS, FINDING_SECTIONS, FINDING_STATUSES } from './kinds'
 import { fileTypeLabel, relativeTime } from './review'
@@ -133,10 +131,10 @@ export function FindingShell({
   )
 }
 
-export function MatchMeter({ label, value }: { label: string; value: number }) {
+export function MatchMeter({ label, percent }: { label: string; percent: number }) {
   return (
     <div className="flex shrink-0 items-center gap-2">
-      <Meter value={Math.round(value * 100)} aria-label={label} className="w-12">
+      <Meter value={percent} aria-label={label} className="w-12">
         <MeterTrack className="h-1">
           <MeterIndicator />
         </MeterTrack>
@@ -204,13 +202,13 @@ export function DocumentTile({
           aria-checked={Boolean(selected)}
           aria-label={title}
           onClick={onSelect}
-          className="absolute inset-0 rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
       )}
       <div className="pointer-events-none relative flex items-start justify-between bg-background-section px-3 pt-3 pb-2.5">
         <div className="flex flex-col items-start gap-2">
           <Link
-            href={newKnowledgeDocumentDetailPath(spaceId, evidence.documentId, {
+            to={newKnowledgeDocumentDetailPath(spaceId, evidence.documentId, {
               revision: evidence.revision,
               chunkId: evidence.chunkId,
             })}
@@ -292,7 +290,7 @@ export function DocumentHeading({
         {fileTypeLabel(card?.mimeType, title)}
       </span>
       <Link
-        href={newKnowledgeDocumentDetailPath(spaceId, evidence.documentId, {
+        to={newKnowledgeDocumentDetailPath(spaceId, evidence.documentId, {
           revision: evidence.revision,
           chunkId: evidence.chunkId,
         })}

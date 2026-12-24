@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupCurrentIpCheckResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccessControlPolicy } from './draft'
 import { Button } from '@langgenius/dify-ui/button'
@@ -8,6 +6,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -154,7 +153,7 @@ export function AccessControlPolicyField({
                 key={policy.id}
                 type="button"
                 disabled={readOnly}
-                className="flex h-8 w-full items-center rounded-lg px-2 text-start system-sm-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="flex h-8 w-full items-center rounded-lg px-2 text-start system-sm-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => {
                   if (!readOnly) {
                     onSelectPolicy(policy.id)
@@ -211,6 +210,7 @@ export function AccessControlPolicyField({
             <SelectValue placeholder={placeholder}>
               {(value) => policies.find((policy) => policy.id === value)?.name ?? placeholder}
             </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="max-w-[var(--anchor-width)] min-w-[var(--anchor-width)]">
             {policyOptions}
@@ -248,7 +248,7 @@ export function AccessControlPolicyField({
             : (ipCheckErrorMessage ??
               t(($) => $['settings.ipPolicyCurrentIpError'], { ns: 'common' }))}
           {ipCheckStatus === 'error' && onRetryIpCheck && (
-            <Button type="button" variant="ghost" size="small" onClick={onRetryIpCheck}>
+            <Button type="button" variant="ghost" size="sm" onClick={onRetryIpCheck}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           )}

@@ -10,17 +10,14 @@ import userEvent from '@testing-library/user-event'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { APP_PAGE_LIMIT } from '@/config'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import WorkflowAppLogList from '../list'
 import { createLogRun } from './run-fixture'
 
-const mockRouterPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-  }),
-}))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({
@@ -82,7 +79,7 @@ const createMockWorkflowRun = (
 })
 
 const createMockWorkflowLog = (
-  overrides: Partial<WorkflowAppLogPartialResponse> & { read_at?: number } = {},
+  overrides: Partial<WorkflowAppLogPartialResponse> = {},
 ): WorkflowAppLogPartialResponse => ({
   id: 'log-1',
   workflow_run: createMockWorkflowRun(),
@@ -112,8 +109,8 @@ describe('WorkflowAppLogList', () => {
   const defaultOnRefresh = vi.fn()
 
   describe('Rendering', () => {
-    it('should render loading state when logs are undefined', () => {
-      const { container } = render(
+    it('fills every workflow column of the loading rows', () => {
+      render(
         <WorkflowAppLogList
           logs={undefined}
           appDetail={createMockApp()}
@@ -121,7 +118,11 @@ describe('WorkflowAppLogList', () => {
         />,
       )
 
-      expect(within(container).getByRole('progressbar')).toBeInTheDocument()
+      const loadingRows = within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', {
+        hidden: true,
+      })
+      expect(loadingRows).toHaveLength(APP_PAGE_LIMIT)
+      expect(within(loadingRows[0]!).getAllByRole('cell', { hidden: true })).toHaveLength(6)
     })
 
     it('should render loading state when appDetail is undefined', () => {
@@ -134,7 +135,32 @@ describe('WorkflowAppLogList', () => {
       expect(within(container).getByRole('progressbar')).toBeInTheDocument()
     })
 
-    it('should render trigger column for workflow apps', () => {
+    it('keeps the server page order and displays a static start time header', () => {
+      const logs = createMockLogsResponse([
+        createMockWorkflowLog({ id: 'log-1', created_at: 1000 }),
+        createMockWorkflowLog({ id: 'log-2', created_at: 2000 }),
+      ])
+
+      render(
+        <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
+      )
+
+      const header = screen.getByRole('columnheader', { name: 'appLog.table.header.startTime' })
+      expect(within(header).queryByRole('button')).not.toBeInTheDocument()
+      const [headerRow, firstRow] = screen.getAllByRole('row')
+      const exposedHeader = within(headerRow!)
+      expect(exposedHeader.queryByRole('cell')).not.toBeInTheDocument()
+      expect(exposedHeader.getAllByRole('columnheader')).toHaveLength(
+        within(firstRow!).getAllByRole('cell').length,
+      )
+      const timestamps = screen.getAllByRole('button', { name: /^formatted-/ })
+      expect(timestamps.map((button) => button.textContent)).toEqual([
+        'formatted-1000',
+        'formatted-2000',
+      ])
+    })
+
+    it('shows the workflow trigger without labelling runs as unread', () => {
       const logs = createMockLogsResponse([createMockWorkflowLog()])
       const workflowApp = createMockApp({ mode: 'workflow' as AppMode })
 
@@ -142,7 +168,8 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={workflowApp} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('appLog.table.header.triggered_from'))!.toBeInTheDocument()
+      expect(screen.getByText('appLog.table.header.triggered_from')).toBeInTheDocument()
+      expect(screen.queryAllByText('appLog.table.unread')).toHaveLength(0)
     })
 
     it('should not render trigger column for non-workflow apps', () => {
@@ -189,7 +216,7 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('John Doe'))!.toBeInTheDocument()
+      expect(screen.getByText('John Doe')).toBeInTheDocument()
     })
 
     it('should display end user session id when created by end user', () => {
@@ -209,10 +236,36 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('session-abc-123'))!.toBeInTheDocument()
+      expect(screen.getByText('session-abc-123')).toBeInTheDocument()
     })
 
-    it('should display N/A when no user info', () => {
+    it('falls back to the creator ID when the session ID or account name is empty', () => {
+      const logs = createMockLogsResponse([
+        createMockWorkflowLog({
+          id: 'user-log',
+          created_by_role: 'end_user',
+          created_by_end_user: {
+            id: 'user-1',
+            type: 'browser',
+            is_anonymous: false,
+            session_id: null,
+          },
+          created_by_account: null,
+        }),
+        createMockWorkflowLog({
+          id: 'account-log',
+          created_by_account: { id: 'acc-1', name: '', email: 'test@example.com' },
+        }),
+      ])
+      render(
+        <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
+      )
+
+      expect(screen.getByRole('cell', { name: 'user-1' })).toBeVisible()
+      expect(screen.getByRole('cell', { name: 'acc-1' })).toBeVisible()
+    })
+
+    it('uses the shared identity header and placeholder when no user is available', () => {
       const logs = createMockLogsResponse([
         createMockWorkflowLog({
           created_by_account: undefined,
@@ -224,44 +277,14 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('N/A'))!.toBeInTheDocument()
+      expect(
+        screen.getByRole('columnheader', { name: 'appLog.table.header.endUser' }),
+      ).toBeVisible()
+      expect(screen.getByRole('cell', { name: 'N/A' })).toBeVisible()
     })
   })
 
-  describe('Sorting', () => {
-    it('should toggle sort order when clicking on start time header', async () => {
-      const user = userEvent.setup()
-      const logs = createMockLogsResponse([
-        createMockWorkflowLog({ id: 'log-1', created_at: 1000 }),
-        createMockWorkflowLog({ id: 'log-2', created_at: 2000 }),
-      ])
-
-      render(
-        <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
-      )
-
-      const startTimeHeader = screen.getByRole('columnheader', {
-        name: 'appLog.table.header.startTime',
-      })
-      const sortButton = screen.getByRole('button', { name: 'appLog.table.header.startTime' })
-      const timestamps = () =>
-        screen
-          .getAllByRole('row')
-          .slice(1)
-          .map((row) => within(row).getByRole('button').textContent)
-      expect(timestamps()).toEqual(['formatted-2000', 'formatted-1000'])
-      expect(startTimeHeader).toHaveAttribute('aria-sort', 'descending')
-      sortButton.focus()
-      await user.keyboard('{Enter}')
-      expect(startTimeHeader).toHaveAttribute('aria-sort', 'ascending')
-      expect(timestamps()).toEqual(['formatted-1000', 'formatted-2000'])
-      await user.keyboard(' ')
-      expect(startTimeHeader).toHaveAttribute('aria-sort', 'descending')
-      expect(timestamps()).toEqual(['formatted-2000', 'formatted-1000'])
-    })
-  })
-
-  describe('Drawer', () => {
+  describe('Sheet', () => {
     it.each(['keyboard', 'row'])(
       'restores focus to the selected log after %s opening and refresh',
       async (opening) => {
@@ -281,15 +304,18 @@ describe('WorkflowAppLogList', () => {
           trigger.focus()
           await user.keyboard('{Enter}')
         } else {
-          await user.click(screen.getAllByRole('row')[2]!)
+          await user.click(screen.getByRole('row', { name: /formatted-100/ }))
         }
-        const dialog = await screen.findByRole('dialog')
+        const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.workflowTitle' })
         await user.click(within(dialog).getByRole('tab', { name: 'runLog.tracing' }))
         expect(await within(dialog).findByText('Execution for run-1')).toBeInTheDocument()
         expect(fetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'test-app-id' }, 'run-1')
         rerender(
           <WorkflowAppLogList
-            logs={createMockLogsResponse(logs.data.map((log) => ({ ...log, read_at: 300 })))}
+            logs={createMockLogsResponse([
+              createMockWorkflowLog({ id: 'log-3', created_at: 300 }),
+              ...logs.data,
+            ])}
             appDetail={appDetail}
             onRefresh={onRefresh}
           />,
@@ -302,6 +328,32 @@ describe('WorkflowAppLogList', () => {
         expect(onRefresh).toHaveBeenCalledTimes(1)
       },
     )
+
+    it('focuses the header close button on open and refreshes on close', async () => {
+      const user = userEvent.setup()
+      const onRefresh = vi.fn()
+      const logs = createMockLogsResponse([createMockWorkflowLog({ id: 'log-1', created_at: 100 })])
+
+      render(<WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={onRefresh} />)
+
+      const trigger = screen.getByRole('button', { name: 'formatted-100' })
+      await user.click(screen.getByRole('row', { name: /formatted-100/ }))
+      const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.workflowTitle' })
+      expect(
+        within(dialog).getByRole('button', { name: 'appLog.runDetail.testWithParams' }),
+      ).toBeInTheDocument()
+      const closeButton = within(dialog).getByRole('button', { name: 'common.operation.close' })
+      await waitFor(() => {
+        expect(closeButton).toHaveFocus()
+      })
+
+      await user.click(closeButton)
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(trigger).toHaveFocus()
+      })
+      expect(onRefresh).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('Replay Functionality', () => {
@@ -328,7 +380,7 @@ describe('WorkflowAppLogList', () => {
       const replayButton = screen.getByRole('button', { name: 'appLog.runDetail.testWithParams' })
       await user.click(replayButton)
 
-      expect(mockRouterPush).toHaveBeenCalledWith(
+      expect(navigation.router.push).toHaveBeenCalledWith(
         '/app/test-app-id/workflow?replayRunId=run-to-replay',
       )
     })
@@ -355,7 +407,9 @@ describe('WorkflowAppLogList', () => {
 
       const replayButton = screen.getByRole('button', { name: 'appLog.runDetail.testWithParams' })
       await user.click(replayButton)
-      expect(mockRouterPush).toHaveBeenCalledWith('/app/test-app-id/workflow?replayRunId=debug-run')
+      expect(navigation.router.push).toHaveBeenCalledWith(
+        '/app/test-app-id/workflow?replayRunId=debug-run',
+      )
     })
 
     it('should not show replay for webhook triggers', async () => {
@@ -396,22 +450,29 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('1.235s'))!.toBeInTheDocument()
+      expect(screen.getByText('1.235s')).toBeInTheDocument()
     })
 
-    it('displays zero duration without treating it as missing', () => {
+    it('distinguishes missing run data from zero duration and token count', () => {
       const logs = createMockLogsResponse([
         createMockWorkflowLog({
-          workflow_run: createMockWorkflowRun({ elapsed_time: 0 }),
+          id: 'zero',
+          created_at: 100,
+          workflow_run: createMockWorkflowRun({ elapsed_time: 0, total_tokens: 0 }),
         }),
+        createMockWorkflowLog({ id: 'missing', created_at: 200, workflow_run: null }),
       ])
 
       render(
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      const zeroTime = screen.getByText('0.000s')
-      expect(zeroTime)!.toBeInTheDocument()
+      const zero = within(screen.getByRole('row', { name: /formatted-100/ }))
+      expect(zero.getByRole('cell', { name: '0.000s' })).toBeVisible()
+      expect(zero.getByRole('cell', { name: '0' })).toBeVisible()
+      const missing = within(screen.getByRole('row', { name: /formatted-200/ }))
+      // A missing run has no status, runtime, token count or trigger.
+      expect(missing.getAllByRole('cell', { name: 'N/A' })).toHaveLength(4)
     })
   })
 
@@ -427,23 +488,22 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('12345'))!.toBeInTheDocument()
+      expect(screen.getByText('12345')).toBeInTheDocument()
     })
   })
 
   describe('Empty State', () => {
-    it('should render empty table when logs data is empty', () => {
+    it('spans all workflow columns with the empty state', async () => {
       const logs = createMockLogsResponse([])
 
       render(
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      const table = screen.getByRole('table')
-      expect(table)!.toBeInTheDocument()
-
-      const rows = screen.getAllByRole('row')
-      expect(rows).toHaveLength(1)
+      const emptyCell = await screen.findByRole('cell', {
+        name: /appLog\.table\.empty\.element\.title/,
+      })
+      expect(emptyCell).toHaveAttribute('colspan', '6')
     })
   })
 })

@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent } from 'react'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
 import { getExternalAgentInvocationId } from '@/app/components/workflow/nodes/agent-v2/execution'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { lastRunQueryOptions } from '@/service/workflow-queries'
@@ -25,12 +25,14 @@ const isTerminal = (status: string | null | undefined): status is NodeRunningSta
 export function useExternalAgentSingleRunCompletion({
   resource,
   nodeId,
+  bindingEpoch,
   executionId,
   createdAt,
   onCompleted,
 }: {
   resource: EditorResource
   nodeId: string
+  bindingEpoch?: string | null
   executionId?: string
   createdAt?: number
   onCompleted: (result: NodeTracing) => Promise<void>
@@ -82,7 +84,7 @@ export function useExternalAgentSingleRunCompletion({
   useEffect(() => {
     if (!executionId || resource.kind !== 'app') return
 
-    const options = lastRunQueryOptions(resource, nodeId)
+    const options = lastRunQueryOptions(resource, nodeId, bindingEpoch)
     let lastUpdateCount = queryClient.getQueryState(options.queryKey)?.dataUpdateCount ?? 0
     let seenExecution = false
     let mismatchedReads = 0
@@ -114,5 +116,5 @@ export function useExternalAgentSingleRunCompletion({
     const unsubscribe = observer.subscribe(consume)
     consume()
     return unsubscribe
-  }, [createdAt, executionId, nodeId, queryClient, resource])
+  }, [bindingEpoch, createdAt, executionId, nodeId, queryClient, resource])
 }

@@ -15,23 +15,37 @@ from dify_agent.layers.dify_plugin import (
     DifyPluginToolParameterType,
     DifyPluginToolsLayerConfig,
 )
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
+from core.plugin.impl.exc import PluginDaemonError
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
 from core.tools.entities.common_entities import I18nObjectDict
-from core.tools.entities.tool_entities import ToolProviderType
-from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
+from core.tools.entities.tool_entities import EmojiIconDict, ToolProviderType, emoji_icon_adapter
+from core.tools.errors import (
+    BuiltinToolNotFoundError,
+    ToolNotFoundError,
+    ToolProviderCredentialValidationError,
+    ToolProviderNotFoundError,
+)
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
 from models.tools import WorkflowToolProvider
+from services.agent.tool_parameters import (
+    REMEDIATION,
+    AgentToolParameterError,
+    ToolProblem,
+    is_missing_setting,
+    visible_parameters,
+)
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 
 _CORE_TOOL_PROVIDER_TYPES: Final[dict[ToolProviderType, DifyCoreToolProviderType]] = {
@@ -80,16 +94,18 @@ class MCPProviderIDResolver(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class WorkflowAgentToolLayers:
-    """Prepared transports and detached, credential-free display labels.
+    """Prepared transports and detached, credential-free display labels and icons.
 
-    Labels are keyed by the exact exposed native tool name, including generated
-    aliases. Empty labels support native-only and older internal constructors.
+    Labels and icons are keyed by the exact exposed native tool name, including
+    generated aliases. Empty mappings support native-only and older internal
+    constructors; a tool without a derivable icon has no icon entry.
     """
 
     plugin_tools: DifyPluginToolsLayerConfig | None = None
     core_tools: DifyCoreToolsLayerConfig | None = None
     # API-owned display snapshots; never sent in credential-bearing runtime configs.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
 
     def exposed_tool_names(self) -> list[str]:
         names: list[str] = []
@@ -122,9 +138,9 @@ def _list_provider_tool_names(
 ) -> list[str]:
     """Tool names a provider currently declares for provider-level Agent entries.
 
-    Preconditions: ``session_maker`` is bound to the application database. Only the
-    workflow branch uses it, to read the ``WorkflowToolProvider`` row in a short-lived
-    read-only session that is closed before the provider controller is built.
+    Preconditions: ``session_maker`` is bound to the application database. The API
+    branch uses it to read the ``ApiToolProvider`` row, and the workflow branch to read
+    the ``WorkflowToolProvider`` row, each in a short-lived read-only session.
 
     Postconditions: returns the declared tool names and writes nothing. Raises
     ``ToolProviderNotFoundError`` when the provider type is unsupported or the
@@ -138,7 +154,8 @@ def _list_provider_tool_names(
             builtin_provider = ToolManager.get_builtin_provider(provider_id, tenant_id)
             return [tool.entity.identity.name for tool in builtin_provider.get_tools() or []]
         case ToolProviderType.API:
-            api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id)
+            with session_maker() as session:
+                api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id, session=session)
             return [tool.entity.identity.name for tool in api_provider.get_tools(tenant_id) or []]
         case ToolProviderType.WORKFLOW:
             with session_maker() as session:
@@ -234,8 +251,10 @@ class WorkflowAgentDifyToolsBuilder:
         operation's call limit on either transport, including generated
         Knowledge Base variants, so exposing another name cannot add quota.
         Declaration or credential failures abort request preparation.
-        Display labels are detached from the resolved runtime and stay outside
-        the backend layer configs, so consumers can freeze them in process logs.
+        Display labels and icons are detached from the resolved runtime and stay
+        outside the backend layer configs, so consumers can freeze them in
+        process logs. Icons come from the already resolved runtime, never from
+        an extra provider lookup.
         """
         enabled_tools = [tool for tool in tools.dify_tools if tool.enabled]
         if not enabled_tools:
@@ -244,6 +263,7 @@ class WorkflowAgentDifyToolsBuilder:
         prepared_plugin: list[DifyPluginToolConfig] = []
         prepared_core: list[DifyCoreToolConfig] = []
         tool_labels: dict[str, I18nObjectDict] = {}
+        tool_icons: dict[str, str | EmojiIconDict] = {}
         seen_names: set[str] = set()
 
         for tool_config in self._expand_provider_entries(tenant_id=tenant_id, enabled_tools=enabled_tools):
@@ -274,6 +294,11 @@ class WorkflowAgentDifyToolsBuilder:
                     tool_config=normalized_tool_config,
                 )
                 tool_labels[exposed_name] = tool_runtime.entity.identity.label.to_dict()
+                icon = self._tool_icon(
+                    tenant_id=tenant_id, tool_config=normalized_tool_config, tool_runtime=tool_runtime
+                )
+                if icon is not None:
+                    tool_icons[exposed_name] = icon
 
                 if destination == "plugin":
                     prepared_plugin.append(
@@ -298,6 +323,7 @@ class WorkflowAgentDifyToolsBuilder:
             plugin_tools=DifyPluginToolsLayerConfig(tools=prepared_plugin) if prepared_plugin else None,
             core_tools=DifyCoreToolsLayerConfig(tools=prepared_core) if prepared_core else None,
             tool_labels=tool_labels,
+            tool_icons=tool_icons,
         )
 
     def _expand_provider_entries(
@@ -328,7 +354,11 @@ class WorkflowAgentDifyToolsBuilder:
             except ToolProviderNotFoundError as exc:
                 raise WorkflowAgentDifyToolsBuildError(
                     "agent_tool_declaration_not_found",
-                    f"Dify Tool provider {provider_id!r} declaration not found: {exc}",
+                    f"Dify Tool provider {provider_id!r} declaration not found.",
+                ) from exc
+            except (PluginDaemonError, ConnectionError, TimeoutError) as exc:
+                raise WorkflowAgentDifyToolsBuildError(
+                    ToolProblem.UNAVAILABLE, REMEDIATION[ToolProblem.UNAVAILABLE]
                 ) from exc
             if not tool_names:
                 raise WorkflowAgentDifyToolsBuildError(
@@ -363,7 +393,12 @@ class WorkflowAgentDifyToolsBuilder:
     ) -> AgentSoulDifyToolConfig:
         if tool_config.provider_type is not ToolProviderType.MCP:
             return tool_config
-        provider_id = self._mcp_provider_id_resolver(tenant_id=tenant_id, provider_id=self._provider_id(tool_config))
+        try:
+            provider_id = self._mcp_provider_id_resolver(
+                tenant_id=tenant_id, provider_id=self._provider_id(tool_config)
+            )
+        except ToolProviderNotFoundError as exc:
+            raise WorkflowAgentDifyToolsBuildError(ToolProblem.PROVIDER, REMEDIATION[ToolProblem.PROVIDER]) from exc
         return tool_config.model_copy(update={"provider_id": provider_id, "plugin_id": None, "provider": None})
 
     def _fetch_tool_runtime(
@@ -388,20 +423,29 @@ class WorkflowAgentDifyToolsBuilder:
                 allow_file_parameters=True,
                 use_default_for_missing_form_parameters=True,
             )
-        except ToolProviderNotFoundError as exc:
+        except AgentToolParameterError as exc:
             raise WorkflowAgentDifyToolsBuildError(
-                "agent_tool_declaration_not_found",
-                f"Dify Tool {tool_config.tool_name!r} declaration not found: {exc}",
+                exc.issue.code, f"Dify Tool {tool_config.tool_name!r}: {exc}"
+            ) from exc
+        except (BuiltinToolNotFoundError, ToolNotFoundError) as exc:
+            raise WorkflowAgentDifyToolsBuildError(
+                ToolProblem.ACTION, f"Dify Tool {tool_config.tool_name!r}: {REMEDIATION[ToolProblem.ACTION]}"
+            ) from exc
+        except ToolProviderNotFoundError as exc:
+            raise WorkflowAgentDifyToolsBuildError(ToolProblem.PROVIDER, REMEDIATION[ToolProblem.PROVIDER]) from exc
+        except (PluginDaemonError, ConnectionError, TimeoutError) as exc:
+            raise WorkflowAgentDifyToolsBuildError(
+                ToolProblem.UNAVAILABLE, REMEDIATION[ToolProblem.UNAVAILABLE]
             ) from exc
         except ToolProviderCredentialValidationError as exc:
             raise WorkflowAgentDifyToolsBuildError(
                 "agent_tool_credential_invalid",
-                f"Dify Tool {tool_config.tool_name!r} credential validation failed: {exc}",
+                f"Dify Tool {tool_config.tool_name!r} credential validation failed. Reauthorize the provider.",
             ) from exc
         except ValueError as exc:
             raise WorkflowAgentDifyToolsBuildError(
                 "agent_tool_config_invalid",
-                f"Dify Tool {tool_config.tool_name!r} runtime construction failed: {exc}",
+                f"Dify Tool {tool_config.tool_name!r} runtime construction failed. Check the tool settings.",
             ) from exc
 
     @staticmethod
@@ -409,13 +453,11 @@ class WorkflowAgentDifyToolsBuilder:
         tool_config: AgentSoulDifyToolConfig,
         knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...],
     ) -> tuple[AgentKnowledgeSpaceConfig | None, ...]:
-        if (
-            tool_config.provider_type is ToolProviderType.BUILT_IN
-            and WorkflowAgentDifyToolsBuilder._provider_id(tool_config) == "knowledge_fs"
-            and tool_config.tool_name == "create_research_task"
-        ):
+        if tool_config.is_research_tool(tool_config.tool_name):
             spaces = tuple(space for space in knowledge_fs_spaces if not space.is_missing)
-            return spaces or (None,)
+            if not spaces:
+                raise WorkflowAgentDifyToolsBuildError(ToolProblem.KNOWLEDGE, REMEDIATION[ToolProblem.KNOWLEDGE])
+            return spaces
         return (None,)
 
     @staticmethod
@@ -424,12 +466,9 @@ class WorkflowAgentDifyToolsBuilder:
     ) -> AgentToolEntity:
         assert tool_config.tool_name is not None
         tool_parameters: dict[str, Any] = dict(tool_config.runtime_parameters)
-        if (
-            tool_config.provider_type is ToolProviderType.BUILT_IN
-            and WorkflowAgentDifyToolsBuilder._provider_id(tool_config) == "knowledge_fs"
-            and tool_config.tool_name == "create_research_task"
-            and knowledge_fs_space_id is not None
-        ):
+        if tool_config.is_research_tool(tool_config.tool_name):
+            if knowledge_fs_space_id is None:
+                raise WorkflowAgentDifyToolsBuildError(ToolProblem.KNOWLEDGE, REMEDIATION[ToolProblem.KNOWLEDGE])
             # The selected Agent Knowledge Base supplies the hidden form
             # parameter. The model still sees only query and mode.
             tool_parameters["resource"] = {
@@ -444,13 +483,30 @@ class WorkflowAgentDifyToolsBuilder:
             credential_id=tool_config.credential_ref.id if tool_config.credential_ref else None,
         )
 
+    @classmethod
+    def _tool_icon(
+        cls, *, tenant_id: str, tool_config: AgentSoulDifyToolConfig, tool_runtime: Tool
+    ) -> str | EmojiIconDict | None:
+        """Return the provider icon in the Tool node's URL-or-emoji shape, or ``None`` when unknown.
+
+        Plugin and built-in icons become console URLs. API, workflow and MCP
+        runtimes carry the provider's stored icon, kept only when it is an
+        emoji; uploaded-file icons would need short-lived signed URLs.
+        """
+        if isinstance(tool_runtime, PluginTool):
+            return (
+                ToolManager.generate_plugin_tool_icon_url(tenant_id, tool_runtime.icon) if tool_runtime.icon else None
+            )
+        if tool_config.provider_type is ToolProviderType.BUILT_IN:
+            return ToolManager.generate_builtin_tool_icon_url(cls._provider_id(tool_config))
+        try:
+            return emoji_icon_adapter.validate_json(tool_runtime.entity.identity.icon or "")
+        except ValidationError:
+            return None
+
     @staticmethod
     def _provider_id(tool_config: AgentSoulDifyToolConfig) -> str:
-        if tool_config.provider_id:
-            return tool_config.provider_id
-        assert tool_config.plugin_id is not None
-        assert tool_config.provider is not None
-        return f"{tool_config.plugin_id}/{tool_config.provider}"
+        return tool_config.resolved_provider_id()
 
     @staticmethod
     def _provider_key(tool_config: AgentSoulDifyToolConfig) -> tuple[ToolProviderType, str]:
@@ -553,7 +609,10 @@ class WorkflowAgentDifyToolsBuilder:
     def _prepared_parameters(tool_runtime: Tool) -> list[DifyPluginToolParameter]:
         return [
             DifyPluginToolParameter.model_validate(parameter.model_dump(mode="json"))
-            for parameter in tool_runtime.get_merged_runtime_parameters()
+            for parameter in visible_parameters(
+                tool_runtime.get_merged_runtime_parameters(),
+                tool_runtime.runtime.runtime_parameters if tool_runtime.runtime else {},
+            )
         ]
 
     @staticmethod
@@ -610,8 +669,7 @@ class WorkflowAgentDifyToolsBuilder:
             for parameter in parameters
             if parameter.form is not DifyPluginToolParameterForm.LLM
             and parameter.required
-            and parameter.default is None
-            and parameter.name not in runtime_parameters
+            and is_missing_setting(runtime_parameters.get(parameter.name, parameter.default))
         ]
         if missing:
             names = ", ".join(sorted(missing))

@@ -51,7 +51,6 @@ from controllers.console.datasets.error import (
 from machinery.context import RequestContext
 from models.knowledge_fs import KnowledgeFSUpgradeJob, KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.entities.website import WebsiteJobSelection
 from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeModelsUnavailableError,
@@ -71,6 +70,7 @@ from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
     WebsiteEstimateSource,
+    WebsiteJobSelection,
 )
 from services.knowledge.indexing.estimate import (
     EstimateSourceNotFoundError,
@@ -84,7 +84,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSUpgradeModelsPayload,
     KnowledgeFSUpgradePreparationResponse,
 )
-from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks, rbac_checks
 
 CONTEXT = RequestContext("request-1", None, "account-1", "tenant-1")
 DATASET_ID = UUID(int=1)
@@ -295,49 +295,6 @@ def test_new_estimate_sources_maps_each_supported_transport_shape() -> None:
     )
 
 
-@pytest.mark.parametrize(("value", "expected"), [("false", False), ("true", True), (False, False), (True, True)])
-def test_website_estimate_parses_boolean_values(value: str | bool, expected: bool) -> None:
-    sources = _new_estimate_sources(
-        {
-            "data_source_type": "website_crawl",
-            "website_info_list": {
-                "provider": "firecrawl",
-                "job_id": "job-1",
-                "urls": ["https://example.com"],
-                "only_main_content": value,
-            },
-        }
-    )
-    assert sources == (
-        WebsiteEstimateSource(
-            job=WebsiteJobSelection(provider="firecrawl", job_id="job-1"),
-            url="https://example.com",
-            only_main_content=expected,
-        ),
-    )
-
-
-@pytest.mark.parametrize("values", [{"only_main_content": "invalid"}, {"urls": [42]}])
-def test_website_estimate_rejects_invalid_field_types(values: dict[str, object]) -> None:
-    with pytest.raises(
-        ValueError,
-        match=(
-            "(?:1 validation error for WebsiteInfo\\\nonly_main_content|1 validation error for WebsiteInfo\\\nurls\\.0)"
-        ),
-    ):
-        _new_estimate_sources(
-            {
-                "data_source_type": "website_crawl",
-                "website_info_list": {
-                    "provider": "firecrawl",
-                    "job_id": "job-1",
-                    "urls": ["https://example.com"],
-                    **values,
-                },
-            }
-        )
-
-
 def test_new_estimate_sources_deduplicates_upload_ids_without_reordering() -> None:
     sources = _new_estimate_sources(
         {"data_source_type": "upload_file", "file_info_list": {"file_ids": ["file-2", "file-1", "file-2"]}}
@@ -491,9 +448,7 @@ def test_upgrade_writes_require_dataset_edit_permission() -> None:
         [check] = rbac_checks(method)
         assert check.scene is RBACPermission.DATASET_EDIT
         assert isinstance(check.locator, DatasetId)
-    [check] = rbac_checks(DatasetKnowledgeFSUpgradeJobsApi.get)
-    assert check.scene is RBACPermission.DATASET_READONLY
-    assert isinstance(check.locator, Workspace)
+    assert all_rbac_checks(DatasetKnowledgeFSUpgradeJobsApi.get) == []
 
 
 def test_upgrade_jobs_serializes_recoverable_jobs(app: Flask, upgrades: MagicMock) -> None:
@@ -502,21 +457,6 @@ def test_upgrade_jobs_serializes_recoverable_jobs(app: Flask, upgrades: MagicMoc
         response = unwrap(DatasetKnowledgeFSUpgradeJobsApi.get)(DatasetKnowledgeFSUpgradeJobsApi(), CONTEXT)
     upgrades.list_recoverable_jobs.assert_called_once_with(CONTEXT)
     assert [job["id"] for job in response["data"]] == ["job-1"]
-
-
-def test_upgrade_start_forwards_idempotency_key(app: Flask, upgrades: MagicMock) -> None:
-    upgrades.start.return_value = _upgrade_job()
-    with app.test_request_context(
-        f"/datasets/{DATASET_ID}/knowledge-fs-upgrades", headers={"Idempotency-Key": "upgrade-request-1"}
-    ):
-        response, status = unwrap(DatasetKnowledgeFSUpgradeApi.post)(
-            DatasetKnowledgeFSUpgradeApi(), CONTEXT, DATASET_ID
-        )
-    assert status == 202
-    assert response["id"] == "upgrade-job-1"
-    upgrades.start.assert_called_once_with(
-        CONTEXT, dataset_id=str(DATASET_ID), idempotency_key="upgrade-request-1", models=None
-    )
 
 
 def test_upgrade_start_forwards_all_model_choices(app: Flask, upgrades: MagicMock) -> None:

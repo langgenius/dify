@@ -123,10 +123,10 @@ def build_input_parts(
     # advertised image cap. The reader and validate_blob still enforce the
     # resolved file's own MIME limit, and total bytes remain a separate gate.
     read_bound = min(max(limits.max_document_bytes, limits.max_image_bytes), limits.max_total_bytes)
-    blobs = tuple(reader.read_authorized(scope, ref, max_bytes=read_bound) for ref in references)
     total = 0
     parts: list[JsonObject] = [{"text": task_text, "mediaType": "text/plain"}]
-    for blob in blobs:
+    for reference in references:
+        blob = reader.read_authorized(scope, reference, max_bytes=read_bound)
         validate_blob(blob, limits)
         media_type = normalize_media_type(blob.media_type)
         if not _mode_supported(media_type, agent_input_modes):
@@ -139,6 +139,8 @@ def build_input_parts(
         parts.append(
             {"raw": base64.b64encode(blob.data).decode("ascii"), "filename": blob.filename, "mediaType": media_type}
         )
+        # Keep only the encoded Part; release raw bytes before reading the next file.
+        del blob
     return tuple(parts)
 
 

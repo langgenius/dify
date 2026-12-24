@@ -25,6 +25,7 @@ from controllers.common.errors import (
 )
 from controllers.common.fields import UrlResponse
 from controllers.common.schema import (
+    binary_response,
     query_params_from_model,
     query_params_from_request,
     register_enum_models,
@@ -42,7 +43,6 @@ from controllers.service_api.dataset.error import (
     InvalidMetadataError,
 )
 from controllers.service_api.flask_admission import DatasetApiResource, dataset_admission
-from controllers.service_api.schema import binary_response
 from core.rag.entities import PreProcessingRule, Rule, Segmentation
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from extensions.ext_application_services import application_services

@@ -4,8 +4,12 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EducationApplyPage from '@/app/education/apply/application-form'
 import { toast } from '@/app/notifications'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { createErrorToastCaches } from '@/app/query-error-toast'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 let mockConsoleState: Record<string, unknown> = {}
 const mockGetSubscription = vi.hoisted(() => vi.fn())
@@ -31,10 +35,6 @@ vi.mock('@/context/workspace-state', async () => {
   return createWorkspaceStateModuleMock(() => mockConsoleState)
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}))
-
 vi.mock('@/service/common-queries', () => ({
   logoutMutationOptions: () => ({ mutationFn: vi.fn() }),
 }))
@@ -45,15 +45,11 @@ vi.mock('@/hooks/use-async-window-open', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'billing.invoices.get': async () => ({ url: 'https://billing.example.com' }),
-      'billing.subscription.get': mockGetSubscription,
-    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.subscription.get': mockGetSubscription,
       'account.education.autocomplete.get': async () => ({
         curr_page: 0,
         data: [],
@@ -81,6 +77,7 @@ const setupContext = (isCurrentWorkspaceManager: boolean) => {
 
 const renderPage = (isEducationAccount = true) => {
   const { wrapper } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
     accountProfile: mockConsoleState.userProfile as Partial<GetAccountProfileResponse>,
     educationStatus: { is_student: isEducationAccount },
     workspacePermissionKeys: null,
@@ -99,7 +96,7 @@ describe('EducationApplyPage billing boundary', () => {
     vi.stubGlobal('location', {
       href: 'https://console.example.com/education/apply?token=education-token',
       reload: vi.fn(),
-    } as unknown as Location)
+    })
   })
 
   afterEach(() => {
@@ -124,7 +121,12 @@ describe('EducationApplyPage billing boundary', () => {
   it('explains a checkout failure by its error code', async () => {
     setupContext(true)
     mockGetSubscription.mockRejectedValue(
-      new ORPCError('billing_unavailable', { defined: true, status: 503, message: 'Backend text' }),
+      new ORPCError('billing_unavailable', {
+        defined: true,
+        status: 503,
+        message: 'Backend text',
+        data: { code: 'billing_unavailable' },
+      }),
     )
     const user = userEvent.setup()
     renderPage()
@@ -132,7 +134,7 @@ describe('EducationApplyPage billing boundary', () => {
     await user.click(screen.getByRole('button', { name: 'education.useEducationDiscount' }))
 
     await waitFor(() =>
-      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('billing.errors.unavailable'),
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('requestErrors.code.billing_unavailable'),
     )
   })
 

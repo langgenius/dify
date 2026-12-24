@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { HumanInputFormData } from '@/types/workflow'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
@@ -11,7 +11,11 @@ import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import GenerationItem from '../index'
+
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mockFetchMoreLikeThis = vi.fn()
 const mockFetchTextGenerationMessage = vi.fn()
@@ -23,11 +27,6 @@ const mockToastError = vi.fn()
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
-}))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({
-    appId: 'app-1',
-  }),
 }))
 
 vi.mock('@/service/share', async () => {
@@ -43,9 +42,16 @@ vi.mock('@/service/workflow', () => ({
   submitHumanInputForm: (...args: unknown[]) => mockSubmitHumanInputFormWorkflow(...args),
 }))
 
-vi.mock('@/service/debug', () => ({
-  fetchTextGenerationMessage: (...args: unknown[]) => mockFetchTextGenerationMessage(...args),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.messages.byMessageId.get': (input) => mockFetchTextGenerationMessage(input),
+    }),
+  }
+})
 
 vi.mock('@/app/notifications', () => ({
   toast: {
@@ -146,8 +152,7 @@ describe('GenerationItem', () => {
     await user.click(screen.getByRole('button', { name: /(?:^|\.)operation\.log(?=$|:)/ }))
 
     expect(mockFetchTextGenerationMessage).toHaveBeenCalledWith({
-      appId: 'app-1',
-      messageId: 'msg-1',
+      params: { app_id: 'app-1', message_id: 'msg-1' },
     })
     expect(mockOnOpenLog).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -216,8 +221,7 @@ describe('GenerationItem', () => {
       ),
     )
     expect(mockFetchTextGenerationMessage).toHaveBeenCalledExactlyOnceWith({
-      appId: 'app-1',
-      messageId: 'child-message',
+      params: { app_id: 'app-1', message_id: 'child-message' },
     })
   })
 

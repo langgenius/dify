@@ -1,4 +1,3 @@
-'use client'
 import type { DatasourceNodeRunPayload } from '@dify/contracts/api/console/rag/types.gen'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { CrawlResultItem } from '@/models/datasets'
@@ -9,8 +8,7 @@ import type {
 } from '@/types/pipeline'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -204,7 +202,14 @@ const WebsiteCrawl = ({
       </div>
       {!isInit && (
         <div className="relative flex flex-col">
-          {isRunning && <Crawling crawledNum={crawledNum} totalNum={totalNum} />}
+          {isRunning && (
+            <Crawling
+              className="mt-2"
+              crawledNum={crawledNum}
+              totalNum={totalNum}
+              isMultipleChoice={supportBatchUpload}
+            />
+          )}
           {showError && (
             <ErrorMessage
               className="mt-2"
@@ -230,4 +235,4 @@ const WebsiteCrawl = ({
     </div>
   )
 }
-export default React.memo(WebsiteCrawl)
+export default memo(WebsiteCrawl)

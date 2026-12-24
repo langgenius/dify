@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react'
 import i18next from 'i18next'
 import { I18nextProvider } from 'react-i18next'
+import { onTestFinished } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import appApi from '@/i18n/locales/en-US/app-api.json'
 import { createWavFixture } from '@/test/browser-media'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { AudioPlayerManager } from '../audio.player.manager'
 
 export async function renderAudio(
@@ -14,6 +15,11 @@ export async function renderAudio(
     pathname = '/apps/app-1/chat',
   }: { params?: Record<string, string>; pathname?: string } = {},
 ) {
+  const oldUrl = window.location.href
+  window.history.replaceState({}, '', pathname)
+  onTestFinished(() => {
+    window.history.replaceState({}, '', oldUrl)
+  })
   // The legacy button uses i18next.t directly; both controls share the real English resource.
   await i18next.init({
     lng: 'en-US',
@@ -46,7 +52,7 @@ export function createNativePlayer(id: string) {
   )
 }
 
-export function destroyPlayer(id: string) {
+export function destroyPlayer(id?: string) {
   AudioPlayerManager.getInstance()
     .getAudioPlayer('', false, id, undefined, undefined, null)
     .destroy()

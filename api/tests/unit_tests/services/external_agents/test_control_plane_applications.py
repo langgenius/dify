@@ -68,7 +68,15 @@ from services.external_agents.protocol import (
     VerificationAuthCheck,
     VerificationResult,
 )
-from services.external_agents.runtime_contracts import CancelState, Invocation, LocalState, TimeoutPolicy, WaitPolicy
+from services.external_agents.runtime_contracts import (
+    OVERVIEW_TEST_FILE_RESULTS,
+    CancelState,
+    Invocation,
+    LocalState,
+    RuntimeConflictError,
+    TimeoutPolicy,
+    WaitPolicy,
+)
 from services.external_agents.test_service import ExternalTestService
 from services.external_agents.traceability import TraceLimits
 from services.rbac.builtin import builtin_permissions
@@ -332,6 +340,7 @@ class ControlPlane:
         generation: int = 1,
         text: str = "Task",
         leases: tuple[str, ...] = (),
+        outputs: tuple[OutputField, ...] | None = (OutputField(name="text", kind=OutputFieldKind.STRING),),
     ) -> Invocation:
         return self.tests.start(
             self.context,
@@ -341,7 +350,7 @@ class ControlPlane:
             idempotency_key=key,
             task_text=text,
             input_lease_ids=leases,
-            outputs=(OutputField(name="text", kind=OutputFieldKind.STRING),),
+            outputs=outputs,
             policy=WaitPolicy(),
         )
 
@@ -761,6 +770,17 @@ def test_test_result_url_actor_and_generation_cannot_retarget_other_work(control
     assert exact.local_state == LocalState.STOPPED
     assert control.tests.result(control.context, agent_id=agent, invocation_id=second.id).state == LocalState.WAITING
     assert control.gateway.sent == []
+
+
+def test_overview_omitted_outputs_freezes_its_file_mode_separately_from_explicit_text(control: ControlPlane) -> None:
+    default = control.start(outputs=None)
+    assert control.start(outputs=None) == default
+    assert default.job[OVERVIEW_TEST_FILE_RESULTS] is True
+    with pytest.raises(RuntimeConflictError):
+        control.start()
+    explicit = control.start(key="explicit")
+    assert explicit.job[OVERVIEW_TEST_FILE_RESULTS] is False
+    assert default.declared_outputs == explicit.declared_outputs
 
 
 def test_statistics_follows_confirmed_cancel_retry_and_freezes_terminal_duration(control: ControlPlane) -> None:

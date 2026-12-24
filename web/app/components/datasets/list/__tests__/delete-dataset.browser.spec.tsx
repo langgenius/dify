@@ -7,7 +7,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import Datasets from '../datasets'
 
@@ -56,6 +56,18 @@ async function setup(ids: string[]) {
           has_more: false,
         }),
         byDatasetId: {
+          get: ({ params }) =>
+            datasets.find((item) => item.id === params.dataset_id) ??
+            createDatasetFixture({ id: params.dataset_id, runtime_mode: 'general' }),
+          documents: {
+            get: () => ({
+              data: [],
+              page: 1,
+              total: 0,
+              limit: 10,
+              has_more: false,
+            }),
+          },
           delete: async ({ params }) => {
             datasets = datasets.filter((item) => item.id !== params.dataset_id)
           },

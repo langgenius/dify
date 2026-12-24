@@ -1,20 +1,28 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryWrapper,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { DatasetACLPermission } from '@/utils/permission'
 import ActionsMenu from '../actions-menu'
 
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 let mockDataset: DatasetDetailWithPartialMembersResponse
-const mockReplace = vi.fn()
 let invalidateQueries: ReturnType<typeof vi.spyOn>
 const mockUpdateDatasetSetting = vi.fn()
 const datasetListKey = consoleQuery.datasets.get.key()
@@ -58,8 +66,7 @@ const createDataset = (
   description: 'Dataset description',
   permission: PermissionLevel.onlyMe,
   data_source_type: DataSourceType.FILE,
-  indexing_technique:
-    'high_quality' as DatasetDetailWithPartialMembersResponse['indexing_technique'],
+  indexing_technique: 'high_quality',
   created_by: 'user-1',
   updated_by: 'user-1',
   updated_at: 1690000000,
@@ -103,10 +110,6 @@ const createDataset = (
   ...overrides,
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace }),
-}))
-
 vi.mock('@/context/dataset-detail', () => ({
   useDatasetDetailContextWithSelector: (
     selector: (state: { dataset?: DatasetDetailWithPartialMembersResponse }) => unknown,
@@ -121,15 +124,11 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.byDatasetId.useCheck.get': (input) => mockCheckIsUsedInApp(input),
       'datasets.byDatasetId.delete': (input) => mockDeleteDataset(input),
+      'datasets.byDatasetId.patch': (input) => mockUpdateDatasetSetting(input),
       'rag.pipelines.byPipelineId.exports.get': (input) => mockExportPipeline(input),
     }),
   }
 })
-
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  updateDatasetSetting: (...args: unknown[]) => mockUpdateDatasetSetting(...args),
-}))
 
 vi.mock('@/app/notifications', () => ({
   toast: {
@@ -162,7 +161,7 @@ describe('ActionsMenu callback coverage', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
     await waitFor(() =>
       expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({ name: 'Renamed dataset' }),
       }),
     )
@@ -221,10 +220,10 @@ describe('ActionsMenu callback coverage', () => {
     expect(screen.getByRole('button', { name: 'common.operation.cancel' })).toBeDisabled()
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-    expect(mockReplace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
 
     await act(async () => pending.resolve())
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/datasets'))
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/datasets'))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   })
 

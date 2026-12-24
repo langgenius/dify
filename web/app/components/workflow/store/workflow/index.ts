@@ -17,11 +17,10 @@ import type { WorkflowDraftSliceShape } from './workflow-draft-slice'
 import type { WorkflowSliceShape } from './workflow-slice'
 import type { RagPipelineSliceShape } from '@/app/components/rag-pipeline/store'
 import type { WorkflowSliceShape as WorkflowAppSliceShape } from '@/app/components/workflow-app/store/workflow/workflow-slice'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { temporal } from 'zundo'
 import { useStore as useZustandStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { createAppUserAuthSlice } from './app-user-auth-slice'
 import { createChatVariableSlice } from './chat-variable-slice'
 import { createCommentSlice } from './comment-slice'
@@ -101,6 +100,8 @@ export const createWorkflowStore = (params: CreateWorkflowStoreParams) => {
     ),
   ) as WorkflowStoreApi
 }
+
+export const WorkflowContext = createContext<WorkflowStoreApi | null>(null)
 
 export function useStore<T>(selector: (state: Shape) => T): T {
   const store = use(WorkflowContext)

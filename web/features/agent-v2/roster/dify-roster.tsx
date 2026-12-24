@@ -1,16 +1,30 @@
-'use client'
-
 import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console/agent/types.gen'
-import type { AgentRosterListState } from './components/agent-roster-list'
+import type { DifyRosterQueryParams } from './queries'
+import type { CreateFromDSLDialogPayload } from '@/features/app-creation/dsl-dialog'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
-import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  useSuspenseInfiniteQuery,
+} from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState, useQueryStates } from 'nuqs'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import ErrorBoundary from '@/app/components/base/error-boundary'
+import {
+  AppImportFileDrop,
+  AppImportFileDropHint,
+} from '@/features/app-creation/app-import-file-drop'
+import CreateFromDSLDialog from '@/features/app-creation/dsl-dialog'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
+import { useCanImportAgents } from '../permissions'
 import { AgentRosterList } from './components/agent-roster-list'
 import { RosterToolbar } from './components/roster-toolbar'
+import { buildDifyRosterQueryInput, difyRosterInfiniteOptions } from './queries'
 import {
   rosterCreatedByMeQueryParser,
   rosterFilterQueryParser,
@@ -20,7 +34,6 @@ import {
   rosterTagIdsQueryParser,
 } from './query-params'
 
-const ROSTER_PAGE_SIZE = 30
 const rosterFilters = {
   [rosterQueryParamNames.keyword]: rosterKeywordQueryParser,
   [rosterQueryParamNames.filter]: rosterFilterQueryParser,
@@ -32,8 +45,73 @@ const EMPTY_PUBLICATION_COUNTS: AgentPublicationCountsResponse = {
   published: 0,
 }
 
+function RosterResults({
+  labelledBy,
+  params,
+  isStale,
+  canImport,
+  onClearFilters,
+  onOpenTagManagement,
+}: {
+  labelledBy: string
+  params: DifyRosterQueryParams
+  isStale: boolean
+  canImport: boolean
+  onClearFilters: () => void
+  onOpenTagManagement: () => void
+}) {
+  const { t } = useTranslation(['agentRoster'])
+  const {
+    data,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    hasNextPage,
+    isRefetchError,
+    refetch,
+  } = useSuspenseInfiniteQuery(difyRosterInfiniteOptions(params))
+  const agents = data.pages.flatMap((page) => page.data)
+  const { keyword, filter, createdByMe, tagIds } = params
+
+  return (
+    <>
+      <AgentRosterList
+        aria-labelledby={labelledBy}
+        state={{
+          status: 'ready',
+          agents,
+          emptyState:
+            keyword || filter !== 'all' || createdByMe || tagIds.length
+              ? { type: 'filtered', onClearFilters }
+              : 'roster',
+          footer: isFetchNextPageError
+            ? { status: 'error', onRetry: () => void fetchNextPage() }
+            : isRefetchError
+              ? { status: 'error', onRetry: () => void refetch() }
+              : hasNextPage
+                ? {
+                    status: 'load-more',
+                    isLoading: isFetchingNextPage,
+                    onLoadMore: () => void fetchNextPage(),
+                  }
+                : { status: 'none' },
+          isFetching: isFetching || isStale,
+        }}
+        onOpenTagManagement={onOpenTagManagement}
+      />
+      {canImport && agents.length > 0 && (
+        <AppImportFileDropHint>{t(($) => $['roster.dropDSLToCreateAgent'])}</AppImportFileDropHint>
+      )}
+    </>
+  )
+}
+
 export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   const queryClient = useQueryClient()
+  const canImport = useCanImportAgents()
+  // DSL import has no URL; it holds the file dropped on the roster, if any.
+  const [dslDialog] = useState(() => createDialogHandle<CreateFromDSLDialogPayload>())
   const [filters, setFilters] = useQueryStates(rosterFilters)
   const { keyword, filter: rosterFilter, created_by_me: createdByMe, tag_ids: urlTagIds } = filters
   const allStatusRef = useRef<HTMLButtonElement>(null)
@@ -51,27 +129,15 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   }, [urlTagIds, tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching])
   useEffect(() => {
     if (tagIds.length === urlTagIds.length) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Keep the external URL in sync with the loaded tag catalog.
     void setFilters({ tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const scrollViewportRef = useRef<HTMLDivElement>(null)
   const [tagManagementDialog] = useState(() => createDialogHandle())
   const [sortBy] = useQueryState(rosterQueryParamNames.sortBy, rosterSortByQueryParser)
   const trimmedKeyword = keyword.trim()
-  const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
+  const delayedKeyword = useDebouncedValue(trimmedKeyword, 300)
   const debouncedKeyword = trimmedKeyword ? delayedKeyword : ''
-  const firstUnfilteredPage = { page: 1, limit: ROSTER_PAGE_SIZE, sort_by: sortBy }
-  const rosterQueryInput = (page: number, selectedTagIds: string[]) => ({
-    query: {
-      ...firstUnfilteredPage,
-      page,
-      ...(debouncedKeyword ? { name: debouncedKeyword } : {}),
-      ...(selectedTagIds.length ? { tag_ids: selectedTagIds } : {}),
-      ...(createdByMe ? { is_created_by_me: true } : {}),
-      ...(rosterFilter !== 'all' ? { publication_status: rosterFilter } : {}),
-    },
-  })
-  const resetRosterPagination = (input: ReturnType<typeof rosterQueryInput>) => {
+  const resetRosterPagination = (input: ReturnType<typeof buildDifyRosterQueryInput>) => {
     queryClient.removeQueries({
       queryKey: consoleQuery.agent.get.key({ type: 'infinite', input }),
       exact: true,
@@ -80,87 +146,102 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
     scrollViewportRef.current?.scrollTo({ top: 0 })
   }
 
-  const {
-    data: rosterPages,
-    isPending,
-    isFetching,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    fetchNextPage,
-    hasNextPage,
-    isLoadingError,
-    isRefetchError,
-    refetch,
-  } = useInfiniteQuery({
-    ...consoleQuery.agent.get.infiniteOptions({
-      input: (pageParam) => rosterQueryInput(Number(pageParam), tagIds),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
-      initialPageParam: 1,
-    }),
+  const params = useMemo(
+    () => ({ keyword: debouncedKeyword, tagIds, createdByMe, filter: rosterFilter, sortBy }),
+    [debouncedKeyword, tagIds, createdByMe, rosterFilter, sortBy],
+  )
+  // Keeps the current agents on screen while a changed filter loads, instead of the skeleton.
+  const deferredParams = useDeferredValue(params)
+  // Not useSuspenseInfiniteQuery: the toolbar stays usable while its counts load.
+  const { data: publicationCounts = EMPTY_PUBLICATION_COUNTS, dataUpdatedAt } = useInfiniteQuery({
+    ...difyRosterInfiniteOptions(params),
     placeholderData: keepPreviousData,
+    select: ({ pages }) => pages[0]?.publication_counts,
   })
-
-  const rosterItems = rosterPages?.pages.flatMap((page) => page.data) ?? []
-  const publicationCounts = rosterPages?.pages[0]?.publication_counts ?? EMPTY_PUBLICATION_COUNTS
-  const listState: AgentRosterListState = isLoadingError
-    ? { status: 'error', onRetry: () => void refetch() }
-    : isPending
-      ? { status: 'pending' }
-      : {
-          status: 'ready',
-          agents: rosterItems,
-          emptyState:
-            debouncedKeyword || rosterFilter !== 'all' || createdByMe || tagIds.length
-              ? {
-                  type: 'filtered',
-                  onClearFilters: () => {
-                    resetRosterPagination({ query: firstUnfilteredPage })
-                    void setFilters(null)
-                    allStatusRef.current?.focus()
-                  },
-                }
-              : 'roster',
-          footer: isFetchNextPageError
-            ? { status: 'error', onRetry: () => void fetchNextPage() }
-            : isRefetchError
-              ? { status: 'error', onRetry: () => void refetch() }
-              : hasNextPage
-                ? {
-                    status: 'load-more',
-                    isLoading: isFetchingNextPage,
-                    onLoadMore: () => void fetchNextPage(),
-                  }
-                : { status: 'none' },
-          isFetching,
-        }
+  const clearFilters = () => {
+    resetRosterPagination(
+      buildDifyRosterQueryInput(1, {
+        keyword: '',
+        tagIds: [],
+        createdByMe: false,
+        filter: 'all',
+        sortBy,
+      }),
+    )
+    void setFilters(null)
+    allStatusRef.current?.focus()
+  }
   const openTagManagement = () => tagManagementDialog.open(null)
 
   return (
-    <div
-      ref={scrollViewportRef}
-      className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
-    >
-      <div className="sticky top-0 z-10 shrink-0 bg-background-body px-2 pt-3.5 pb-2 sm:px-8">
-        <RosterToolbar
-          allStatusRef={allStatusRef}
-          publicationCounts={publicationCounts}
-          tagIds={tagIds}
-          onTagIdsChange={(nextIds) => {
-            resetRosterPagination(rosterQueryInput(1, nextIds))
-            void setFilters({ tag_ids: nextIds })
-          }}
-          onOpenTagManagement={openTagManagement}
-        />
-      </div>
+    <>
+      <AppImportFileDrop
+        disabled={!canImport}
+        onFileSelect={(file) => dslDialog.openWithPayload({ droppedFile: file })}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div
+          ref={scrollViewportRef}
+          className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
+        >
+          <div className="sticky top-0 z-10 shrink-0 bg-background-body px-2 pt-3.5 pb-2 sm:px-8">
+            <RosterToolbar
+              allStatusRef={allStatusRef}
+              publicationCounts={publicationCounts}
+              tagIds={tagIds}
+              onTagIdsChange={(nextIds) => {
+                resetRosterPagination(
+                  buildDifyRosterQueryInput(1, {
+                    keyword: debouncedKeyword,
+                    tagIds: nextIds,
+                    createdByMe,
+                    filter: rosterFilter,
+                    sortBy,
+                  }),
+                )
+                void setFilters({ tag_ids: nextIds })
+              }}
+              onOpenTagManagement={openTagManagement}
+              onImportDSL={canImport ? () => dslDialog.openWithPayload({}) : undefined}
+            />
+          </div>
 
-      <AgentRosterList
-        aria-labelledby={labelledBy}
-        state={listState}
-        onOpenTagManagement={openTagManagement}
-      />
-      <Dialog handle={tagManagementDialog}>
-        <TagManagementDialogContent type="agent" />
-      </Dialog>
-    </div>
+          <ErrorBoundary
+            // The counts share the list's query, so their refetch can recover a failed list.
+            resetKeys={[JSON.stringify(deferredParams), dataUpdatedAt]}
+            fallback={(_, retry) => (
+              <AgentRosterList
+                aria-labelledby={labelledBy}
+                state={{ status: 'error', onRetry: retry }}
+                onOpenTagManagement={openTagManagement}
+              />
+            )}
+          >
+            <Suspense
+              fallback={
+                <AgentRosterList
+                  aria-labelledby={labelledBy}
+                  state={{ status: 'pending' }}
+                  onOpenTagManagement={openTagManagement}
+                />
+              }
+            >
+              <RosterResults
+                labelledBy={labelledBy}
+                params={deferredParams}
+                isStale={deferredParams !== params}
+                canImport={canImport}
+                onClearFilters={clearFilters}
+                onOpenTagManagement={openTagManagement}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+        <Dialog handle={tagManagementDialog}>
+          <TagManagementDialogContent type="agent" />
+        </Dialog>
+      </AppImportFileDrop>
+      {canImport && <CreateFromDSLDialog handle={dslDialog} listMode="agent" />}
+    </>
   )
 }

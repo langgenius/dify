@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
@@ -55,6 +53,7 @@ export function EditAccountNameForm({
           </FieldLabel>
           <Input
             className="mt-2"
+            autoComplete="name"
             value={draftName}
             onValueChange={(value) => {
               setDraftName(value)

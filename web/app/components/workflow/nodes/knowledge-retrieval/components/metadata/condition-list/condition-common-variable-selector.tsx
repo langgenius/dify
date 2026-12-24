@@ -1,4 +1,5 @@
 import type { VarType } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -53,9 +54,7 @@ const ConditionCommonVariableSelector = ({
                     ns: 'workflowModels',
                   })}
                 </div>
-                <div className="flex h-5 shrink-0 items-center rounded-[5px] border border-divider-deep px-1.25 system-2xs-medium text-text-tertiary">
-                  {varType}
-                </div>
+                <Badge>{varType}</Badge>
               </>
             )}
           </div>
@@ -74,7 +73,7 @@ const ConditionCommonVariableSelector = ({
             <button
               type="button"
               key={v.value}
-              className="flex h-6 w-full items-center rounded-md px-2 text-start system-xs-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex h-6 w-full items-center rounded-md px-2 text-start system-xs-medium text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => handleChange(v.value)}
             >
               <span

@@ -168,15 +168,6 @@ export const zAgentNameConflictError = zErrorResponse.and(
 )
 
 /**
- * WorkflowComposerCopyFromRosterPayload
- */
-export const zWorkflowComposerCopyFromRosterPayload = z.object({
-  idempotency_key: z.string().max(255).nullish(),
-  source_agent_id: z.string().min(1).max(255),
-  source_snapshot_id: z.string().max(255).nullish(),
-})
-
-/**
  * AgentVersionConflictError
  *
  * Agent config version changed. Please reload and try again.
@@ -187,6 +178,15 @@ export const zAgentVersionConflictError = zErrorResponse.and(
     status: z.literal(409),
   }),
 )
+
+/**
+ * WorkflowComposerCopyFromRosterPayload
+ */
+export const zWorkflowComposerCopyFromRosterPayload = z.object({
+  idempotency_key: z.string().max(255).nullish(),
+  source_agent_id: z.string().min(1).max(255),
+  source_snapshot_id: z.string().max(255).nullish(),
+})
 
 /**
  * SnippetDraftNodeRunPayload
@@ -216,6 +216,30 @@ export const zWorkflowDraftVariableUpdatePayload = z.object({
   name: z.string().nullish(),
   value: z.unknown().nullish(),
 })
+
+/**
+ * ConflictError
+ *
+ * The resource changed while the request was being processed. Please retry.
+ */
+export const zConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * SecretVariableResetUnsupportedError
+ *
+ * This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.
+ */
+export const zSecretVariableResetUnsupportedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('secret_variable_reset_unsupported'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * SnippetPublishWorkflowPayload
@@ -573,6 +597,25 @@ export const zComposerKnowledgePlaceholderResponse = z.object({
 })
 
 /**
+ * ComposerValidationResult
+ */
+export const zComposerValidationResult = z.enum(['invalid', 'success'])
+
+/**
+ * AgentToolIssueResponse
+ */
+export const zAgentToolIssueResponse = z.object({
+  code: z.string(),
+  parameter: z.string().nullable(),
+  provider_id: z.string(),
+  provider_type: z.string(),
+  remediation: z.string(),
+  retryable: z.boolean(),
+  severity: z.string(),
+  tool_name: z.string().nullable(),
+})
+
+/**
  * ComposerValidationWarningResponse
  */
 export const zComposerValidationWarningResponse = z.object({
@@ -589,7 +632,8 @@ export const zComposerValidationWarningResponse = z.object({
 export const zAgentComposerValidateResponse = z.object({
   errors: z.array(z.string()).optional(),
   knowledge_retrieval_placeholder: z.array(zComposerKnowledgePlaceholderResponse).optional(),
-  result: z.literal('success'),
+  result: zComposerValidationResult,
+  tool_issues: z.array(zAgentToolIssueResponse).optional(),
   warnings: z.array(zComposerValidationWarningResponse).optional(),
 })
 
@@ -1469,6 +1513,28 @@ export const zToolProviderType = z.enum([
 ])
 
 /**
+ * AgentToolModelSelection
+ */
+export const zAgentToolModelSelection = z.object({
+  completion_params: z.record(z.string(), z.unknown()).optional(),
+  language: z.string().optional(),
+  mode: z.string().optional(),
+  model: z.string(),
+  model_type: z.string(),
+  provider: z.string(),
+  voice: z.string().optional(),
+})
+
+/**
+ * AgentToolAppSelection
+ */
+export const zAgentToolAppSelection = z.object({
+  app_id: z.string(),
+  files: z.array(z.unknown()).optional(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
  * AgentSoulDifyToolConfig
  *
  * One Dify tool configured on Agent Soul.
@@ -1508,6 +1574,8 @@ export const zAgentSoulDifyToolConfig = z.object({
           z.array(z.int()),
           z.array(z.number()),
           z.array(z.boolean()),
+          zAgentToolModelSelection,
+          zAgentToolAppSelection,
         ])
         .nullable(),
     )

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppSiteUpdatePayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { SettingsAppInfo } from '@/app/components/app/overview/settings'
@@ -7,8 +5,7 @@ import type { AppIconType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   WebAppAccessControlEntry,
@@ -27,9 +24,7 @@ import { getErrorMessage } from '@/utils/error-message'
 import { getAgentWebAppUrl } from '../../web-app-access'
 import { useWebAppAccessControl } from './use-web-app-access-control'
 
-const AccessControl = dynamic(() => import('@/app/components/app/app-access-control'), {
-  ssr: false,
-})
+const AccessControl = lazy(() => import('@/app/components/app/app-access-control'))
 
 export function WebAppAccessCard({
   agent,
@@ -276,14 +271,13 @@ export function WebAppAccessCard({
       </AccessPointCard>
 
       {canManageAccessPoint && showAccessControl && accessControl.state === 'ready' && (
-        <AccessControl
-          app={accessControl.app}
-          onClose={() => setShowAccessControl(false)}
-          onConfirm={async () => {
-            await accessControl.refetchUserCanAccessApp()
-            setShowAccessControl(false)
-          }}
-        />
+        <Suspense fallback={null}>
+          <AccessControl
+            app={accessControl.app}
+            onClose={() => setShowAccessControl(false)}
+            onConfirm={() => setShowAccessControl(false)}
+          />
+        </Suspense>
       )}
     </>
   )
@@ -301,8 +295,7 @@ function createSettingsAppInfo(agent: AgentAppDetailWithSite): SettingsAppInfo |
     site: {
       title: site.title ?? agent.name,
       description: site.description ?? '',
-      default_language: (site.default_language ??
-        'en-US') as SettingsAppInfo['site']['default_language'],
+      default_language: site.default_language ?? 'en-US',
       chat_color_theme: site.chat_color_theme ?? '',
       chat_color_theme_inverted: site.chat_color_theme_inverted ?? false,
       copyright: site.copyright ?? '',

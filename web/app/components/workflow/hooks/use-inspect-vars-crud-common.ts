@@ -8,14 +8,10 @@ import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
-import {
-  isConversationVar,
-  isENV,
-  isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
 import {
   conversationVarValuesQueryOptions,
@@ -36,17 +32,14 @@ export const useInspectVarsCrudCommon = () => {
   const store = useStoreApi()
   const queryClient = useQueryClient()
   const invalidateConversationVarValues = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: conversationVarValuesQueryOptions(resource).queryKey,
-      }),
+    () => invalidateQueryKeys(queryClient, [conversationVarValuesQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
   const { mutateAsync: doResetInspectorVar } = useMutation(
     resetInspectorVarMutationOptions(resource),
   )
   const invalidateSysVarValues = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: sysVarValuesQueryOptions(resource).queryKey }),
+    () => invalidateQueryKeys(queryClient, [sysVarValuesQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
 
@@ -97,35 +90,6 @@ export const useInspectVarsCrudCommon = () => {
       return varId
     },
     [getNodeInspectVars],
-  )
-
-  const getInspectVar = useCallback(
-    (nodeId: string, name: string): VarInInspect | undefined => {
-      const node = getNodeInspectVars(nodeId)
-      if (!node) return undefined
-
-      const variable = node.vars.find((varItem) => {
-        return varItem.name === name
-      })
-      return variable
-    },
-    [getNodeInspectVars],
-  )
-
-  const hasSetInspectVar = useCallback(
-    (nodeId: string, name: string, sysVars: VarInInspect[], conversationVars: VarInInspect[]) => {
-      const isEnv = isENV([nodeId])
-      if (isEnv)
-        // always have value
-        return true
-      const isSys = isSystemVar([nodeId])
-      if (isSys)
-        return sysVars.some((varItem) => varItem.selector?.[1]?.replace('sys.', '') === name)
-      const isChatVar = isConversationVar([nodeId])
-      if (isChatVar) return conversationVars.some((varItem) => varItem.selector?.[1] === name)
-      return getInspectVar(nodeId, name) !== undefined
-    },
-    [getInspectVar],
   )
 
   const hasNodeInspectVars = useCallback(
@@ -182,6 +146,7 @@ export const useInspectVarsCrudCommon = () => {
     },
     [
       workflowStore,
+      store,
       resource,
       invalidateSysVarValues,
       invalidateConversationVarValues,
@@ -316,16 +281,6 @@ export const useInspectVarsCrudCommon = () => {
     [doEditInspectorVar, getVarId, workflowStore],
   )
 
-  const isInspectVarEdited = useCallback(
-    (nodeId: string, name: string) => {
-      const inspectVar = getInspectVar(nodeId, name)
-      if (!inspectVar) return false
-
-      return inspectVar.edited
-    },
-    [getInspectVar],
-  )
-
   const resetToLastRunVar = useCallback(
     async (nodeId: string, varId: string) => {
       const { resetToLastRunVar } = workflowStore.getState()
@@ -341,8 +296,6 @@ export const useInspectVarsCrudCommon = () => {
   )
 
   return {
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -350,7 +303,6 @@ export const useInspectVarsCrudCommon = () => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,

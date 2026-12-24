@@ -1,5 +1,6 @@
 'use client'
 
+import { createLogOnce } from '@base-ui/utils/createLogOnce'
 import * as React from 'react'
 
 export type Rect = {
@@ -101,19 +102,17 @@ const getSettlingAnimations = (elements: Element[]) =>
     )
   })
 
-const warnedInvalidSelectors = new Set<string>()
+const warnOnce = createLogOnce('warn', 'Coachmark')
 
-function warnInvalidSelector(selector: string, error: unknown) {
-  if (process.env.NODE_ENV === 'production' || warnedInvalidSelectors.has(selector)) return
-  warnedInvalidSelectors.add(selector)
-  console.warn(`Coachmark: invalid CSS selector "${selector}".`, error)
+function warnInvalidSelector(selector: string) {
+  warnOnce(`invalid CSS selector "${selector}".`)
 }
 
 function querySelectorSafe(selector: string) {
   try {
     return document.querySelector(selector)
-  } catch (error) {
-    warnInvalidSelector(selector, error)
+  } catch {
+    warnInvalidSelector(selector)
     return null
   }
 }
@@ -121,8 +120,8 @@ function querySelectorSafe(selector: string) {
 function querySelectorAllSafe(selector: string) {
   try {
     return Array.from(document.querySelectorAll(selector))
-  } catch (error) {
-    warnInvalidSelector(selector, error)
+  } catch {
+    warnInvalidSelector(selector)
     return []
   }
 }
@@ -202,11 +201,11 @@ function scheduler(run: () => void, fallbackTimeoutMs = 0) {
   }
   return {
     cancel,
-    run() {
+    run: () => {
       cancel()
       run()
     },
-    schedule() {
+    schedule: () => {
       if (frame || timeout) return
       frame = window.requestAnimationFrame(() => {
         cancel()

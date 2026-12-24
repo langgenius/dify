@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppPartial,
   ConvertToWorkflowPayload,
@@ -151,7 +149,7 @@ function SwitchAppSession({
         </DialogHeader>
         <DialogBody>
           <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-            <FieldsetLegend className="col-span-2 mb-0 block py-2 text-sm leading-5 font-medium text-text-primary">
+            <FieldsetLegend className="col-span-2 block py-2 text-sm leading-5 font-medium text-text-primary">
               {t(($) => $.switchLabel, { ns: 'app' })}
             </FieldsetLegend>
             <IconPicker value={appIcon} onValueChange={setAppIcon}>
@@ -174,13 +172,14 @@ function SwitchAppSession({
               }
             >
               <Input
+                size="lg"
                 aria-label={t(($) => $['newApp.name'], { ns: 'app' })}
                 ref={nameInputRef}
                 required
                 readOnly={isPending}
                 defaultValue={`${sourceApp.name}(copy)`}
                 placeholder={t(($) => $['newApp.appNamePlaceholder'], { ns: 'app' })}
-                className="h-10 grow"
+                className="grow"
               />
               <FieldError className="col-span-2" />
             </Field>

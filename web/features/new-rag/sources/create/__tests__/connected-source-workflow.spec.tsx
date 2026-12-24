@@ -23,9 +23,12 @@ import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createHttpError } from '@/service/http-error'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { ConnectedSourceWorkflow } from '../connected-source-workflow'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const clientMock = vi.hoisted(() => ({
   createConnection: vi.fn(),
@@ -148,7 +151,7 @@ const notionCredential: DatasourceCredentialResponse = {
   id: 'notion-credential-1',
   is_default: true,
   name: 'Default Notion',
-  type: 'oauth2' as DatasourceCredentialResponse['type'],
+  type: 'oauth2',
 }
 
 const notionDatasourcePlugin: DataSourceItem = {
@@ -289,7 +292,7 @@ const s3Credential: DatasourceCredentialResponse = {
   id: 's3-credential-1',
   is_default: true,
   name: 'AWS S3',
-  type: 'api-key' as DatasourceCredentialResponse['type'],
+  type: 'api-key',
 }
 
 const s3DatasourcePlugin: DataSourceItem = {
@@ -612,6 +615,7 @@ describe('ConnectedSourceWorkflow', () => {
     )
   })
 
+  // spec: knowledge-sources/credential-was-deleted-after-connecting
   it('does not reuse a stale Notion connection after its credential is removed', async () => {
     clientMock.listConnections.mockResolvedValue({
       data: [connectionResponse()],
@@ -701,6 +705,7 @@ describe('ConnectedSourceWorkflow', () => {
     expect(screen.queryByText('knowledgeSources.providerUnavailable')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/connection-attempt-fails
   it('shows a failed provider connection once, with the server reason under its title', async () => {
     const message = 'The Notion credential has expired'
     clientMock.listDatasourceAuth.mockResolvedValue({
@@ -819,6 +824,7 @@ describe('ConnectedSourceWorkflow', () => {
     },
   )
 
+  // spec: knowledge-sources/source-is-accepted
   it('starts the selected Notion import and completes setup without waiting for indexing', async () => {
     const user = userEvent.setup()
     clientMock.listDatasourceAuth.mockResolvedValue({
@@ -1212,6 +1218,7 @@ describe('ConnectedSourceWorkflow', () => {
     expect(clientMock.createWorkflowImport).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-sources/import-is-rejected
   it('shows a failed import once, with the translated reason next to the submit button', async () => {
     const user = userEvent.setup()
     const message = 'Too many pages are selected for this plan'
@@ -1259,6 +1266,7 @@ describe('ConnectedSourceWorkflow', () => {
     expect(view.onCompleted).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-sources/response-to-the-add-is-lost
   it('reconciles an accepted import when the response is lost before navigation', async () => {
     const user = userEvent.setup()
     clientMock.listDatasourceAuth.mockResolvedValue({
@@ -1313,6 +1321,50 @@ describe('ConnectedSourceWorkflow', () => {
 
     view.unmount()
     expect(clientMock.deleteSource).not.toHaveBeenCalled()
+  })
+
+  it('explains a lost submission by the refusal of the read that follows it', async () => {
+    const user = userEvent.setup()
+    clientMock.listDatasourcePlugins.mockResolvedValue([notionDatasourcePlugin])
+    clientMock.listDatasourceAuth.mockResolvedValue({
+      result: [notionDatasourceAuth([notionCredential])],
+    })
+    clientMock.listConnections.mockResolvedValue({
+      data: [connectionResponse()],
+      next_cursor: null,
+    } satisfies KnowledgeFsSourceConnectionListResponse)
+    clientMock.getPages.mockResolvedValue({
+      next_cursor: null,
+      workspaces: [
+        {
+          pages: [
+            {
+              last_edited_time: null,
+              page_id: 'page-1',
+              page_name: 'Product roadmap',
+              parent_id: null,
+              type: 'page',
+            },
+          ],
+          total: 1,
+          workspace_id: 'workspace-1',
+          workspace_name: 'Acme workspace',
+        },
+      ],
+    })
+    clientMock.createWorkflowImport.mockRejectedValue(new TypeError('Failed to fetch'))
+    clientMock.getSource.mockRejectedValue(
+      createHttpError(new Response(null, { status: 403 }), {
+        code: 'access_denied',
+        message: 'Access denied',
+      }),
+    )
+    await renderSetup({ ...defaultDraft, sourceName: 'Team wiki' })
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Product roadmap' }))
+    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addSource' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.access_denied')
   })
 
   it('applies datasource parameters once instead of rebuilding the preview on every keypress', async () => {
@@ -1461,7 +1513,7 @@ describe('ConnectedSourceWorkflow', () => {
       id: 'google-credential-1',
       is_default: true,
       name: 'docs@example.com',
-      type: 'oauth2' as DatasourceCredentialResponse['type'],
+      type: 'oauth2',
     }
     const googleProvider: KnowledgeFsSourceProviderResponse = {
       ...s3Provider,
@@ -1992,6 +2044,7 @@ describe('ConnectedSourceWorkflow', () => {
     expect(clientMock.deleteSource).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-sources/folder-larger-than-the-limit
   it('rejects an oversized folder selection atomically at the 200-file limit', async () => {
     const user = userEvent.setup()
     const s3Draft: NewKnowledgeOnlineDriveSourceDraft = {

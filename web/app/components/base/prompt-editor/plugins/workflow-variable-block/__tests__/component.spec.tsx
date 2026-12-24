@@ -1,8 +1,7 @@
 import type { LexicalEditor } from 'lexical'
 import type { ComponentProps } from 'react'
-import type { WorkflowVariableBlockType } from '../../../types'
+import type { WorkflowNodesMap, WorkflowVariableBlockType } from '../../../types'
 import type WorkflowVariableBlockComponent from '../component'
-import type { WorkflowNodesMap } from '../node'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
@@ -17,8 +16,8 @@ import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { TestLexicalComposer } from '@/test/lexical'
+import { UPDATE_WORKFLOW_NODES_MAP } from '../commands'
 import { WorkflowVariableWarningContext } from '../context'
-import { UPDATE_WORKFLOW_NODES_MAP } from '../index'
 import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from '../node'
 
 type Props = Omit<ComponentProps<typeof WorkflowVariableBlockComponent>, 'nodeKey'>
@@ -111,6 +110,18 @@ describe('WorkflowVariableBlockComponent', () => {
     await waitFor(() => expect(flowStore.getState().transform).toEqual([0, 140, 2]))
   })
 
+  it('jumps to where the referenced node was moved', async () => {
+    const user = userEvent.setup()
+    const { flowStore } = renderVariables([
+      { variables: ['node-1', 'output'], workflowNodesMap: nodeMap, availableVariables },
+    ])
+    act(() =>
+      flowStore.getState().setNodes([{ id: 'node-1', data: {}, position: { x: 150, y: 180 } }]),
+    )
+    await user.click(await screen.findByText('output'))
+    await waitFor(() => expect(flowStore.getState().transform).toEqual([-200, -60, 2]))
+  })
+
   it('updates every rendered variable after a workflow node-map broadcast', async () => {
     const user = userEvent.setup()
     const { editor } = renderVariables([
@@ -175,6 +186,29 @@ describe('WorkflowVariableBlockComponent', () => {
     expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe(
       '{{#node-1.output#}}',
     )
+  })
+
+  it('previews the type from the latest resolver after a broadcast', async () => {
+    const user = userEvent.setup()
+    const { editor } = renderVariables([
+      {
+        variables: ['node-1', 'output', 'field'],
+        workflowNodesMap: nodeMap,
+        availableVariables,
+        getVarType: () => Type.number,
+      },
+    ])
+    await screen.findByText('field')
+    act(() => {
+      editor.dispatchCommand(UPDATE_WORKFLOW_NODES_MAP, {
+        workflowNodesMap: nodeMap,
+        availableVariables,
+        getVarType: () => Type.boolean,
+      })
+    })
+    await user.hover(screen.getByText('field'))
+    expect(await screen.findByText('boolean')).toBeInTheDocument()
+    expect(screen.queryByText('number')).not.toBeInTheDocument()
   })
 
   it('shows the nested path and computed type in the real preview', async () => {

@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "Koda za prijavo v {application_title}",
+    "logo_alt": "Logotip Dify",
+    "title": "Vaša koda za prijavo v {application_title}",
+    "description": "Kopirajte in prilepite to kodo. Veljavna je 5 minut.",
+    "tips": "Če se niste poskusili prijaviti, prezrite to sporočilo."
+  },
+  "invite_member": {
+    "subject": "Pridružite se delovnemu prostoru v {application_title}",
+    "logo_alt": "Logotip Dify",
+    "greeting": "Pozdravljeni, {to}!",
+    "invitation": "{inviter_name} vas vabi v naš delovni prostor v {application_title}, na platformi za razvoj aplikacij z velikimi jezikovnimi modeli (LLM). V {application_title} lahko z ekipo preizkušate zamisli, ustvarjate in upravljate aplikacije z umetno inteligenco.",
+    "instructions": "Kliknite spodnji gumb, da se prijavite v {application_title} in se pridružite delovnemu prostoru.",
+    "button": "Prijava",
+    "fallback": "Če gumb ne deluje, kopirajte to povezavo in jo prilepite v naslovno vrstico brskalnika:",
+    "signoff": "Lep pozdrav,",
+    "team": "Ekipa {application_title}"
+  },
+  "reset_password": {
+    "subject": "Nastavite geslo za {application_title}",
+    "logo_alt": "Logotip Dify",
+    "title": "Nastavite geslo za svoj račun v {application_title}",
+    "description": "Kopirajte in prilepite to kodo. Veljavna je 5 minut.",
+    "tips": "Če tega niste zahtevali, prezrite to sporočilo."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "Ponastavitev gesla za {application_title}",
+    "logo_alt": "Logotip Dify",
+    "title": "Videti je, da želite ponastaviti geslo z neregistriranim e-poštnim naslovom",
+    "greeting": "Pozdravljeni!",
+    "description": "Prejeli smo zahtevo za ponastavitev gesla, vendar ta e-poštni naslov ni povezan z nobenim računom.",
+    "sign_up_prompt": "Registrirajte se tukaj:",
+    "sign_up_button": "Registracija",
+    "tips": "Če tega dejanja niste zahtevali, prezrite to sporočilo.",
+    "footer": "Sporočilo je bilo poslano samodejno. Prosimo, ne odgovarjajte nanj."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "Ponastavitev gesla za {application_title}",
+    "logo_alt": "Logotip Dify",
+    "title": "Videti je, da želite ponastaviti geslo z neregistriranim e-poštnim naslovom",
+    "greeting": "Pozdravljeni!",
+    "description": "Prejeli smo zahtevo za ponastavitev gesla, vendar ta e-poštni naslov ni povezan z nobenim računom.",
+    "tips": "Če tega dejanja niste zahtevali, prezrite to sporočilo.",
+    "footer": "Sporočilo je bilo poslano samodejno. Prosimo, ne odgovarjajte nanj."
+  },
+  "email_register": {
+    "subject": "Registracija računa v {application_title}",
+    "logo_alt": "Logotip Dify",
+    "title": "Koda za registracijo v {application_title}",
+    "description": "Vaša koda za registracijo v {application_title}",
+    "branded_description": "Vaša koda za registracijo",
+    "validity": "Kopirajte in prilepite to kodo. Veljavna je 5 minut.",
+    "tips": "Če te kode niste zahtevali, prezrite to sporočilo.",
+    "branded_tips": "Če te kode niste zahtevali, prezrite to sporočilo."
+  },
+  "email_register_when_account_exist": {
+    "subject": "Registracija računa v {application_title}",
+    "logo_alt": "Logotip Dify",
+    "title": "Videti je, da se poskušate registrirati z obstoječim računom",
+    "greeting": "Pozdravljeni, {account_name}!",
+    "description": "Prejeli smo zahtevo za registracijo, vendar je ta e-poštni naslov že povezan z obstoječim računom. Prijavite se tukaj:",
+    "button": "Prijava",
+    "fallback": "Če gumb ne deluje, kopirajte to povezavo in jo prilepite v naslovno vrstico brskalnika:",
+    "reset_prompt": "Če ste pozabili geslo, ga lahko ponastavite tukaj:",
+    "reset_button": "Ponastavite geslo",
+    "tips": "Če tega dejanja niste zahtevali, prezrite to sporočilo.",
+    "footer": "Sporočilo je bilo poslano samodejno. Prosimo, ne odgovarjajte nanj."
+  },
+  "change_email_old": {
+    "subject": "Preverite svoj trenutni e-poštni naslov",
+    "logo_alt": "Logotip Dify",
+    "title": "Potrdite zahtevo za spremembo e-poštnega naslova",
+    "details": "Prejeli smo zahtevo za spremembo e-poštnega naslova vašega računa v {application_title}.\nZa potrditev uporabite spodnjo potrditveno kodo.",
+    "branded_details": "Prejeli smo zahtevo za spremembo e-poštnega naslova vašega računa.\nZa potrditev uporabite spodnjo potrditveno kodo.",
+    "validity": "Ta koda velja 5 minut:",
+    "tips": "Če te zahteve niste poslali, prezrite sporočilo ali se takoj obrnite na podporo."
+  },
+  "change_email_new": {
+    "subject": "Potrdite svoj novi e-poštni naslov",
+    "logo_alt": "Logotip Dify",
+    "title": "Potrdite svoj novi e-poštni naslov",
+    "details": "Spreminjate e-poštni naslov, povezan z vašim računom v {application_title}.\nZa potrditev uporabite spodnjo potrditveno kodo.",
+    "branded_details": "Spreminjate e-poštni naslov, povezan z vašim računom.\nZa potrditev uporabite spodnjo potrditveno kodo.",
+    "validity": "Ta koda velja 5 minut:",
+    "tips": "Če te zahteve niste poslali, prezrite sporočilo ali se takoj obrnite na podporo."
+  },
+  "change_email_completed": {
+    "subject": "Vaš e-poštni naslov za prijavo je bil spremenjen",
+    "logo_alt": "Logotip Dify",
+    "title": "Vaš e-poštni naslov za prijavo je bil spremenjen",
+    "description": "Z novim e-poštnim naslovom se zdaj lahko prijavite v {application_title}:",
+    "support_prefix": "Če spremembe niste opravili vi, pišite na ",
+    "support_suffix": ".",
+    "branded_tips": "Če spremembe niste opravili vi, prezrite sporočilo ali se takoj obrnite na podporo."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Potrdite zahtevo za prenos lastništva delovnega prostora",
+    "title": "Potrdite zahtevo za prenos lastništva delovnega prostora",
+    "logo_alt": "Logotip Dify",
+    "request": "Prejeli smo zahtevo za prenos lastništva vašega delovnega prostora »{WorkspaceName}«.",
+    "instructions": "Za potrditev tega dejanja uporabite spodnjo potrditveno kodo.",
+    "expiration": "Ta koda velja 5 minut:",
+    "warning": "Upoštevajte:",
+    "immediate": "Prenos lastništva začne veljati takoj po potrditvi in ga ni mogoče razveljaviti.",
+    "permissions": "Po prenosu boste izgubili lastniške pravice za ta delovni prostor. Prejemnik bo postal novi lastnik.",
+    "unexpected_request": "Če te zahteve niste poslali, prezrite sporočilo ali se takoj obrnite na podporo."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "Lastništvo delovnega prostora je bilo preneseno",
+    "logo_alt": "Logotip Dify",
+    "ownership": "Lastništvo delovnega prostora »{WorkspaceName}« je bilo uspešno preneseno na {NewOwnerEmail}.",
+    "permissions": "Nimate več lastniških pravic za ta delovni prostor.",
+    "support": "Če prenosa niste začeli vi ali imate vprašanja o tej spremembi, takoj pišite na support@dify.ai.",
+    "branded_support": "Če prenosa niste začeli vi ali imate vprašanja o tej spremembi, se takoj obrnite na podporo."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "Zdaj imate lastniške pravice za delovni prostor »{WorkspaceName}«",
+    "logo_alt": "Logotip Dify",
+    "ownership": "Prevzeli ste lastništvo delovnega prostora »{WorkspaceName}«.",
+    "permissions": "Zdaj imate vsa skrbniška dovoljenja za ta delovni prostor.",
+    "support": "Če imate vprašanja, pišite na support@dify.ai.",
+    "branded_support": "Če imate vprašanja, se obrnite na podporo."
+  },
+  "account_deletion_success": {
+    "subject": "Vaš račun Dify.AI je bil uspešno izbrisan",
+    "logo_alt": "Logotip Dify",
+    "confirmation": "Potrjujemo, da je bil vaš račun Dify.AI na vašo zahtevo izbrisan. Račun ni več dostopen in s prejšnjimi prijavnimi podatki se ne morete več prijaviti. Če želite v prihodnje znova uporabljati storitve Dify.AI, boste lahko po 30 dneh ustvarili nov račun. Hvala, ker ste uporabljali naše storitve. Žal nam je, da odhajate. Če imate vprašanja ali pomisleke o izbrisu, se obrnite na našo podporo.",
+    "thanks": "Hvala, ker ste bili del skupnosti Dify.AI.",
+    "signoff": "Lep pozdrav,",
+    "team": "Ekipa Dify.AI"
+  },
+  "account_deletion_verification": {
+    "subject": "Potrditev izbrisa računa Dify.AI",
+    "logo_alt": "Logotip Dify",
+    "instructions": "Prejeli smo zahtevo za izbris vašega računa Dify. Za zaščito računa in potrditev dejanja uporabite spodnjo potrditveno kodo:",
+    "steps_title": "Postopek izbrisa računa dokončate tako:",
+    "step_return": "Vrnite se na stran za izbris računa na našem spletnem mestu.",
+    "step_enter": "Vnesite zgornjo potrditveno kodo.",
+    "step_confirm": "Kliknite »Potrdi izbris«.",
+    "warning": "Upoštevajte:",
+    "expiration": "Ta koda velja 5 minut.",
+    "workspaces": "Delovni prostori, katerih lastnik ste, bodo dodani v čakalno vrsto za trajni izbris.",
+    "user_data": "Vsi vaši uporabniški podatki bodo dodani v čakalno vrsto za trajni izbris."
+  },
+  "workflow_comment_mention": {
+    "subject": "Omenjeni ste v komentarju delovnega toka",
+    "logo_alt": "Logotip Dify",
+    "greeting": "Pozdravljeni, {mentioned_name}!",
+    "mention": "{commenter_name} vas omenja v aplikaciji »{app_name}«.",
+    "reply": "Če želite odgovoriti na komentar, [link]odprite {application_title}[/link]."
+  },
+  "log_export_ready": {
+    "subject": "Izvoz dnevnikov je pripravljen",
+    "logo_alt": "Logotip Dify",
+    "ready": "Datoteka CSV z dnevniki je pripravljena za prenos.",
+    "app_ready": "Datoteka CSV z dnevniki aplikacije »{app_name}« je pripravljena za prenos.",
+    "button": "Prenesi CSV",
+    "expiration": "Na voljo do {expires_at}."
+  },
+  "document_clean_notify": {
+    "subject": "Dify: obvestilo o samodejnem onemogočenju dokumentov v zbirki znanja",
+    "logo_alt": "Logotip Dify",
+    "document_title": "Obvestilo o onemogočenih dokumentih",
+    "heading": "Nekateri dokumenti v vaši zbirki znanja so onemogočeni",
+    "greeting": "Pozdravljeni, {userName}!",
+    "reason": "Opravičujemo se za nevšečnosti. Za zagotavljanje dobre zmogljivosti smo v vaših zbirkah znanja onemogočili dokumente, ki v zadnjih 30 dneh niso bili posodobljeni ali odprti:",
+    "knowledge_detail": "Zbirka znanja »{{dataset_name}}« — število dokumentov: {{document_count}}",
+    "reenable_hint": "Te dokumente lahko kadar koli znova omogočite.",
+    "button": "Znova omogočite v Dify",
+    "signoff": "Lep pozdrav,",
+    "team": "Ekipa Dify"
+  },
+  "queue_monitor_alert": {
+    "subject": "Opozorilo: število čakajočih opravil v čakalni vrsti naborov podatkov je preseglo omejitev",
+    "logo_alt": "Logotip Dify",
+    "title": "Opozorilo o čakalni vrsti",
+    "summary": "Sistem je zaznal neobičajno stanje čakalne vrste, ki zahteva vašo pozornost:",
+    "alert_title": "Opozorilo o opravilih v čakalni vrsti",
+    "alert_detail": "Čakalna vrsta »{queue_name}« — število čakajočih opravil: {queue_length}, prag: {threshold}",
+    "steps_title": "Priporočeni ukrepi:",
+    "step_check": "Na nadzorni plošči preverite stanje obdelave čakalne vrste.",
+    "step_verify": "Preverite, ali obdelavo kaj upočasnjuje.",
+    "step_scale": "Po potrebi povečajte število delovnih procesov.",
+    "additional": "Dodatne informacije:",
+    "timestamp": "Čas sprožitve opozorila: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Potrdite oddajo obrazca za odobritev",
+    "instructions": "Za oddajo obrazca za odobritev uporabite to potrditveno kodo:",
+    "expiration": "Koda poteče po 10 minutah."
+  }
+}

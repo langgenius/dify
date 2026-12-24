@@ -7,20 +7,27 @@ import { StrictMode } from 'react'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { WorkflowInitializationProbe } from '@/app/components/workflow/__tests__/workflow-initialization-probe'
 import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
-import { useWorkflowStore } from '@/app/components/workflow/store'
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createQueryClientWrapper } from '@/test/console/query-client'
 import { seedAppDetail, seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
-import { render as renderWithConsoleState } from '@/test/console/render'
+import { render as renderWithConsoleStateWithoutRouter } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import WorkflowApp from '../index'
+
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWithConsoleState = createRouterTestRenderer(
+  renderWithConsoleStateWithoutRouter,
+  navigation,
+)
 
 const mockFetchRunDetail = vi.fn()
 let workflowStore: ReturnType<typeof useWorkflowStore>
@@ -49,8 +56,6 @@ let appTriggersState: {
     }>
   }
 }
-
-let searchParamsValue: string | null = null
 
 const render = (
   ui: ReactElement,
@@ -105,14 +110,6 @@ vi.mock('@/context/permission-state', async () => {
   }))
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  useSearchParams: () => ({
-    get: (key: string) => (key === 'replayRunId' ? searchParamsValue : null),
-  }),
-}))
-
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   fetchAppWorkflowDraft: (...args: unknown[]) => fetchDraft(...args),
@@ -120,9 +117,13 @@ vi.mock('@/service/workflow', async (importOriginal) => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.workflowRuns.byRunId.get': (input) => mockFetchRunDetail(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': () => fetchFeatures(),
       'files.upload.get': () => createFileUploadConfigFixture(),
@@ -131,10 +132,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-vi.mock('@/service/log', () => ({
-  fetchRunDetail: (...args: unknown[]) => mockFetchRunDetail(...args),
-}))
 
 vi.mock('@/app/components/workflow-app/components/workflow-main', () => ({
   // Full editor interactions have their own suites; this probe observes the real initialized store.
@@ -191,7 +188,7 @@ describe('WorkflowApp', () => {
       workspacePermissionKeys: [],
     }
     appTriggersState = {}
-    searchParamsValue = null
+    navigation.navigate('?')
     fetchFeatures.mockReset()
     mockFetchRunDetail.mockReset().mockResolvedValue({ inputs: null })
   })
@@ -362,7 +359,7 @@ describe('WorkflowApp', () => {
   })
 
   it('should replay workflow inputs from replayRunId', async () => {
-    searchParamsValue = 'run-1'
+    navigation.navigate('?replayRunId=run-1')
     mockFetchRunDetail.mockResolvedValue({
       inputs:
         '{"sys.query":"hidden","foo":"bar","count":2,"flag":true,"obj":{"nested":true},"nil":null}',
@@ -372,7 +369,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'app-1' }, 'run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
       expect(workflowStore.getState().inputs).toEqual({
         foo: 'bar',
         count: 2,
@@ -394,7 +393,7 @@ describe('WorkflowApp', () => {
   })
 
   it('should skip replay lookups when test/run permission is missing', async () => {
-    searchParamsValue = 'run-1'
+    navigation.navigate('?replayRunId=run-1')
     appDetail = createAppDetailFixture({
       id: 'app-1',
       mode: 'workflow' as const,
@@ -413,7 +412,7 @@ describe('WorkflowApp', () => {
 
   it('should stop replay recovery when workflow run inputs cannot be parsed', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    searchParamsValue = 'run-1'
+    navigation.navigate('?replayRunId=run-1')
     mockFetchRunDetail.mockResolvedValue({
       inputs: '{invalid-json}',
     })
@@ -422,7 +421,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'app-1' }, 'run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
     })
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
@@ -437,7 +438,7 @@ describe('WorkflowApp', () => {
   })
 
   it('should ignore replay inputs when they only contain sys variables', async () => {
-    searchParamsValue = 'run-1'
+    navigation.navigate('?replayRunId=run-1')
     mockFetchRunDetail.mockResolvedValue({
       inputs: '{"sys.query":"hidden","sys.user_id":"u-1"}',
     })
@@ -446,7 +447,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'app-1' }, 'run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
     })
 
     expect(workflowStore.getState().inputs).toEqual({})

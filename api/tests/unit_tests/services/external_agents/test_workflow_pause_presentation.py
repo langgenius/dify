@@ -20,7 +20,7 @@ from core.workflow.system_variables import build_system_variables
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.entities import WorkflowStartReason
-from graphon.entities.pause_reason import ExternalWaitReason
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from models.account import Account
@@ -28,6 +28,7 @@ from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode
 from models.workflow import WorkflowPauseReason, WorkflowRun, WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.workflow_pause_service import load_workflow_pause_snapshot
 
 
@@ -78,8 +79,13 @@ def test_external_pause_checkpoint_and_live_response_keep_identity_without_human
             app_id=app_id, tenant_id=tenant_id, workflow_id=workflow_id, app_mode=AppMode.WORKFLOW
         ),
     )
-    reason = ExternalWaitReason(
-        wait_id="invocation", node_id="external", node_title="External", execution_id="execution", frame_id="root"
+    reason = ExternalWait(
+        wait_type=EXTERNAL_AGENT_WAIT_TYPE,
+        wait_id="invocation",
+        node_id="external",
+        node_title="External",
+        node_execution_id="execution",
+        frame_id="root",
     )
     state = RuntimeState(workflow_id=workflow_id, variable_pool=VariablePool(), start_at=0)
     state.graph_execution.pause_reasons.append(reason)
@@ -118,7 +124,7 @@ def test_external_pause_checkpoint_and_live_response_keep_identity_without_human
     assert [item["event"] for item in events] == ["workflow_started", "workflow_paused"]
     assert events[-1]["data"]["status"] == "paused"
     assert events[-1]["data"]["paused_nodes"] == ["external"]
-    assert events[-1]["data"]["reasons"] == [reason.model_dump(mode="json")]
+    assert events[-1]["data"]["reasons"] == [reason.model_dump(mode="json") | {"execution_id": "execution"}]
     assert "form_id" not in events[-1]["data"]["reasons"][0]
 
     repository.resume_workflow_pause(run_id, pause)

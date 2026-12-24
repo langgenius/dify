@@ -1,7 +1,7 @@
 import copy
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import field
 from datetime import datetime
 from enum import StrEnum
@@ -45,7 +45,7 @@ from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
 from factories.variable_factory import TypeMismatchError, build_segment_with_type
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
-from graphon.entities.pause_reason import HitlRequired, PauseReasonType, SchedulingPause
+from graphon.entities.pause_reason import HitlRequired, PauseReasonType, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -588,7 +588,16 @@ class Workflow(TypeBase):
 
         :return: hash
         """
-        entity = {"graph": self.graph_dict}
+        entity: dict[str, Any] = {"graph": self.graph_dict}
+        if self.type == WorkflowType.RAG_PIPELINE:
+            # An editor saves graph and variables together. Reject stale variable-only edits as well.
+            for name, raw in (
+                ("environment", self._environment_variables),
+                ("conversation", self._conversation_variables),
+                ("rag", self._rag_pipeline_variables),
+            ):
+                if values := json.loads(raw or "{}"):
+                    entity[name] = list(values.items()) if isinstance(values, dict) else values
 
         return helper.generate_text_hash(json.dumps(entity, sort_keys=True))
 
@@ -626,6 +635,17 @@ class Workflow(TypeBase):
 
     @environment_variables.setter
     def environment_variables(self, value: Sequence[VariableBase]):
+        self.set_environment_variables(value)
+
+    def set_environment_variables(
+        self, value: Sequence[VariableBase], *, encrypt_secret: Callable[[str], str] | None = None
+    ) -> None:
+        """Store the environment variables, encrypting secret values.
+
+        ``encrypt_secret`` replaces the default encryption, which looks the tenant's key up through
+        the request session; a caller that writes in a session of its own passes one prepared
+        before its transaction.
+        """
         if not value:
             self._environment_variables = "{}"
             return
@@ -644,6 +664,9 @@ class Workflow(TypeBase):
         # Compare inputs and origin variables,
         # if the value is HIDDEN_VALUE, use the origin variable value.
         origin_variables_dictionary = {var.id: var for var in self.environment_variables}
+        ciphertexts = {
+            item.get("id"): item.get("value") for item in json.loads(self._environment_variables or "{}").values()
+        }
         for i, variable in enumerate(value):
             if variable.id in origin_variables_dictionary and variable.value == HIDDEN_VALUE:
                 value[i] = origin_variables_dictionary[variable.id].model_copy(
@@ -653,7 +676,15 @@ class Workflow(TypeBase):
         # encrypt secret variables value
         def encrypt_func(var: VariableBase) -> VariableBase:
             if isinstance(var, SecretVariable):
-                return var.model_copy(update={"value": encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)})
+                origin = origin_variables_dictionary.get(var.id)
+                if isinstance(origin, SecretVariable) and var.value == origin.value:
+                    return var.model_copy(update={"value": ciphertexts[var.id]})
+                encrypted = (
+                    encrypt_secret(var.value)
+                    if encrypt_secret is not None
+                    else encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)
+                )
+                return var.model_copy(update={"value": encrypted})
             else:
                 return var
 
@@ -2289,6 +2320,7 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
         pause_reason: GraphonPauseReason | DifyPauseReason,
     ) -> "WorkflowPauseReason":
         match pause_reason:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             case HitlRequired():
                 node_version, form_id = default_session_binding.resolve_form_id_from_session_id(
                     session_id=pause_reason.session_id
@@ -2324,6 +2356,7 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
                 node_title="",
             )
         elif self.type_ == PauseReasonType.HITL_REQUIRED:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             return HitlRequired(
                 session_id=default_session_binding.issue_session_id_for_form(node_version="1", form_id=self.form_id),
                 node_id=self.node_id,

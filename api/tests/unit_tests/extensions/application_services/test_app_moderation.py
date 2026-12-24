@@ -47,7 +47,7 @@ from core.app.entities.task_entities import (
 )
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
-from core.entities.provider_entities import ProviderQuotaType, QuotaConfiguration, QuotaUnit
+from core.entities.provider_entities import QuotaConfiguration, QuotaUnit
 from core.helper import ssrf_proxy as ssrf_module
 from core.model_manager import ModelInstance
 from core.moderation.base import ModerationAction, ModerationInputsResult, ModerationOutputsResult
@@ -56,6 +56,7 @@ from core.moderation.input_moderation import InputModeration
 from core.moderation.output_moderation import ModerationRule as OutputModerationRule
 from core.moderation.output_moderation import OutputModeration
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from events.message_event import message_was_created
 from extensions.application_services.app_moderation import (
     DEFAULT_CHAT_MODERATION_REPLY,
@@ -454,6 +455,7 @@ def test_independent_model_checks_do_not_serialize_or_deduplicate(same_text: boo
     ],
 )
 @pytest.mark.parametrize("registered", [False, True], ids=["standalone", "registered"])
+@pytest.mark.usefixtures("hosted_moderation_quota")
 def test_direct_app_routes_input_and_output_to_exactly_one_openai_backend(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],

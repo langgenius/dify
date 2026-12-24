@@ -1,5 +1,3 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 
@@ -10,7 +8,7 @@ type Props = {
   readonly announceChanges?: boolean
 }
 
-const StatusContainer: FC<Props> = ({ status, children, copyContent, announceChanges = true }) => {
+const StatusContainer = ({ status, children, copyContent, announceChanges = true }: Props) => {
   const isCopyable = copyContent !== undefined
 
   return (
@@ -54,7 +52,7 @@ const StatusContainer: FC<Props> = ({ status, children, copyContent, announceCha
       ></div>
       {children}
       {isCopyable && (
-        <div className="pointer-events-none absolute inset-e-1.5 top-1.5 z-10 opacity-0 transition-opacity group-focus-within/status:pointer-events-auto group-focus-within/status:opacity-100 group-hover/status:pointer-events-auto group-hover/status:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+        <div className="pointer-events-none absolute inset-e-1.5 top-1.5 opacity-0 transition-opacity group-focus-within/status:pointer-events-auto group-focus-within/status:opacity-100 group-hover/status:pointer-events-auto group-hover/status:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
           <CopyFeedback content={copyContent} />
         </div>
       )}

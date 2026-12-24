@@ -13,7 +13,7 @@ export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTrig
   return (
     <button
       type="button"
-      className="w-full rounded-[10px] bg-components-button-tertiary-bg text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="w-full rounded-[10px] bg-components-button-tertiary-bg text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={() => {
         onShowAgentOrToolLog({
           message_id: nodeInfo.id,

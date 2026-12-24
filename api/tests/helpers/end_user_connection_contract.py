@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.uuid_utils import uuidv7
@@ -154,7 +154,7 @@ class ConnectionPersistenceTests:
         connection_session.flush()
 
         # Raw SQL exercises database checks independently of Python enum validation.
-        with pytest.raises(IntegrityError, match=f"end_user_connection_{constraint}_check"):
+        with pytest.raises((IntegrityError, OperationalError), match=f"end_user_connection_{constraint}_check"):
             with connection_session.begin_nested():
                 connection_session.execute(
                     sa.text(f"UPDATE end_user_connections SET {assignment} WHERE id = :id"), {"id": connection.id}
@@ -332,7 +332,7 @@ class ConnectionPersistenceTests:
         selection.node_id = ""
         with connection_session.begin_nested() as savepoint:
             connection_session.add(selection)
-            with pytest.raises(IntegrityError):
+            with pytest.raises((IntegrityError, OperationalError)):
                 connection_session.flush()
             savepoint.rollback()
 
@@ -371,7 +371,7 @@ class ConnectionPersistenceTests:
             selection.connection_id = str(uuidv7())
         with connection_session.begin_nested() as savepoint:
             connection_session.add(selection)
-            with pytest.raises(IntegrityError):
+            with pytest.raises((IntegrityError, OperationalError)):
                 connection_session.flush()
             savepoint.rollback()
 

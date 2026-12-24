@@ -1,48 +1,37 @@
-'use client'
-
 import type { UIEvent } from 'react'
 import type { SkillGridState } from './grid'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import dynamic from 'next/dynamic'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { keepPreviousData, useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState } from 'nuqs'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
+import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getSkillErrorCode, getSkillErrorDetailString } from '../error'
 import { useSkillPermissions } from '../permissions'
 import { SkillGrid } from './grid'
 import { ImportSkillDialogForm } from './import-dialog'
+import { skillsListInfiniteOptions } from './queries'
 import { skillKeywordQueryParser, skillQueryParamNames, skillTagQueryParser } from './query-params'
 import { SkillsToolbar } from './toolbar'
-
-const TagManagementDialog = dynamic(
-  () =>
-    import('@/features/tag-management/tag-management-dialog').then(
-      (mod) => mod.TagManagementDialog,
-    ),
-  { ssr: false },
-)
-
-const SKILLS_PAGE_SIZE = 20
 
 export default function SkillsPage() {
   const titleId = useId()
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const { canDelete, canEdit } = useSkillPermissions()
-  const [importOpen, setImportOpen] = useState(false)
+  const [importHandle] = useState(() => createDialogHandle())
+  const [tagManagementHandle] = useState(() => createDialogHandle())
   const listViewportRef = useRef<HTMLDivElement>(null)
-  const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [keyword] = useQueryState(skillQueryParamNames.keyword, skillKeywordQueryParser)
   const [selectedTags] = useQueryState(skillQueryParamNames.tag, skillTagQueryParser)
-  const debouncedKeyword = useDebounce(keyword.trim(), { wait: 300 })
+  const debouncedKeyword = useDebouncedValue(keyword.trim(), 300)
   const createMutation = useMutation(
     consoleQuery.workspaces.current.skills.post.mutationOptions({
       meta: { errorToast: false },
@@ -54,22 +43,16 @@ export default function SkillsPage() {
     }),
   )
   const skillsQuery = useInfiniteQuery({
-    ...consoleQuery.workspaces.current.skills.get.infiniteOptions({
-      input: (pageParam) => ({
-        query: {
-          limit: SKILLS_PAGE_SIZE,
-          page: Number(pageParam),
-          ...(debouncedKeyword ? { keyword: debouncedKeyword } : {}),
-          ...(selectedTags.length > 0 ? { tag: selectedTags } : {}),
-        },
-      }),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? (lastPage.page ?? 1) + 1 : undefined),
-      initialPageParam: 1,
+    ...skillsListInfiniteOptions({
+      keyword: debouncedKeyword,
+      selectedTags,
     }),
-    refetchOnMount: 'always',
+    placeholderData: keepPreviousData,
   })
   const skills = skillsQuery.data?.pages.flatMap((page) => page.data ?? []) ?? []
-  const { fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = skillsQuery
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, isPlaceholderData } = skillsQuery
+  // An old empty result says nothing about the new filter.
+  const isPending = skillsQuery.isPending || (isPlaceholderData && skills.length === 0)
 
   useDocumentTitle(t(($) => $['skillManagement.title']))
 
@@ -82,7 +65,7 @@ export default function SkillsPage() {
       },
       {
         onSuccess: (skill) => {
-          router.push(`/skills/${skill.id}`)
+          void navigate(`/skills/${skill.id}`)
         },
         onError: (error) => {
           toast.error(
@@ -109,8 +92,8 @@ export default function SkillsPage() {
       },
       {
         onSuccess: (skill) => {
-          setImportOpen(false)
-          router.push(`/skills/${skill.id}`)
+          importHandle.close()
+          void navigate(`/skills/${skill.id}`)
         },
         onError: (error) => {
           const errorCode = getSkillErrorCode(error)
@@ -152,6 +135,10 @@ export default function SkillsPage() {
     )
       void fetchNextPage()
   }
+
+  useLayoutEffect(() => {
+    if (isPlaceholderData && listViewportRef.current) listViewportRef.current.scrollTop = 0
+  }, [isPlaceholderData])
 
   useEffect(() => {
     const viewport = listViewportRef.current
@@ -198,7 +185,7 @@ export default function SkillsPage() {
                           creating: createMutation.isPending,
                           importing: importMutation.isPending,
                           onCreate: handleCreate,
-                          onImport: () => setImportOpen(true),
+                          onImport: () => importHandle.open(null),
                         }
                       : undefined,
                 }
@@ -224,7 +211,7 @@ export default function SkillsPage() {
                   cardActions: {
                     canDelete,
                     canEdit,
-                    onOpenTagManagement: () => setShowTagManagementDialog(true),
+                    onOpenTagManagement: () => tagManagementHandle.open(null),
                   },
                 },
           isFetching: skillsQuery.isFetching,
@@ -254,8 +241,8 @@ export default function SkillsPage() {
             creating={createMutation.isPending}
             importing={importMutation.isPending}
             onCreate={handleCreate}
-            onImport={() => setImportOpen(true)}
-            onOpenTagManagement={() => setShowTagManagementDialog(true)}
+            onImport={() => importHandle.open(null)}
+            onOpenTagManagement={() => tagManagementHandle.open(null)}
           />
         </div>
       </div>
@@ -264,20 +251,19 @@ export default function SkillsPage() {
         <SkillGrid state={skillGridState} />
       </div>
       <Dialog
-        open={importOpen}
-        onOpenChange={(open) => {
-          if (!importMutation.isPending) setImportOpen(open)
+        handle={importHandle}
+        onOpenChange={(open, details) => {
+          if (!open && importMutation.isPending && details.reason !== 'imperative-action')
+            details.cancel()
         }}
       >
         <DialogContent>
           <ImportSkillDialogForm importing={importMutation.isPending} onImport={handleImport} />
         </DialogContent>
       </Dialog>
-      <TagManagementDialog
-        type="skill"
-        show={showTagManagementDialog}
-        onClose={() => setShowTagManagementDialog(false)}
-      />
+      <Dialog handle={tagManagementHandle}>
+        <TagManagementDialogContent type="skill" />
+      </Dialog>
     </div>
   )
 }

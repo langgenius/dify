@@ -4,7 +4,7 @@ import type {
 } from '@dify/contracts/marketplace'
 import { cache } from 'react'
 import { SERVER_PREFETCH_BUDGET_MS } from '@/app/components/plugins/marketplace/server-budget'
-import { marketplaceClient } from '@/service/marketplace'
+import { marketplaceClient } from './marketplace'
 
 export type MarketplaceTemplateCollectionsResult = {
   collections: MarketplaceTemplateCollection[]

@@ -2,6 +2,7 @@ import type { FilterState } from '../index'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PluginPageContext } from '../../context'
 import FilterManagement from '../index'
 
@@ -12,21 +13,18 @@ function FilterExample() {
     searchQuery: 'test query',
   })
   return (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <PluginPageContext.Provider
+    <ContextSelectorProvider
+      context={PluginPageContext}
       value={{
         selectedItem: undefined,
         setSelectedItem: () => {},
         filters,
         setFilters,
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
       }}
     >
       <FilterManagement onFilterChange={setFilters} />
       <output aria-label="Saved filters">{JSON.stringify(filters)}</output>
-    </PluginPageContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 
@@ -36,8 +34,12 @@ beforeEach(async () => {
 
 it('edits the seeded query while preserving categories and tags in the saved filters', async () => {
   await render(<FilterExample />)
-  await expect.element(page.getByRole('button', { name: 'plugin.category.models' })).toBeVisible()
-  await expect.element(page.getByRole('button', { name: 'pluginTags.tags.agent' })).toBeVisible()
+  await expect
+    .element(page.getByRole('combobox', { name: 'plugin.category.models plugin.categories' }))
+    .toBeVisible()
+  await expect
+    .element(page.getByRole('combobox', { name: 'pluginTags.tags.agent common.tag.tags' }))
+    .toBeVisible()
   const search = page.getByRole('searchbox', { name: 'plugin.search' })
   await expect.element(search).toHaveValue('test query')
   await expect.element(search).toHaveAttribute('placeholder', 'plugin.search')
@@ -53,7 +55,7 @@ it('edits the seeded query while preserving categories and tags in the saved fil
 
 it('leaves only the query control available when optional filters are hidden', async () => {
   await render(<FilterManagement hideCategoryFilter hideTagFilter onFilterChange={() => {}} />)
-  await expect.element(page.getByRole('button')).not.toBeInTheDocument()
+  await expect.element(page.getByRole('combobox')).not.toBeInTheDocument()
   await userEvent.tab()
   await expect.element(page.getByRole('searchbox', { name: 'plugin.search' })).toHaveFocus()
 })

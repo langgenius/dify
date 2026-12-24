@@ -1,16 +1,16 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import StatusContainer from '@/app/components/workflow/run/status-container'
+import { TextLink } from '@/app/components/base/text-link'
 import { ENABLE_HITL_IM } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { resolveConsoleHumanInputFormURL } from '@/features/human-input/console/links'
 import { consoleQuery } from '@/service/console'
 import { basePath } from '@/utils/var'
+import StatusContainer from './status-container'
 import { getRunStatusPresentation } from './status-presentation'
 import { RunTokenCount } from './token-count'
 
@@ -29,7 +29,7 @@ type ResultProps = {
   preserveUnknownTokens?: boolean
 }
 
-const StatusPanel: FC<ResultProps> = ({
+const StatusPanel = ({
   status,
   time,
   tokens,
@@ -42,7 +42,7 @@ const StatusPanel: FC<ResultProps> = ({
   humanInputWait = false,
   liveExternalWait = true,
   preserveUnknownTokens = false,
-}) => {
+}: ResultProps) => {
   const { t } = useTranslation([
     'runLog',
     'workflow',
@@ -58,7 +58,7 @@ const StatusPanel: FC<ResultProps> = ({
     liveExternalWait,
   })
   const docLink = useDocLink()
-  const { data: pausedDetails } = useQuery(
+  const { data: pausedDetails, isLoading: isLoadingPausedDetails } = useQuery(
     consoleQuery.workflow.byWorkflowRunId.pauseDetails.get.queryOptions({
       input:
         status === 'paused' && workflowRunId && (!externalWait || humanInputWait)
@@ -112,14 +112,13 @@ const StatusPanel: FC<ResultProps> = ({
       values={{ num: exceptionCounts }}
       components={{
         tracingLink: onOpenTracingTab ? (
-          <a
-            href="#tracing"
-            className="text-text-accent hover:underline"
-            onClick={(e) => {
-              e.preventDefault()
-              onOpenTracingTab()
-            }}
-          />
+          <button
+            type="button"
+            className="rounded-sm text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            onClick={onOpenTracingTab}
+          >
+            {t(($) => $.tracing, { ns: 'runLog' })}
+          </button>
         ) : (
           <span />
         ),
@@ -206,9 +205,13 @@ const StatusPanel: FC<ResultProps> = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <div className="h-2 w-16 animate-pulse rounded-xs bg-text-quaternary" />
+              <SkeletonText className="w-16 system-sm-medium" />
             ) : (
-              <span>{time ? `${time.toFixed(3)}s` : '-'}</span>
+              <span>
+                {time && (displayStatus !== 'paused' || staticExternalWait)
+                  ? `${time.toFixed(3)}s`
+                  : '-'}
+              </span>
             )}
           </div>
         </div>
@@ -218,8 +221,8 @@ const StatusPanel: FC<ResultProps> = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <div className="h-2 w-20 animate-pulse rounded-xs bg-text-quaternary" />
-            ) : staticExternalWait ? (
+              <SkeletonText className="w-20 system-sm-medium" />
+            ) : displayStatus === 'paused' ? (
               <span>-</span>
             ) : (
               <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
@@ -250,14 +253,9 @@ const StatusPanel: FC<ResultProps> = ({
           <div className="my-2 h-[0.5px] bg-divider-deep" />
           <div className="system-xs-medium text-text-warning">
             {error}
-            <a
-              href={docLink('/use-dify/debug/error-type')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-text-accent"
-            >
+            <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
               {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-            </a>
+            </TextLink>
           </div>
         </>
       )}
@@ -274,14 +272,16 @@ const StatusPanel: FC<ResultProps> = ({
               <div className="system-2xs-medium-uppercase text-text-tertiary">
                 {t(($) => $['nodes.humanInput.log.reason'], { ns: 'workflowHumanInput' })}
               </div>
-              {pausedReasons.length > 0 ? (
+              {isLoadingPausedDetails ? (
+                <SkeletonText className="w-20 system-xs-medium" />
+              ) : pausedReasons.length > 0 ? (
                 pausedReasons.map((reason) => (
                   <div className="truncate system-xs-medium text-text-secondary" key={reason}>
                     {reason}
                   </div>
                 ))
               ) : (
-                <div className="h-2 w-20 animate-pulse rounded-xs bg-text-quaternary" />
+                <div className="system-xs-medium text-text-secondary">-</div>
               )}
             </div>
             {hasUnavailableV2Form && (
@@ -297,15 +297,9 @@ const StatusPanel: FC<ResultProps> = ({
                   })}
                 </div>
                 {pausedInputURLs.map((url) => (
-                  <a
-                    key={url}
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="system-xs-medium text-text-accent"
-                  >
+                  <TextLink key={url} href={url} target="_blank" className="system-xs-medium">
                     {url}
-                  </a>
+                  </TextLink>
                 ))}
               </div>
             )}

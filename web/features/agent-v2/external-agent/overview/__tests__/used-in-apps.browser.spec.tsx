@@ -2,7 +2,6 @@ import type { ExternalAgentAppReferenceResponse } from '@dify/contracts/api/cons
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -11,6 +10,7 @@ import { createExternalAgentReferences } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createGifFile } from '@/test/fixtures/image-files'
+import { render } from '@/test/render-with-router'
 import { ExternalAgentUsedInApps } from '../used-in-apps'
 
 vi.unmock('react-i18next')
@@ -39,7 +39,7 @@ const appReference = (
   ...overrides,
 })
 
-async function setup({ waitForApp = true } = {}) {
+async function mountUsedInApps() {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -56,7 +56,12 @@ async function setup({ waitForApp = true } = {}) {
       </I18nextProvider>
     </QueryProvider>,
   )
-  if (waitForApp) await expect.element(page.getByRole('link', { name: /Approvals/ })).toBeVisible()
+  return queryClient
+}
+
+async function setup() {
+  const queryClient = await mountUsedInApps()
+  await expect.element(page.getByRole('link', { name: /Approvals/ })).toBeVisible()
   return queryClient
 }
 
@@ -64,7 +69,7 @@ it('retries a failed first read and shows the newly loaded app', async () => {
   references()
     .mockRejectedValueOnce(apiError({ status: 503, message: 'Service unavailable' }))
     .mockResolvedValue(createExternalAgentReferences({ apps: [appReference()] }))
-  await setup({ waitForApp: false })
+  await mountUsedInApps()
 
   const alert = page.getByText('Something went wrong', { exact: true })
   await expect.element(alert).toBeVisible()

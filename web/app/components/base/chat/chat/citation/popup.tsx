@@ -1,15 +1,14 @@
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { Resources } from './index'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation } from '@tanstack/react-query'
 import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import FileIcon from '@/app/components/base/file-icon'
 import { toast } from '@/app/notifications'
 import { newKnowledgeDocumentDetailPath } from '@/features/new-rag/routes'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { resolveLogicalDocumentCitation } from '@/service/knowledge-fs/document-citation'
 import { downloadUrl } from '@/utils/download'
@@ -27,7 +26,7 @@ const sourceActionClassName =
 
 function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][number] }) {
   const { t } = useTranslation(['knowledgeCitation', 'common'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const [isResolving, setIsResolving] = useState(false)
 
   const handleOpen = async () => {
@@ -43,7 +42,7 @@ function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][
         toast.error(t(($) => $.documentNotFoundDescription, { ns: 'knowledgeCitation' }))
         return
       }
-      router.push(
+      void navigate(
         newKnowledgeDocumentDetailPath(source.dataset_id, citation.documentId, {
           chunkId: source.segment_id,
           revision: citation.revision,
@@ -62,7 +61,7 @@ function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][
   return (
     <Button
       variant="ghost-accent"
-      size="small"
+      size="sm"
       className={sourceActionClassName}
       loading={isResolving}
       onClick={handleOpen}
@@ -82,7 +81,7 @@ function SourceOpenAction({ source }: { source: Resources['sources'][number] }) 
   if (source.data_source_type !== 'knowledge_fs') {
     return (
       <Link
-        href={`/datasets/${source.dataset_id}/documents/${source.document_id}`}
+        to={`/datasets/${source.dataset_id}/documents/${source.document_id}`}
         className={sourceActionClassName}
       >
         {label}
@@ -96,7 +95,7 @@ function SourceOpenAction({ source }: { source: Resources['sources'][number] }) 
 
   return (
     <Link
-      href={newKnowledgeDocumentDetailPath(source.dataset_id, source.document_id, {
+      to={newKnowledgeDocumentDetailPath(source.dataset_id, source.document_id, {
         chunkId: source.segment_id,
         revision: source.document_revision,
       })}
@@ -108,7 +107,7 @@ function SourceOpenAction({ source }: { source: Resources['sources'][number] }) 
   )
 }
 
-const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
+const Popup = ({ data, showHitInfo = false }: PopupProps) => {
   const { t } = useTranslation(['common'])
   const fileType =
     data.dataSourceType !== 'notion' ? /\.([^.]*)$/.exec(data.documentName)?.[1] || '' : 'notion'

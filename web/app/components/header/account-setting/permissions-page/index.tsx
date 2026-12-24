@@ -1,5 +1,3 @@
-'use client'
-
 import type { RoleModalMode, submitRoleData } from './role-modal'
 import type { Role } from '@/models/access-control'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
@@ -138,7 +136,7 @@ const PermissionsPage = ({ containerRef }: PermissionsPageProps) => {
               <Button
                 ref={addRoleRef}
                 variant="primary"
-                size="small"
+                size="sm"
                 onClick={openCreate}
                 disabled={isLoading}
               >

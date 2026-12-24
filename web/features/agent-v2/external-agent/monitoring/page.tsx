@@ -1,13 +1,13 @@
-'use client'
-
 import type { AgentMonitoringPeriod } from '../../agent-detail/monitoring/time-range-picker'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useLocale } from '#i18n'
 import { TracingConfiguration } from '@/app/components/app/tracing/configuration'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import {
   currentWorkspaceAtom,
@@ -16,9 +16,9 @@ import {
 } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { AgentMonitoringTimeRangePicker } from '../../agent-detail/monitoring/time-range-picker'
 import { ExternalAgentRequestState } from '../request-state'
 import { MonitoringAppsFilter } from './apps-filter'
@@ -28,7 +28,7 @@ import { getDefaultMonitoringPeriod, getMonitoringRows, getMonitoringWindow } fr
 function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: string }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const canManageTracing = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const router = useRouter()
+  const navigate = useNavigate()
   const locale = useLocale()
   const docLink = useDocLink()
   const [period, setPeriod] = useState<AgentMonitoringPeriod>(() => getDefaultMonitoringPeriod())
@@ -42,7 +42,12 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
           ...(appId !== 'all' ? { app_id: appId } : {}),
         },
       },
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.externalAgents.byAgentId.monitoring.get.key({
+          input: { params: { agent_id: agentId } },
+          type: 'query',
+        }),
+      ),
       retry: false,
     }),
   )
@@ -58,8 +63,8 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
   if (appIsUnavailable) setAppId('all')
 
   useEffect(() => {
-    if (missing) router.replace('/agents?agent_type=external')
-  }, [missing, router])
+    if (missing) void navigate('/agents?agent_type=external', { replace: true })
+  }, [missing, navigate])
   const formatNumber = useMemo(
     () => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }),
     [locale],
@@ -81,15 +86,9 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
         </h1>
         <p className="mt-1 system-sm-regular text-text-tertiary">
           {t(($) => $['external.monitoring.description'])}{' '}
-          <a
-            href={docLink('/use-dify/monitor/analysis')}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-0.5 rounded-sm text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
-          >
+          <TextLink href={docLink('/use-dify/monitor/analysis#external-agents')} target="_blank">
             {t(($) => $['operation.learnMore'], { ns: 'common' })}
-            <span aria-hidden className="i-ri-arrow-right-up-line size-3" />
-          </a>
+          </TextLink>
         </p>
       </header>
       <div className="flex flex-col gap-8 px-6 pt-6 pb-12">

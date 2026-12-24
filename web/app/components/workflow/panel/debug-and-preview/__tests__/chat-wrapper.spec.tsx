@@ -1,11 +1,12 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, Ref } from 'react'
 import type { ChatWrapperRefType } from '../index'
 import type { HumanInputFieldValue } from '@/app/components/base/chat/chat/answer/human-input-content/field-renderer'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, useState } from 'react'
+import { createRef, useImperativeHandle, useState } from 'react'
 import { useNodes } from 'reactflow'
 import { createNode, createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -20,10 +21,9 @@ import DebugAndPreview from '../index'
 
 const mockUseChat = vi.hoisted(() => vi.fn())
 
-let emitWorkflowEvent: ((event: { type: string }) => void) | undefined
-const EmitterProbe = () => {
+const EmitterProbe = ({ emitterRef }: { emitterRef: Ref<EventEmitter<EventEmitterValue>> }) => {
   const { eventEmitter } = useEventEmitterContextContext()
-  emitWorkflowEvent = (event) => eventEmitter?.emit(event as never)
+  useImperativeHandle(emitterRef, () => eventEmitter!, [eventEmitter])
   return null
 }
 
@@ -189,7 +189,7 @@ function TestGraph() {
 }
 
 const readTestGraph = () =>
-  JSON.parse(screen.getByLabelText('Test graph').textContent!) as ReturnType<typeof createNode>[]
+  JSON.parse(screen.getByLabelText('Test graph').textContent) as ReturnType<typeof createNode>[]
 
 const preflightPath = [
   'apps',
@@ -365,6 +365,7 @@ describe('ChatWrapper', () => {
     const handleSwitchSibling = vi.fn()
     const handleSubmitHumanInputForm = vi.fn().mockResolvedValue(undefined)
     const handleStop = vi.fn()
+    const emitterRef = createRef<EventEmitter<EventEmitterValue>>()
 
     mockUseChat.mockReturnValue(
       createChatState({
@@ -400,7 +401,7 @@ describe('ChatWrapper', () => {
 
     const { store } = renderWorkflowFlowComponent(
       <EventEmitterContextProvider>
-        <EmitterProbe />
+        <EmitterProbe emitterRef={emitterRef} />
         <ChatWrapper
           ref={createChatWrapperRef()}
           showConversationVariableModal={false}
@@ -459,7 +460,10 @@ describe('ChatWrapper', () => {
     )
 
     const sendCallbacks = handleSend.mock.calls[0]?.[1] as {
-      onGetSuggestedQuestions: (messageId: string, onCancel: (cancel: () => void) => void) => void
+      onGetSuggestedQuestions: (
+        messageId: string,
+        onCancel: (cancel: () => void) => void,
+      ) => Promise<unknown> | void
     }
     await sendCallbacks.onGetSuggestedQuestions('message-1', () => {})
     expect(mockRequest).toHaveBeenCalledWith(
@@ -486,7 +490,9 @@ describe('ChatWrapper', () => {
       }),
     )
 
-    const stopResponding = mockUseChat.mock.calls[0]?.[3] as (taskId: string) => void
+    const stopResponding = mockUseChat.mock.calls[0]?.[3] as (
+      taskId: string,
+    ) => Promise<unknown> | void
     await stopResponding('task-1')
     expect(mockRequest).toHaveBeenCalledWith(
       ['apps', 'byAppId', 'chatMessages', 'byTaskId', 'stop', 'post'],
@@ -502,7 +508,7 @@ describe('ChatWrapper', () => {
       })
     })
 
-    act(() => emitWorkflowEvent?.({ type: EVENT_WORKFLOW_STOP }))
+    act(() => emitterRef.current!.emit({ type: EVENT_WORKFLOW_STOP }))
 
     expect(handleStop).toHaveBeenCalledTimes(1)
   })
@@ -557,20 +563,20 @@ describe('ChatWrapper', () => {
     const onCancelFirst = vi.fn()
     const onCancelSecond = vi.fn()
     const firstRequest = onGetSuggestedQuestions('message-1', onCancelFirst)
-    const firstCancelled = expect(firstRequest).rejects.toThrow()
+    void firstRequest.catch(() => {})
     const secondRequest = onGetSuggestedQuestions('message-2', onCancelSecond)
-    const secondCancelled = expect(secondRequest).rejects.toThrow()
+    void secondRequest.catch(() => {})
 
     await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(2))
     const firstSignal = mockRequest.mock.calls[0]![2].signal as AbortSignal
     const secondSignal = mockRequest.mock.calls[1]![2].signal as AbortSignal
     onCancelFirst.mock.calls[0]![0]()
-    await firstCancelled
+    await expect(firstRequest).rejects.toThrow()
     expect(firstSignal.aborted).toBe(true)
     expect(secondSignal.aborted).toBe(false)
 
     onCancelSecond.mock.calls[0]![0]()
-    await secondCancelled
+    await expect(secondRequest).rejects.toThrow()
   })
 
   it('collapses the side panel while the chat is responding', async () => {
@@ -647,26 +653,26 @@ describe('ChatWrapper', () => {
 
   it('moves Connections before Reset after chat starts and restores inline setup after Reset', async () => {
     const user = userEvent.setup()
-    let updateChat!: (state: ReturnType<typeof createChatState>) => void
-    const handleRestart = vi.fn(() => updateChat(createChatState()))
-    const chatState = createChatState({ handleRestart })
+    const handleRestart = vi.fn()
+    const chatState = createChatState()
     const useChatState = () => {
-      const [state, setState] = useState(chatState)
-      updateChat = setState
-      return state
+      const [chatList, setChatList] = useState<IChatItem[]>([])
+      return {
+        ...chatState,
+        chatList,
+        handleSend: ({ query }: { query: string }) =>
+          setChatList([{ id: 'question-1', isAnswer: false, content: query }]),
+        handleRestart: () => {
+          handleRestart()
+          setChatList([])
+        },
+      }
     }
     mockUseChat.mockImplementation(useChatState)
     mockPreflight(() => readiness(true))
     setupConnections({ panel: true })
     expect(screen.getByRole('region', { name: 'share.connections.configure.title' })).toBeVisible()
-    act(() =>
-      updateChat(
-        createChatState({
-          ...chatState,
-          chatList: [{ id: 'question-1', isAnswer: false, content: 'Hello' }],
-        }),
-      ),
-    )
+    await user.click(screen.getByRole('button', { name: 'send-chat' }))
     const configure = await screen.findByRole('button', {
       name: 'share.connections.configure.title',
     })
@@ -851,33 +857,38 @@ describe('ChatWrapper', () => {
     ).not.toBeInTheDocument()
   })
 
-  it.each(['invalid', 'request-error'])(
-    'keeps the first chat unsent and reports %s preflight in the inline setup',
-    async (failure) => {
-      const user = userEvent.setup()
-      const handleSend = vi.fn()
-      mockUseChat.mockReturnValue(createChatState({ handleSend }))
-      mockPreflight(() => {
-        if (failure === 'request-error') throw new Error('Preflight unavailable')
-        return readiness(false, 'invalid')
-      })
-      setupConnections()
-      await user.click(screen.getByRole('button', { name: 'send-chat' }))
-      const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
-      expect(handleSend).not.toHaveBeenCalled()
-      expect(
-        screen.queryByRole('dialog', { name: 'share.connections.configure.title' }),
-      ).not.toBeInTheDocument()
-      if (failure === 'invalid')
-        expect(
-          await within(within(setup).getByRole('listitem', { name: 'Test Provider' })).findByRole(
-            'status',
-          ),
-        ).toHaveTextContent('share.connections.accounts.reconnectRequired')
-      else
-        expect(await within(setup).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
-    },
-  )
+  async function sendFirstChatWithPreflightResult(
+    resolvePreflight: () => ReturnType<typeof readiness>,
+  ) {
+    const user = userEvent.setup()
+    const handleSend = vi.fn()
+    mockUseChat.mockReturnValue(createChatState({ handleSend }))
+    mockPreflight(resolvePreflight)
+    setupConnections()
+    await user.click(screen.getByRole('button', { name: 'send-chat' }))
+    const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
+    expect(handleSend).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('dialog', { name: 'share.connections.configure.title' }),
+    ).not.toBeInTheDocument()
+    return setup
+  }
+
+  it('keeps the first chat unsent and reports invalid preflight in the inline setup', async () => {
+    const setup = await sendFirstChatWithPreflightResult(() => readiness(false, 'invalid'))
+    expect(
+      await within(within(setup).getByRole('listitem', { name: 'Test Provider' })).findByRole(
+        'status',
+      ),
+    ).toHaveTextContent('share.connections.accounts.reconnectRequired')
+  })
+
+  it('keeps the first chat unsent and reports request-error preflight in the inline setup', async () => {
+    const setup = await sendFirstChatWithPreflightResult(() => {
+      throw new Error('Preflight unavailable')
+    })
+    expect(await within(setup).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+  })
 
   it('keeps configuration selection disabled during an active response', async () => {
     const user = userEvent.setup()

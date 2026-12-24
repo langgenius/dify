@@ -13,9 +13,9 @@ import BlockSelector from '../../../block-selector'
 import { useAvailableBlocks } from '../../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../../hooks/use-nodes-interactions'
 import { useNodesReadOnly } from '../../../hooks/use-workflow'
-import { useStore, useWorkflowStore } from '../../../store'
+import { useStore, useWorkflowStore } from '../../../store/workflow'
 import { BlockEnum, NodeRunningStatus } from '../../../types'
-import { getNodeCatalogType } from '../../../utils'
+import { getNodeCatalogType } from '../../../utils/node'
 import { ErrorHandleTypeEnum } from './error-handle/types'
 
 type NodeHandleProps = {
@@ -45,7 +45,7 @@ export const NodeTargetHandle = memo(
     const triggerRef = useRef<HTMLButtonElement>(null)
     const preserveOutsideFocusRef = useRef(false)
     const { handleNodeAdd } = useNodesInteractions()
-    const { getNodesReadOnly } = useNodesReadOnly()
+    const { nodesReadOnly } = useNodesReadOnly()
     const connected = data._connectedTargetHandleIds?.includes(handleId)
     const { availablePrevBlocks } = useAvailableBlocks(
       getNodeCatalogType(data),
@@ -109,7 +109,7 @@ export const NodeTargetHandle = memo(
           isConnectable={isConnectable}
           onClick={handleHandleClick}
         >
-          {!connected && isConnectable && !getNodesReadOnly() && (
+          {!connected && isConnectable && !nodesReadOnly && (
             <BlockSelector
               triggerRef={triggerRef}
               finalFocus={() => (preserveOutsideFocusRef.current ? false : triggerRef.current)}
@@ -124,7 +124,7 @@ export const NodeTargetHandle = memo(
               side="left"
               showStartTab
               triggerClassName={`
-                absolute -left-1 -top-1 opacity-0 pointer-events-none transition-opacity duration-150
+                absolute -inset-s-1 -top-1 opacity-0 pointer-events-none transition-opacity duration-150
                 ${nodeSelectorClassName}
                 group-hover:opacity-100 focus:opacity-100
                 ${data.selected && 'opacity-100'}
@@ -155,7 +155,7 @@ export const NodeSourceHandle = memo(
     const setHasSelectedStartNode = useStore((s) => s.setHasSelectedStartNode)
     const workflowStoreApi = useWorkflowStore()
     const { handleNodeAdd } = useNodesInteractions()
-    const { getNodesReadOnly } = useNodesReadOnly()
+    const { nodesReadOnly } = useNodesReadOnly()
     const { availableNextBlocks } = useAvailableBlocks(
       getNodeCatalogType(data),
       data.isInIteration || data.isInLoop,
@@ -270,7 +270,7 @@ export const NodeSourceHandle = memo(
             </div>
           </div>
         </div>
-        {isConnectable && !getNodesReadOnly() && (
+        {isConnectable && !nodesReadOnly && (
           <BlockSelector
             triggerRef={triggerRef}
             finalFocus={() => {
@@ -285,7 +285,7 @@ export const NodeSourceHandle = memo(
               prevNodeSourceHandle: handleId,
             }}
             triggerClassName={`
-              absolute -top-1 -left-1 opacity-0 pointer-events-none transition-opacity duration-150
+              absolute -top-1 -inset-s-1 opacity-0 pointer-events-none transition-opacity duration-150
               ${nodeSelectorClassName}
               group-hover:opacity-100 focus:opacity-100
               ${data.selected && 'opacity-100'}

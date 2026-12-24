@@ -10,10 +10,20 @@ import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { newKnowledgeSourceDraftStorageKey } from '../../setup/source-draft'
 import { AddSourcePage } from '../page'
+
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 type GetKnowledgeSpacesByIdSourceConnectionsResponse = {
   items: SourceConnection[]
@@ -21,10 +31,6 @@ type GetKnowledgeSpacesByIdSourceConnectionsResponse = {
 }
 type GetSourceProvidersResponse = { items: SourceProvider[] }
 
-const routerMock = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-}))
 const knowledgeSpacePermissionState = vi.hoisted(() => ({
   keys: ['knowledge_space_document_write'] as KnowledgeFsProductPermission[],
 }))
@@ -38,8 +44,6 @@ vi.mock('@/context/workspace-state', async () => {
 const openMock = vi.hoisted(() => vi.fn())
 
 const connectFirecrawlButtonName = 'knowledgeSources.connectProvider:{"provider":"Firecrawl"}'
-
-vi.mock('@/next/navigation', () => ({ useRouter: () => routerMock }))
 
 const toastInfoMock = vi.hoisted(() => vi.fn())
 const toastErrorMock = vi.hoisted(() => vi.fn())
@@ -79,25 +83,25 @@ vi.mock('@/app/notifications', () => ({
   toast: { error: toastErrorMock, info: toastInfoMock },
 }))
 
-type ServerResource<T> = { data: T; error: unknown; pending: boolean }
+type ServerResource<T> = { data: T; error: Error | null | undefined; pending: boolean }
 
 // Server-side state behind the real Query observers; each test edits it before or between fetches.
 const server = vi.hoisted(() => ({
   connections: {
     data: [{ items: [] }] as GetKnowledgeSpacesByIdSourceConnectionsResponse[],
-    error: null as unknown,
-    nextPageError: null as unknown,
+    error: null as Error | null,
+    nextPageError: null as Error | null,
     pending: false,
   },
   datasourceAuth: {
-    data: { result: [] } as DatasourceProviderAuthListResponse,
-    error: null as unknown,
+    data: { result: [] as DatasourceProviderAuthListResponse['result'] },
+    error: null as Error | null,
     pending: false,
   },
-  datasourcePlugins: { data: [] as DataSourceItem[], error: null as unknown, pending: false },
+  datasourcePlugins: { data: [] as DataSourceItem[], error: null as Error | null, pending: false },
   providers: {
-    data: { items: [] } as GetSourceProvidersResponse,
-    error: null as unknown,
+    data: { items: [] as GetSourceProvidersResponse['items'] },
+    error: null as Error | null,
     pending: false,
   },
   listConnections: vi.fn(),
@@ -474,7 +478,7 @@ const connectedProviders: SourceProvider[] = connectedPlugins.map((plugin) => ({
   configuration: ['credentialId', 'pluginId', 'provider', 'datasource', 'providerKind'].map(
     (name) => ({ name, required: true, secret: false, type: 'string' }),
   ),
-  displayName: plugin.declaration.identity.label.en_US!,
+  displayName: plugin.declaration.identity.label.en_US,
   id: plugin.provider,
 }))
 function enableConnectedSources() {
@@ -536,8 +540,8 @@ function createPageQueryClient(errorToasts: boolean) {
   })
 }
 
-/** Renders inside the space shell's context; by default waits until every settled request lands. */
-async function renderPage(ui: ReactElement, { errorToasts = false, settle = true } = {}) {
+/** Renders inside the space shell's context without waiting for pending queries to settle. */
+async function renderUnsettledPage(ui: ReactElement, { errorToasts = false } = {}) {
   const view = renderWithConsoleQuery(
     <KnowledgeSpaceTestProvider
       space={createKnowledgeSpaceFixture({ permission_keys: knowledgeSpacePermissionState.keys })}
@@ -547,7 +551,13 @@ async function renderPage(ui: ReactElement, { errorToasts = false, settle = true
     { queryClient: createPageQueryClient(errorToasts) },
   )
   currentQueryClient = view.queryClient
-  if (settle) await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
+  return view
+}
+
+/** Renders inside the space shell's context and waits until every settled request lands. */
+async function renderPage(ui: ReactElement, { errorToasts = false } = {}) {
+  const view = await renderUnsettledPage(ui, { errorToasts })
+  await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
   return view
 }
 
@@ -582,13 +592,14 @@ describe('AddSourcePage', () => {
     vi.unstubAllGlobals()
   })
 
+  // spec: knowledge-sources/read-only-member-opens-the-add-source-address-directly
   it('redirects a direct route visit without document-write permission', async () => {
     knowledgeSpacePermissionState.keys = []
 
     await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
 
     await waitFor(() =>
-      expect(routerMock.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
     expect(screen.queryByText('knowledgeSpace.addSourceTitle')).not.toBeInTheDocument()
   })
@@ -596,7 +607,7 @@ describe('AddSourcePage', () => {
   it('shows loading while the provider catalog is pending', async () => {
     server.providers.pending = true
 
-    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />, { settle: false })
+    await renderUnsettledPage(<AddSourcePage knowledgeSpaceId="space-1" />)
 
     expect(screen.getByRole('progressbar')).toBeInTheDocument()
     expect(server.listProviders).toHaveBeenCalledWith({ params: { control_space_id: 'space-1' } })
@@ -662,6 +673,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeSpace.crawlAndPreview' })).toBeDisabled()
   })
 
+  // spec: knowledge-sources/connection-needs-attention
   it('offers replacement setup when the saved provider connection is revoked', async () => {
     server.connections.data = [{ items: [connection('revoked')] }]
 
@@ -705,6 +717,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('spinbutton', { name: 'knowledgeSources.maxPages' })).toHaveValue(25)
   })
 
+  // spec: knowledge-sources/requested-provider-is-not-installed
   it('falls back to an installed website provider when the requested provider is not installed', async () => {
     await renderPage(
       <AddSourcePage
@@ -728,6 +741,7 @@ describe('AddSourcePage', () => {
     expect(screen.queryByText('workflow.nodes.common.pluginNotInstalled')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/requested-provider-is-not-installed
   it('clears provider-specific draft fields when falling back to another website provider', async () => {
     const user = userEvent.setup()
     server.connections.data = [{ items: [connection('active')] }]
@@ -760,6 +774,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('spinbutton', { name: 'knowledgeSources.maxPages' })).toHaveValue(100)
   })
 
+  // spec: knowledge-sources/no-credential-configured
   it('keeps crawl fields hidden until the selected website provider is configured', async () => {
     await renderPage(
       <AddSourcePage
@@ -793,6 +808,7 @@ describe('AddSourcePage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/nothing-selected
   it('restores online document configuration and keeps Add disabled until a resource is selected', async () => {
     enableConnectedSources()
     await renderPage(
@@ -863,11 +879,10 @@ describe('AddSourcePage', () => {
       }),
     )
 
-    const view = await renderPage(
+    const view = await renderUnsettledPage(
       <StrictMode>
         <AddSourcePage knowledgeSpaceId="space-1" sourceDraftKey="strict-draft" />
       </StrictMode>,
-      { settle: false },
     )
     await waitFor(() => expect(globalThis.sessionStorage.getItem(storageKey)).not.toBeNull())
 
@@ -913,7 +928,7 @@ describe('AddSourcePage', () => {
     )
 
     expect(globalThis.sessionStorage.getItem(storageKey)).toBeNull()
-    expect(routerMock.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources')
+    expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
@@ -1115,6 +1130,7 @@ describe('AddSourcePage', () => {
     )
   })
 
+  // spec: knowledge-sources/no-credential-configured
   it('opens Data Source settings when Dify has no Firecrawl credential', async () => {
     const user = userEvent.setup()
     server.providers.data = { items: [difyManagedFirecrawlProvider] }
@@ -1152,6 +1168,7 @@ describe('AddSourcePage', () => {
     })
   })
 
+  // spec: knowledge-sources/credential-was-deleted-after-connecting
   it('treats an active managed connection as unconfigured after its credential is deleted', async () => {
     server.providers.data = { items: [difyManagedFirecrawlProvider] }
     server.datasourceAuth.data = {
@@ -1205,7 +1222,7 @@ describe('AddSourcePage', () => {
     await screen.findByText(/knowledgeSources\.providerConnected/)
     await user.click(screen.getByRole('button', { name: 'knowledgeSources.cancelAddSource' }))
 
-    expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources')
+    expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources')
   })
 
   it('keeps the connection action focused and explicitly named while pending', async () => {
@@ -1232,6 +1249,7 @@ describe('AddSourcePage', () => {
     await screen.findByText(/knowledgeSources\.providerConnected/)
   })
 
+  // spec: knowledge-sources/recognised-providers
   it('discovers installed website providers and keeps the provider-management action', async () => {
     server.datasourcePlugins.data = [firecrawlDatasourcePlugin, customCrawlerDatasourcePlugin]
     await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
@@ -1247,6 +1265,7 @@ describe('AddSourcePage', () => {
     expect(moreProvidersLink).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
+  // spec: knowledge-sources/no-integration-installed
   it('prompts for provider installation when no datasource integration is installed', async () => {
     server.datasourcePlugins.data = []
 
@@ -1298,6 +1317,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByText('knowledgeSources.providerUnavailable')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/connection-attempt-fails
   it('clears sensitive input but retains non-sensitive input after a connection error', async () => {
     const user = userEvent.setup()
     clientMock.createConnection.mockRejectedValue(new Error('provider unavailable'))
@@ -1421,6 +1441,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByLabelText('Stealth')).toHaveAccessibleDescription('Use stealth mode')
   })
 
+  // spec: knowledge-sources/connection-needs-attention
   it('refreshes an errored connection using its current version', async () => {
     const user = userEvent.setup()
     server.connections.data = [{ items: [connection('error')] }]
@@ -1465,6 +1486,7 @@ describe('AddSourcePage', () => {
     await screen.findByText(/knowledgeSources\.providerConnected/)
   })
 
+  // spec: knowledge-sources/connection-refresh-fails
   it('shows a failed connection refresh once, with the translated reason next to the retry button', async () => {
     const user = userEvent.setup()
     const message = 'The Firecrawl credential was revoked'
@@ -1666,9 +1688,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('radio', { name: 'knowledgeSpace.onlineDrive' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Google Drive' })).toBeChecked()
     expect(
-      await screen.findByText(
-        'knowledgeSources.providerNotConfigured:{\"provider\":\"Google Drive\"}',
-      ),
+      await screen.findByText('knowledgeSources.providerNotConfigured:{"provider":"Google Drive"}'),
     ).toBeInTheDocument()
   })
 
@@ -1690,6 +1710,7 @@ describe('AddSourcePage', () => {
     },
   )
 
+  // spec: knowledge-sources/requested-provider-is-not-installed
   it('does not expose an uninstalled website provider from a shortcut URL', async () => {
     await renderPage(
       <AddSourcePage
@@ -1703,6 +1724,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('radio', { name: 'Firecrawl' })).toBeChecked()
   })
 
+  // spec: knowledge-sources/no-integration-installed
   it('disables the final Add source action while its backend dependency is missing', async () => {
     const user = userEvent.setup()
     await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
@@ -1713,6 +1735,7 @@ describe('AddSourcePage', () => {
     expect(toastInfoMock).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-sources/provider-catalog-unavailable
   it('shows catalog unavailability instead of offering a fake connection', async () => {
     server.providers.data = {
       items: [{ ...firecrawlProvider, available: false, unavailableReason: 'Disabled by admin' }],

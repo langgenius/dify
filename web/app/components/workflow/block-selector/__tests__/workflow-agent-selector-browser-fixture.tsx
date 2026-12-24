@@ -4,7 +4,6 @@ import type { NodeDefault } from '@/app/components/workflow/types'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import { BlockEnum } from '@/app/components/workflow/types'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
@@ -17,6 +16,7 @@ import {
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
+import { render } from '@/test/render-with-router'
 import { AgentBlockItem } from '../agent-selector'
 import { BlockClassification } from '../types'
 
@@ -130,7 +130,7 @@ export async function setup(
   await trigger.click()
   const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
   await expect.element(picker).toBeVisible()
-  return { picker, trigger, onSelect, onSelectExternal, onStartFromScratch }
+  return { picker, trigger, onSelect, onSelectExternal, onStartFromScratch, queryClient }
 }
 
 beforeEach(() => {

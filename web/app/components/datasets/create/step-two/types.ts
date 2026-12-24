@@ -2,9 +2,14 @@ import type {
   DatasetAndDocumentResponse,
   DocumentDetailResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { IndexingType } from './hooks'
 import type { DataSourceProvider, NotionPage } from '@/models/common'
-import type { CrawlOptions, CrawlResultItem, CustomFile, DataSourceType } from '@/models/datasets'
+import type {
+  CrawlOptions,
+  CrawlResultItem,
+  CustomFile,
+  DataSourceType,
+  IndexingType,
+} from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 
 /** The fields step two reads from a file to index; uploads and stored documents both provide them. */

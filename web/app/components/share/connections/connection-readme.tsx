@@ -1,5 +1,3 @@
-'use client'
-
 import type { RequiredConnectionService } from './required-services'
 import {
   Dialog,
@@ -48,7 +46,6 @@ function ConnectionReadmeContent({
   const query = useQuery(
     webAppQuery.connections.readme.get.queryOptions({
       input,
-      queryKey: [...webAppQuery.connections.readme.get.queryKey({ input }), address, authSession],
       context: { address: address ?? undefined, authSession },
       meta: { errorToast: false },
       retry: false,
@@ -100,14 +97,11 @@ export default function ConnectionReadme({ service }: { service: RequiredConnect
 
   return (
     <Dialog>
-      <DialogTrigger className="inline-flex items-center gap-2 rounded-sm system-md-regular text-text-tertiary hover:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+      <DialogTrigger className="inline-flex items-center gap-2 rounded-sm system-md-regular text-text-tertiary hover:text-text-accent">
         <span aria-hidden="true" className="i-ri-book-open-line size-4 shrink-0" />
         {t(($) => $['readmeInfo.needHelpCheckReadme'], { ns: 'plugin' })}
       </DialogTrigger>
-      <DialogContent
-        className="h-dvh max-h-[calc(100dvh-1rem)] w-200 overflow-hidden"
-        backdropProps={{ forceRender: true }}
-      >
+      <DialogContent className="h-dvh max-h-[calc(100dvh-1rem)] w-200 overflow-hidden">
         <ConnectionReadmeContent
           service={service}
           pluginUniqueIdentifier={service.pluginUniqueIdentifier}

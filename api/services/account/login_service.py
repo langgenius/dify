@@ -291,6 +291,7 @@ class ConsoleAuthenticationService:
         self._sessions.revoke(refresh_token)
 
     def send_reset_password_email(self, *, email: str, language: str | None, ip_address: str) -> str:
+        """Issue a reset challenge using the request's locale hint or English when omitted."""
         normalized_email = email.lower()
         self._ensure_email_eligible(normalized_email, ip_address)
         account = self._preferred_account(email)
@@ -298,11 +299,12 @@ class ConsoleAuthenticationService:
         return self._reset_password_emails.send(
             account_id=account.id if account is not None else None,
             email=account.email if account is not None else normalized_email,
-            language=self._email_language(language),
+            language=language if language is not None else "en-US",
             registration_allowed=self._policies.is_registration_allowed(),
         )
 
     def send_email_code(self, command: EmailCodeSendCommand) -> str:
+        """Issue a login challenge with the request's locale hint, defaulting to English when omitted."""
         if self._security.is_email_send_ip_limited(command.ip_address):
             raise account_errors.EmailCodeSendIPLimitedError
         if self._turnstile_enabled:
@@ -320,7 +322,7 @@ class ConsoleAuthenticationService:
             account_id=account.id if account is not None else None,
             normalized_email=normalized_email,
             recipient_email=account.email if account is not None else normalized_email,
-            language=self._email_language(command.language),
+            language=command.language if command.language is not None else "en-US",
             registration_allowed=account is not None or self._policies.is_registration_allowed(),
         )
 
@@ -624,10 +626,6 @@ class ConsoleAuthenticationService:
     ) -> Never:
         self._audit.login_failed(email=email, reason=reason, ip_address=ip_address)
         raise error
-
-    @staticmethod
-    def _email_language(language: str | None) -> str:
-        return "zh-Hans" if language == "zh-Hans" else "en-US"
 
     @staticmethod
     def _is_valid_email_code(code: str) -> bool:

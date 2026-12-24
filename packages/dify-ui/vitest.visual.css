@@ -1,0 +1,33 @@
+@import '@fontsource-variable/inter';
+@import './vitest.css';
+
+@theme {
+  --font-sans: 'Inter Variable', 'Inter', sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  html[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    margin: 0;
+    background-color: var(--color-components-panel-bg);
+    color: var(--color-text-primary);
+    font-family: 'Inter Variable', 'Inter', sans-serif;
+    font-synthesis: none;
+  }
+}
+
+*,
+*::before,
+*::after {
+  animation: none !important;
+  transition: none !important;
+  caret-color: transparent !important;
+}

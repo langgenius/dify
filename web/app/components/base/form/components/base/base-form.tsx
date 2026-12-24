@@ -1,6 +1,6 @@
 import type { AnyFieldApi, AnyFormApi } from '@tanstack/react-form'
 import type { ReactNode } from 'react'
-import type { BaseFieldProps } from '.'
+import type { BaseFieldProps } from './base-field'
 import type {
   FieldState,
   FormRef,
@@ -10,9 +10,11 @@ import type {
 import { cn } from '@langgenius/dify-ui/cn'
 import { useForm, useSelector } from '@tanstack/react-form'
 import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { useGetFormValues, useGetValidators } from '@/app/components/base/form/hooks'
+import { useGetFormValues } from '@/app/components/base/form/hooks/use-get-form-values'
+import { useGetValidators } from '@/app/components/base/form/hooks/use-get-validators'
 import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
-import { BaseField } from '.'
+import { matchesShowOn } from '../../utils/show-on'
+import BaseField from './base-field'
 
 export type BaseFormProps = {
   id?: string
@@ -31,9 +33,11 @@ export type BaseFormProps = {
   'fieldClassName' | 'labelClassName' | 'inputContainerClassName' | 'inputClassName'
 >
 
+const EMPTY_FORM_SCHEMAS: FormSchema[] = []
+
 const BaseForm = ({
   id,
-  formSchemas = [],
+  formSchemas = EMPTY_FORM_SCHEMAS,
   defaultValues,
   formClassName,
   fieldClassName,
@@ -58,7 +62,7 @@ const BaseForm = ({
       },
       {} as Record<string, any>,
     )
-  }, [defaultValues])
+  }, [defaultValues, formSchemas])
   const formFromHook = useForm({
     defaultValues: initialDefaultValues,
   })
@@ -177,14 +181,9 @@ const BaseForm = ({
   const renderFieldWrapper = useCallback(
     (formSchema: FormSchema) => {
       const validators = getValidators(formSchema)
-      const { name, show_on = [] } = formSchema
+      const { name, show_on } = formSchema
 
-      const show = show_on?.every((condition) => {
-        const conditionValue = showOnValues[condition.variable]
-        return conditionValue === condition.value
-      })
-
-      if (!show) return null
+      if (!matchesShowOn(show_on, showOnValues)) return null
 
       return (
         <Fragment key={name}>

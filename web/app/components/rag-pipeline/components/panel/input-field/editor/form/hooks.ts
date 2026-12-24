@@ -12,7 +12,7 @@ import { consoleQuery } from '@/service/console'
 import { formatFileSize } from '@/utils/format'
 import { TEXT_MAX_LENGTH } from './schema'
 
-export const useHiddenFieldNames = (type: PipelineInputVarType) => {
+export const useHiddenFieldNames = (type?: PipelineInputVarType) => {
   const { t } = useTranslation(['appDebug'])
   const hiddenFieldNames = useMemo(() => {
     let fieldNames = []
@@ -299,9 +299,6 @@ export const useHiddenConfigurations = (props: { options: string[] | undefined }
         ],
         showOptional: true,
         options: defaultSelectOptions,
-        popupProps: {
-          wrapperClassName: 'z-40',
-        },
       },
       {
         type: InputFieldType.checkbox,

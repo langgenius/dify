@@ -19,18 +19,15 @@ const requests = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const prefix = 'workspaces.current.triggerProvider.byProvider.subscriptions.builder'
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       [`${prefix}.create.post`]: requests.create,
       [`${prefix}.verifyAndUpdate.bySubscriptionBuilderId.post`]: requests.verify,
       [`${prefix}.build.bySubscriptionBuilderId.post`]: requests.build,
       [`${prefix}.update.bySubscriptionBuilderId.post`]: requests.update,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       [`${prefix}.logs.bySubscriptionBuilderId.get`]: async () => ({ logs: [] }),
     }),
   }
@@ -139,11 +136,7 @@ it.each([
     }),
     'requestErrors.code.paid_plan_required',
   ],
-  [
-    'the localized fallback',
-    new TypeError('Failed to fetch'),
-    'pluginTrigger.modal.errors.createFailed',
-  ],
+  ['the network reason', new TypeError('Failed to fetch'), 'requestErrors.generic.network'],
 ])('reports %s when the builder cannot be initialized', async (_case, error, message) => {
   // boundary: the failure is logged before it is reported.
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})

@@ -547,7 +547,10 @@ class TriggerOAuthAuthorizeApi(Resource):
         "Trigger OAuth authorization URL generated successfully",
         console_ns.models[TriggerOAuthAuthorizeResponse.__name__],
     )
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
+        rbac_checks=[RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())],
+    )
     def get(self, context: RequestContext, provider: str) -> Response:
         """Initiate OAuth authorization flow for a trigger provider."""
         try:

@@ -5,25 +5,10 @@ import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createTestNavigation } from '@/test/navigation'
 import { createOverviewData } from '@/test/new-rag-overview'
-import { createTestNavigation } from '@/test/next-navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeOverviewPage } from '../page'
-
-vi.mock('@/next/link', () => ({
-  default: ({ onClick, href, children, ...props }: import('react').ComponentProps<'a'>) => (
-    <a
-      {...props}
-      href={href}
-      onClick={(event) => {
-        onClick?.(event)
-        event.preventDefault()
-      }}
-    >
-      {children}
-    </a>
-  ),
-}))
 
 let queryData = createOverviewData()
 
@@ -111,12 +96,10 @@ let fake: ReturnType<typeof installOverviewApi>
 async function renderOverview({
   deploymentEdition = 'COMMUNITY',
   searchParams = '',
-  settle = true,
   spacePermissions = ['knowledge_space_document_write'],
 }: {
   deploymentEdition?: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
   searchParams?: string
-  settle?: boolean
   spacePermissions?: KnowledgeFsProductPermission[]
 } = {}) {
   const onUrlUpdate = vi.fn()
@@ -141,7 +124,7 @@ async function renderOverview({
       </Wrapper>
     </NavigationProvider>,
   )
-  if (settle) await expect.poll(() => queryClient.isFetching()).toBe(0)
+  await expect.poll(() => queryClient.isFetching()).toBe(0)
   const refetch = async (path: () => readonly unknown[]) => {
     await queryClient.invalidateQueries({ queryKey: path() })
   }
@@ -170,6 +153,7 @@ describe('KnowledgeOverviewPage indexing', () => {
     vi.restoreAllMocks()
   })
 
+  // spec: knowledge-spaces/a-task-finishes-while-the-overview-is-open
   it('keeps refreshing visible metrics until the snapshot catches up with the completed task', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     queryData.tasks[0]!.state = 'running'
@@ -265,6 +249,7 @@ describe('KnowledgeOverviewPage indexing', () => {
     await expect.element(page.getByText('11', { exact: true })).toBeVisible()
   })
 
+  // spec: knowledge-spaces/a-task-is-running
   it('resumes refreshing visible metrics when a task starts after polling stopped', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     queryData.stats.generated_at = '2026-07-29T10:01:00Z'
@@ -284,6 +269,7 @@ describe('KnowledgeOverviewPage indexing', () => {
     await expect.element(page.getByText('12', { exact: true })).toBeVisible()
   })
 
+  // spec: knowledge-spaces/first-upload-fails
   it('keeps failed first-source tasks in Needs attention without a duplicate banner', async () => {
     emptyKnowledgeBase()
     queryData.tasks[0]!.can_retry = true
@@ -305,6 +291,7 @@ describe('KnowledgeOverviewPage indexing', () => {
       .toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/first-source-is-being-indexed
   it('shows first-indexing progress while the initial document task is running', async () => {
     emptyKnowledgeBase()
     queryData.inventory.index_coverage.indexed = 0
@@ -315,10 +302,10 @@ describe('KnowledgeOverviewPage indexing', () => {
     queryData.tasks[0]!.source_id = 'source-1'
     queryData.tasks[0]!.state = 'running'
     await renderOverview()
-    await // The source name is a dependent request that starts once the indexing task is known.
+    // The source name is a dependent request that starts once the indexing task is known.
     await expect
       .element(
-        await page.getByRole('heading', {
+        page.getByRole('heading', {
           name: 'knowledgeOverview.overview.indexingSource:{"source":"Notion — Support SOP"}',
         }),
       )
@@ -328,14 +315,23 @@ describe('KnowledgeOverviewPage indexing', () => {
         page.getByText('knowledgeOverview.overview.indexedDocuments:{"indexed":1,"total":2}'),
       )
       .toBeInTheDocument()
+    const progressbar = page.getByRole('progressbar', {
+      name: 'knowledgeOverview.overview.indexing',
+    })
+    await expect.element(progressbar).toHaveAttribute('aria-valuenow', '1')
+    await expect.element(progressbar).toHaveAttribute('aria-valuemax', '2')
     await expect
-      .element(page.getByRole('progressbar', { name: 'knowledgeOverview.overview.indexing' }))
-      .toHaveAttribute('aria-valuenow', '1')
+      .element(progressbar)
+      .toHaveAttribute(
+        'aria-valuetext',
+        'knowledgeOverview.overview.indexedDocuments:{"indexed":1,"total":2}',
+      )
     await expect
       .element(page.getByRole('heading', { name: 'knowledgeOverview.overview.noSources' }))
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/total-is-not-known-yet
   it('exposes first-indexing progress as indeterminate until the total is known', async () => {
     emptyKnowledgeBase()
     queryData.inventory.index_coverage.indexed = 0
@@ -350,6 +346,9 @@ describe('KnowledgeOverviewPage indexing', () => {
     })
     await expect.element(progressbar).not.toHaveAttribute('aria-valuemax')
     await expect.element(progressbar).not.toHaveAttribute('aria-valuenow')
+    await expect
+      .element(progressbar)
+      .toHaveAttribute('aria-valuetext', 'knowledgeOverview.overview.indexingInProgress')
   })
 
   it('keeps the generic first-indexing title when the task has no source', async () => {

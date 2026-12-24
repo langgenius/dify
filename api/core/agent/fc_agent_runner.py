@@ -36,8 +36,9 @@ from graphon.model_runtime.entities import (
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent, PromptMessageContentUnionTypes
+from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from models import UploadFile
-from models.model import Message
+from models.model import AgentToolCall, Message
 
 logger = logging.getLogger(__name__)
 
@@ -114,8 +115,14 @@ class FunctionCallAgentRunner(BaseAgentRunner):
         return prompt_message_contents
 
     def run(self, session: Session, message: Message, query: str, **kwargs: Any) -> Generator[LLMResultChunk]:
-        """
-        Run FunctionCall agent application
+        """Run configured tool rounds, yielding model chunks and saving thoughts.
+
+        Requires an initialized agent configuration and a persisted message.
+        Replay uses empty strings for empty content arrays while preserving
+        tool calls, content blocks, and provider state.
+        Repeated names retain per-call data alongside the last value per name
+        used by the classic thought API, both before and after tool execution.
+        Exhausting the configured tool rounds raises AgentMaxIterationError.
         """
         self.query = query
         app_generate_entity = self.application_generate_entity
@@ -195,18 +202,9 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                 request_metadata=request_metadata,
             )
 
-            tool_calls: list[tuple[str, str, dict[str, Any]]] = []
-
-            # save full response
-            response = ""
-
-            # save tool call names and inputs
-            tool_call_names = ""
-            tool_call_inputs = ""
-
             current_llm_usage = None
-
             if isinstance(chunks, Generator):
+                accumulator = LLMResultAccumulator()
                 is_first_chunk = True
                 for chunk in chunks:
                     if is_first_chunk:
@@ -214,101 +212,57 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                             QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
                         )
                         is_first_chunk = False
-                    # check if there is any tool call
-                    if self.check_tool_calls(chunk):
-                        function_call_state = True
-                        tool_calls.extend(self.extract_tool_calls(chunk) or [])
-                        tool_call_names = ";".join([tool_call[1] for tool_call in tool_calls])
-                        try:
-                            tool_call_inputs = json.dumps(
-                                {tool_call[1]: tool_call[2] for tool_call in tool_calls}, ensure_ascii=False
-                            )
-                        except TypeError:
-                            # fallback: force ASCII to handle non-serializable objects
-                            tool_call_inputs = json.dumps({tool_call[1]: tool_call[2] for tool_call in tool_calls})
-
-                    if chunk.delta.message and chunk.delta.message.content:
-                        if isinstance(chunk.delta.message.content, list):
-                            for content in chunk.delta.message.content:
-                                response += content.data
-                        else:
-                            response += str(chunk.delta.message.content)
-
+                    accumulator.consume(chunk)
                     if chunk.delta.usage:
-                        increase_usage(llm_usage, chunk.delta.usage)
                         current_llm_usage = chunk.delta.usage
-
+                        increase_usage(llm_usage, current_llm_usage)
                     yield chunk
+                result = accumulator.to_result(model=model_instance.model_name, prompt_messages=prompt_messages)
             else:
                 result = chunks
-                # check if there is any tool call
-                if self.check_blocking_tool_calls(result):
-                    function_call_state = True
-                    tool_calls.extend(self.extract_blocking_tool_calls(result) or [])
-                    tool_call_names = ";".join([tool_call[1] for tool_call in tool_calls])
-                    try:
-                        tool_call_inputs = json.dumps(
-                            {tool_call[1]: tool_call[2] for tool_call in tool_calls}, ensure_ascii=False
-                        )
-                    except TypeError:
-                        # fallback: force ASCII to handle non-serializable objects
-                        tool_call_inputs = json.dumps({tool_call[1]: tool_call[2] for tool_call in tool_calls})
-
-                if result.usage:
-                    increase_usage(llm_usage, result.usage)
-                    current_llm_usage = result.usage
-
-                if result.message and result.message.content:
-                    if isinstance(result.message.content, list):
-                        for content in result.message.content:
-                            response += content.data
-                    else:
-                        response += result.message.content
-
-                if not result.message.content:
-                    result.message.content = ""
-
+                current_llm_usage = result.usage
+                increase_usage(llm_usage, current_llm_usage)
+                if result.message.content is None:
+                    result = result.model_copy(update={"message": result.message.model_copy(update={"content": ""})})
                 self.queue_manager.publish(
                     QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
                 )
-
                 yield LLMResultChunk(
                     model=model_instance.model_name,
                     prompt_messages=result.prompt_messages,
                     system_fingerprint=result.system_fingerprint,
-                    delta=LLMResultChunkDelta(
-                        index=0,
-                        message=result.message,
-                        usage=result.usage,
-                    ),
+                    delta=LLMResultChunkDelta(index=0, message=result.message, usage=result.usage),
                 )
 
-            assistant_message = AssistantPromptMessage(content=response, tool_calls=[])
-            if tool_calls:
-                assistant_message.tool_calls = [
-                    AssistantPromptMessage.ToolCall(
-                        id=tool_call[0],
-                        type="function",
-                        function=AssistantPromptMessage.ToolCall.ToolCallFunction(
-                            name=tool_call[1], arguments=json.dumps(tool_call[2], ensure_ascii=False)
-                        ),
-                    )
-                    for tool_call in tool_calls
+            assistant_message = result.message
+            if assistant_message.content == []:
+                assistant_message = assistant_message.model_copy(update={"content": ""})
+            response = assistant_message.get_text_content()
+            tool_calls = self.extract_blocking_tool_calls(result) or []
+            function_call_state = bool(tool_calls)
+            tool_call_names = ";".join(tool_call[1] for tool_call in tool_calls)
+            inputs_by_name = {name: args for _, name, args in tool_calls}
+            ordered_calls: list[AgentToolCall] | None = None
+            if len(inputs_by_name) != len(tool_calls):
+                # Tool.invoke can merge runtime parameters into args in place. Snapshot only the model input.
+                ordered_calls = [
+                    AgentToolCall(tool_call_id=call_id, tool_name=name, input=deepcopy(args), output=None, meta={})
+                    for call_id, name, args in tool_calls
                 ]
-
             self._current_thoughts.append(assistant_message)
 
             # save thought
             self.save_agent_thought(
                 agent_thought_id=agent_thought_id,
                 tool_name=tool_call_names,
-                tool_input=tool_call_inputs,
+                tool_input=json.dumps(inputs_by_name, ensure_ascii=False) if tool_calls else "",
                 thought=response,
                 tool_invoke_meta=None,
                 observation=None,
                 answer=response,
                 messages_ids=[],
                 llm_usage=current_llm_usage,
+                ordered_tool_calls=ordered_calls,
             )
             self.queue_manager.publish(
                 QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
@@ -321,16 +275,13 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                 raise AgentMaxIterationError(app_config.agent.max_iteration)
 
             # call tools
-            tool_responses = []
-            for tool_call_id, tool_call_name, tool_call_args in tool_calls:
+            outputs_by_name = {}
+            meta_by_name = {}
+            for index, (tool_call_id, tool_call_name, tool_call_args) in enumerate(tool_calls):
                 tool_instance = tool_instances.get(tool_call_name)
                 if not tool_instance:
-                    tool_response = {
-                        "tool_call_id": tool_call_id,
-                        "tool_call_name": tool_call_name,
-                        "tool_response": f"there is not a tool named {tool_call_name}",
-                        "meta": ToolInvokeMeta.error_instance(f"there is not a tool named {tool_call_name}").to_dict(),
-                    }
+                    tool_invoke_response = f"there is not a tool named {tool_call_name}"
+                    tool_invoke_meta = ToolInvokeMeta.error_instance(tool_invoke_response)
                 else:
                     # invoke tool
                     with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
@@ -359,16 +310,14 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                         # add message file ids
                         message_file_ids.append(message_file_id)
 
-                    tool_response = {
-                        "tool_call_id": tool_call_id,
-                        "tool_call_name": tool_call_name,
-                        "tool_response": tool_invoke_response,
-                        "meta": tool_invoke_meta.to_dict(),
-                    }
-
-                tool_responses.append(tool_response)
-                if tool_response["tool_response"] is not None:
-                    tool_response_text = str(tool_response["tool_response"])
+                meta = tool_invoke_meta.to_dict()
+                tool_response_text = str(tool_invoke_response) if tool_invoke_response is not None else None
+                if ordered_calls is not None:
+                    ordered_calls[index]["output"] = tool_response_text
+                    ordered_calls[index]["meta"] = meta
+                outputs_by_name[tool_call_name] = tool_invoke_response
+                meta_by_name[tool_call_name] = meta
+                if tool_response_text is not None:
                     dataset_image_contents = self._build_dataset_tool_image_contents(
                         session=session,
                         tool_response=tool_response_text,
@@ -392,20 +341,16 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                             )
                         )
 
-            if len(tool_responses) > 0:
+            if tool_calls:
                 # save agent thought
                 self.save_agent_thought(
                     agent_thought_id=agent_thought_id,
                     tool_name="",
                     tool_input="",
                     thought="",
-                    tool_invoke_meta={
-                        tool_response["tool_call_name"]: tool_response["meta"] for tool_response in tool_responses
-                    },
-                    observation={
-                        tool_response["tool_call_name"]: tool_response["tool_response"]
-                        for tool_response in tool_responses
-                    },
+                    tool_invoke_meta=meta_by_name,
+                    observation=outputs_by_name,
+                    ordered_tool_calls=ordered_calls,
                     answer="",
                     messages_ids=message_file_ids,
                 )
@@ -434,41 +379,6 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             ),
             PublishFrom.APPLICATION_MANAGER,
         )
-
-    def check_tool_calls(self, llm_result_chunk: LLMResultChunk) -> bool:
-        """
-        Check if there is any tool call in llm result chunk
-        """
-        return bool(llm_result_chunk.delta.message.tool_calls)
-
-    def check_blocking_tool_calls(self, llm_result: LLMResult) -> bool:
-        """
-        Check if there is any blocking tool call in llm result
-        """
-        return bool(llm_result.message.tool_calls)
-
-    def extract_tool_calls(self, llm_result_chunk: LLMResultChunk) -> list[tuple[str, str, dict[str, Any]]]:
-        """
-        Extract tool calls from llm result chunk
-
-        Returns:
-            List[Tuple[str, str, Dict[str, Any]]]: [(tool_call_id, tool_call_name, tool_call_args)]
-        """
-        tool_calls = []
-        for prompt_message in llm_result_chunk.delta.message.tool_calls:
-            args = {}
-            if prompt_message.function.arguments != "":
-                args = json.loads(prompt_message.function.arguments)
-
-            tool_calls.append(
-                (
-                    prompt_message.id,
-                    prompt_message.function.name,
-                    args,
-                )
-            )
-
-        return tool_calls
 
     def extract_blocking_tool_calls(self, llm_result: LLMResult) -> list[tuple[str, str, dict[str, Any]]]:
         """

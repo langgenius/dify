@@ -3,18 +3,21 @@ import type { PromptConfig, SavedMessage } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { AccessMode } from '@/models/access-control'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot } from '@/service/webapp-auth'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { Resolution, TransferMethod } from '@/types/app'
 import SignIn from '../../sign-in'
 import { getWebAppEntryState, WebAppEntryContext } from '../../webapp-entry'
 import TextGenerationSidebar from '../text-generation-sidebar'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/app/components/share/text-generation/text-generation-menu', () => ({
   default: () => <button type="button">Account menu</button>,
@@ -39,12 +42,6 @@ vi.mock('@/app/components/share/connections/webapp-connection-setup', () => ({
       Start using app
     </button>
   ),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/',
-  useParams: () => ({}),
 }))
 
 const promptConfig: PromptConfig = {
@@ -376,39 +373,44 @@ describe('TextGenerationSidebar', () => {
     expect(onStartUsingApp).toHaveBeenCalledOnce()
   })
 
-  it.each([
-    { isWorkflow: false, removeBrand: false },
-    { isWorkflow: true, removeBrand: false },
-    { isWorkflow: false, removeBrand: true },
-    { isWorkflow: true, removeBrand: true },
-  ])(
-    'shows authenticated Webapp footer actions after run content regardless of branding: %o',
-    ({ isWorkflow, removeBrand }) => {
-      renderWorkflow({
-        isWorkflow,
-        customConfig: { remove_webapp_brand: removeBrand, replace_webapp_logo: '' },
-      })
+  function renderAuthenticatedFooter(isWorkflow: boolean, removeBrand: boolean) {
+    renderWorkflow({
+      isWorkflow,
+      customConfig: { remove_webapp_brand: removeBrand, replace_webapp_logo: '' },
+    })
 
-      const runContent = screen.getByRole('button', { name: 'share.generation.run' })
-      const accountMenu = screen.getByRole('button', { name: 'Account menu' })
-      const buildAppLink = screen.getByRole('link', { name: buildAppLabel })
+    const runContent = screen.getByRole('button', { name: 'share.generation.run' })
+    const accountMenu = screen.getByRole('button', { name: 'Account menu' })
+    const buildAppLink = screen.getByRole('link', { name: buildAppLabel })
+    expect(
+      runContent.compareDocumentPosition(accountMenu) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(accountMenu).toBeVisible()
+    expect(
+      accountMenu.compareDocumentPosition(buildAppLink) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(buildAppLink).toHaveAttribute('href', 'https://accounts.example/')
+    expect(screen.getByRole('button', { name: 'Configure connections' })).toBeVisible()
+    return buildAppLink
+  }
+
+  it.each([false, true])(
+    'shows authenticated Webapp footer actions and poweredBy when branding is enabled (workflow=%s)',
+    (isWorkflow) => {
+      const buildAppLink = renderAuthenticatedFooter(isWorkflow, false)
+      const poweredBy = screen.getByText('share.chat.poweredBy')
+      expect(poweredBy).toBeVisible()
       expect(
-        runContent.compareDocumentPosition(accountMenu) & Node.DOCUMENT_POSITION_FOLLOWING,
+        buildAppLink.compareDocumentPosition(poweredBy) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy()
-      expect(accountMenu).toBeVisible()
-      expect(
-        accountMenu.compareDocumentPosition(buildAppLink) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy()
-      expect(buildAppLink).toHaveAttribute('href', 'https://accounts.example/')
-      expect(screen.getByRole('button', { name: 'Configure connections' })).toBeVisible()
-      if (removeBrand) expect(screen.queryByText('share.chat.poweredBy')).not.toBeInTheDocument()
-      else {
-        const poweredBy = screen.getByText('share.chat.poweredBy')
-        expect(poweredBy).toBeVisible()
-        expect(
-          buildAppLink.compareDocumentPosition(poweredBy) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ).toBeTruthy()
-      }
+    },
+  )
+
+  it.each([false, true])(
+    'shows authenticated Webapp footer actions without poweredBy when branding is removed (workflow=%s)',
+    (isWorkflow) => {
+      renderAuthenticatedFooter(isWorkflow, true)
+      expect(screen.queryByText('share.chat.poweredBy')).not.toBeInTheDocument()
     },
   )
 

@@ -1,4 +1,3 @@
-'use client'
 import { zPostSetupBody } from '@dify/contracts/api/console/setup/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -12,18 +11,19 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import * as z from 'zod'
+import { TextLink } from '@/app/components/base/text-link'
 import { validPassword } from '@/config'
 import { LICENSE_LINK } from '@/constants/link'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { encryptPassword as encodePassword } from '@/utils/encryption'
 import { leaveCompletedSetup } from '../leave-completed-setup'
@@ -40,7 +40,7 @@ const InstallForm = () => {
   const { t, i18n } = useTranslation(['login'])
   const pageTitle = t(($) => $.setAdminAccount, { ns: 'login' })
   useDocumentTitle(pageTitle)
-  const { replace } = useRouter()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const initStatus = useQuery(
     consoleQuery.init.get.queryOptions({ retry: false, throwOnError: true }),
@@ -56,7 +56,7 @@ const InstallForm = () => {
           },
         })
         .catch((error: unknown) => {
-          leaveCompletedSetup(error, replace)
+          leaveCompletedSetup(error, navigate)
           throw error
         })
 
@@ -70,9 +70,9 @@ const InstallForm = () => {
     onSuccess: async (loginRes) => {
       if (loginRes.result === 'success') {
         await queryClient.resetQueries({ queryKey: consoleQuery.account.profile.get.key() })
-        replace('/')
+        void navigate('/', { replace: true })
       } else {
-        replace('/signin')
+        void navigate('/signin', { replace: true })
       }
     },
   })
@@ -84,8 +84,8 @@ const InstallForm = () => {
   }
 
   useEffect(() => {
-    if (isInitPending) replace('/init')
-  }, [isInitPending, replace])
+    if (isInitPending) void navigate('/init', { replace: true })
+  }, [isInitPending, navigate])
 
   return (
     <>
@@ -110,7 +110,7 @@ const InstallForm = () => {
               <FieldLabel>{t(($) => $.email, { ns: 'login' })}</FieldLabel>
               <Input
                 type="email"
-                autoComplete="email"
+                autoComplete="username"
                 spellCheck={false}
                 required
                 placeholder={t(($) => $.emailPlaceholder, { ns: 'login' })}
@@ -148,13 +148,15 @@ const InstallForm = () => {
             >
               <FieldLabel>{t(($) => $.password, { ns: 'login' })}</FieldLabel>
               <PasswordField>
-                <PasswordFieldInput
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
-                />
-                <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                <PasswordFieldGroup>
+                  <PasswordFieldInput
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
+                  />
+                  <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                </PasswordFieldGroup>
               </PasswordField>
               <FieldValidity>
                 {({ validity }) =>
@@ -177,14 +179,9 @@ const InstallForm = () => {
           <div className="mt-2 block w-full text-xs text-text-secondary">
             {t(($) => $['license.tip'], { ns: 'login' })}
             &nbsp;
-            <Link
-              className="text-text-accent"
-              target="_blank"
-              rel="noopener noreferrer"
-              href={LICENSE_LINK}
-            >
+            <TextLink target="_blank" href={LICENSE_LINK}>
               {t(($) => $['license.link'], { ns: 'login' })}
-            </Link>
+            </TextLink>
           </div>
         </div>
       </div>

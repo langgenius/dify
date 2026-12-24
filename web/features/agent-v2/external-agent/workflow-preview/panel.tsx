@@ -1,11 +1,16 @@
+import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { ExternalAgentWorkflowPreviewNodeData } from './types'
+import type { AgentOutputEditTarget } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import type {
   AgentBinding,
   AgentRosterNodeData,
 } from '@/app/components/workflow/block-selector/types'
+import { createPopoverHandle, Popover } from '@langgenius/dify-ui/popover'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useStore as useReactFlowStore } from 'reactflow'
+import { replaceAgentOutputName } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
@@ -18,15 +23,18 @@ import {
 import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { mergeDefaultValue } from '@/app/components/workflow/nodes/_base/components/error-handle/utils'
 import { AgentOutputVariables } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables'
+import { TaskOutputEditorContent } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables/task-output-editor'
 import { useCreateInlineAgentBinding } from '@/app/components/workflow/nodes/agent-v2/hooks'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
 import { toExternalAgentOverview } from '../model'
 import { ExternalAgentField } from './agent-field'
 import { externalAgentDefaultWaitLimit, getExternalAgentDeclaredOutputs } from './defaults'
 import { ExternalAgentTaskField } from './task-field'
 import { isExternalAgentWorkflowPreviewData } from './types'
 import { useExternalAgentBinding } from './use-agent-binding'
+import { isExternalOutputDefaultValid } from './validation'
 import { ExternalAgentWaitLimit } from './wait-limit'
 
 const externalReservedOutputNames: ReadonlySet<string> = new Set()
@@ -53,7 +61,7 @@ export function ExternalAgentWorkflowPreviewPanel({
   const workflowStore = useWorkflowStore()
   const { createInlineAgentBinding } = useCreateInlineAgentBinding()
   const { nodesReadOnly } = useNodesReadOnly()
-  const [outputsCollapsed, setOutputsCollapsed] = useState(false)
+  const [outputEditHandle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
   const [isStartingFromScratch, setIsStartingFromScratch] = useState(false)
   const [hasStartFromScratchError, setHasStartFromScratchError] = useState(false)
   const agentId = data.agent_binding?.agent_id
@@ -63,6 +71,34 @@ export function ExternalAgentWorkflowPreviewPanel({
       select: toExternalAgentOverview,
     }),
   )
+  const originalReference = data.agent_binding?.original_reference
+  const originalAgentId = originalReference?.agent_id
+  const originalWorkspaceId = originalReference?.workspace_id
+  // A deleted Agent may still have an ID in the graph until the draft is saved.
+  const isAgentMissing = isNotFoundError(agent.error)
+  const missingAgentId = isAgentMissing ? agentId : undefined
+  const matchingNodeCount = useReactFlowStore(({ nodeInternals }) => {
+    if (
+      (agentId && !missingAgentId) ||
+      typeof originalAgentId !== 'string' ||
+      !originalAgentId ||
+      typeof originalWorkspaceId !== 'string' ||
+      !originalWorkspaceId
+    )
+      return 0
+    let count = 0
+    for (const node of nodeInternals.values()) {
+      if (node.id === id || !isExternalAgentWorkflowPreviewData(node.data)) continue
+      const binding = node.data.agent_binding
+      if (binding?.agent_id && binding.agent_id !== missingAgentId) continue
+      if (
+        binding?.original_reference?.agent_id === originalAgentId &&
+        binding.original_reference.workspace_id === originalWorkspaceId
+      )
+        count += 1
+    }
+    return count
+  })
   const { changeAgent, isChanging, hasError } = useExternalAgentBinding(id)
   const switchToDifyAgent = useCallback(
     (binding: AgentBinding, title?: string) => {
@@ -130,10 +166,7 @@ export function ExternalAgentWorkflowPreviewPanel({
       const current = collaborativeWorkflow.getState().nodes.find((node) => node.id === id)
       if (!current || !isExternalAgentWorkflowPreviewData(current.data)) return
       let changes = typeof patch === 'function' ? patch(current.data) : patch
-      if (
-        changes.agent_declared_outputs !== undefined &&
-        current.data.error_strategy === ErrorHandleTypeEnum.defaultValue
-      ) {
+      if (changes.agent_declared_outputs !== undefined) {
         const previousOutputs = getExternalAgentDeclaredOutputs(current.data.agent_declared_outputs)
         const nextOutputs = getExternalAgentDeclaredOutputs(changes.agent_declared_outputs)
         const renamedOutputs =
@@ -144,13 +177,30 @@ export function ExternalAgentWorkflowPreviewPanel({
                   : [{ from: output.name, to: nextOutputs[index]!.name }],
               )
             : []
-        changes = {
-          ...changes,
-          default_value: mergeDefaultValue(
-            { ...current.data, ...changes },
-            current.data.default_value,
-            renamedOutputs.length === 1 ? renamedOutputs[0] : undefined,
-          ),
+        const renamedOutput = renamedOutputs.length === 1 ? renamedOutputs[0] : undefined
+        const currentTask = current.data.agent_task
+        if (
+          renamedOutput &&
+          changes.agent_declared_outputs.length > 0 &&
+          changes.agent_task === undefined &&
+          currentTask
+        ) {
+          const agent_task = replaceAgentOutputName(
+            currentTask,
+            renamedOutput.from,
+            renamedOutput.to,
+          )
+          if (agent_task !== currentTask) changes = { ...changes, agent_task }
+        }
+        if (current.data.error_strategy === ErrorHandleTypeEnum.defaultValue) {
+          changes = {
+            ...changes,
+            default_value: mergeDefaultValue(
+              { ...current.data, ...changes },
+              current.data.default_value,
+              renamedOutput,
+            ),
+          }
         }
       }
       handleNodeDataUpdateWithSyncDraft({
@@ -160,23 +210,33 @@ export function ExternalAgentWorkflowPreviewPanel({
     },
     [id, collaborativeWorkflow, handleNodeDataUpdateWithSyncDraft],
   )
+  const handleDeclaredOutputsChange = useCallback(
+    (agent_declared_outputs: DeclaredOutputConfig[], agent_task?: string) =>
+      update({ agent_declared_outputs, ...(agent_task === undefined ? {} : { agent_task }) }),
+    [update],
+  )
 
   return (
     <>
       <ExternalAgentField
         binding={data.agent_binding}
         overview={agent.data}
+        isAgentMissing={isAgentMissing}
+        matchingNodeCount={matchingNodeCount}
         isChanging={isChanging || isStartingFromScratch}
         hasError={hasError || hasStartFromScratchError}
         readOnly={nodesReadOnly}
-        onChange={(selectedAgent) => {
+        onChange={(selectedAgent, includeMatching) => {
           setHasStartFromScratchError(false)
-          return changeAgent(selectedAgent, agent.data?.agent.name)
+          return changeAgent(selectedAgent, {
+            includeMatching,
+            previousName: agent.data?.agent.name,
+          })
         }}
         onSelectDify={selectDifyAgent}
         onStartFromScratch={() => void startFromScratch()}
       />
-      {agent.isError && (
+      {agent.isError && !isAgentMissing && (
         <p role="status" className="px-4 py-2 system-xs-regular text-text-tertiary">
           {t(($) => $['external.workflow.detailUnavailable'])}
         </p>
@@ -188,20 +248,19 @@ export function ExternalAgentWorkflowPreviewPanel({
         value={task}
         outputs={outputs}
         onChange={(agent_task) => update({ agent_task })}
-        onOutputsChange={(agent_declared_outputs, agent_task) =>
-          update({ agent_declared_outputs, ...(agent_task === undefined ? {} : { agent_task }) })
-        }
+        outputEditHandle={nodesReadOnly ? undefined : outputEditHandle}
+        onOutputsChange={handleDeclaredOutputsChange}
       />
-      <fieldset disabled={nodesReadOnly} className="border-b border-divider-subtle">
+      <div className="border-b border-divider-subtle">
         <AgentOutputVariables
-          compact
+          showHelp
+          disabled={nodesReadOnly}
+          isOutputDefaultValid={isExternalOutputDefaultValid}
           reservedOutputNames={externalReservedOutputNames}
           outputs={outputs}
-          collapsed={outputsCollapsed}
-          onCollapse={setOutputsCollapsed}
-          onChange={(agent_declared_outputs) => update({ agent_declared_outputs })}
+          onChange={handleDeclaredOutputsChange}
         />
-      </fieldset>
+      </div>
       <ExternalAgentWaitLimit
         disabled={nodesReadOnly}
         value={{ ...externalAgentDefaultWaitLimit, ...data.external_wait }}
@@ -215,6 +274,22 @@ export function ExternalAgentWorkflowPreviewPanel({
           }))
         }
       />
+      {!nodesReadOnly && (
+        <Popover handle={outputEditHandle}>
+          {({ payload }) =>
+            payload && (
+              <TaskOutputEditorContent
+                target={payload}
+                outputs={outputs}
+                task={task}
+                isOutputDefaultValid={isExternalOutputDefaultValid}
+                onClose={() => outputEditHandle.close()}
+                onSave={handleDeclaredOutputsChange}
+              />
+            )
+          }
+        </Popover>
+      )}
     </>
   )
 }

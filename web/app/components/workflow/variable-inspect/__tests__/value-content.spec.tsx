@@ -1,11 +1,14 @@
 import type { VarInInspect } from '@/types/workflow'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { VarType } from '@/app/components/workflow/types'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { VarInInspectType } from '@/types/workflow'
 import ValueContent from '../value-content'
+
+const renderWorkflowComponent = createRouterTestRenderer(renderWorkflowComponentWithoutRouter)
 
 // Rich JSON editing is independently tested; this shim keeps ValueContent's value contract visible.
 vi.mock(
@@ -31,12 +34,8 @@ vi.mock(
 )
 
 // Upload mechanics are independently tested; this boundary supplies completed and pending file states.
-vi.mock('@/app/components/base/file-uploader', () => ({
-  FileUploaderInAttachmentWrapper: ({
-    onChange,
-  }: {
-    onChange: (files: Array<Record<string, unknown>>) => void
-  }) => (
+vi.mock('@/app/components/base/file-uploader/file-uploader-in-attachment', () => ({
+  default: ({ onChange }: { onChange: (files: Array<Record<string, unknown>>) => void }) => (
     <div>
       <button onClick={() => onChange([{ uploadedId: '' }])}>file-pending</button>
       <button onClick={() => onChange([{ uploadedId: 'file-1', name: 'report.pdf' }])}>
@@ -54,10 +53,6 @@ vi.mock('@/app/components/base/file-uploader', () => ({
       </button>
     </div>
   ),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: '' }),
 }))
 
 const createVar = (overrides: Partial<VarInInspect> = {}): VarInInspect => ({
@@ -287,5 +282,82 @@ describe('ValueContent', () => {
         expect.objectContaining({ upload_file_id: 'file-2' }),
       ])
     })
+  })
+
+  it('preserves unfinished JSON and numeric drafts when currentVar is recreated with the same data', async () => {
+    const user = userEvent.setup()
+    const handleValueChange = vi.fn()
+    const persistedObj = { count: 1 }
+    const initialVar = createVar({
+      id: 'var-draft',
+      name: 'payload',
+      value_type: VarType.object,
+      value: persistedObj,
+    })
+
+    const { rerender } = renderWorkflowComponent(
+      <ValueContent
+        currentVar={initialVar}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+
+    const jsonInput = screen.getByRole('textbox', { name: 'JSON value' })
+    await user.clear(jsonInput)
+    await user.type(jsonInput, '{{invalid')
+    expect(jsonInput).toHaveValue('{invalid')
+
+    rerender(
+      <ValueContent
+        currentVar={{ ...initialVar }}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+
+    expect(screen.getByRole('textbox', { name: 'JSON value' })).toHaveValue('{invalid')
+  })
+
+  it('does not resurrect a previously replaced draft when the source resets to its original value', async () => {
+    const user = userEvent.setup()
+    const handleValueChange = vi.fn()
+    const baseVar = createVar({
+      id: 'var-reset',
+      name: 'count',
+      value_type: VarType.number,
+      value: 1,
+    })
+
+    const { rerender } = renderWorkflowComponent(
+      <ValueContent
+        currentVar={baseVar}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+
+    const input = screen.getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, '2')
+    expect(input).toHaveValue('2')
+
+    rerender(
+      <ValueContent
+        currentVar={{ ...baseVar, value: 2 }}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+    expect(screen.getByRole('textbox')).toHaveValue('2')
+
+    rerender(
+      <ValueContent
+        currentVar={{ ...baseVar, value: 1 }}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+    expect(screen.getByRole('textbox')).toHaveValue('1')
   })
 })

@@ -1,10 +1,12 @@
 import type { Var } from '@/app/components/workflow/types'
+import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'
 import {
   filterReferenceVars,
   getValueSelector,
   getVariableCategory,
   getVariableDisplayName,
+  resolveSelectedChildVar,
 } from '../var-reference-vars.helpers'
 
 describe('var-reference-vars helpers', () => {
@@ -138,5 +140,49 @@ describe('var-reference-vars helpers', () => {
     expect(vars).toHaveLength(1)
     expect(vars[0]!.title).toBe('Node A')
     expect(vars[0]!.vars).toEqual([expect.objectContaining({ variable: 'payload' })])
+  })
+
+  it('should resolve child Var metadata for array children and structured_output schemas', () => {
+    const objWithArrayChildren: Var = {
+      variable: 'group',
+      type: VarType.object,
+      children: [
+        { variable: 'tags', type: VarType.arrayString },
+        { variable: 'count', type: VarType.integer },
+      ],
+    }
+
+    expect(
+      resolveSelectedChildVar(objWithArrayChildren, ['node-1', 'group', 'tags'], {
+        type: Type.array,
+      }),
+    ).toEqual({ variable: 'tags', type: VarType.arrayString })
+
+    const structuredParent: Var = {
+      variable: 'structured_output',
+      type: VarType.object,
+      children: {
+        schema: {
+          type: Type.object,
+          additionalProperties: false,
+          properties: {
+            nested: {
+              type: Type.object,
+              properties: {
+                items: { type: Type.array, items: { type: Type.object } },
+              },
+            },
+          },
+        },
+      },
+    }
+
+    expect(
+      resolveSelectedChildVar(structuredParent, ['llm-1', 'structured_output', 'nested', 'items']),
+    ).toEqual({ variable: 'items', type: VarType.arrayObject })
+
+    expect(resolveSelectedChildVar(structuredParent, ['llm-1', 'structured_output'])).toBe(
+      structuredParent,
+    )
   })
 })

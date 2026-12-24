@@ -1,11 +1,14 @@
 import { screen, within } from '@testing-library/react'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { DeployedEnvironmentAccessPoints } from '../deployed-environment-access-points'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 function render(ui: React.ReactElement) {
   const queryClient = createTestQueryClient()
@@ -45,26 +48,37 @@ describe('DeployedEnvironmentAccessPoints', () => {
     }
   })
 
-  it.each([false, true])(
-    'enforces management permission %s on deployed environment controls',
-    (canManageAccessPoint) => {
-      render(
-        <DeployedEnvironmentAccessPoints
-          appId="app-1"
-          environmentId="staging"
-          canManageAccessPoint={canManageAccessPoint}
-        />,
-      )
+  it('disables deployed environment controls without management permission', () => {
+    render(
+      <DeployedEnvironmentAccessPoints
+        appId="app-1"
+        environmentId="staging"
+        canManageAccessPoint={false}
+      />,
+    )
 
-      for (const control of screen.getAllByRole('switch')) {
-        expect(control).toBeChecked()
-        if (canManageAccessPoint) expect(control).not.toHaveAttribute('aria-disabled', 'true')
-        else expect(control).toHaveAttribute('aria-disabled', 'true')
-      }
-      expect(screen.getByText('https://staging.api.example.com/v1')).toBeInTheDocument()
-      const settings = screen.getByRole('button', { name: 'navigation.settings.settings' })
-      if (canManageAccessPoint) expect(settings).toBeEnabled()
-      else expect(settings).toBeDisabled()
-    },
-  )
+    for (const control of screen.getAllByRole('switch')) {
+      expect(control).toBeChecked()
+      expect(control).toHaveAttribute('aria-disabled', 'true')
+    }
+    expect(screen.getByText('https://staging.api.example.com/v1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'navigation.settings.settings' })).toBeDisabled()
+  })
+
+  it('enables deployed environment controls with management permission', () => {
+    render(
+      <DeployedEnvironmentAccessPoints
+        appId="app-1"
+        environmentId="staging"
+        canManageAccessPoint
+      />,
+    )
+
+    for (const control of screen.getAllByRole('switch')) {
+      expect(control).toBeChecked()
+      expect(control).not.toHaveAttribute('aria-disabled', 'true')
+    }
+    expect(screen.getByText('https://staging.api.example.com/v1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'navigation.settings.settings' })).toBeEnabled()
+  })
 })

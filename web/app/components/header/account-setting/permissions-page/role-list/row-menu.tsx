@@ -1,4 +1,3 @@
-'use client'
 import type { Role, RoleCategory } from '@/models/access-control'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -115,14 +114,13 @@ const RowMenu = ({ roleCategory, role, onView, onEdit, onDelete }: RowMenuProps)
           )}
         </MenuContent>
       </Menu>
-      {showCopyMembersConfirm && (
-        <CopyMembersConfirmDialog
-          role={role}
-          isCopyingRole={isCopyingRole}
-          onOpenChange={setShowCopyMembersConfirm}
-          onDuplicate={handleDuplicate}
-        />
-      )}
+      <CopyMembersConfirmDialog
+        open={showCopyMembersConfirm}
+        role={role}
+        isCopyingRole={isCopyingRole}
+        onOpenChange={setShowCopyMembersConfirm}
+        onDuplicate={handleDuplicate}
+      />
     </>
   )
 }

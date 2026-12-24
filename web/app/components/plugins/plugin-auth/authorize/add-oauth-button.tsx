@@ -2,12 +2,12 @@ import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { PluginPayload } from '../types'
 import type { FormSchema } from '@/app/components/base/form/types'
 import type { CredentialPermission } from '@/models/permission'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { PermissionLevel } from '@/models/permission'
@@ -154,7 +154,7 @@ const AddOAuthButton = ({
         ],
         required: false,
         default: is_oauth_custom_client_enabled ? 'custom' : 'default',
-      } as FormSchema)
+      })
       result.forEach((item, index) => {
         if (index > 0) {
           item.show_on = [
@@ -194,13 +194,7 @@ const AddOAuthButton = ({
       >
         <div className="truncate">{buttonText}</div>
         {is_oauth_custom_client_enabled && (
-          <Badge
-            className={cn(
-              'me-0.5',
-              buttonVariant === 'primary' &&
-                'border-text-primary-on-surface bg-components-badge-bg-dimm text-text-primary-on-surface',
-            )}
-          >
+          <Badge className="me-0.5" tone={buttonVariant === 'primary' ? 'on-surface' : 'neutral'}>
             {t(($) => $['auth.custom'], { ns: 'plugin' })}
           </Badge>
         )}

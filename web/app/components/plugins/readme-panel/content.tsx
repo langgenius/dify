@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { ReadmePanelState } from './store'
 import { skipToken, useQuery } from '@tanstack/react-query'
@@ -56,9 +54,10 @@ export function ReadmePanelContent({ detail, title, closeButton }: ReadmePanelCo
         ) : (
           <div>
             <div className="flex">
-              <div className="overflow-hidden rounded-xl border border-components-panel-border-subtle bg-components-panel-bg">
-                <Icon src={resolveDatasourceIcon(detail.declaration.identity.icon)} />
-              </div>
+              <Icon
+                src={resolveDatasourceIcon(detail.declaration.identity.icon)}
+                category="datasource"
+              />
               <div className="ms-3 min-w-0 grow">
                 <Title
                   title={

@@ -2,18 +2,14 @@ import type { Resources } from '../index'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { downloadUrl } from '@/utils/download'
 import Popup from '../popup'
 
-const navigationMock = vi.hoisted(() => ({
-  push: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => navigationMock,
-}))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const resolveDocumentReference = vi.hoisted(() => vi.fn())
 
@@ -26,22 +22,21 @@ const mockDownloadUrl = vi.mocked(downloadUrl)
 
 const makeSource = (
   overrides: Partial<Resources['sources'][number]> = {},
-): Resources['sources'][number] =>
-  ({
-    dataset_id: 'ds-1',
-    dataset_name: 'Test Dataset',
-    document_id: 'doc-1',
-    segment_id: 'seg-1',
-    segment_position: 1,
-    content: 'Source content here',
-    word_count: 120,
-    hit_count: 3,
-    index_node_hash: 'abcdef1234567',
-    score: 0.85,
-    data_source_type: 'upload_file',
-    document_name: 'test.pdf',
-    ...overrides,
-  }) as Resources['sources'][number]
+): Resources['sources'][number] => ({
+  dataset_id: 'ds-1',
+  dataset_name: 'Test Dataset',
+  document_id: 'doc-1',
+  segment_id: 'seg-1',
+  segment_position: 1,
+  content: 'Source content here',
+  word_count: 120,
+  hit_count: 3,
+  index_node_hash: 'abcdef1234567',
+  score: 0.85,
+  data_source_type: 'upload_file',
+  document_name: 'test.pdf',
+  ...overrides,
+})
 
 const makeData = (overrides: Partial<Resources> = {}): Resources => ({
   documentId: 'doc-1',
@@ -153,7 +148,7 @@ it('completes a requested download after the citation is removed', async () => {
   await user.click(within(popup).getByRole('button', { name: 'report.pdf' }))
   await waitFor(() => expect(mockDownloadDocument).toHaveBeenCalledTimes(1))
 
-  rerender(<></>)
+  rerender(null)
   await act(async () => response.resolve({ url: 'https://example.com/file.pdf' }))
 
   await waitFor(() =>
@@ -260,7 +255,7 @@ it('resolves a historical KnowledgeFS asset through document revisions', async (
     params: { control_space_id: 'space-1' },
     query: { document_asset_id: 'asset-1', document_asset_version: 1 },
   })
-  expect(navigationMock.push).toHaveBeenCalledWith(
+  expect(navigation.router.push).toHaveBeenCalledWith(
     '/datasets/new/space-1/documents/logical-document-1?revision=2&chunk=node-1',
   )
 })
@@ -292,7 +287,7 @@ it('preserves the server reason when resolving a historical citation fails', asy
   await waitFor(() =>
     expect(errorToast).toHaveBeenCalledExactlyOnceWith('Document access has been revoked'),
   )
-  expect(navigationMock.push).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
 })
 
 it('keeps retrieval diagnostics out of citations shown to end users', async () => {

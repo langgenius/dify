@@ -1,4 +1,3 @@
-'use client'
 import type { MemberInviteResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Ref } from 'react'
@@ -302,7 +301,6 @@ export function InviteModal({ onSend }: InviteModalProps) {
       >
         <DialogTrigger render={<InviteButton />} />
         <DialogContent
-          backdropProps={{ forceRender: true }}
           initialFocus={() => {
             const emailInput = formRef.current?.elements.namedItem('emails')
             return emailInput instanceof HTMLInputElement ? emailInput : true

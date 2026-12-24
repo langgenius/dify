@@ -1,9 +1,6 @@
-'use client'
-
 import Cookies from 'js-cookie'
 import { useEffect, useRef } from 'react'
-import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { useSearchParams } from '@/next/navigation'
+import { useNavigate, useSearchParams } from 'react-router'
 import { sendGAEvent } from '@/utils/gtag'
 import {
   clearOAuthRegistrationGAGuard,
@@ -11,20 +8,16 @@ import {
   markOAuthRegistrationGASent,
 } from './base/amplitude/registration-session-state'
 import { rememberRegistrationSuccess } from './base/amplitude/registration-tracking'
+import { useAnalyticsConsent } from './base/analytics-consent/consent-store'
 import {
   OAUTH_NEW_USER_PARAM,
   readOAuthRegistrationAttribution,
 } from './oauth-registration-attribution'
 
-const removeOAuthNewUserParam = () => {
-  const url = new URL(window.location.href)
-  url.searchParams.delete(OAUTH_NEW_USER_PARAM)
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-}
-
 export function OAuthRegistrationAnalytics() {
   const analyticsConsent = useAnalyticsConsent()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const oauthNewUserParam = searchParams.get(OAUTH_NEW_USER_PARAM)
   const gaHandledRef = useRef(false)
   const amplitudeHandledRef = useRef(false)
@@ -34,6 +27,17 @@ export function OAuthRegistrationAnalytics() {
   )
 
   useEffect(() => {
+    const removeOAuthNewUserParam = () => {
+      // The router's own query leaves out filters that nuqs has written since the page opened.
+      const { hash, search } = window.location
+      const params = new URLSearchParams(search)
+      params.delete(OAUTH_NEW_USER_PARAM)
+      void navigate(
+        { search: params.toString(), hash },
+        { replace: true, preventScrollReset: true, defaultShouldRevalidate: false },
+      )
+    }
+
     if (oauthNewUserParam === null) {
       clearOAuthRegistrationGAGuard()
       return
@@ -65,6 +69,7 @@ export function OAuthRegistrationAnalytics() {
         sendGAEvent(eventName, {
           method: 'oauth',
           ...utmInfo,
+          entry_mode: 'console',
         })
         markOAuthRegistrationGASent()
       }
@@ -84,7 +89,7 @@ export function OAuthRegistrationAnalytics() {
       Cookies.remove('utm_info')
       removeOAuthNewUserParam()
     }
-  }, [analyticsConsent, oauthNewUserParam, searchParams])
+  }, [analyticsConsent, navigate, oauthNewUserParam, searchParams])
 
   return null
 }

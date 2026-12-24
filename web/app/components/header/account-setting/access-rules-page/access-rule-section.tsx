@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { RefObject } from 'react'
 import type { AccessRule } from './types'
@@ -58,7 +56,7 @@ const AccessRuleSection = ({
   const anchorRef = useRef<HTMLDivElement>(null)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canManage = hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-  const ruleCount = totalCount ?? rules.length
+  const ruleCount = totalCount ?? (isLoadingRules || error ? undefined : rules.length)
 
   useEffect(() => {
     const hasMore = hasNextPage ?? true
@@ -72,8 +70,9 @@ const AccessRuleSection = ({
 
       observer = new IntersectionObserver(
         (entries) => {
+          // A callback can batch multiple transitions for the same pagination anchor.
           if (
-            entries[0]!.isIntersecting &&
+            entries.at(-1)?.isIntersecting &&
             !isLoadingRules &&
             !isFetchingNextPage &&
             !error &&
@@ -112,14 +111,16 @@ const AccessRuleSection = ({
         >
           <div className="flex min-w-0 items-center gap-4">
             <span className="truncate system-sm-semibold text-text-primary">{title}</span>
-            <span className="shrink-0 system-xs-regular text-text-tertiary">
-              {t(($) => $['accessRule.summary'], { ns: 'permission', count: ruleCount })}
-            </span>
+            {ruleCount !== undefined && (
+              <span className="shrink-0 system-xs-regular text-text-tertiary">
+                {t(($) => $['accessRule.summary'], { ns: 'permission', count: ruleCount })}
+              </span>
+            )}
           </div>
         </CollapsibleTrigger>
         <div className="flex shrink-0 items-center gap-3">
           {canManage && (
-            <Button variant="primary" size="medium" onClick={onCreate} disabled={isLoadingRules}>
+            <Button variant="primary" size="md" onClick={onCreate} disabled={isLoadingRules}>
               <span className="i-ri-add-line size-3.5" />
               <span>{t(($) => $['accessRule.newPermissionSet'], { ns: 'permission' })}</span>
             </Button>

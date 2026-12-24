@@ -152,19 +152,21 @@ class CandidateSearch:
 
         Preconditions: the snapshot may contain a partial or legacy persisted mapping.
         Postconditions: required active fields are normalized to ``DefaultRetrievalModelDict``; malformed settings
-        owned by disabled or unrelated features are ignored rather than changing historical retrieval behavior.
+        owned by disabled or unrelated features are ignored rather than changing historical retrieval behavior. A
+        missing or null ``reranking_mode`` means the reranking model, as the settings API stores it that way.
         """
         raw: dict[str, object] = {**default_retrieval_model, **(dataset.retrieval_model or {})}
         if raw.get("score_threshold_enabled") is not True:
             raw["score_threshold"] = 0.0
 
         reranking_enabled = raw.get("reranking_enable") is True
-        reranking_mode = raw.get("reranking_mode", RerankMode.RERANKING_MODEL)
+        reranking_mode = raw.get("reranking_mode") or RerankMode.RERANKING_MODEL
         if not reranking_enabled:
             raw["reranking_mode"] = RerankMode.RERANKING_MODEL
             raw["reranking_model"] = default_retrieval_model["reranking_model"]
             raw["weights"] = None
         elif reranking_mode == RerankMode.RERANKING_MODEL:
+            raw["reranking_mode"] = RerankMode.RERANKING_MODEL
             raw["weights"] = None
         elif reranking_mode == RerankMode.WEIGHTED_SCORE:
             raw["reranking_model"] = default_retrieval_model["reranking_model"]

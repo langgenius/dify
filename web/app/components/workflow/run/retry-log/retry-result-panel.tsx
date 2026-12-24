@@ -1,5 +1,3 @@
-'use client'
-
 import type { NodeTracing } from '@/types/workflow'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,7 +15,7 @@ function RetryResultPanel({ list, onBack }: Props) {
     <div>
       <button
         type="button"
-        className="flex h-8 w-full items-center bg-components-panel-bg px-4 system-sm-medium text-text-accent-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-8 w-full items-center bg-components-panel-bg px-4 system-sm-medium text-text-accent-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()

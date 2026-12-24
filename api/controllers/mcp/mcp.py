@@ -1,13 +1,13 @@
 import json
 import logging
-from collections.abc import Mapping
-from typing import Any, Literal, NotRequired, TypedDict, cast, get_args
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast, get_args
 
 from flask import Response, request
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import BaseModel, Field, RootModel, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from controllers.common.access_response import mcp_server_not_found_response
@@ -15,16 +15,21 @@ from controllers.common.schema import register_response_schema_models, register_
 from controllers.mcp import mcp_ns
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
+from core.tools.mcp_tool.tool import FORWARDED_IDENTITY_HEADER
 from fields.base import ResponseModel
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from libs import helper
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppMode, EndUser
+from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from services.app.mcp_server_service import AppMCPServerStatus
+from services.enterprise.base import MCPTokenError
+from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError
+from services.feature_service import FeatureService
 
 _MCP_METHODS = frozenset(
     method
@@ -50,6 +55,15 @@ class MCPServerNotFoundError(MCPRequestError):
         super().__init__(mcp_types.INVALID_REQUEST, "Server Not Found")
 
 
+class MCPRequestPayloadInput(TypedDict, total=False):
+    """Raw JSON-RPC object before Pydantic validation at the controller boundary."""
+
+    jsonrpc: str
+    method: str
+    params: dict[str, object] | None
+    id: int | str | None
+
+
 class MCPRequestPayload(BaseModel):
     jsonrpc: str = Field(description="JSON-RPC version (should be '2.0')")
     method: str = Field(description="The method to invoke")
@@ -71,8 +85,52 @@ register_schema_model(mcp_ns, MCPRequestPayload)
 register_response_schema_models(mcp_ns, MCPJSONRPCResponse)
 
 
+MCPRequestHandler = Callable[
+    [
+        Session,
+        App,
+        mcp_types.ClientRequest,
+        list[VariableEntity],
+        AppMCPServer,
+        EndUser | None,
+        int | str,
+        str,
+    ],
+    mcp_types.JSONRPCResponse | mcp_types.JSONRPCError | None,
+]
+
+
+class _MCPRequestPayloadSource(Protocol):
+    """The request payload capability consumed by the MCP controller."""
+
+    @property
+    def payload(self) -> MCPRequestPayloadInput | None: ...
+
+
 @mcp_ns.route("/server/<string:server_code>/mcp")
 class MCPAppApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *args: Any,
+        request_namespace: _MCPRequestPayloadSource | None = None,
+        request_handler: MCPRequestHandler | None = None,
+        session_maker: sessionmaker[Session] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Forward RESTX constructor arguments and select request dependencies.
+
+        Preconditions: api is the Flask-RESTX API supplied during resource registration or None
+        for direct construction; injected dependencies satisfy their consumer contracts.
+        Postconditions: All RESTX constructor arguments are forwarded to Resource, request parsing
+        and dispatch use the selected dependencies, and the short identity read transaction remains
+        separate from the later execution session. Omitted dependencies preserve production behavior.
+        """
+        super().__init__(api, *args, **kwargs)
+        self._request_namespace = mcp_ns if request_namespace is None else request_namespace
+        self._request_handler = handle_mcp_request if request_handler is None else request_handler
+        self._session_maker = session_maker
+
     @mcp_ns.expect(mcp_ns.models[MCPRequestPayload.__name__], validate=False)
     @mcp_ns.doc("handle_mcp_request")
     @mcp_ns.doc(description="Handle Model Context Protocol (MCP) requests for a specific server")
@@ -97,7 +155,9 @@ class MCPAppApi(Resource):
             ValidationError: Invalid request format or parameters
         """
         # response-contract:ignore MCP route returns Flask Response from JSON-RPC handler
-        sessions = session_factory.get_session_maker()
+        sessions = self._session_maker
+        if sessions is None:
+            sessions = session_factory.get_session_maker()
         try:
             # Resolve identity before parsing the body: missing identities have
             # one bounded response even for malformed or oversized JSON. Only
@@ -112,7 +172,7 @@ class MCPAppApi(Resource):
 
         # Allowed requests retain the existing full body/protocol parser. The
         # 64 KiB cap belongs only to opaque errors, not normal MCP invocations.
-        args = MCPRequestPayload.model_validate(mcp_ns.payload or {})
+        args = MCPRequestPayload.model_validate(self._request_namespace.payload or {})
         request_id: int | str | None = args.id
         try:
             mcp_request = self._parse_mcp_request(args.model_dump(exclude_none=True))
@@ -304,26 +364,25 @@ class MCPAppApi(Resource):
             except ValidationError as e:
                 raise MCPRequestError(mcp_types.INVALID_PARAMS, "Invalid MCP request parameters") from e
 
-    def _retrieve_end_user(self, tenant_id: str, mcp_server_id: str, session: Session) -> EndUser | None:
+    def _retrieve_end_user(self, tenant_id: str, app_id: str, session_id: str, session: Session) -> EndUser | None:
         """Get end user in the caller session"""
         return session.scalar(
             select(EndUser)
             .where(EndUser.tenant_id == tenant_id)
-            .where(EndUser.session_id == mcp_server_id)
+            .where(EndUser.app_id == app_id)
+            .where(EndUser.session_id == session_id)
             .where(EndUser.type == EndUserType.MCP)
             .limit(1)
         )
 
-    def _create_end_user(
-        self, client_name: str, tenant_id: str, app_id: str, mcp_server_id: str, session: Session
-    ) -> EndUser:
+    def _create_end_user(self, name: str, tenant_id: str, app_id: str, session_id: str, session: Session) -> EndUser:
         """Create end user in existing session"""
         end_user = EndUser(
             tenant_id=tenant_id,
             app_id=app_id,
             type=EndUserType.MCP,
-            name=client_name,
-            session_id=mcp_server_id,
+            name=name,
+            session_id=session_id,
         )
         session.add(end_user)
         session.flush()  # Use flush instead of commit to keep transaction open
@@ -341,14 +400,34 @@ class MCPAppApi(Resource):
         protocol_version: str,
     ) -> mcp_types.JSONRPCResponse | mcp_types.JSONRPCError | None:
         """Handle MCP request and return response"""
-        end_user = self._retrieve_end_user(mcp_server.tenant_id, mcp_server.id, session)
+        forwarded_identity_token = request.headers.get(FORWARDED_IDENTITY_HEADER)
+        if (
+            forwarded_identity_token
+            and FeatureService.is_mcp_identity_forwarding_enabled()
+            and isinstance(mcp_request.root, mcp_types.CallToolRequest)
+        ):
+            try:
+                email = EnterpriseService.verify_mcp_identity_token(forwarded_identity_token, app.id)
+            except MCPTokenError as e:
+                return mcp_types.JSONRPCError(
+                    jsonrpc="2.0",
+                    id=request_id,
+                    error=mcp_types.ErrorData(
+                        code=mcp_types.INVALID_REQUEST, message=f"Forwarded identity rejected: {e}"
+                    ),
+                )
+            end_user = AppScopedEndUserRepo(session_factory=sessionmaker_for(session)).get_or_create_forwarded_mcp_user(
+                server_id=mcp_server.id, tenant_id=app.tenant_id, app_id=app.id, email=email
+            )
+        else:
+            end_user = self._retrieve_end_user(mcp_server.tenant_id, app.id, mcp_server.id, session)
 
-        if not end_user and isinstance(mcp_request.root, mcp_types.InitializeRequest):
-            client_info = mcp_request.root.params.clientInfo
-            client_name = f"{client_info.name}@{client_info.version}"
-            end_user = self._create_end_user(client_name, app.tenant_id, app.id, mcp_server.id, session)
+            if not end_user and isinstance(mcp_request.root, mcp_types.InitializeRequest):
+                client_info = mcp_request.root.params.clientInfo
+                client_name = f"{client_info.name}@{client_info.version}"
+                end_user = self._create_end_user(client_name, app.tenant_id, app.id, mcp_server.id, session)
 
-        return handle_mcp_request(
+        return self._request_handler(
             session, app, mcp_request, user_input_form, mcp_server, end_user, request_id, protocol_version
         )
 

@@ -1,5 +1,3 @@
-'use client'
-
 import type { NodeInfo } from '@dify/contracts/api/console/evaluate-target-type/types.gen'
 import type { EvaluationMetric, EvaluationResourceProps } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -91,7 +89,7 @@ const BuiltinMetricCard = ({
 
         <div className="flex shrink-0 items-center gap-1">
           <Button
-            size="small"
+            size="sm"
             variant="ghost"
             aria-label={t(($) => $['metrics.remove'])}
             className="h-6 w-6 shrink-0 rounded-md p-0 text-text-quaternary opacity-0 transition-opacity group-hover:opacity-100 hover:text-text-secondary focus-visible:opacity-100 pointer-coarse:opacity-100"

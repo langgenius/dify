@@ -4,25 +4,10 @@ import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createTestNavigation } from '@/test/navigation'
 import { createOverviewData } from '@/test/new-rag-overview'
-import { createTestNavigation } from '@/test/next-navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeOverviewPage } from '../page'
-
-vi.mock('@/next/link', () => ({
-  default: ({ onClick, href, children, ...props }: import('react').ComponentProps<'a'>) => (
-    <a
-      {...props}
-      href={href}
-      onClick={(event) => {
-        onClick?.(event)
-        event.preventDefault()
-      }}
-    >
-      {children}
-    </a>
-  ),
-}))
 
 let queryData = createOverviewData()
 
@@ -109,12 +94,10 @@ function installOverviewApi() {
 async function renderOverview({
   deploymentEdition = 'COMMUNITY',
   searchParams = '',
-  settle = true,
   spacePermissions = ['knowledge_space_document_write'],
 }: {
   deploymentEdition?: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
   searchParams?: string
-  settle?: boolean
   spacePermissions?: KnowledgeFsProductPermission[]
 } = {}) {
   const onUrlUpdate = vi.fn()
@@ -139,7 +122,7 @@ async function renderOverview({
       </Wrapper>
     </NavigationProvider>,
   )
-  if (settle) await expect.poll(() => queryClient.isFetching()).toBe(0)
+  await expect.poll(() => queryClient.isFetching()).toBe(0)
   const refetch = async (path: () => readonly unknown[]) => {
     await queryClient.invalidateQueries({ queryKey: path() })
   }
@@ -162,6 +145,7 @@ describe('KnowledgeOverviewPage onboarding', () => {
     vi.restoreAllMocks()
   })
 
+  // spec: knowledge-spaces/read-only-member-opens-an-empty-knowledge-base
   it('hides onboarding actions from a read-only member', async () => {
     emptyKnowledgeBase()
     await renderOverview({ spacePermissions: ['knowledge_space_read'] })
@@ -235,6 +219,7 @@ describe('KnowledgeOverviewPage onboarding', () => {
     await expect.element(page.getByRole('tablist')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/starting-an-onboarding-action-twice
   it('disables both onboarding entries after starting navigation', async () => {
     emptyKnowledgeBase()
     await renderOverview()

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { createDeferred } from '@/test/deferred'
 import { route, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import ProviderConnectionsPage from '../provider-connections-page'
 
@@ -51,11 +51,15 @@ setupFakeApi({
   routes: [
     route('GET', 'public', '/me/connections', () => mocks.providers()),
     route('GET', 'public', '/me/connections/providers/:provider/connections', ({ params }) => {
-      expect(params.provider).toBe(providerId)
+      if (params.provider !== providerId) {
+        throw new Error(`Unexpected provider: ${params.provider}`)
+      }
       return mocks.list()
     }),
     route('DELETE', 'public', '/me/connections/:key', ({ params }) => {
-      expect(params.key).toBe(connection.key)
+      if (params.key !== connection.key) {
+        throw new Error(`Unexpected connection key: ${params.key}`)
+      }
       return mocks.remove()
     }),
   ],

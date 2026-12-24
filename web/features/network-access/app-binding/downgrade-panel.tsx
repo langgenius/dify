@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessControlAssignment } from './chip-status'
 import type { AccessControlAppIcon } from './index'
 import type { AccessPoint } from '@/models/app-access-point'
@@ -67,7 +65,11 @@ export function AccessControlDowngradePanel({
                       size="tiny"
                       decorative
                       icon={appIcon}
-                      className="rounded-sm bg-util-colors-orange-orange-100"
+                      fallback={{
+                        content: '🤖',
+                        background: 'var(--color-util-colors-orange-orange-100)',
+                      }}
+                      className="rounded-sm"
                     />
                   ) : (
                     <span

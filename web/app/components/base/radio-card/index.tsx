@@ -1,4 +1,3 @@
-'use client'
 import type { RadioItemProps } from '@langgenius/dify-ui/radio-group'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -115,7 +114,7 @@ function RadioCard<Value = string>(props: Props<Value>) {
         {...radioRootProps}
         nativeButton
         render={<button type="button" />}
-        className="flex w-full gap-x-2 border-none bg-transparent p-0 text-start outline-hidden focus-visible:ring-1 focus-visible:ring-components-input-border-active"
+        className="flex w-full gap-x-2 border-none bg-transparent p-0 text-start outline-hidden focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
       >
         {content}
         <RadioControl className="absolute inset-e-3 top-3" aria-hidden="true" />

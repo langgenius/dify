@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalTraceStepResponse } from '@dify/contracts/api/console/external-agent-invocations/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -11,6 +9,15 @@ import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 
 type TraceCursor = { offset: number; revision?: number }
+
+function TraceLoading() {
+  const { t } = useTranslation(['agentRoster'])
+  return (
+    <p role="status" className="py-0.5 body-xs-regular text-text-tertiary">
+      {t(($) => $['external.overview.testRun.waitingResult'])}
+    </p>
+  )
+}
 function TraceRawData({ invocationId, stepKey }: { invocationId: string; stepKey: string }) {
   const { t } = useTranslation(['agentRoster'])
   const raw = useQuery(
@@ -103,7 +110,7 @@ function TraceSession({ invocationId }: { invocationId: string }) {
       params: { invocation_id: invocationId },
       query: { limit: 50, offset: cursor.offset, revision: cursor.revision },
     }),
-    initialPageParam: { offset: 0 } as TraceCursor,
+    initialPageParam: { offset: 0 },
     getNextPageParam: (page) =>
       page.next_offset === null ? undefined : { offset: page.next_offset, revision: page.revision },
     meta: { errorToast: false },
@@ -121,12 +128,7 @@ function TraceSession({ invocationId }: { invocationId: string }) {
       await client.resetQueries({ queryKey: options.queryKey, exact: true })
   }
 
-  if (trace.isPending)
-    return (
-      <p className="py-0.5 body-xs-regular text-text-tertiary">
-        {t(($) => $['external.overview.testRun.waitingResult'])}
-      </p>
-    )
+  if (trace.isPending) return <TraceLoading />
   const first = trace.data?.pages[0]
   if (!first)
     return (
@@ -180,6 +182,8 @@ function TraceSession({ invocationId }: { invocationId: string }) {
           </p>
           {renderSteps('', new Set())}
         </>
+      ) : first.state === 'collecting' ? (
+        !trace.error && <TraceLoading />
       ) : (
         <p className="py-0.5 body-xs-regular text-text-tertiary">{emptyMessage}</p>
       )}
@@ -195,7 +199,7 @@ function TraceSession({ invocationId }: { invocationId: string }) {
       )}
       {trace.hasNextPage && (
         <Button
-          size="small"
+          size="sm"
           loading={trace.isFetchingNextPage}
           disabled={trace.isRefetching}
           onClick={() => {
@@ -214,7 +218,11 @@ export function ExternalAgentInvocationTrace({
 }: {
   invocationId: string | undefined
 }) {
-  return invocationId ? <TraceSession key={invocationId} invocationId={invocationId} /> : null
+  return invocationId ? (
+    <TraceSession key={invocationId} invocationId={invocationId} />
+  ) : (
+    <TraceLoading />
+  )
 }
 
 export function ExternalAgentInvocationTraceDetails({ invocationId }: { invocationId: string }) {

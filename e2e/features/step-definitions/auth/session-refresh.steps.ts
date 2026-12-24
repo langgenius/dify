@@ -31,7 +31,7 @@ Given('my console session requires token refresh', async function (this: DifyWor
   ).toBe(false)
   expect(
     remainingCookies.some((cookie) => consoleRefreshTokenCookieName.test(cookie.name)),
-    'Expected the console refresh token to remain available for server-side refresh.',
+    'Expected the console refresh token to remain available for the refresh.',
   ).toBe(true)
 })
 
@@ -39,14 +39,14 @@ When(
   'I open the default console entry after the access token expires',
   async function (this: DifyWorld) {
     const page = this.getPage()
-    const refreshRequestPromise = page.waitForRequest((request) => {
-      const url = new URL(request.url())
-      return url.pathname.endsWith('/auth/refresh') && url.searchParams.get('redirect_url') === '/'
-    })
+    const refreshResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/console/api/refresh-token'),
+    )
 
     await page.goto('/')
 
-    const refreshRequest = await refreshRequestPromise
-    this.attach(`Session refresh request: ${refreshRequest.url()}`, 'text/plain')
+    expect((await refreshResponsePromise).ok()).toBe(true)
   },
 )

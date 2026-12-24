@@ -1,6 +1,12 @@
 import type { consoleRouterContract } from '@dify/contracts/console'
-import type { AnyContractProcedure, InferSchemaInput, InferSchemaOutput } from '@orpc/contract'
+import type {
+  AnyContractProcedure,
+  AnyContractRouter,
+  InferSchemaInput,
+  InferSchemaOutput,
+} from '@orpc/contract'
 import type { Mock } from 'vite-plus/test'
+import { contractLoaders } from '@dify/contracts/api/console/orpc.gen'
 import { marketplaceRouterContract } from '@dify/contracts/marketplace'
 import { ContractProcedure, ValidationError } from '@orpc/contract'
 import { SmartCoercionPlugin } from '@orpc/json-schema'
@@ -10,8 +16,20 @@ import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4'
 import { beforeEach, onTestFinished, vi } from 'vite-plus/test'
 import { API_PREFIX, PUBLIC_API_PREFIX } from '@/config'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
-import { loadConsoleContractForSegment } from '@/service/console/contract-loader'
 import { repeatedQueryArrayRules } from '@/service/console/openapi-url'
+
+/** Loads only the segments a test handles; the whole contract would slow every browser spec. */
+async function loadConsoleContractForSegment(segment: string): Promise<AnyContractRouter> {
+  if (segment === 'enterprise') {
+    const { consoleRouterContract: contract } = await import('@dify/contracts/console')
+    return { enterprise: contract.enterprise }
+  }
+  const load = (contractLoaders as Partial<Record<string, () => Promise<AnyContractRouter>>>)[
+    segment
+  ]
+  if (!load) throw new Error(`Console contract segment "${segment}" is not configured.`)
+  return load()
+}
 
 type HandlerResult<T> = T | Promise<T>
 
@@ -387,8 +405,8 @@ function isFileSchema(schema: ZodNode | undefined): boolean {
   // A file check accepts a Blob and nothing shaped like JSON.
   return (
     def.type === 'custom' &&
-    Boolean(schema!.safeParse?.(new Blob()).success) &&
-    !schema!.safeParse?.({}).success
+    Boolean(schema.safeParse?.(new Blob()).success) &&
+    !schema.safeParse?.({}).success
   )
 }
 
@@ -532,10 +550,10 @@ function trackRegularImplementation<T extends Mock<AnyFunction>>(spy: T, origina
   const setImplementation = spy.mockImplementation.bind(spy)
   const reset = spy.mockReset.bind(spy)
   const restore = spy.mockRestore.bind(spy)
-  spy.mockImplementation = ((implementation: AnyFunction) => {
+  spy.mockImplementation = (implementation: AnyFunction) => {
     regularImplementations.set(spy, implementation)
-    return setImplementation(implementation as never)
-  }) as never
+    return setImplementation(implementation)
+  }
   spy.mockReset = () => {
     regularImplementations.set(spy, original)
     return reset()
@@ -757,8 +775,17 @@ function observeBody(response: Response, signal: AbortSignal, flight: Flight, en
   })
 }
 
-function abortReason(signal: AbortSignal) {
-  return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
+function toRejectionError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+function abortReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason
+  if (reason instanceof Error) return reason
+  return new DOMException(
+    typeof reason === 'string' && reason ? reason : 'The operation was aborted.',
+    'AbortError',
+  )
 }
 
 // Native fetch rejects with the signal's reason when aborted before or while awaiting a response.
@@ -800,7 +827,10 @@ async function readBody(request: Request): Promise<DecodedBody> {
     try {
       return { ok: true, value: await copy.formData() }
     } catch (error) {
-      return { ok: false, problem: `form body: ${error instanceof Error ? error.message : error}` }
+      return {
+        ok: false,
+        problem: `form body: ${error instanceof Error ? error.message : String(error)}`,
+      }
     }
   }
   const text = await copy.text()
@@ -809,7 +839,10 @@ async function readBody(request: Request): Promise<DecodedBody> {
   try {
     return { ok: true, value: JSON.parse(text) }
   } catch (error) {
-    return { ok: false, problem: `JSON body: ${error instanceof Error ? error.message : error}` }
+    return {
+      ok: false,
+      problem: `JSON body: ${error instanceof Error ? error.message : String(error)}`,
+    }
   }
 }
 
@@ -844,7 +877,7 @@ export function installFakeApi<const T extends FakeApi>(api: T): FakeApiHandle<T
       .filter((key) => key.startsWith(`${contract}:`))
       .map((key): [string[], AnyHandler] => {
         const path = key.slice(contract.length + 1).split('.')
-        return [path, (input) => spies.get(key)!(input as never)]
+        return [path, (input) => spies.get(key)!(input)]
       })
   let consoleHandler: Promise<OpenAPIHandler<Record<never, never>>> | undefined
   let marketplaceHandler: OpenAPIHandler<Record<never, never>> | undefined
@@ -853,7 +886,7 @@ export function installFakeApi<const T extends FakeApi>(api: T): FakeApiHandle<T
       const key = `${contract}:${path.join('.')}`
       const existing = spies.get(key)
       if (existing) {
-        existing.mockImplementation(handler as never)
+        existing.mockImplementation(handler)
         continue
       }
       const spy = trackRegularImplementation(vi.fn(handler), handler)
@@ -872,10 +905,7 @@ export function installFakeApi<const T extends FakeApi>(api: T): FakeApiHandle<T
     ))
   const getMarketplaceHandler = () =>
     (marketplaceHandler ??= createContractHandler(
-      implementLeaves(
-        marketplaceRouterContract as unknown as Record<string, unknown>,
-        leavesOf('marketplace'),
-      ),
+      implementLeaves(marketplaceRouterContract, leavesOf('marketplace')),
       report,
     ))
 
@@ -930,7 +960,7 @@ export function installFakeApi<const T extends FakeApi>(api: T): FakeApiHandle<T
         context,
       })
       if (context.networkFailed) throw networkError()
-      if (matched) return response!
+      if (matched) return response
     }
     if (base === 'marketplace' && leavesOf('marketplace').length) {
       const context: RequestContext = {
@@ -946,7 +976,7 @@ export function installFakeApi<const T extends FakeApi>(api: T): FakeApiHandle<T
         },
       )
       if (context.networkFailed) throw networkError()
-      if (matched) return response!
+      if (matched) return response
     }
     const path = url.pathname.slice(prefixPath(base).length) || '/'
     for (const candidate of routes) {
@@ -1171,13 +1201,13 @@ export function hold<F extends AnyFunction>(spy: Mock<F>): HeldRequest<F> {
     const response = new Promise((resolve, reject) => {
       settle = (result) => {
         if (result.kind === 'value') return resolve(result.value)
-        if (result.kind === 'error') return reject(result.error)
+        if (result.kind === 'error') return reject(toRejectionError(result.error))
         const regular = regularImplementations.get(spy)
         if (!regular) return reject(new Error('Fake API: release() needs a fake API spy'))
         try {
           resolve(regular(input as never))
         } catch (error) {
-          reject(error)
+          reject(toRejectionError(error))
         }
       }
       if (outcome) settle(outcome)

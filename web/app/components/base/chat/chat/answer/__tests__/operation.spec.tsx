@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { ChatItem } from '../../../types'
 import type { ChatContextValue } from '../../context'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
@@ -11,8 +11,12 @@ import {
   createChatThoughtFixture,
   createChatConfigFixture as makeChatConfig,
 } from '@/test/fixtures/chat'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ChatContextProvider } from '../../context-provider'
 import Operation from '../operation'
+
+const navigation = createTestNavigation({ url: '/apps/test-app', params: { appId: 'test-app' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const {
   mockAddAnnotation,
@@ -61,17 +65,11 @@ vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
   AudioPlayerManager: { getInstance: () => ({ getAudioPlayer: mockGetAudioPlayer }) },
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: vi.fn(() => ({ appId: 'test-app' })),
-  usePathname: vi.fn(() => '/apps/test-app'),
-}))
-
 const mockContextValue: ChatContextValue = {
   chatList: [],
   config: makeChatConfig({ supportFeedback: true }),
   onFeedback: vi.fn().mockResolvedValue(undefined),
   onRegenerate: vi.fn(),
-  showRegenerate: false,
   onAnnotationAdded: vi.fn(),
   onAnnotationEdited: vi.fn(),
   onAnnotationRemoved: vi.fn(),
@@ -138,7 +136,7 @@ describe('Operation', () => {
     mockContextValue.onAnnotationEdited = vi.fn()
     mockContextValue.onAnnotationRemoved = vi.fn()
     mockContextValue.readonly = false
-    mockContextValue.showRegenerate = false
+    mockContextValue.showRegenerate = undefined
     mockContextValue.onOpenLog = undefined
 
     mockAddAnnotation.mockReset().mockResolvedValue({ id: 'ann-new' })
@@ -259,6 +257,14 @@ describe('Operation', () => {
     mockContextValue.showRegenerate = true
     view.rerender(<Operation {...baseProps} noChatInput />)
     expect(screen.getByRole('button', { name: 'common.operation.regenerate' })).toBeInTheDocument()
+  })
+
+  it('hides regeneration on explicit opt-out even when the chat input is present', () => {
+    mockContextValue.showRegenerate = false
+    renderOperation()
+    expect(
+      screen.queryByRole('button', { name: 'common.operation.regenerate' }),
+    ).not.toBeInTheDocument()
   })
 
   it('offers no operations on opening statements', () => {

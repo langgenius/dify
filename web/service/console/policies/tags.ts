@@ -40,12 +40,11 @@ export function tagPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['tags']
 
           if (type === 'agent') {
             // Card edits refresh the catalog after applying the new bindings.
-            if (meta?.deferAgentTagCatalogRefresh) {
-              // oxlint-disable-next-line dify/prefer-invalidate-query-keys -- intentionally defers refetch with refetchType: 'none' until card bindings apply
-              void client.invalidateQueries({ queryKey, refetchType: 'none' })
-            } else {
-              void invalidateQueryKeys(client, [queryKey])
-            }
+            void invalidateQueryKeys(
+              client,
+              [queryKey],
+              meta?.deferAgentTagCatalogRefresh ? { refetchType: 'none' } : undefined,
+            )
           }
         },
       },

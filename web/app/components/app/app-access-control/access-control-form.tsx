@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AccessControlSubjects,
   AccessControlSubjectsStatus,
@@ -54,9 +52,9 @@ export function AccessControlForm({
   return (
     <AccessControlDialog show onClose={onClose}>
       <div className="flex flex-col gap-y-3">
-        <div className="ps-6 pe-14 pt-6 pb-3">
+        <div className="flex flex-col gap-1 ps-6 pe-14 pt-6 pb-3">
           <DialogTitle>{t(($) => $['accessControlDialog.title'], { ns: 'app' })}</DialogTitle>
-          <DialogDescription className="mt-1">
+          <DialogDescription>
             {t(($) => $['accessControlDialog.description'], { ns: 'app' })}
           </DialogDescription>
         </div>

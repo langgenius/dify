@@ -1,7 +1,5 @@
 from flask_restx import Resource
-from pydantic import Field
 
-from configs import dify_config
 from controllers.common.schema import register_response_schema_models
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
@@ -9,10 +7,10 @@ from fields.base import ResponseModel
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from services.entities.feature_entities import (
-    FeatureModel,
+    ConsoleFeatures,
+    ConsoleSystemFeatures,
     LicenseModel,
     LimitationModel,
-    SystemFeatureModel,
     VectorSpaceLimitationModel,
 )
 
@@ -20,13 +18,8 @@ from . import console_ns
 from .wraps import cloud_utm_record
 
 
-class ConsoleFeatureResponse(FeatureModel, ResponseModel):
+class ConsoleFeatureResponse(ConsoleFeatures, ResponseModel):
     """Expose Console feature entry points only after account admission."""
-
-    end_user_auth_enabled: bool = Field(
-        description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
-        "Does not control WebApp login, Guest personal Connections, or runtime authorization."
-    )
 
 
 class TrialModelsResponse(ResponseModel):
@@ -37,15 +30,8 @@ class AppDslVersionResponse(ResponseModel):
     app_dsl_version: str
 
 
-class ConsoleSystemFeatureResponse(SystemFeatureModel):
+class ConsoleSystemFeatureResponse(ConsoleSystemFeatures):
     """Extend public bootstrap with the Console-only WebApp frontend address."""
-
-    webapp_url: str = Field(
-        description=(
-            "WebApp frontend base URL, preserving its deployment base path. "
-            "Falls back to the Console frontend URL; an empty string means the same-origin root."
-        ),
-    )
 
 
 register_response_schema_models(
@@ -72,20 +58,17 @@ class FeatureApi(Resource):
     @console_account_admission()
     @cloud_utm_record
     def get(self, request_context: RequestContext):
-        """Get workspace features and Console EndUser auth configuration availability.
+        """Get workspace features and Console-only limits and settings.
 
-        Preconditions: an admitted Console account has an active workspace; the
-        Console feature flag comes only from trusted deployment configuration.
-        Postconditions: preserve workspace features and report the Console-only
-        configuration gate without changing WebApp login, Guest personal-Connection
-        policies, runtime authorization, or state. Feature-query failures propagate unchanged.
+        Preconditions: an admitted Console account has an active workspace, and
+        trusted deployment configuration supplies the EndUser feature flags.
+        Postconditions: preserve workspace features and report the independent
+        workflow tool configuration and Web App Account login gates and the text
+        limit enforced by Workflow Agent. Issue no credentials and change no state.
+        Feature-query failures propagate unchanged.
         """
         return dump_response(
-            ConsoleFeatureResponse,
-            {
-                **application_services().feature_queries.get_features(request_context).model_dump(mode="json"),
-                "end_user_auth_enabled": dify_config.CONSOLE_END_USER_AUTH_ENABLED,
-            },
+            ConsoleFeatureResponse, application_services().feature_queries.get_console_features(request_context)
         )
 
 
@@ -166,11 +149,7 @@ class SystemFeatureApi(Resource):
         feature-query failures propagate unchanged.
         """
         return dump_response(
-            ConsoleSystemFeatureResponse,
-            {
-                **application_services().feature_queries.get_public_system_features().model_dump(mode="json"),
-                "webapp_url": (dify_config.APP_WEB_URL or dify_config.CONSOLE_WEB_URL).rstrip("/"),
-            },
+            ConsoleSystemFeatureResponse, application_services().feature_queries.get_console_system_features()
         )
 
 

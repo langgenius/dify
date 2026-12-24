@@ -79,15 +79,18 @@ describe('Sources: initial-source', () => {
       ],
     }
 
-    const { navigation } = await render(<SourcesPage knowledgeSpaceId="space-1" />)
-
-    await vi.waitFor(async () => {
-      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources', {
-        scroll: false,
-      })
+    const { onUrlUpdate } = await render(<SourcesPage knowledgeSpaceId="space-1" />, {
+      searchParams: 'status=active',
     })
+
+    await vi.waitFor(() =>
+      expect(onUrlUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ queryString: '?status=active' }),
+      ),
+    )
   })
 
+  // spec: knowledge-sources/first-source-of-a-new-knowledge-base-does-not-appear-in-time
   it('stops awaiting the Initial Source after ten minutes and keeps manual refresh available', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -132,6 +135,7 @@ describe('Sources: initial-source', () => {
     }
   })
 
+  // spec: knowledge-sources/source-is-still-initializing
   it('shows Initial Sources as initializing or error while keeping ordinary previews hidden', async () => {
     sourceResponses.data = {
       pages: [

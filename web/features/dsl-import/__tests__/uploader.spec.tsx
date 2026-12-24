@@ -42,30 +42,27 @@ describe('Uploader', () => {
     expect(updateFile).toHaveBeenCalledWith(file)
   })
 
-  it.each(['picker', 'drop'])(
-    'rejects an unsupported file from %s and preserves the current state',
-    async (source) => {
-      const user = userEvent.setup({ applyAccept: false })
-      const file = new File(['app: demo'], 'demo.yml')
-      const { container } = render(
-        <ControlledUploader initialFile={source === 'drop' ? file : undefined} />,
-      )
-      const invalid = new File(['binary'], 'wrong.zip')
-      if (source === 'picker') await user.upload(getHiddenInput(), invalid)
-      else
-        fireEvent.drop(getDropZone(container), {
-          dataTransfer: { types: ['Files'], files: [invalid] },
-        })
-      if (source === 'drop')
-        expect(screen.getByRole('group', { name: 'demo.yml' })).toBeInTheDocument()
-      else
-        expect(screen.getByRole('button', { name: 'app.dslUploader.browse' })).toBeInTheDocument()
-      expect(screen.queryByText('wrong.zip')).not.toBeInTheDocument()
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining('dslUploader.invalidFileType'),
-      )
-    },
-  )
+  it('rejects an unsupported file from picker and preserves the current state', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    render(<ControlledUploader initialFile={undefined} />)
+    const invalid = new File(['binary'], 'wrong.zip')
+    await user.upload(getHiddenInput(), invalid)
+    expect(screen.getByRole('button', { name: 'app.dslUploader.browse' })).toBeInTheDocument()
+    expect(screen.queryByText('wrong.zip')).not.toBeInTheDocument()
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('dslUploader.invalidFileType'))
+  })
+
+  it('rejects an unsupported file from drop and preserves the current state', () => {
+    const file = new File(['app: demo'], 'demo.yml')
+    const { container } = render(<ControlledUploader initialFile={file} />)
+    const invalid = new File(['binary'], 'wrong.zip')
+    fireEvent.drop(getDropZone(container), {
+      dataTransfer: { types: ['Files'], files: [invalid] },
+    })
+    expect(screen.getByRole('group', { name: 'demo.yml' })).toBeInTheDocument()
+    expect(screen.queryByText('wrong.zip')).not.toBeInTheDocument()
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('dslUploader.invalidFileType'))
+  })
 
   it('honors the pipeline extension instead of treating every upload as an App package', () => {
     const updateFile = vi.fn()

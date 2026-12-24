@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiFontSize } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFontSize } from './hooks'
@@ -36,7 +35,7 @@ const FontSizeSelector = () => {
               fontSizeSelectorShow && 'bg-state-base-hover text-text-secondary',
             )}
           >
-            <RiFontSize className="me-1 size-4" />
+            <span aria-hidden="true" className="me-1 i-ri-font-size size-4" />
             {FONT_SIZE_LIST.find((font) => font.key === fontSize)?.value ||
               t(($) => $['nodes.note.editor.small'], { ns: 'workflow' })}
           </button>
@@ -52,7 +51,7 @@ const FontSizeSelector = () => {
             <button
               type="button"
               key={font.key}
-              className="flex h-8 w-full items-center justify-between rounded-md ps-3 pe-2 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex h-8 w-full items-center justify-between rounded-md ps-3 pe-2 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={(e) => {
                 e.stopPropagation()
                 handleFontSize(font.key)

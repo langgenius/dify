@@ -1,7 +1,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-
-from pydantic import BaseModel, ConfigDict, Field, SkipValidation
+from dataclasses import dataclass, field
 
 from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
 from services.knowledge.entities.citation import RetrievalSourceMetadata, to_retrieval_source_metadata
@@ -9,7 +8,8 @@ from services.knowledge.entities.retrieval import Source
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
-class DatasetRetrieverBaseTool(BaseModel, ABC):
+@dataclass(kw_only=True)
+class DatasetRetrieverBaseTool(ABC):
     """Tool for querying a Dataset."""
 
     name: str = "dataset"
@@ -18,12 +18,11 @@ class DatasetRetrieverBaseTool(BaseModel, ABC):
     app_id: str
     user_id: str
     user_from: str
-    hit_callbacks: list[DatasetIndexToolCallbackHandler] = Field(default_factory=list)
+    hit_callbacks: list[DatasetIndexToolCallbackHandler] = field(default_factory=list)
     return_resource: bool
     retriever_from: str
-    metadata_inputs: dict[str, str] = Field(default_factory=dict)
-    knowledge_retrieval: SkipValidation[KnowledgeRetriever]
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    metadata_inputs: dict[str, str] = field(default_factory=dict)
+    knowledge_retrieval: KnowledgeRetriever
 
     def run(self, query: str) -> str:
         """Use the tool."""

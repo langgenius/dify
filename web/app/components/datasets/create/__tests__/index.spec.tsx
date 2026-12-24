@@ -5,6 +5,7 @@ import type {
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -12,16 +13,26 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import DatasetUpdateForm from '../index'
 
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const api = vi.hoisted(() => ({
-  replace: vi.fn(),
-  crawl: vi.fn<typeof import('@/service/datasets').createFirecrawlTask>(),
-  crawlStatus: vi.fn<typeof import('@/service/datasets').checkFirecrawlTaskStatus>(),
+  crawl: vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
+  crawlStatus:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
   upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   sources:
     vi.fn<
@@ -35,15 +46,6 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.datasets.byDatasetId.batch.byBatch.indexingStatus.get
     >(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ replace: api.replace, push: vi.fn() }),
-}))
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  createFirecrawlTask: api.crawl,
-  checkFirecrawlTaskStatus: api.crawlStatus,
 }))
 vi.mock('@tanstack/react-virtual')
 vi.mock('@/config', async (importOriginal) => ({
@@ -61,6 +63,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'files.upload.post': api.upload,
+      'website.crawl.post': api.crawl,
+      'website.crawl.status.byJobId.get': api.crawlStatus,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.byDatasetId.batch.byBatch.indexingStatus.get': (input) => api.status(input),
@@ -162,10 +166,9 @@ function setup({
   const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
   const view = renderWithConsoleQuery(
     <UrlProvider>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts require their Provider rather than React 19 context rendering. */}
-      <DatasetDetailContext.Provider value={{ dataset }}>
+      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
         <DatasetUpdateForm datasetId={dataset?.id} />
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </UrlProvider>,
     {
       queryClient,
@@ -178,7 +181,7 @@ function setup({
 }
 
 beforeEach(() => {
-  api.replace.mockReset()
+  navigation.router.replace.mockReset()
   api.crawl.mockReset().mockResolvedValue({ job_id: 'crawl-job', status: 'active' })
   api.crawlStatus.mockReset().mockResolvedValue({
     job_id: 'crawl-job',
@@ -345,14 +348,16 @@ it('adds documents using the existing dataset permission and identity', async ()
 it('waits for permissions before redirecting a user who cannot add documents', async () => {
   const dataset = createDatasetFixture({ id: 'restricted-dataset', permission_keys: [] })
   const { queryClient } = setup({ dataset, pendingPermissions: true })
-  expect(api.replace).not.toHaveBeenCalled()
+  expect(navigation.router.replace).not.toHaveBeenCalled()
   expect(
     screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
   ).not.toBeInTheDocument()
   const { seedWorkspacePermissionsQuery } = await import('@/test/console/workspace-permissions')
   act(() => seedWorkspacePermissionsQuery(queryClient, []))
   await waitFor(() =>
-    expect(api.replace).toHaveBeenCalledWith('/datasets/restricted-dataset/documents'),
+    expect(navigation.router.replace).toHaveBeenCalledWith(
+      '/datasets/restricted-dataset/documents',
+    ),
   )
   expect(
     screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
@@ -472,8 +477,11 @@ it('carries the selected crawl provider, job, pages and edited options into docu
   await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
   expect(screen.queryByText('datasetCreation.stepOne.pagePreview')).not.toBeInTheDocument()
   expect(api.crawl).toHaveBeenCalledWith({
-    url: 'https://example.com/handbook',
-    options: expect.objectContaining({ limit: 20 }),
+    body: {
+      url: 'https://example.com/handbook',
+      options: expect.objectContaining({ limit: 20 }),
+      provider: 'firecrawl',
+    },
   })
   await openConfiguration(user)
   await user.click(screen.getByRole('button', { name: 'datasetCreation.stepTwo.previousStep' }))

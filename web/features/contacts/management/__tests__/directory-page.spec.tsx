@@ -1,5 +1,6 @@
 import type {
   GetContactResponse,
+  GetWorkspacesCurrentHumanInputV2ContactsResponse,
   HumanInputContact,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
@@ -108,27 +109,36 @@ it('names the table, exposes contact emails and channel names, and omits a neste
   setup()
   const table = await screen.findByRole('table', { name: 'contacts.directory.title' })
   expect(screen.queryByRole('main')).not.toBeInTheDocument()
-  expect(within(table).getByRole('button', { name: /Alice alice@example.com/ })).toBeInTheDocument()
+  expect(
+    await within(table).findByRole('button', { name: /Alice alice@example.com/ }),
+  ).toBeInTheDocument()
   expect(within(table).getByRole('img', { name: 'Slack' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: /learnMore/ })).not.toBeInTheDocument()
 })
 
-it.each([false, true])(
-  'moves focus into details and returns to the row when centralized=%s',
-  async (centrallyManaged) => {
-    const user = userEvent.setup()
-    setup({ ...managerContext, imCentrallyManaged: centrallyManaged })
-    const trigger = await screen.findByRole('button', { name: /Alice alice@example.com/ })
-    await user.click(trigger)
-    const heading = await screen.findByRole('heading', { name: 'Alice' })
-    await waitFor(() => expect(heading).toHaveFocus())
-    expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    const panel = screen.getByRole('region', { name: 'Alice' })
-    await user.click(within(panel).getByRole('button', { name: 'contacts.action.close' }))
-    await waitFor(() => expect(trigger).toHaveFocus())
-    if (centrallyManaged) expect(api.channels).not.toHaveBeenCalled()
-  },
-)
+async function verifyFocusRoundtripForDetails(centrallyManaged: boolean) {
+  const user = userEvent.setup()
+  setup({ ...managerContext, imCentrallyManaged: centrallyManaged })
+  const trigger = await screen.findByRole('button', { name: /Alice alice@example.com/ })
+  await user.click(trigger)
+  const heading = await screen.findByRole('heading', { name: 'Alice' })
+  await waitFor(() => expect(heading).toHaveFocus())
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  const panel = screen.getByRole('region', { name: 'Alice' })
+  await user.click(within(panel).getByRole('button', { name: 'contacts.action.close' }))
+  await waitFor(() => expect(trigger).toHaveFocus())
+  return trigger
+}
+
+it('moves focus into details and returns to the row when centralized=false', async () => {
+  const trigger = await verifyFocusRoundtripForDetails(false)
+  expect(trigger).toHaveFocus()
+})
+
+it('moves focus into details and returns to the row without fetching channels when centralized=true', async () => {
+  await verifyFocusRoundtripForDetails(true)
+  expect(api.channels).not.toHaveBeenCalled()
+})
 
 it('returns focus to search when closing a deep-linked contact without an opening row', async () => {
   const user = userEvent.setup()
@@ -197,6 +207,66 @@ it('renders the page h1 while denied or resolving capabilities without fetching 
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('contacts.directory.title')
   expect(api.list).not.toHaveBeenCalled()
   rerender(<ContactsDirectoryPage />)
+})
+
+/** Answers a search only when the test does. Other requests keep their answers. */
+function holdSearch(keyword: string) {
+  const response = createDeferred<GetWorkspacesCurrentHumanInputV2ContactsResponse>()
+  const answer = api.list.getMockImplementation()
+  api.list.mockImplementation((input) =>
+    input?.query?.keyword === keyword ? response.promise : answer?.(input),
+  )
+  return response
+}
+const searchedKeywords = () =>
+  api.list.mock.calls.flatMap(([input]) => (input?.query?.keyword ? [input.query.keyword] : []))
+
+it('searches once typing pauses and blocks selecting the previous contacts until the result arrives', async () => {
+  const user = userEvent.setup()
+  setup()
+  const result = holdSearch('Bob')
+  await screen.findByRole('button', { name: /Alice alice@example.com/ })
+
+  await user.type(screen.getByRole('searchbox', { name: 'contacts.directory.search' }), 'Bob')
+
+  const aliceCheckbox = () => screen.getByRole('checkbox', { name: /selectContact.*Alice/ })
+  expect(aliceCheckbox()).toHaveAttribute('aria-disabled', 'true')
+  await waitFor(() => expect(searchedKeywords()).toEqual(['Bob']))
+  expect(aliceCheckbox()).toHaveAttribute('aria-disabled', 'true')
+
+  result.resolve({ data: [bob], limit: 20, page: 1, total: 1 })
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('button', { name: /Alice alice@example.com/ }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(screen.getByRole('checkbox', { name: /selectContact.*Bob/ })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  expect(searchedKeywords()).toEqual(['Bob'])
+})
+
+it('does not report no results while a search after an empty one is running', async () => {
+  const user = userEvent.setup()
+  setup()
+  const result = holdSearch('Bob')
+  await screen.findByRole('button', { name: /Alice alice@example.com/ })
+  const search = screen.getByRole('searchbox', { name: 'contacts.directory.search' })
+  await user.type(search, 'nobody')
+  expect(await screen.findByText('contacts.directory.noResultsTitle')).toBeInTheDocument()
+
+  await user.clear(search)
+  await user.type(search, 'Bob')
+  await waitFor(() => expect(searchedKeywords()).toEqual(['nobody', 'Bob']))
+
+  expect(screen.queryByText('contacts.directory.noResultsTitle')).not.toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'contacts.directory.title' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  )
+  result.resolve({ data: [bob], limit: 20, page: 1, total: 1 })
+  expect(await screen.findByRole('button', { name: /Bob bob@example.com/ })).toBeInTheDocument()
 })
 
 it('does not restore URL page counts by repeatedly fetching old pages', async () => {

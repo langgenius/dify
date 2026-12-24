@@ -389,6 +389,7 @@ def compact_generate_response(
             _stream_with_request_context(generate()),
             status=200,
             mimetype="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
 
@@ -556,7 +557,7 @@ _ACQUIRE_RATE_LIMIT_LUA = """
 -- ARGV[3]: Minimum seconds between accepted requests, from 0 to ARGV[1].
 -- ARGV[4]: Unique, nonempty request ID to consume a slot if allowed; an empty
 --          string only queries the delay without consuming a slot.
--- Returns: 0 when allowed; otherwise the positive number of seconds to wait,
+-- Returns: 0 when allowed; otherwise the positive number of milliseconds to wait,
 --          rounded up and accounting for both the window limit and cooldown.
 -- Every call removes scores <= now - window, retaining (now - window, now].
 -- Only an allowed, nonempty request ID is inserted and refreshes the key TTL.
@@ -576,7 +577,7 @@ if count >= maximum then
 end
 local latest = redis.call('ZREVRANGE', KEYS[1], 0, 0, 'WITHSCORES')
 if #latest > 0 then wait = math.max(wait, tonumber(latest[2]) + cooldown - now) end
-if wait > 0 then return math.ceil(wait) end
+if wait > 0 then return math.ceil(wait * 1000) end
 if ARGV[4] ~= '' then
     redis.call('ZADD', KEYS[1], now, ARGV[4])
     redis.call('EXPIRE', KEYS[1], math.max(window, cooldown))
@@ -658,13 +659,17 @@ class RateLimiter:
 
     def acquire(self, subject: str, *, cooldown_seconds: int = 0) -> int:
         """Atomically consume a slot, or return seconds to wait without consuming it."""
-        return self._atomic_wait(subject, cooldown_seconds, self._member_factory())
+        return (self.acquire_ms(subject, cooldown_seconds=cooldown_seconds) + 999) // 1000
+
+    def acquire_ms(self, subject: str, *, cooldown_seconds: int = 0) -> int:
+        """Consume one slot on success (0), else return milliseconds until the next possible slot."""
+        return self._atomic_wait_ms(subject, cooldown_seconds, self._member_factory())
 
     def retry_after(self, subject: str, *, cooldown_seconds: int = 0) -> int:
-        """Read the combined cooldown/window delay without consuming a slot."""
-        return self._atomic_wait(subject, cooldown_seconds, "")
+        """Read the combined cooldown/window delay in rounded-up seconds without consuming a slot."""
+        return (self._atomic_wait_ms(subject, cooldown_seconds, "") + 999) // 1000
 
-    def _atomic_wait(self, subject: str, cooldown_seconds: int, member: str) -> int:
+    def _atomic_wait_ms(self, subject: str, cooldown_seconds: int, member: str) -> int:
         if self.max_attempts <= 0 or self.time_window <= 0 or not 0 <= cooldown_seconds <= self.time_window:
             raise ValueError("Atomic rate limits require positive limits and a cooldown within the window")
         # eval bypasses the wrapper's key prefix; Redis time prevents replica clock skew.
@@ -677,7 +682,7 @@ class RateLimiter:
             cooldown_seconds,
             member,
         )
-        if not isinstance(remaining, int):
+        if type(remaining) is not int or remaining < 0:
             raise ValueError("Invalid Redis rate limit response")
         return remaining
 

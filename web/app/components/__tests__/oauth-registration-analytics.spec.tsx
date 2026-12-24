@@ -1,22 +1,22 @@
-import { render, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
-import { StrictMode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { useSearchParams } from '@/next/navigation'
-import { OAuthRegistrationAnalytics } from '../oauth-registration-analytics'
+import { useQueryState } from 'nuqs'
+import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
+import { StrictMode, useEffect } from 'react'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
+import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
 
 const { mockConsent, mockRememberRegistrationSuccess, mockSendGAEvent } = vi.hoisted(() => ({
-  mockConsent: { value: 'granted' as 'unknown' | 'denied' | 'granted' | 'disabled' },
+  mockConsent: { value: 'granted' },
   mockRememberRegistrationSuccess: vi.fn(),
   mockSendGAEvent: vi.fn(),
 }))
 
 vi.mock('@/utils/gtag', () => ({
   sendGAEvent: (...args: unknown[]) => mockSendGAEvent(...args),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: vi.fn(),
 }))
 
 vi.mock('../base/analytics-consent/consent-store', () => ({
@@ -28,13 +28,15 @@ vi.mock('../base/amplitude/registration-tracking', async (importOriginal) => ({
   rememberRegistrationSuccess: (...args: unknown[]) => mockRememberRegistrationSuccess(...args),
 }))
 
-const mockUseSearchParams = vi.mocked(useSearchParams)
+let url = '/signin'
 
 const setSearchParams = (searchParams = '') => {
-  mockUseSearchParams.mockReturnValue(
-    new URLSearchParams(searchParams) as ReturnType<typeof useSearchParams>,
-  )
-  window.history.replaceState(null, '', `/signin${searchParams ? `?${searchParams}` : ''}`)
+  url = `/signin${searchParams ? `?${searchParams}` : ''}`
+}
+
+const render = (ui: ReactNode) => {
+  const { router, wrapper } = createBrowserRouterWrapper(url)
+  return { ...renderWithoutRouter(ui, { wrapper }), router }
 }
 
 describe('OAuthRegistrationAnalytics', () => {
@@ -50,7 +52,6 @@ describe('OAuthRegistrationAnalytics', () => {
   afterEach(() => {
     Cookies.remove('utm_info')
     window.sessionStorage.removeItem('oauth_registration_ga_sent')
-    window.history.replaceState(null, '', '/')
     vi.restoreAllMocks()
   })
 
@@ -59,7 +60,7 @@ describe('OAuthRegistrationAnalytics', () => {
     Cookies.set('utm_info', JSON.stringify({ utm_source: 'linkedin', slug: 'agent-launch' }))
     setSearchParams('oauth_new_user=true&source=signin')
 
-    render(<OAuthRegistrationAnalytics />)
+    const { router } = render(<OAuthRegistrationAnalytics />)
 
     await waitFor(() => {
       expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
@@ -69,7 +70,8 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
     expect(Cookies.get('utm_info')).toBeUndefined()
-    expect(window.location.search).toBe('?source=signin')
+    await waitFor(() => expect(window.location.search).toBe('?source=signin'))
+    expect(router.state.location.search).toBe('?source=signin')
   })
 
   it('keeps the recoverable OAuth signal when marker persistence fails', () => {
@@ -103,6 +105,106 @@ describe('OAuthRegistrationAnalytics', () => {
     expect(Cookies.get('utm_info')).toBeUndefined()
   })
 
+  it('does not stop the redirect of a landing page to a page that is still loading', async () => {
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', '/tools?oauth_new_user=true')
+    const router = createBrowserRouter([
+      {
+        path: '/tools',
+        element: (
+          <>
+            <OAuthRegistrationAnalytics />
+            <Navigate to="/integrations" replace />
+          </>
+        ),
+      },
+      {
+        path: '/integrations',
+        loader: () => new Promise((resolve) => setTimeout(() => resolve(null), 20)),
+        element: <main>Integrations</main>,
+      },
+    ])
+    onTestFinished(() => {
+      router.dispose()
+      window.history.replaceState(null, '', originalUrl)
+    })
+
+    renderWithoutRouter(<RouterProvider router={router} />)
+
+    expect(await screen.findByRole('main')).toHaveTextContent('Integrations')
+    expect(window.location.search).toBe('')
+    expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the hash and a filter chosen while consent was still unknown', async () => {
+    mockConsent.value = 'unknown'
+    mockRememberRegistrationSuccess.mockReturnValue(false)
+    setSearchParams('oauth_new_user=true&source=signin#section')
+    let chooseFilter!: (value: string) => Promise<URLSearchParams>
+    function Filter() {
+      const [filter, setFilter] = useQueryState('filter')
+      chooseFilter = setFilter
+      return <output>{filter}</output>
+    }
+    const content = () => (
+      <>
+        <OAuthRegistrationAnalytics />
+        <Filter />
+      </>
+    )
+    const { rerender } = render(content())
+    await act(() => chooseFilter('failed'))
+    await waitFor(() =>
+      expect(window.location.search).toBe('?oauth_new_user=true&source=signin&filter=failed'),
+    )
+
+    mockConsent.value = 'denied'
+    rerender(content())
+
+    await waitFor(() => expect(window.location.search).toBe('?source=signin&filter=failed'))
+    expect(window.location.hash).toBe('#section')
+  })
+
+  it('keeps a param that the page removes on mount out of the URL when the route has a loader', async () => {
+    function PaymentResult() {
+      const [payment, setPayment] = useQueryState('payment')
+      useEffect(() => {
+        void setPayment(null)
+      }, [setPayment])
+      return <output>{payment}</output>
+    }
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', '/apps?payment=cancelled&oauth_new_user=false')
+    const loader = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      return null
+    })
+    const router = createBrowserRouter([
+      {
+        path: '/apps',
+        loader,
+        HydrateFallback: () => null,
+        element: (
+          <NuqsAdapter>
+            <OAuthRegistrationAnalytics />
+            <PaymentResult />
+          </NuqsAdapter>
+        ),
+      },
+    ])
+    onTestFinished(() => {
+      router.dispose()
+      window.history.replaceState(null, '', originalUrl)
+    })
+
+    renderWithoutRouter(<RouterProvider router={router} />)
+    await waitFor(() => expect(window.location.search).not.toContain('oauth_new_user'))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+
+    expect(window.location.search).toBe('')
+    expect(loader).toHaveBeenCalledOnce()
+  })
+
   it('queues immediately with pre-granted consent and keeps only allowlisted UTM fields', async () => {
     Cookies.set(
       'utm_info',
@@ -125,11 +227,12 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
       method: 'oauth',
+      entry_mode: 'console',
       utm_source: 'linkedin',
       slug: 'agent-launch',
     })
     expect(Cookies.get('utm_info')).toBeUndefined()
-    expect(window.location.search).toBe('?source=signin')
+    await waitFor(() => expect(window.location.search).toBe('?source=signin'))
   })
 
   it('reads marketplace utm_source from the landing URL when the utm cookie is missing', async () => {
@@ -145,9 +248,12 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
       method: 'oauth',
+      entry_mode: 'console',
       utm_source: 'dify_marketplace',
     })
-    expect(window.location.search).toBe('?utm_source=dify_marketplace&client_id=marketplace')
+    await waitFor(() =>
+      expect(window.location.search).toBe('?utm_source=dify_marketplace&client_id=marketplace'),
+    )
   })
 
   it('lets the current URL overwrite a stale utm cookie so marketplace last-touch wins', async () => {
@@ -178,6 +284,7 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success', {
       method: 'oauth',
+      entry_mode: 'console',
     })
     expect(console.error).toHaveBeenCalled()
     expect(Cookies.get('utm_info')).toBeUndefined()
@@ -215,8 +322,9 @@ describe('OAuthRegistrationAnalytics', () => {
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
   })
 
-  it('tracks GA once across an unknown-consent remount that simulates reload', async () => {
+  it('tracks GA once across a reload that still carries the marker', async () => {
     mockConsent.value = 'unknown'
+    mockRememberRegistrationSuccess.mockReturnValue(false)
     setSearchParams('oauth_new_user=true')
 
     const firstRender = render(<OAuthRegistrationAnalytics />)
@@ -224,6 +332,7 @@ describe('OAuthRegistrationAnalytics', () => {
     firstRender.unmount()
     render(<OAuthRegistrationAnalytics />)
 
+    await waitFor(() => expect(mockRememberRegistrationSuccess).toHaveBeenCalledTimes(2))
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
   })
 

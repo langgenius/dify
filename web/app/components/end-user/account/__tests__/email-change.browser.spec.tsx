@@ -162,7 +162,10 @@ it('changes email through both verifications and refreshes the profile without l
         body,
       })),
   ).toEqual([
-    { path: '/api/account/change-email', body: { email: currentEmail, phase: 'old_email' } },
+    {
+      path: '/api/account/change-email',
+      body: { email: currentEmail, phase: 'old_email', language: 'en-US' },
+    },
     {
       path: '/api/account/change-email/validity',
       body: { email: currentEmail, code: '123456', token: 'old-send-token' },
@@ -170,7 +173,7 @@ it('changes email through both verifications and refreshes the profile without l
     { path: '/api/account/change-email/check-email-unique', body: { email: newEmail } },
     {
       path: '/api/account/change-email',
-      body: { email: newEmail, phase: 'new_email', token: 'old-verified' },
+      body: { email: newEmail, phase: 'new_email', token: 'old-verified', language: 'en-US' },
     },
     {
       path: '/api/account/change-email/validity',
@@ -211,7 +214,11 @@ it('does not advance after sending fails and reopens a fresh change-email sessio
   await expect.element(start).not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'common.operation.change' }).click()
   await verifyOriginalEmail(screen)
-  expect(api.send).toHaveBeenNthCalledWith(2, { email: currentEmail, phase: 'old_email' })
+  expect(api.send).toHaveBeenNthCalledWith(2, {
+    email: currentEmail,
+    phase: 'old_email',
+    language: 'en-US',
+  })
   await screen
     .getByRole('dialog', { name: labels.newEmail })
     .getByRole('button', { name: 'common.operation.cancel' })
@@ -223,7 +230,11 @@ it('does not advance after sending fails and reopens a fresh change-email sessio
     .getByRole('button', { name: labels.send })
     .click()
   await expect.element(screen.getByRole('dialog', { name: labels.verifyOrigin })).toBeVisible()
-  expect(api.send).toHaveBeenNthCalledWith(3, { email: currentEmail, phase: 'old_email' })
+  expect(api.send).toHaveBeenNthCalledWith(3, {
+    email: currentEmail,
+    phase: 'old_email',
+    language: 'en-US',
+  })
 })
 
 it('retries an invalid verification code in the same step using its send token', async () => {

@@ -11,10 +11,21 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { captureDownloads } from '@/test/download'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import SkillsPage from '../list/page'
+import { skillsListInfiniteOptions } from '../list/queries'
+
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 type SkillResponse = ReturnType<typeof zSkillResponse.parse>
 
@@ -33,7 +44,6 @@ const mocks = vi.hoisted(() => ({
   exportSkillArchiveBlob: vi.fn<typeof import('../client').fetchSkillArchiveBlob>(),
   importSkillMutationFn:
     vi.fn<typeof import('@/service/console').consoleClient.workspaces.current.skills.import.post>(),
-  push: vi.fn(),
   genericTags: [] as Tag[],
   list: vi.fn<typeof import('@/service/console').consoleClient.workspaces.current.skills.get>(),
   references:
@@ -70,12 +80,6 @@ vi.mock('react-i18next', async () => {
     Trans: (props: ComponentProps<typeof actual.Trans>) => <actual.Trans {...props} i18n={i18n} />,
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mocks.push,
-  }),
-}))
 
 vi.mock('../client', () => ({
   fetchSkillArchiveBlob: mocks.exportSkillArchiveBlob,
@@ -148,6 +152,7 @@ const listQuery = () =>
 
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithConsoleQuery, () => ({
+  hasMemory: true,
   onUrlUpdate,
   searchParams: { keyword: mocks.queryState.keyword, tag: mocks.queryState.tag.join(';') },
 }))
@@ -226,7 +231,7 @@ describe('SkillsPage', () => {
       name: 'skill.skillManagement.listLabel',
     })
     expect(skillRegion).toHaveAttribute('aria-busy', 'true')
-    expect(within(skillRegion).getByRole('status')).toHaveTextContent('common.loading')
+    expect(within(skillRegion).getByRole('status', { name: 'common.loading' })).toBeVisible()
     expect(within(skillRegion).queryByRole('list')).not.toBeInTheDocument()
     expect(within(skillRegion).queryByRole('listitem')).not.toBeInTheDocument()
   })
@@ -268,6 +273,7 @@ describe('SkillsPage', () => {
       pages: [{ data: [], has_more: false, limit: 20, page: 1, total: 0 }],
       pageParams: [1],
     })
+    await queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
 
     renderSkillsPage(queryClient)
 
@@ -310,6 +316,20 @@ describe('SkillsPage', () => {
     expect(screen.getByText('skill.skillManagement.referenceCount:{"count":2}')).toBeInTheDocument()
   })
 
+  it('renders a fresh prefetched skills list without refetching on mount', async () => {
+    const queryClient = createTestQueryClient()
+    const options = skillsListInfiniteOptions({ keyword: '', selectedTags: [] })
+    queryClient.setQueryData(options.queryKey, {
+      pages: [{ data: [createSkill()], has_more: false, limit: 20, page: 1, total: 1 }],
+      pageParams: [1],
+    })
+
+    renderSkillsPage(queryClient)
+
+    expect(await screen.findByRole('link', { name: /Refund approval/ })).toBeInTheDocument()
+    expect(mocks.list).not.toHaveBeenCalled()
+  })
+
   it('identifies unpublished skills as drafts', async () => {
     mocks.skills = [createSkill({ latest_published_version_id: null, latest_published_at: null })]
     mocks.skillPages = [mocks.skills]
@@ -346,6 +366,76 @@ describe('SkillsPage', () => {
         },
       })
     })
+  })
+
+  it('keeps the current skills while a search loads, without paging the old results', async () => {
+    const user = userEvent.setup()
+    let resolveSearch!: () => void
+    const searched = new Promise<void>((resolve) => {
+      resolveSearch = resolve
+    })
+    mocks.list.mockImplementation(async ({ query }: Parameters<typeof mocks.list>[0] = {}) => {
+      if (!query?.keyword)
+        return { data: [createSkill()], has_more: true, limit: 20, page: 1, total: 21 }
+      await searched
+      return {
+        data: [createSkill({ id: 'skill-2', display_name: 'Invoice review' })],
+        has_more: false,
+        limit: 20,
+        page: 1,
+        total: 1,
+      }
+    })
+    renderSkillsPage()
+    expect(await screen.findByRole('heading', { name: 'Refund approval' })).toBeInTheDocument()
+
+    await user.type(
+      screen.getByRole('searchbox', { name: 'skill.skillManagement.searchLabel' }),
+      'invoice',
+    )
+    await waitFor(() =>
+      expect(mocks.list.mock.lastCall?.[0]?.query).toMatchObject({ keyword: 'invoice', page: 1 }),
+    )
+    const requestCount = mocks.list.mock.calls.length
+    const scrollViewport = screen.getByRole('region', { name: 'skill.skillManagement.title' })
+    Object.defineProperties(scrollViewport, {
+      clientHeight: { configurable: true, value: 600 },
+      scrollHeight: { configurable: true, value: 1200 },
+      scrollTop: { configurable: true, value: 560 },
+    })
+    fireEvent.scroll(scrollViewport)
+
+    const skillRegion = screen.getByRole('region', { name: 'skill.skillManagement.listLabel' })
+    expect(
+      within(skillRegion).getByRole('heading', { name: 'Refund approval' }),
+    ).toBeInTheDocument()
+    expect(within(skillRegion).queryByRole('status')).not.toBeInTheDocument()
+    expect(skillRegion).toHaveAttribute('aria-busy', 'true')
+    expect(mocks.list).toHaveBeenCalledTimes(requestCount)
+
+    resolveSearch()
+    expect(await screen.findByRole('heading', { name: 'Invoice review' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Refund approval' })).not.toBeInTheDocument()
+  })
+
+  it('shows loading instead of an old empty result while another search loads', async () => {
+    const user = userEvent.setup()
+    mocks.queryState.keyword = 'missing'
+    mocks.list.mockImplementation(({ query }: Parameters<typeof mocks.list>[0] = {}) =>
+      query?.keyword === 'missing'
+        ? Promise.resolve({ data: [], has_more: false, limit: 20, page: 1, total: 0 })
+        : new Promise(() => {}),
+    )
+    renderSkillsPage()
+    expect(await screen.findByText('skill.skillManagement.emptySearch')).toBeInTheDocument()
+
+    await user.type(
+      screen.getByRole('searchbox', { name: 'skill.skillManagement.searchLabel' }),
+      ' skill',
+    )
+
+    expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.queryByText('skill.skillManagement.emptySearch')).not.toBeInTheDocument()
   })
 
   it('clears stale tag names from the URL-backed filter state', async () => {
@@ -420,8 +510,9 @@ describe('SkillsPage', () => {
     })
     fireEvent.scroll(scrollViewport)
 
-    const paginationLoading = await within(skillList).findByRole('status')
-    expect(paginationLoading).toHaveTextContent('common.loading')
+    const paginationLoading = await within(skillList).findByRole('status', {
+      name: 'common.loading',
+    })
     expect(paginationLoading).toBeVisible()
     expect(within(skillList).getAllByRole('listitem')).toHaveLength(20)
 
@@ -496,6 +587,7 @@ describe('SkillsPage', () => {
       ],
       pageParams: [1],
     })
+    await queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
 
     renderSkillsPage(queryClient)
 
@@ -615,7 +707,9 @@ describe('SkillsPage', () => {
         body: {},
       })
     })
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/created-skill'))
+    await waitFor(() =>
+      expect(navigation.router.push).toHaveBeenCalledWith('/skills/created-skill'),
+    )
   })
 
   it('shows the translated reason when draft creation fails', async () => {
@@ -698,7 +792,9 @@ describe('SkillsPage', () => {
           },
         })
       })
-      await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/imported-skill'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/skills/imported-skill'),
+      )
     },
   )
 
@@ -921,7 +1017,9 @@ describe('SkillsPage', () => {
     expect(within(dialog).queryByText('replacement.zip')).not.toBeInTheDocument()
     expect(mocks.importSkillMutationFn).toHaveBeenCalledTimes(1)
     completeImport!(createSkill({ id: 'imported-skill' }))
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/imported-skill'))
+    await waitFor(() =>
+      expect(navigation.router.push).toHaveBeenCalledWith('/skills/imported-skill'),
+    )
   })
 
   it.each([
@@ -967,7 +1065,7 @@ describe('SkillsPage', () => {
     })),
     {
       error: new TypeError('Failed to fetch'),
-      message: 'skill.skillManagement.importFailed',
+      message: 'requestErrors.generic.network',
     },
   ])('explains import errors for $error.code', async ({ error, message }) => {
     const user = userEvent.setup()
@@ -1004,10 +1102,12 @@ describe('SkillsPage', () => {
       expect(toast.error).toHaveBeenCalledWith('skill.skillManagement.errors.missingSkillMd')
     })
     expect(within(dialog).getByText('refund.skill')).toBeInTheDocument()
-    expect(mocks.push).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/imported-skill'))
+    await waitFor(() =>
+      expect(navigation.router.push).toHaveBeenCalledWith('/skills/imported-skill'),
+    )
     expect(mocks.importSkillMutationFn).toHaveBeenCalledTimes(2)
     expect(mocks.importSkillMutationFn).toHaveBeenLastCalledWith({ body: { file } })
   })
@@ -1030,7 +1130,7 @@ describe('SkillsPage', () => {
         },
       })
     })
-    expect(mocks.push).toHaveBeenCalledWith('/skills/duplicated-skill?rename=true')
+    expect(navigation.router.push).toHaveBeenCalledWith('/skills/duplicated-skill?rename=true')
   })
 
   it.each([
@@ -1054,7 +1154,7 @@ describe('SkillsPage', () => {
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalledExactlyOnceWith(expected)
       })
-      expect(mocks.push).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     },
   )
 
@@ -1298,7 +1398,7 @@ describe('SkillsPage', () => {
     })
     renderSkillsPage()
     const card = await screen.findByRole('listitem', { name: 'Refund approval' })
-    await user.click(within(card).getByRole('combobox', { name: 'support' }))
+    await user.click(within(card).getByRole('combobox', { name: 'support: Refund approval' }))
     await user.click(screen.getByRole('option', { name: 'sales' }))
     await user.keyboard('{Escape}')
     await waitFor(() =>
@@ -1306,7 +1406,9 @@ describe('SkillsPage', () => {
         body: { type: 'skill', target_id: 'skill-1', tag_ids: ['tag-sales'] },
       }),
     )
-    await user.click(await within(card).findByRole('combobox', { name: 'support, sales' }))
+    await user.click(
+      await within(card).findByRole('combobox', { name: 'support, sales: Refund approval' }),
+    )
     expect(screen.getByRole('option', { name: 'sales' })).toHaveAttribute('aria-selected', 'true')
   })
 })

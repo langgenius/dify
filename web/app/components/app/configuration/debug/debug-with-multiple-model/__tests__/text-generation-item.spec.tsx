@@ -13,16 +13,26 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
 import { createCatalogModelFixture, createModelCatalogFixture } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { APP_CHAT_WITH_MULTIPLE_MODEL } from '../../types'
 import { DebugWithMultipleModelContextProvider } from '../context-provider'
 import TextGenerationItem from '../text-generation-item'
+
+const navigation = createTestNavigation({ url: '/app/app-123', params: { appId: 'app-123' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const requests = vi.hoisted(() => ({
   stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
@@ -48,15 +58,20 @@ vi.mock('@/service/share', async (importOriginal) => ({
 }))
 vi.mock('@/service/debug', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/debug')>()),
-  fetchTextGenerationMessage: requests.log,
   appCompletionMessagesSender: streams.appCompletionMessagesSender,
 }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.messages.byMessageId.get': (input) => requests.log(input),
+    }),
+  }
+})
 vi.mock('@/app/components/app/configuration/toast', () => ({
   toast: { error: requests.notifyError },
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-123' }),
 }))
 
 const model: ModelAndParameter = {
@@ -150,7 +165,7 @@ function renderItem({
 
 function streamCallbacks() {
   expect(requests.stream).toHaveBeenCalledTimes(1)
-  return requests.stream.mock.calls[0]![2]!
+  return requests.stream.mock.calls[0]![2]
 }
 
 function requestBody() {
@@ -179,7 +194,9 @@ describe('TextGenerationItem', () => {
 
     expect(await screen.findByText('Generated text')).toBeVisible()
     expect(screen.queryByLabelText('common.loading')).not.toBeInTheDocument()
-    act(() => stream.onCompleted?.())
+    act(() => {
+      void stream.onCompleted?.()
+    })
     await user.click(screen.getByRole('button', { name: 'common.operation.log' }))
 
     await waitFor(() =>
@@ -191,7 +208,9 @@ describe('TextGenerationItem', () => {
         }),
       ),
     )
-    expect(requests.log).toHaveBeenCalledWith({ appId: 'app-123', messageId: 'msg-123' })
+    expect(requests.log).toHaveBeenCalledWith({
+      params: { app_id: 'app-123', message_id: 'msg-123' },
+    })
   })
 
   it('sends the configured prompt, input schema, model and datasets to the completion service', () => {

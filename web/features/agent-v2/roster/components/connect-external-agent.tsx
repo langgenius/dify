@@ -1,13 +1,12 @@
-'use client'
-
 import type {
   ExternalAgentCreatePayload,
   ExternalAgentVerificationResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import type { DialogActions, DialogProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { ExternalAgentConnectionDetails } from './external-agent-details-form'
 import type { ExternalConnectionSettings } from './external-connection-verification'
+import type { ExternalAgentVerificationAction } from '@/features/agent-v2/external-agent/connection-analytics'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -21,10 +20,11 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { v4 as uuid4 } from 'uuid'
+import { useExternalAgentConnectionAnalytics } from '@/features/agent-v2/external-agent/connection-analytics'
 import { stringValue } from '@/features/agent-v2/external-agent/model'
 import { getExternalAgentOverviewPath } from '@/features/agent-v2/external-agent/routes'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { ExternalAgentDetailsForm } from './external-agent-details-form'
@@ -49,14 +49,35 @@ type CreateRecovery = {
   review: ExternalAgentVerificationResponse
 }
 
-export function ConnectExternalAgent() {
-  const { identityScope } = useExternalConnectionIdentity()
-  return <ConnectExternalAgentDialog key={identityScope} />
+export function ConnectExternalAgentTrigger({
+  handle,
+  id,
+  disabled,
+}: Required<Pick<DialogTriggerProps, 'handle'>> & Pick<DialogTriggerProps, 'id' | 'disabled'>) {
+  const { t } = useTranslation(['agentRoster'])
+
+  return (
+    <DialogTrigger
+      handle={handle}
+      id={id}
+      render={<Button variant="primary" disabled={disabled} />}
+    >
+      <span aria-hidden className="i-ri-add-line size-4" />
+      {t(($) => $['external.connect'])}
+    </DialogTrigger>
+  )
 }
 
-function ConnectExternalAgentDialog() {
-  const { t } = useTranslation(['agentRoster', 'common'])
-  const router = useRouter()
+type ConnectExternalAgentProps = Required<Pick<DialogProps, 'handle'>>
+
+export function ConnectExternalAgent({ handle }: ConnectExternalAgentProps) {
+  const { identityScope } = useExternalConnectionIdentity()
+  return <ConnectExternalAgentDialog key={identityScope} handle={handle} />
+}
+
+function ConnectExternalAgentDialog({ handle }: ConnectExternalAgentProps) {
+  const navigate = useNavigate()
+  const analytics = useExternalAgentConnectionAnalytics('create')
   const dialogActionsRef = useRef<DialogActions>(null)
   const endpointRef = useRef<HTMLInputElement>(null)
   const sessionRef = useRef<{ pending: boolean }>(null)
@@ -73,9 +94,10 @@ function ConnectExternalAgentDialog() {
       { body: attempt.body },
       {
         onSuccess: (operation) => {
+          analytics.trackSaved(operation.resource_id)
           dialogActionsRef.current?.close()
           setRecovery(undefined)
-          router.push(getExternalAgentOverviewPath(operation.resource_id))
+          void navigate(getExternalAgentOverviewPath(operation.resource_id))
         },
         onError: (failure) => {
           if (isUnknownExternalSaveResult(failure)) {
@@ -91,6 +113,7 @@ function ConnectExternalAgentDialog() {
 
   return (
     <Dialog
+      handle={handle}
       disablePointerDismissal
       actionsRef={dialogActionsRef}
       onOpenChange={(open, details) => {
@@ -98,17 +121,16 @@ function ConnectExternalAgentDialog() {
           !open &&
           (create.isPending || sessionRef.current?.pending) &&
           details.reason !== 'imperative-action'
-        )
+        ) {
           details.cancel()
+          return
+        }
+        analytics.trackOpenChange(open, Boolean(recovery))
       }}
       onOpenChangeComplete={(open) => {
         if (!open) create.reset()
       }}
     >
-      <DialogTrigger render={<Button variant="primary" disabled={!executionEnabled} />}>
-        <span aria-hidden className="i-ri-add-line size-4" />
-        {t(($) => $['external.connect'])}
-      </DialogTrigger>
       <DialogContent className="w-150" initialFocus={endpointRef}>
         <ConnectExternalAgentSession
           endpointRef={endpointRef}
@@ -117,6 +139,7 @@ function ConnectExternalAgentDialog() {
           saving={create.isPending}
           recovery={recovery}
           onSave={save}
+          onVerification={analytics.trackVerification}
           onDiscard={() => {
             create.reset()
             setRecovery(undefined)
@@ -134,6 +157,7 @@ function ConnectExternalAgentSession({
   saving,
   recovery,
   onSave,
+  onVerification,
   onDiscard,
 }: {
   endpointRef: RefObject<HTMLInputElement | null>
@@ -142,6 +166,7 @@ function ConnectExternalAgentSession({
   saving: boolean
   recovery: CreateRecovery | undefined
   onSave: (attempt: CreateRecovery, onRejected: (failure: unknown) => void) => void
+  onVerification: (action: ExternalAgentVerificationAction) => void
   onDiscard: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
@@ -150,7 +175,11 @@ function ConnectExternalAgentSession({
   const [details, setDetails] = useState(recovery?.body.metadata ?? emptyDetails)
   const [review, setReview] = useState(recovery?.review)
   const [error, setError] = useState<string>()
-  const verification = useExternalConnectionVerification(undefined, recovery?.review)
+  const verification = useExternalConnectionVerification(
+    onVerification,
+    undefined,
+    recovery?.review,
+  )
   const saveUnknown = Boolean(recovery)
   const pending = verification.pending || saving
   useImperativeHandle(sessionRef, () => ({ pending: verification.pending }), [verification.pending])

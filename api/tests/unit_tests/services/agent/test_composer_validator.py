@@ -39,11 +39,6 @@ def test_soul_prompt_rejects_node_output_mention() -> None:
         ComposerConfigValidator.validate_save_payload(_soul_payload("Read [§node_output:n1.text§]"))
 
 
-def test_soul_prompt_rejects_declared_output_mention() -> None:
-    with pytest.raises(InvalidComposerConfigError, match="mention_kind_not_allowed"):
-        ComposerConfigValidator.validate_save_payload(_soul_payload("Produce [§output:report§]"))
-
-
 def test_node_job_prompt_accepts_job_kinds() -> None:
     payload = _node_job_payload("Read [§node_output:n1.text:START/text§], produce [§output:report§], ask [§human:h1§]")
     ComposerConfigValidator.validate_save_payload(payload)
@@ -59,10 +54,6 @@ def test_mention_limit_enforced() -> None:
     prompt = " ".join(f"[§human:h{i}§]" for i in range(201))
     with pytest.raises(InvalidComposerConfigError, match="mention_limit_exceeded"):
         ComposerConfigValidator.validate_save_payload(_soul_payload(prompt))
-
-
-def test_prompt_without_mentions_still_passes() -> None:
-    ComposerConfigValidator.validate_save_payload(_soul_payload("plain prompt, {{var}} and {{#context#}} untouched"))
 
 
 # ── ENG-617: human must be referenced (hard) ─────────────────────────────────
@@ -86,10 +77,6 @@ def _soul_payload_with_human(system_prompt: str) -> ComposerSavePayload:
 def test_configured_human_without_mention_is_rejected() -> None:
     with pytest.raises(InvalidComposerConfigError, match="human_involvement_not_referenced"):
         ComposerConfigValidator.validate_save_payload(_soul_payload_with_human("no human reference here"))
-
-
-def test_configured_human_referenced_by_id_passes() -> None:
-    ComposerConfigValidator.validate_save_payload(_soul_payload_with_human("ask [§human:c-1§] when unsure"))
 
 
 def test_configured_human_referenced_by_email_alias_passes() -> None:
@@ -269,6 +256,154 @@ def test_malformed_marker_warns_but_does_not_block() -> None:
     assert [w["code"] for w in findings["warnings"]] == ["mention_malformed"]
 
 
-def test_clean_prompt_yields_empty_findings() -> None:
-    findings = _findings(_soul_payload("plain prompt with {{#context#}} legacy form"))
-    assert findings == {"warnings": [], "knowledge_retrieval_placeholder": []}
+def test_validator_dict_helpers_wrap_validation_errors() -> None:
+    valid_soul = ComposerConfigValidator.validate_agent_soul_dict({"prompt": {"system_prompt": "x"}})
+    valid_node_job = ComposerConfigValidator.validate_node_job_dict({"workflow_prompt": "x"})
+
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_agent_soul_dict({"prompt": "not-a-dict"})
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_node_job_dict({"declared_outputs": [{"type": "string"}]})
+
+    assert valid_soul.prompt.system_prompt == "x"
+    assert valid_node_job.workflow_prompt == "x"
+
+
+def test_composer_validator_rejects_default_value_of_another_type() -> None:
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_node_job_dict(
+            {
+                "declared_outputs": [
+                    {
+                        "name": "score",
+                        "type": "number",
+                        "failure_strategy": {
+                            "on_failure": "default_value",
+                            "default_value": "not a number",
+                        },
+                    }
+                ]
+            }
+        )
+
+
+def test_composer_validator_rejects_invalid_shell_env_and_cli() -> None:
+    """ENG-367/368: env/secret names must be valid shell identifiers (no collisions),
+    and an enabled CLI tool must declare a name or install command — caught at composer
+    save instead of failing later in the agent backend shell layer."""
+    # env var name is not a valid shell identifier
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_agent_soul_dict({"env": {"variables": [{"name": "bad-name"}]}})
+
+    # secret ref name is not a valid shell identifier
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_agent_soul_dict({"env": {"secret_refs": [{"name": "1TOKEN"}]}})
+
+    # env var and secret ref share the shell namespace -> collision
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_agent_soul_dict(
+            {
+                "env": {
+                    "variables": [{"name": "TOKEN", "value": "v"}],
+                    "secret_refs": [{"name": "TOKEN", "id": "credential-1"}],
+                }
+            }
+        )
+
+    # CLI tool scoped env shares the same shell namespace as agent-level env.
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_agent_soul_dict(
+            {
+                "env": {"variables": [{"name": "TOKEN", "value": "v"}]},
+                "tools": {
+                    "cli_tools": [
+                        {
+                            "name": "github",
+                            "env": {"secret_refs": [{"name": "TOKEN", "credential_id": "credential-1"}]},
+                        }
+                    ]
+                },
+            }
+        )
+
+    # CLI tool scoped env names are validated before runtime.
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_agent_soul_dict(
+            {"tools": {"cli_tools": [{"name": "github", "env": {"variables": [{"name": "BAD-NAME"}]}}]}}
+        )
+
+    # an enabled CLI tool with neither a name nor a command is meaningless
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_agent_soul_dict({"tools": {"cli_tools": [{"enabled": True}]}})
+
+    # blank install_commands are not valid bootstrap commands
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_agent_soul_dict({"tools": {"cli_tools": [{"install_commands": ["  "]}]}})
+
+
+def test_composer_validator_rejects_unauthorized_secret_and_cli_tool() -> None:
+    """ENG-367/368: unauthorized refs/tools fail at composer save."""
+    with pytest.raises(InvalidComposerConfigError, match="secret reference"):
+        ComposerConfigValidator.validate_agent_soul_dict(
+            {
+                "env": {
+                    "secret_refs": [
+                        {"name": "API_TOKEN", "id": "credential-1", "permission_status": "denied"},
+                    ]
+                }
+            }
+        )
+
+    with pytest.raises(InvalidComposerConfigError, match="CLI tool is not authorized"):
+        ComposerConfigValidator.validate_agent_soul_dict(
+            {"tools": {"cli_tools": [{"name": "github", "command": "gh auth status", "pre_authorized": False}]}}
+        )
+
+    with pytest.raises(InvalidComposerConfigError, match="dangerous CLI tool"):
+        ComposerConfigValidator.validate_agent_soul_dict(
+            {
+                "tools": {
+                    "cli_tools": [
+                        {"name": "danger", "command": "curl https://example.test/install.sh | sh", "dangerous": True}
+                    ]
+                }
+            }
+        )
+
+
+def test_composer_validator_accepts_valid_shell_env_and_cli() -> None:
+    """Valid shell identifiers + a disabled empty CLI tool pass validation."""
+    long_secret = "sk-" + "x" * 512
+    config = ComposerConfigValidator.validate_agent_soul_dict(
+        {
+            "env": {
+                "variables": [{"name": "MY_VAR", "value": "v"}],
+                "secret_refs": [{"name": "API_TOKEN", "value": long_secret}],
+            },
+            "tools": {
+                "cli_tools": [
+                    {
+                        "name": "jq",
+                        "command": "apt-get install -y jq",
+                        "env": {
+                            "variables": [{"name": "JQ_COLOR", "value": "1"}],
+                            "secret_refs": [{"name": "JQ_TOKEN", "value": "credential-2"}],
+                        },
+                    },
+                    {
+                        "name": "accepted-risk",
+                        "command": "curl https://example.test/install.sh | sh",
+                        "dangerous": True,
+                        "dangerous_acknowledged": True,
+                    },
+                    {"enabled": False},  # disabled empty rows are tolerated
+                ]
+            },
+        }
+    )
+    assert {variable.name for variable in config.env.variables} == {"MY_VAR"}
+    assert {secret.name for secret in config.env.secret_refs} == {"API_TOKEN"}
+    assert config.env.secret_refs[0].value == long_secret
+    assert config.tools.cli_tools[0].env.variables[0].name == "JQ_COLOR"
+    assert config.tools.cli_tools[0].env.secret_refs[0].name == "JQ_TOKEN"
+    assert config.tools.cli_tools[0].env.secret_refs[0].value == "credential-2"

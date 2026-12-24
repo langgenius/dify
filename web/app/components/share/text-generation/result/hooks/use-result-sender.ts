@@ -17,6 +17,7 @@ import {
 } from '@/features/app-access-error/state'
 import { AppSourceType, sendCompletionMessage, sendWorkflowMessage } from '@/service/share'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import {
   captureWorkflowRunConfiguration,
   isWorkflowRunSnapshotCurrent,
@@ -50,7 +51,7 @@ type UseResultSenderOptions = {
 }
 
 const logRequestError = (notify: Notify, error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = getErrorMessage(error) ?? String(error)
   notify({ type: 'error', message })
 }
 

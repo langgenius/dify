@@ -2,6 +2,7 @@ import type { Ref } from 'react'
 import { memo, useCallback, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
+import { isImeComposing } from '@/utils/ime'
 
 type TitleInputProps = {
   value: string
@@ -29,8 +30,7 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
-    // oxlint-disable-next-line typescript/no-deprecated -- Safari can report 229 after composition ends.
-    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+    if (isImeComposing(e)) return
     e.preventDefault()
     e.currentTarget.blur()
   }, [])
@@ -52,7 +52,7 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
         value={localValue}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
-        className={`h-7 w-full min-w-0 appearance-none rounded-md border border-transparent bg-transparent px-1 system-xl-semibold text-text-primary outline-hidden focus:shadow-xs focus-visible:ring-1 focus-visible:ring-components-input-border-hover`}
+        className={`h-7 w-full min-w-0 appearance-none rounded-md border border-transparent bg-transparent px-1 system-xl-semibold text-text-primary outline-hidden focus:shadow-xs focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid`}
         placeholder={t(($) => $['common.addTitle'], { ns: 'workflow' })}
         onBlur={handleBlur}
       />
@@ -93,7 +93,7 @@ export const DescriptionInput = memo(({ value, onChange, inputRef }: Description
           minRows={1}
           onFocus={handleFocus}
           onBlur={handleBlur}
-          className={`w-full resize-none appearance-none bg-transparent text-xs leading-4.5 text-text-primary caret-[#295EFF] outline-hidden placeholder:text-text-quaternary focus-visible:ring-1 focus-visible:ring-components-input-border-hover`}
+          className={`w-full resize-none appearance-none bg-transparent text-xs leading-4.5 text-text-primary caret-[#295EFF] outline-hidden placeholder:text-text-quaternary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid`}
           placeholder={t(($) => $['common.addDescription'], { ns: 'workflow' })}
         />
       </div>

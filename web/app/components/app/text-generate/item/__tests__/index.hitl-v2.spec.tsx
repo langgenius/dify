@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
@@ -10,7 +10,11 @@ import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import GenerationItem from '../index'
+
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mocks = vi.hoisted(() => ({
   submitShare: vi.fn(),
@@ -21,7 +25,6 @@ vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
 }))
-vi.mock('@/next/navigation', () => ({ useParams: () => ({ appId: 'app-1' }) }))
 vi.mock('@/service/share', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/share')>()),
   fetchMoreLikeThis: vi.fn(),
@@ -91,53 +94,55 @@ describe('GenerationItem HITL routing', () => {
     },
   )
 
-  it.each([true, false])(
-    'waits for preparation before submitting when ready is %s',
-    async (ready) => {
-      const user = userEvent.setup()
-      const toastError = vi.spyOn(toast, 'error')
-      let resolvePreparation: ((ready: boolean) => void) | undefined
-      const prepareHumanInputSubmission = vi.fn(
-        () =>
-          new Promise<boolean>((resolve) => {
-            resolvePreparation = resolve
-          }),
-      )
-      renderItem(
-        <GenerationItem
-          appSourceType={AppSourceType.webApp}
-          content=""
-          isError={false}
-          isWorkflow
-          onRetry={vi.fn()}
-          prepareHumanInputSubmission={prepareHumanInputSubmission}
-          siteInfo={null}
-          workflowProcessData={createWorkflowProcessFixture({
-            status: WorkflowRunningStatus.Paused,
-            humanInputFormDataList: [reachableForm()],
-          })}
-        />,
-      )
+  async function startDeferredPreparation() {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error')
+    let resolvePreparation: ((ready: boolean) => void) | undefined
+    const prepareHumanInputSubmission = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvePreparation = resolve
+        }),
+    )
+    renderItem(
+      <GenerationItem
+        appSourceType={AppSourceType.webApp}
+        content=""
+        isError={false}
+        isWorkflow
+        onRetry={vi.fn()}
+        prepareHumanInputSubmission={prepareHumanInputSubmission}
+        siteInfo={null}
+        workflowProcessData={createWorkflowProcessFixture({
+          status: WorkflowRunningStatus.Paused,
+          humanInputFormDataList: [reachableForm()],
+        })}
+      />,
+    )
 
-      await user.type(screen.getByRole('textbox', { name: 'name' }), 'Dify')
-      await user.click(screen.getByRole('button', { name: 'Submit' }))
-      expect(prepareHumanInputSubmission).toHaveBeenCalledOnce()
-      expect(mocks.submitShare).not.toHaveBeenCalled()
+    await user.type(screen.getByRole('textbox', { name: 'name' }), 'Dify')
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(prepareHumanInputSubmission).toHaveBeenCalledOnce()
+    expect(mocks.submitShare).not.toHaveBeenCalled()
+    return { resolvePreparation, toastError }
+  }
 
-      await act(async () => resolvePreparation?.(ready))
+  it('submits after deferred preparation succeeds', async () => {
+    const { resolvePreparation } = await startDeferredPreparation()
+    await act(async () => resolvePreparation?.(true))
+    expect(mocks.submitShare).toHaveBeenCalledExactlyOnceWith(
+      'token-1',
+      { inputs: { name: 'Dify' }, action: 'submit' },
+      undefined,
+    )
+  })
 
-      if (ready) {
-        expect(mocks.submitShare).toHaveBeenCalledExactlyOnceWith(
-          'token-1',
-          { inputs: { name: 'Dify' }, action: 'submit' },
-          undefined,
-        )
-      } else {
-        expect(mocks.submitShare).not.toHaveBeenCalled()
-        // The form shows the preparation failure inline, so nothing reports it again.
-        expect(await screen.findByText('common.api.actionFailed')).toBeInTheDocument()
-        expect(toastError).not.toHaveBeenCalled()
-      }
-    },
-  )
+  it('shows inline preparation failure without submitting or toasting when preparation fails', async () => {
+    const { resolvePreparation, toastError } = await startDeferredPreparation()
+    await act(async () => resolvePreparation?.(false))
+    expect(mocks.submitShare).not.toHaveBeenCalled()
+    // The form shows the preparation failure inline, so nothing reports it again.
+    expect(await screen.findByText('common.api.actionFailed')).toBeInTheDocument()
+    expect(toastError).not.toHaveBeenCalled()
+  })
 })

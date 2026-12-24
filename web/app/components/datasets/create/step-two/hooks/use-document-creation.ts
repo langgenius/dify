@@ -17,14 +17,13 @@ import type { RetrievalConfig, RETRIEVE_METHOD } from '@/types/app'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
 import { toast } from '@/app/notifications'
 import { DataSourceProvider } from '@/models/common'
-import { DataSourceType, ProcessMode } from '@/models/datasets'
+import { DataSourceType, IndexingType, ProcessMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { getNotionInfo, getWebsiteInfo } from '../creation-params'
-import { IndexingType } from './use-indexing-config'
 import { MAXIMUM_CHUNK_TOKEN_LENGTH } from './use-segmentation-state'
 
 type UseDocumentCreationOptions = {
@@ -178,17 +177,17 @@ export const useDocumentCreation = (options: UseDocumentCreationOptions) => {
       } as CreateDocumentReq
       // Add data source specific info
       if (dataSourceType === DataSourceType.FILE) {
-        params.data_source!.info_list.file_info_list = {
+        params.data_source.info_list.file_info_list = {
           file_ids: files.map((file) => file.id || '').filter(Boolean),
         }
       }
       if (dataSourceType === DataSourceType.NOTION)
-        params.data_source!.info_list.notion_info_list = getNotionInfo(
+        params.data_source.info_list.notion_info_list = getNotionInfo(
           notionPages,
           notionCredentialId,
         )
       if (dataSourceType === DataSourceType.WEB) {
-        params.data_source!.info_list.website_info_list = getWebsiteInfo({
+        params.data_source.info_list.website_info_list = getWebsiteInfo({
           websiteCrawlProvider,
           websiteCrawlJobId,
           websitePages,
@@ -226,7 +225,7 @@ export const useDocumentCreation = (options: UseDocumentCreationOptions) => {
             onSuccess(data) {
               updateIndexingTypeCache?.(indexType)
               updateResultCache?.(data)
-              updateRetrievalMethodCache?.(retrievalConfig.search_method as RETRIEVE_METHOD)
+              updateRetrievalMethodCache?.(retrievalConfig.search_method)
             },
           },
         )
@@ -237,7 +236,7 @@ export const useDocumentCreation = (options: UseDocumentCreationOptions) => {
             onSuccess(data) {
               updateIndexingTypeCache?.(indexType)
               updateResultCache?.(data)
-              updateRetrievalMethodCache?.(retrievalConfig.search_method as RETRIEVE_METHOD)
+              updateRetrievalMethodCache?.(retrievalConfig.search_method)
             },
           },
         )

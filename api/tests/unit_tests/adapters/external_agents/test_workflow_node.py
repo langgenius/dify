@@ -9,6 +9,7 @@ from adapters.external_agents.workflow_node import (
     task_parts,
 )
 from core.app.entities.app_invoke_entities import DifyRunContext
+from core.workflow.file_reference import build_file_reference
 from core.workflow.node_factory import resolve_workflow_node_class
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.enums import BuiltinNodeTypes
@@ -95,7 +96,13 @@ def test_single_step_task_without_editor_input_or_cached_value_still_fails() -> 
 def test_task_rendering_preserves_typed_files_array_order_and_json_text() -> None:
     pool = VariablePool()
     first = File(type="document", transfer_method=FileTransferMethod.LOCAL_FILE, related_id="first", filename="a.pdf")
-    second = File(type="document", transfer_method=FileTransferMethod.LOCAL_FILE, related_id="second", filename="b.txt")
+    second = File(
+        type="document",
+        transfer_method=FileTransferMethod.REMOTE_URL,
+        reference=build_file_reference(record_id="second"),
+        filename="b.txt",
+        remote_url="https://example.com/b.txt",
+    )
     pool.add(("source", "documents"), [first, second, first])
     pool.add(("source", "flags"), {"enabled": False, "values": [0, ""]})
     assert task_parts("Read {{#source.documents#}} {{#source.flags#}}", pool) == (
@@ -106,6 +113,23 @@ def test_task_rendering_preserves_typed_files_array_order_and_json_text() -> Non
         {"text": " "},
         {"text": '{"enabled":false,"values":[0,""]}'},
     )
+
+
+def test_task_rejects_a_link_file_without_a_stored_reference() -> None:
+    pool = VariablePool()
+    pool.add(
+        ("source", "document"),
+        File(
+            type="document",
+            transfer_method=FileTransferMethod.REMOTE_URL,
+            remote_url="https://example.com/unmaterialized.txt",
+        ),
+    )
+
+    with pytest.raises(RuntimeError) as failure:
+        task_parts("Read {{#source.document#}}", pool)
+
+    assert failure.value.code == "invalid_file_reference"
 
 
 def test_nested_file_dict_and_nonfinite_cannot_be_rendered_as_task_text() -> None:

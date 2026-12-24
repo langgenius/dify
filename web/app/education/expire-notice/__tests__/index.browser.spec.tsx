@@ -1,11 +1,11 @@
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import common from '@/i18n/locales/en-US/common.json'
 import education from '@/i18n/locales/en-US/education.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { EducationExpireNotice } from '../index'
 
@@ -90,7 +90,9 @@ it('offers the canonical re-verification route from the real dialog to the keybo
   const verify = screen.getByRole('link', { name: 'Re-verify', exact: true })
   await expect.element(verify).toHaveAttribute('href', '/education/verify')
   await expect
-    .element(screen.getByRole('link', { name: 'Learn how to get education verified' }))
+    .element(
+      screen.getByRole('link', { name: 'Learn how to get education verified (opens in new tab)' }),
+    )
     .toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/cloud/use-dify/workspace/subscription-management#dify-for-education',
@@ -98,7 +100,9 @@ it('offers the canonical re-verification route from the real dialog to the keybo
   await expect.element(screen.getByRole('button', { name: 'Close', exact: true })).toHaveFocus()
   await userEvent.tab()
   await expect
-    .element(screen.getByRole('link', { name: 'Learn how to get education verified' }))
+    .element(
+      screen.getByRole('link', { name: 'Learn how to get education verified (opens in new tab)' }),
+    )
     .toHaveFocus()
   await userEvent.tab()
   await expect.element(screen.getByRole('button', { name: 'Dismiss', exact: true })).toHaveFocus()

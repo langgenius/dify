@@ -24,17 +24,17 @@ import {
   FOCUS_COMMAND,
   KEY_ESCAPE_COMMAND,
 } from 'lexical'
-import * as React from 'react'
+import { useEffect, useMemo } from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { VarType } from '@/app/components/workflow/types'
 import { TestLexicalComposer } from '@/test/lexical'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../../agent-output-block/commands'
-import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block'
-import { INSERT_CURRENT_BLOCK_COMMAND } from '../../current-block'
+import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block/commands'
+import { INSERT_CURRENT_BLOCK_COMMAND } from '../../current-block/commands'
 import { CustomTextNode } from '../../custom-text/node'
-import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../../error-message-block'
-import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../../last-run-block'
-import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../../workflow-variable-block'
+import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../../error-message-block/commands'
+import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../../last-run-block/commands'
+import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../../workflow-variable-block/commands'
 import ComponentPicker from '../index'
 
 // Mock Range.getClientRects / getBoundingClientRect for Lexical menu positioning in JSDOM.
@@ -122,15 +122,26 @@ function makeWorkflowVariableBlock(
 
 // ─── Test harness ────────────────────────────────────────────────────────────
 
-type Captures = {
-  editor: LexicalEditor | null
+function createCaptures() {
+  let editor: LexicalEditor | null = null
+
+  return {
+    get editor() {
+      return editor
+    },
+    setEditor(value: LexicalEditor) {
+      editor = value
+    },
+  }
 }
 
-const CaptureEditor: React.FC<{ captures: Captures }> = ({ captures }) => {
+type Captures = ReturnType<typeof createCaptures>
+
+const CaptureEditor = ({ captures }: { captures: Captures }) => {
   const [editor] = useLexicalComposerContext()
 
-  React.useEffect(() => {
-    captures.editor = editor
+  useEffect(() => {
+    captures.setEditor(editor)
   }, [captures, editor])
 
   return null
@@ -138,18 +149,7 @@ const CaptureEditor: React.FC<{ captures: Captures }> = ({ captures }) => {
 
 const CONTENT_EDITABLE_TEST_ID = 'component-picker-ce'
 
-const MinimalEditor: React.FC<{
-  triggerString: string
-  contextBlock?: ContextBlockType
-  queryBlock?: QueryBlockType
-  variableBlock?: VariableBlockType
-  workflowVariableBlock?: WorkflowVariableBlockType
-  agentOutputBlock?: AgentOutputBlockType
-  currentBlock?: CurrentBlockType
-  errorMessageBlock?: ErrorMessageBlockType
-  lastRunBlock?: LastRunBlockType
-  captures: Captures
-}> = ({
+const MinimalEditor = ({
   triggerString,
   contextBlock,
   queryBlock,
@@ -160,8 +160,19 @@ const MinimalEditor: React.FC<{
   errorMessageBlock,
   lastRunBlock,
   captures,
+}: {
+  triggerString: string
+  contextBlock?: ContextBlockType
+  queryBlock?: QueryBlockType
+  variableBlock?: VariableBlockType
+  workflowVariableBlock?: WorkflowVariableBlockType
+  agentOutputBlock?: AgentOutputBlockType
+  currentBlock?: CurrentBlockType
+  errorMessageBlock?: ErrorMessageBlockType
+  lastRunBlock?: LastRunBlockType
+  captures: Captures
 }) => {
-  const initialConfig = React.useMemo(
+  const initialConfig = useMemo(
     () => ({
       namespace: 'component-picker-test',
       nodes: [CustomTextNode],
@@ -242,7 +253,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   })
 
   it('does not render a menu when there are no options and workflowVariableBlock is not shown', async () => {
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
     render(<MinimalEditor triggerString="{" captures={captures} />)
 
     const editor = await waitForEditor(captures)
@@ -259,7 +270,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
     'keeps the add-variable action usable after entering "%s"',
     async (text) => {
       const user = userEvent.setup()
-      const captures: Captures = { editor: null }
+      const captures = createCaptures()
       render(
         <MinimalEditor
           triggerString="{"
@@ -284,7 +295,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   it('renders prompt options in a portal and removes the trigger TextNode when selecting a normal option', async () => {
     const user = userEvent.setup()
 
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
     render(
       <MinimalEditor
         triggerString="{"
@@ -324,7 +335,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   })
 
   it('handles workflow variable selection: flat vars (current/error_message/last_run) and closes on Escape from search input', async () => {
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
 
     const workflowVariableBlock = makeWorkflowVariableBlock({}, [
       makeWorkflowVarNode('node-output', 'Node Output', [
@@ -389,7 +400,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   })
 
   it('handles workflow variable selection for nested fields: sys.query, sys.files, and normal paths', async () => {
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
     const user = userEvent.setup()
 
     const workflowVariableBlock = makeWorkflowVariableBlock({}, [
@@ -427,8 +438,8 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
       const row = (label as HTMLElement).parentElement?.parentElement
       expect(row).not.toBeNull()
 
-      // `ahooks/useHover` listens for native `mouseenter` / `mouseleave`. `user.hover` triggers
-      // a realistic event sequence that reliably hits those listeners in JSDOM.
+      // Hovering the row opens the nested field popover via React `onMouseEnter` / `onMouseLeave`.
+      // `user.hover` triggers a realistic event sequence that reliably hits those handlers.
       await user.hover(row as HTMLElement)
       const field = await screen.findByText(fieldName)
       fireEvent.mouseDown(field)
@@ -453,7 +464,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   })
 
   it('filters workflow variables from slash input and matches child paths', async () => {
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
     const user = userEvent.setup()
 
     const workflowVariableBlock = makeWorkflowVariableBlock({}, [
@@ -503,7 +514,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   })
 
   it('keeps the slash query when a visible parent is not selectable and permits its supported child', async () => {
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
     const user = userEvent.setup()
     const source = makeWorkflowVarNode('source', 'Source', [
       makeWorkflowNodeVar('payload', VarType.object, [makeWorkflowNodeVar('name', VarType.string)]),
@@ -553,7 +564,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   ])(
     'guards and inserts the same nested selector for %s / %s',
     async (nodeId, variableName, expectedSelector) => {
-      const captures: Captures = { editor: null }
+      const captures = createCaptures()
       const user = userEvent.setup()
       const variable = {
         ...makeWorkflowNodeVar(variableName, VarType.object, [
@@ -579,10 +590,10 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
       expect(root).not.toBeNull()
       await user.hover(root as HTMLElement)
       await user.click(await screen.findByText('blocked'))
-      expect(filterVar).toHaveBeenLastCalledWith(variable, [
-        ...expectedSelector.slice(0, -1),
-        'blocked',
-      ])
+      expect(filterVar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ variable: 'blocked', type: VarType.number }),
+        [...expectedSelector.slice(0, -1), 'blocked'],
+      )
       expect(readEditorText(editor)).toBe('/')
       expect(dispatchSpy).not.toHaveBeenCalledWith(
         INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
@@ -590,7 +601,10 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
       )
 
       await user.click(screen.getByText('name'))
-      expect(filterVar).toHaveBeenLastCalledWith(variable, expectedSelector)
+      expect(filterVar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ variable: 'name', type: VarType.string }),
+        expectedSelector,
+      )
       expect(dispatchSpy).toHaveBeenCalledWith(
         INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
         expectedSelector,
@@ -600,7 +614,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   )
 
   it('filters workflow variables on the first character after slash and does not highlight context by default', async () => {
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
 
     const workflowVariableBlock = makeWorkflowVariableBlock({}, [
       makeWorkflowVarNode('node-1', 'Node 1', [
@@ -636,7 +650,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   })
 
   it('clears slash trigger state after creating an agent output from the footer action', async () => {
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
 
     render(
       <MinimalEditor
@@ -682,7 +696,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
   })
 
   it('defaults to the first workflow variable and removes the full slash query when selecting by keyboard', async () => {
-    const captures: Captures = { editor: null }
+    const captures = createCaptures()
 
     const workflowVariableBlock = makeWorkflowVariableBlock({}, [
       makeWorkflowVarNode('node-1', 'Node 1', [
@@ -728,7 +742,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
 
   describe('blur/focus menu visibility', () => {
     it('restores menu visibility when focus command is dispatched after blur-sm hides it', async () => {
-      const captures: Captures = { editor: null }
+      const captures = createCaptures()
 
       render(
         <MinimalEditor triggerString="{" contextBlock={makeContextBlock()} captures={captures} />,
@@ -765,7 +779,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
     })
 
     it('cancels the blur-sm timer when focus arrives before the 200ms timeout', async () => {
-      const captures: Captures = { editor: null }
+      const captures = createCaptures()
 
       render(
         <MinimalEditor triggerString="{" contextBlock={makeContextBlock()} captures={captures} />,
@@ -798,7 +812,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
     })
 
     it('cancels a pending blur-sm timer when a subsequent blur-sm targets var-search-input', async () => {
-      const captures: Captures = { editor: null }
+      const captures = createCaptures()
 
       render(
         <MinimalEditor
@@ -838,7 +852,7 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
     })
 
     it('does not hide the menu when focus moves into a variable child popup', async () => {
-      const captures: Captures = { editor: null }
+      const captures = createCaptures()
 
       render(
         <MinimalEditor

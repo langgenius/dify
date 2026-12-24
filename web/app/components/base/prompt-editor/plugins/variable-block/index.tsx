@@ -1,13 +1,9 @@
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { $insertNodes, COMMAND_PRIORITY_EDITOR, createCommand } from 'lexical'
+import { $insertNodes, COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { useEffect } from 'react'
 import { CustomTextNode } from '../custom-text/node'
-
-export const INSERT_VARIABLE_BLOCK_COMMAND = createCommand<void>('INSERT_VARIABLE_BLOCK_COMMAND')
-export const INSERT_VARIABLE_VALUE_BLOCK_COMMAND = createCommand<string>(
-  'INSERT_VARIABLE_VALUE_BLOCK_COMMAND',
-)
+import { INSERT_VARIABLE_BLOCK_COMMAND, INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from './commands'
 
 const VariableBlock = () => {
   const [editor] = useLexicalComposerContext()

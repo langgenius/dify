@@ -15,7 +15,7 @@ import {
 } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { useExpandModelProviderList } from '../../atoms'
+import { useSetModelProviderListExpanded } from '../../atoms'
 import { ConfigurationMethodEnum } from '../../declarations'
 import ProviderAddedCard from '../index'
 
@@ -76,13 +76,14 @@ const pluginSummary: ModelProviderPluginSummary = {
   version: '1.0.0',
 }
 function ExternalExpandControls() {
-  const expand = useExpandModelProviderList()
+  const setAnthropicExpanded = useSetModelProviderListExpanded('langgenius/anthropic/anthropic')
+  const setOpenAIExpanded = useSetModelProviderListExpanded(providerId)
   return (
     <>
-      <button type="button" onClick={() => expand('langgenius/anthropic/anthropic')}>
+      <button type="button" onClick={() => setAnthropicExpanded(true)}>
         Expand Anthropic
       </button>
-      <button type="button" onClick={() => expand(providerId)}>
+      <button type="button" onClick={() => setOpenAIExpanded(true)}>
         Expand OpenAI
       </button>
     </>
@@ -133,25 +134,31 @@ beforeEach(() => {
   api.uninstall.mockReset().mockResolvedValue({ success: true })
 })
 
-it.each([false, true])(
-  'applies credential permissions with RBAC enabled=%s while preventing unprivileged model expansion',
-  async (rbacEnabled) => {
-    const { user } = setup(
-      {},
-      {
-        systemFeatures: { rbac_enabled: rbacEnabled },
-        workspacePermissionKeys: ['credential.use'],
-      },
-    )
-    if (rbacEnabled) expect(addCredential()).toBeInTheDocument()
-    else expect(addCredential()).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /modelProvider.modelProvider.showModels/ }),
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Expand OpenAI' }))
-    expect(api.models).not.toHaveBeenCalled()
-  },
-)
+async function expectUnprivilegedModelExpansionBlocked(user: ReturnType<typeof userEvent.setup>) {
+  expect(
+    screen.queryByRole('button', { name: /modelProvider.modelProvider.showModels/ }),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Expand OpenAI' }))
+  expect(api.models).not.toHaveBeenCalled()
+}
+
+it('hides credential addition with credential.use when RBAC is disabled and blocks model expansion', async () => {
+  const { user } = setup(
+    {},
+    { systemFeatures: { rbac_enabled: false }, workspacePermissionKeys: ['credential.use'] },
+  )
+  expect(addCredential()).not.toBeInTheDocument()
+  await expectUnprivilegedModelExpansionBlocked(user)
+})
+
+it('shows credential addition with credential.use when RBAC is enabled while blocking model expansion', async () => {
+  const { user } = setup(
+    {},
+    { systemFeatures: { rbac_enabled: true }, workspacePermissionKeys: ['credential.use'] },
+  )
+  expect(addCredential()).toBeInTheDocument()
+  await expectUnprivilegedModelExpansionBlocked(user)
+})
 
 it('keeps the model list closed for a role that can only configure auto updates', async () => {
   const { user } = setup({}, { workspacePermissionKeys: ['plugin.plugin_preferences'] })
@@ -219,51 +226,45 @@ it('directs an unconfigured provider to credentials instead of offering models',
   ).not.toBeInTheDocument()
 })
 
-it.each([
-  {
-    label: 'model configuration with custom models',
-    permissions: ['plugin.model_config'],
-    hasCustomModels: true,
-    canAdd: true,
-    canManage: true,
-  },
-  {
-    label: 'model configuration without custom models',
-    permissions: ['plugin.model_config'],
-    hasCustomModels: false,
-    canAdd: true,
-    canManage: false,
-  },
-  {
-    label: 'credential permissions only',
-    permissions: ['credential.use', 'credential.create', 'credential.manage'],
-    hasCustomModels: true,
-    canAdd: false,
-    canManage: false,
-  },
-])(
-  'offers custom model actions for $label',
-  ({ permissions, hasCustomModels, canAdd, canManage }) => {
-    setup(
-      {
-        provider: createProviderSummaryFixture({
-          provider: providerId,
-          configurate_methods: [ConfigurationMethodEnum.customizableModel],
-          custom_configuration: { has_custom_models: hasCustomModels },
-        }),
-      },
-      { workspacePermissionKeys: permissions },
-    )
-    const add = screen.queryByRole('button', { name: 'modelProvider.modelProvider.addModel' })
-    const manage = screen.queryByRole('button', {
+function setupCustomModelCard(permissions: string[], hasCustomModels: boolean) {
+  setup(
+    {
+      provider: createProviderSummaryFixture({
+        provider: providerId,
+        configurate_methods: [ConfigurationMethodEnum.customizableModel],
+        custom_configuration: { has_custom_models: hasCustomModels },
+      }),
+    },
+    { workspacePermissionKeys: permissions },
+  )
+  return {
+    add: screen.queryByRole('button', { name: 'modelProvider.modelProvider.addModel' }),
+    manage: screen.queryByRole('button', {
       name: 'modelProvider.modelProvider.auth.manageCredentials',
-    })
-    if (canAdd) expect(add).toBeInTheDocument()
-    else expect(add).not.toBeInTheDocument()
-    if (canManage) expect(manage).toBeInTheDocument()
-    else expect(manage).not.toBeInTheDocument()
-  },
-)
+    }),
+  }
+}
+
+it('offers add and manage custom model actions for model configuration with custom models', () => {
+  const { add, manage } = setupCustomModelCard(['plugin.model_config'], true)
+  expect(add).toBeInTheDocument()
+  expect(manage).toBeInTheDocument()
+})
+
+it('offers add without manage action for model configuration without custom models', () => {
+  const { add, manage } = setupCustomModelCard(['plugin.model_config'], false)
+  expect(add).toBeInTheDocument()
+  expect(manage).not.toBeInTheDocument()
+})
+
+it('hides custom model actions when only credential permissions are granted', () => {
+  const { add, manage } = setupCustomModelCard(
+    ['credential.use', 'credential.create', 'credential.manage'],
+    true,
+  )
+  expect(add).not.toBeInTheDocument()
+  expect(manage).not.toBeInTheDocument()
+})
 
 it('invalidates provider catalogs and installed model plugins after removal through the real menu', async () => {
   const { user, queryClient } = setup({ pluginSummary })
@@ -351,6 +352,8 @@ it('loads custom model credentials only when their management surface opens', as
   ).toBeInTheDocument()
   expect(screen.getByText('custom-gpt')).toBeInTheDocument()
   expect(screen.getByText('Production key')).toBeInTheDocument()
+  // Focus on an action would open its tooltip, which takes the first Escape.
+  expect(screen.getByRole('dialog', { name: /customModelCredentials/ })).toHaveFocus()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByText('Production key')).not.toBeInTheDocument())
 })

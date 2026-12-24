@@ -3,13 +3,13 @@ import type { OnlineDriveFile } from '@/models/pipeline'
 import type { DataSourceNodeCompletedResponse, DataSourceNodeErrorResponse } from '@/types/pipeline'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { DatasourceType, OnlineDriveFileType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import { createDataSourceStore } from '../../store'
-import { DataSourceContext } from '../../store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../store'
 import OnlineDrive from '../index'
 
 const streamEvents = vi.hoisted(() => vi.fn<typeof import('@/service/event-stream').streamEvents>())
@@ -61,7 +61,14 @@ const files: OnlineDriveFile[] = [
   { id: 'file-2', name: 'Other.txt', type: OnlineDriveFileType.file, size: 500 },
   { id: 'folder-1', name: 'Archive', type: OnlineDriveFileType.folder },
 ]
-function setup({ cached = true, credential = 'credential-1', single = false, draft = false } = {}) {
+function setup({
+  cached = true,
+  credential = 'credential-1',
+  single = false,
+  draft = false,
+  strictMode = false,
+  connected = false,
+} = {}) {
   const store = createDataSourceStore()
   store.setState({
     localFileList: [],
@@ -77,9 +84,22 @@ function setup({ cached = true, credential = 'credential-1', single = false, dra
     consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
       input: { params: { provider_id: 'plugin-123/drive' } },
     }).queryKey,
-    { result: [] },
+    {
+      result: connected
+        ? [
+            {
+              id: 'credential-1',
+              name: 'Drive',
+              avatar_url: '',
+              type: 'oauth2',
+              is_default: true,
+              credential: {},
+            },
+          ]
+        : [],
+    },
   )
-  render(
+  const content = (
     <DataSourceContext value={store}>
       <OnlineDrive
         nodeId="node-1"
@@ -88,14 +108,15 @@ function setup({ cached = true, credential = 'credential-1', single = false, dra
         supportBatchUpload={!single}
         isInPipeline={draft}
       />
-    </DataSourceContext>,
-    { queryClient },
+    </DataSourceContext>
   )
+  render(strictMode ? <StrictMode>{content}</StrictMode> : content, { queryClient })
   return store
 }
 function callbacks(): {
   onDataSourceNodeCompleted: (data: DataSourceNodeCompletedResponse) => void
   onDataSourceNodeError: (data: DataSourceNodeErrorResponse) => void
+  onError: (message: string) => void
 } {
   return streamEvents.mock.lastCall![1] as ReturnType<typeof callbacks>
 }
@@ -154,6 +175,21 @@ it.each([true, false])(
 it('does not request files without a credential', () => {
   setup({ cached: false, credential: '' })
   expect(streamEvents).not.toHaveBeenCalled()
+  expect(screen.getByText('datasetPipeline.onlineDrive.emptyFolder')).toBeInTheDocument()
+})
+
+it('loads instead of showing an empty folder until the first credential is selected', () => {
+  setup({ cached: false, credential: '', connected: true })
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  expect(screen.queryByText('datasetPipeline.onlineDrive.emptyFolder')).not.toBeInTheDocument()
+})
+
+it('stops loading when the request itself fails', async () => {
+  setup({ cached: false })
+  await waitFor(() => expect(streamEvents).toHaveBeenCalledOnce())
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  act(() => callbacks().onError('Server Error'))
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
 })
 
 it('uses cached files, selects them independently and clears selection when opening a folder', async () => {
@@ -167,6 +203,17 @@ it('uses cached files, selects them independently and clears selection when open
   expect(store.getState().selectedFileIds).toEqual([])
   expect(store.getState().breadcrumbs).toEqual(['Root', 'Archive'])
   expect(store.getState().prefix).toEqual(['root', 'folder-1'])
+  await waitFor(() => expect(streamEvents).toHaveBeenCalledOnce())
+  expect(lastRun()[1]).toMatchObject({ body: { inputs: { prefix: 'folder-1' } } })
+})
+
+it('preserves cached files without refetching on StrictMode effect replay and still fetches on navigation', async () => {
+  const user = userEvent.setup()
+  setup({ cached: true, strictMode: true })
+  expect(streamEvents).not.toHaveBeenCalled()
+  expect(screen.getAllByText('Report.pdf')).toHaveLength(1)
+
+  await user.click(screen.getByText('Archive'))
   await waitFor(() => expect(streamEvents).toHaveBeenCalledOnce())
   expect(lastRun()[1]).toMatchObject({ body: { inputs: { prefix: 'folder-1' } } })
 })

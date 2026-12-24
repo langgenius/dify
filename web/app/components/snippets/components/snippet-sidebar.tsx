@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputVar } from '@/app/components/workflow/types'
 import type { InputVar as PipelineInputVar } from '@/models/pipeline'
 import type { SnippetDetail, SnippetSection } from '@/models/snippet'
@@ -31,7 +29,7 @@ type SnippetSidebarContentProps = SnippetSidebarProps & {
 
 const toWorkflowInputVar = (field: PipelineInputVar): InputVar => ({
   ...field,
-  type: field.type as InputVar['type'],
+  type: field.type,
 })
 
 const toSnippetInputField = (field: InputVar): PipelineInputVar => ({
@@ -150,8 +148,6 @@ export const SnippetSidebarContent = ({
             name={t(($) => $.title, { ns: 'evaluation' })}
             href={`/snippets/${snippet.id}/evaluation`}
             active={section === 'evaluation'}
-            disabled={!snippet.is_published}
-            disabledReason={t(($) => $.unavailableUntilPublished, { ns: 'evaluation' })}
             iconMap={{ selected: 'i-ri-flask-fill', normal: 'i-ri-flask-line' }}
           />
         )}
@@ -167,7 +163,7 @@ export const SnippetSidebarContent = ({
                   type="button"
                   aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $.inputVariables, { ns: 'snippet' })}`}
                   className={cn(
-                    'rounded-md border-none bg-transparent p-1 select-none focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden',
+                    'rounded-md border-none bg-transparent p-1 select-none focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid',
                     'hover:bg-state-base-hover',
                   )}
                   onClick={showAddVarModal}

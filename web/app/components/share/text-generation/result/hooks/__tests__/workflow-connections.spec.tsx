@@ -13,7 +13,7 @@ import { WebAppConnectionsProvider } from '../../../../connections/connection-pr
 import { useOptionalWebAppConnections } from '../../../../connections/use-connections'
 import { WebAppEntryContext } from '../../../../webapp-entry'
 import { captureWorkflowRunConfiguration } from '../../../workflow-run-configuration'
-import { useResultRunState } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
 
 const installedConnections = vi.hoisted(() => vi.fn())
@@ -138,8 +138,7 @@ function renderWorkflow({ batch = false, requiresConnections = true, installed =
   const hook = renderHook(
     ({ snapshot }: { snapshot?: WorkflowRunSnapshot }) => {
       const connections = useOptionalWebAppConnections()
-      // oxlint-disable-next-line eslint-react/use-state -- This hook returns a ResultRunStateController object, not a state tuple.
-      const runState = useResultRunState({
+      const runState = useResultRun({
         appSourceType: installed ? AppSourceType.installedApp : AppSourceType.webApp,
         isWorkflow: true,
         notify: vi.fn(),

@@ -78,6 +78,11 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
 
     @override
     def _run(self) -> NodeRunResult:
+        """Retrieve configured datasets using a string query and optional files.
+
+        Invalid query types (including secret variables) return a failed result;
+        the variable pool is unchanged.
+        """
         usage = LLMUsage.empty_usage()
         if not self._node_data.query_variable_selector and not self._node_data.query_attachment_selector:
             return NodeRunResult(

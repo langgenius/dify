@@ -1,9 +1,12 @@
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { DataType } from '../../types'
 import MetadataDocument from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const fields = [
   { id: '1', name: 'title', type: DataType.string, value: 'Original' },
@@ -34,7 +37,6 @@ vi.mock('@/context/dataset-detail', () => ({
   useDatasetDetailContext: () => ({ dataset: { embedding_available: state.embeddingAvailable } }),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({ formatTime: (value: number) => `formatted-${value}` }),
 }))
@@ -100,16 +102,17 @@ describe('Document metadata', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it.each([undefined, false, true])(
-    'gates editing on the explicit ACL grant (%s)',
-    async (canEdit) => {
-      render(<MetadataDocument {...props} canEdit={canEdit} />)
-      await screen.findByText('Original')
-      const edit = screen.queryByRole('button', { name: 'common.operation.edit' })
-      if (canEdit) expect(edit).toBeInTheDocument()
-      else expect(edit).not.toBeInTheDocument()
-    },
-  )
+  it.each([undefined, false])('withholds editing when canEdit is %s', async (canEdit) => {
+    render(<MetadataDocument {...props} canEdit={canEdit} />)
+    await screen.findByText('Original')
+    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
+  })
+
+  it('allows editing when canEdit is true', async () => {
+    render(<MetadataDocument {...props} canEdit />)
+    await screen.findByText('Original')
+    expect(screen.getByRole('button', { name: 'common.operation.edit' })).toBeInTheDocument()
+  })
 
   it('withholds editing when embeddings are unavailable', async () => {
     state.embeddingAvailable = false

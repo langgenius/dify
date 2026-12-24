@@ -1,5 +1,5 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ComponentType, FC } from 'react'
+import type { ComponentType } from 'react'
 import type { Credential, ModelItem, ModelProvider } from '../declarations'
 import type { ModelLoadBalancingModalProps } from './model-load-balancing-modal'
 import {
@@ -21,12 +21,13 @@ import LazyCustomModelActions from './lazy-custom-model-actions'
 import ModelListItem from './model-list-item'
 
 const ModelLoadBalancingLoadingDialog = ({
+  open = true,
   onClose,
-}: Pick<ModelLoadBalancingModalProps, 'onClose'>) => {
+}: Pick<ModelLoadBalancingModalProps, 'open' | 'onClose'>) => {
   const { t } = useTranslation(['common', 'modelProvider'])
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose?.()}>
+    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose?.()}>
       <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>
@@ -73,7 +74,7 @@ const loadModelLoadBalancingModal = () => {
   return modelLoadBalancingModalPromise
 }
 
-const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange }) => {
+const ModelList = ({ provider, models, onCollapse, onChange }: ModelListProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const configurativeMethods = provider.configurate_methods.filter(
     (method) => method !== ConfigurationMethodEnum.fetchFromRemote,
@@ -136,7 +137,7 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
             <span className="me-2 flex shrink-0 items-center">
               <button
                 type="button"
-                className="inline-flex h-6 items-center rounded-lg border-none bg-transparent ps-1 pe-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="inline-flex h-6 items-center rounded-lg border-none bg-transparent ps-1 pe-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 aria-expanded="true"
                 onClick={() => onCollapse()}
               >
@@ -170,9 +171,10 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
           ))}
         </div>
       </div>
-      {isModelLoadBalancingModalLoading && modelLoadBalancingModalProps && (
-        <ModelLoadBalancingLoadingDialog onClose={() => setModelLoadBalancingModalProps(null)} />
-      )}
+      <ModelLoadBalancingLoadingDialog
+        open={isModelLoadBalancingModalLoading && Boolean(modelLoadBalancingModalProps)}
+        onClose={() => setModelLoadBalancingModalProps(null)}
+      />
       {ModelLoadBalancingModal && modelLoadBalancingModalProps && (
         <ModelLoadBalancingModal
           {...modelLoadBalancingModalProps}

@@ -10,6 +10,7 @@ import {
   recoveryKeys,
   setup,
   space,
+  spaceDetail,
   spacesPage,
   upgradeCards,
   job as upgradeJob,
@@ -35,7 +36,10 @@ const fake = setupFakeApi(() => ({
     knowledgeFs: {
       spaces: {
         get: async () => spacesPage(),
-        byControlSpaceId: { delete: async () => {} },
+        byControlSpaceId: {
+          get: async ({ params }) => spaceDetail(params.control_space_id),
+          delete: async () => {},
+        },
       },
     },
     workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },
@@ -69,6 +73,7 @@ describe('NewKnowledgeList upgrade recovery', () => {
   })
 
   describe('upgrade recovery', () => {
+    // spec: knowledge-upgrade/reload-during-an-upgrade
     it('restores upgrade cards from exact legacy dataset lookups', async () => {
       const failed = job({ status: 'failed' })
       fake.console.datasets.knowledgeFsUpgradeJobs.get.mockResolvedValue({ data: [failed] })
@@ -87,6 +92,7 @@ describe('NewKnowledgeList upgrade recovery', () => {
       })
     })
 
+    // spec: knowledge-upgrade/more-failed-upgrades-than-are-restored
     it('batches legacy dataset lookups and bounds failed-job recovery', async () => {
       const jobs = [
         ...Array.from({ length: 51 }, (_, index) =>
@@ -119,6 +125,8 @@ describe('NewKnowledgeList upgrade recovery', () => {
       await expect.element(page.getByText('knowledgeSpace.emptyTitle')).not.toBeInTheDocument()
     })
 
+    // spec: knowledge-upgrade/upgrades-cannot-be-loaded-beside-existing-knowledge-bases
+    // spec: knowledge-upgrade/upgrades-cannot-be-loaded-in-an-empty-workspace
     it('retries a failed upgrade recovery', async () => {
       const user = userEvent
       const running = job()
@@ -176,6 +184,7 @@ describe('NewKnowledgeList upgrade recovery', () => {
         .toBeInTheDocument()
     })
 
+    // spec: knowledge-upgrade/retry-is-not-permitted
     it('keeps server retry eligibility authoritative over a stale local upgrade', async () => {
       const running = job()
       const failed = job({ status: 'failed', last_error_message: 'The import failed' })
@@ -200,6 +209,7 @@ describe('NewKnowledgeList upgrade recovery', () => {
         .not.toBeInTheDocument()
     })
 
+    // spec: knowledge-upgrade/agent-knowledge-base-of-an-active-upgrade
     it('hides a knowledge space behind its active upgrade card', async () => {
       const running = job({ new_control_space_id: 'space-1' })
       fake.console.knowledgeFs.spaces.get.mockResolvedValue(
@@ -213,6 +223,7 @@ describe('NewKnowledgeList upgrade recovery', () => {
       await expect.element(page.getByRole('link', { name: 'space-1' })).not.toBeInTheDocument()
     })
 
+    // spec: knowledge-upgrade/completed-upgrade-leaves-the-upgrade-cards
     it('dismisses a completed local upgrade only after its space is visible and the job leaves recovery', async () => {
       const running = job()
       const succeeded = job({

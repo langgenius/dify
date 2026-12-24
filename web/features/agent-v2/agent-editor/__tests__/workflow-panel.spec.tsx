@@ -9,7 +9,7 @@ import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
-import { renderEditor } from '@/app/components/workflow/editor-resource/__tests__/render'
+import { renderEditor as renderEditorWithoutRouter } from '@/app/components/workflow/editor-resource/__tests__/render'
 import { WorkflowAgentMetadataFilter } from '@/app/components/workflow/nodes/agent-v2/components/knowledge-metadata-filter'
 import { toast } from '@/app/notifications'
 import { WorkflowInlineAgentEditor } from '@/features/agent-v2/agent-editor/workflow-panel'
@@ -22,7 +22,11 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderEditor = createRouterTestRenderer(renderEditorWithoutRouter, navigation)
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 
@@ -36,12 +40,7 @@ const api = vi.hoisted(() => ({
   history: vi.fn(),
   trackEvent: vi.fn(),
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: api.trackEvent }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/workflow',
-}))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.trackEvent }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })
@@ -75,6 +74,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'agent.byAgentId.debugConversation.refresh.post': api.refreshConversation,
       'agent.byAgentId.chatMessages.get': api.history,
       'apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.put': api.saveComposer,
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'agent.byAgentId.sandbox.get': () => ({ workspace_cwd: '.' }),
       'agent.byAgentId.sandbox.files.get': () => ({
         path: '.',
@@ -551,47 +551,49 @@ describe('Inline Agent configure workspace', () => {
     expect(discardButton()).toBeEnabled()
   })
 
-  it.each(['apply', 'discard'] as const)(
-    'finishes %s and restores editing even when refreshing the debug conversation fails',
-    async (action) => {
-      const user = userEvent.setup()
-      api.loadBuildDraft.mockResolvedValue(createBuildDraft())
-      api.refreshConversation.mockRejectedValue(new Error('Refresh failed'))
-      renderWorkspace()
-      await screen.findByRole('button', { name: 'custom.apply' })
-      expect(promptEditor()).toHaveAttribute('contenteditable', 'false')
-      if (action === 'apply') await user.click(applyButton())
-      else {
-        await user.click(discardButton())
-        await confirm(user)
-      }
-      await waitFor(() =>
-        expect(
-          screen.queryByRole('group', { name: `${prefix}.buildDraft.title` }),
-        ).not.toBeInTheDocument(),
-      )
-      expect(promptEditor()).toHaveAttribute('contenteditable', 'true')
-      expect(promptEditor()).toHaveTextContent(
-        action === 'apply' ? 'Built instructions' : 'Help with workflow tasks.',
-      )
-      expect(api.deleteBuildDraft).toHaveBeenCalledExactlyOnceWith({
-        params: { agent_id: 'agent-1' },
-      })
-      expect(api.refreshConversation).toHaveBeenCalledExactlyOnceWith({
-        params: { agent_id: 'agent-1' },
-      })
-      if (action === 'apply')
-        expect(api.saveComposer).toHaveBeenCalledWith({
-          params: { app_id: 'app-1', node_id: 'node-1' },
-          body: {
-            variant: 'workflow',
-            save_strategy: 'node_job_only',
-            agent_soul: createBuildDraft().agent_soul,
-          },
-        })
-      else expect(api.saveComposer).not.toHaveBeenCalled()
-    },
-  )
+  async function finishDraftWhenRefreshFails(action: 'apply' | 'discard', expectedPrompt: string) {
+    const user = userEvent.setup()
+    api.loadBuildDraft.mockResolvedValue(createBuildDraft())
+    api.refreshConversation.mockRejectedValue(new Error('Refresh failed'))
+    renderWorkspace()
+    await screen.findByRole('button', { name: 'custom.apply' })
+    expect(promptEditor()).toHaveAttribute('contenteditable', 'false')
+    if (action === 'apply') await user.click(applyButton())
+    else {
+      await user.click(discardButton())
+      await confirm(user)
+    }
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('group', { name: `${prefix}.buildDraft.title` }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(promptEditor()).toHaveAttribute('contenteditable', 'true')
+    expect(promptEditor()).toHaveTextContent(expectedPrompt)
+    expect(api.deleteBuildDraft).toHaveBeenCalledExactlyOnceWith({
+      params: { agent_id: 'agent-1' },
+    })
+    expect(api.refreshConversation).toHaveBeenCalledExactlyOnceWith({
+      params: { agent_id: 'agent-1' },
+    })
+  }
+
+  it('finishes apply and restores editing even when refreshing the debug conversation fails', async () => {
+    await finishDraftWhenRefreshFails('apply', 'Built instructions')
+    expect(api.saveComposer).toHaveBeenCalledWith({
+      params: { app_id: 'app-1', node_id: 'node-1' },
+      body: {
+        variant: 'workflow',
+        save_strategy: 'node_job_only',
+        agent_soul: createBuildDraft().agent_soul,
+      },
+    })
+  })
+
+  it('finishes discard and restores editing even when refreshing the debug conversation fails', async () => {
+    await finishDraftWhenRefreshFails('discard', 'Help with workflow tasks.')
+    expect(api.saveComposer).not.toHaveBeenCalled()
+  })
 
   it('applies the latest build draft instead of the cached one', async () => {
     const user = userEvent.setup()
@@ -729,8 +731,7 @@ describe('Inline Agent configure workspace', () => {
         }),
       )
       await waitFor(() => expect(screen.queryByText('Earlier answer')).not.toBeInTheDocument())
-      if (hasBuildDraft) expect(api.deleteBuildDraft).toHaveBeenCalledOnce()
-      else expect(api.deleteBuildDraft).not.toHaveBeenCalled()
+      expect(api.deleteBuildDraft).toHaveBeenCalledTimes(hasBuildDraft ? 1 : 0)
     },
   )
 

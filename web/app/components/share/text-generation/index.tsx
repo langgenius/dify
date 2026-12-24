@@ -1,21 +1,19 @@
-'use client'
 import type { ToastType } from '@langgenius/dify-ui/toast'
-import type { FC } from 'react'
 import type { InputValueTypes, TextGenerationRunControl } from './types'
 import type { WorkflowRunSnapshot } from './workflow-run-configuration'
 import type { VisionFile } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useBoolean } from 'ahooks'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
 import { useOptionalInstalledAppConnections } from '@/app/components/explore/installed-app/connections/use-installed-app-connections'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
 import { toast } from '@/app/notifications'
-import { useSearchParams } from '@/next/navigation'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import { useTextGenerationAppState } from './hooks/use-text-generation-app-state'
 import { useTextGenerationBatch } from './hooks/use-text-generation-batch'
@@ -28,7 +26,7 @@ type IMainProps = {
   installedAppId?: string
   isWorkflow?: boolean
 }
-const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkflow = false }) => {
+const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: IMainProps) => {
   const { t } = useTranslation(['share', 'appDebug', 'common', 'workflow'])
   const webAppConnections = useOptionalWebAppConnections()
   const installedConnections = useOptionalInstalledAppConnections()
@@ -36,7 +34,7 @@ const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkf
   const [setupComplete, setSetupComplete] = useState(false)
   const [runSnapshot, setRunSnapshot] = useState<WorkflowRunSnapshot>()
   const isBelowMd = useMediaQuery('(width < 48rem)', {})
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const mode = searchParams.get('mode') || 'create'
   const [currentTab, setCurrentTab] = useState<string>(
     ['create', 'batch'].includes(mode) ? mode : 'create',
@@ -48,8 +46,12 @@ const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkf
   const [controlSend, setControlSend] = useState(0)
   const [controlStopResponding, setControlStopResponding] = useState(0)
   const [resultExisted, setResultExisted] = useState(false)
-  const [isShowResultPanel, { setTrue: showResultPanelState, setFalse: hideResultPanel }] =
-    useBoolean(false)
+  const [isShowResultPanel, setIsShowResultPanel] = useState(false)
+  const showResultPanelTimeout = useTimeout()
+  const hideResultPanel = useCallback(() => {
+    showResultPanelTimeout.clear()
+    setIsShowResultPanel(false)
+  }, [showResultPanelTimeout])
   const notify = useCallback(({ type, message }: { type: ToastType; message: string }) => {
     toast(message, { type })
   }, [])
@@ -96,14 +98,11 @@ const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkf
     notify,
     t,
   })
-  useEffect(() => {
-    if (isCallBatchAPI) setRunControl(null)
-  }, [isCallBatchAPI])
   const showResultPanel = useCallback(() => {
-    setTimeout(() => {
-      showResultPanelState()
-    }, 0)
-  }, [showResultPanelState])
+    showResultPanelTimeout.start(0, () => {
+      setIsShowResultPanel(true)
+    })
+  }, [showResultPanelTimeout])
   const handleRunStart = useCallback(() => {
     setResultExisted(true)
   }, [])
@@ -133,6 +132,7 @@ const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkf
       if (snapshot === false) return
       runBatchExecution(data, {
         onStart: () => {
+          setRunControl(null)
           setRunSnapshot(snapshot)
           setControlSend(Date.now())
           setControlStopResponding(Date.now())
@@ -233,7 +233,7 @@ const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkf
     </div>
   )
 }
-const TextGeneration: FC<IMainProps> = (props) => {
+const TextGeneration = (props: IMainProps) => {
   const address = resolveWebAppAddress()
   if (props.isInstalledApp && props.isWorkflow && props.installedAppId) {
     return (

@@ -32,12 +32,13 @@ import {
 } from '@/service/workflow-queries'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
   seedAppDetail,
 } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import AppDeploy from '..'
 import { EnvironmentTable } from '../environment-table'
@@ -48,10 +49,11 @@ import {
   shouldPollEnvironmentDeployment,
 } from '../utils/environment-deployment'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-}))
+const testNavigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const APP_ID = 'app-1'
 const ACTIVITY_AT = 1_784_941_200
@@ -910,10 +912,11 @@ describe('AppDeploy', () => {
   it('links the deploy header to the enterprise deployment documentation', () => {
     render(<AppDeploy />)
 
-    expect(screen.getByRole('link', { name: 'common.operation.learnMore' })).toHaveAttribute(
-      'href',
-      'https://enterprise-docs.example.com/en/use/deploy/overview',
-    )
+    expect(
+      screen.getByRole('link', {
+        name: 'common.operation.learnMore common.operation.opensInNewTab',
+      }),
+    ).toHaveAttribute('href', 'https://enterprise-docs.example.com/en/use/deploy/overview')
   })
 
   it('names the deployment table and identifies each environment as its row header', () => {
@@ -2005,9 +2008,7 @@ describe('AppDeploy', () => {
     expect(precheckAlert).toHaveTextContent('Notion MCP')
     expect(precheckAlert).not.toHaveTextContent('node-1')
     const notionNode = within(precheckAlert).getByText('Notion MCP').closest('li')
-    expect(notionNode?.querySelector<HTMLElement>('[style]')?.style.backgroundImage).toContain(
-      '/notion-mcp.svg',
-    )
+    expect(notionNode?.querySelector('img')).toHaveAttribute('src', '/notion-mcp.svg')
     expect(
       within(configurationDialog).getByRole('button', { name: 'common.appMenus.deploy' }),
     ).toBeDisabled()

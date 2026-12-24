@@ -2,14 +2,14 @@ import type { TriggerProviderApiEntity } from '@dify/contracts/api/console/works
 import type { RefObject } from 'react'
 import type { ReactFlowInstance } from 'reactflow'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store'
+import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import type { ToolNodeType } from '@/app/components/workflow/nodes/tool/types'
-import type { Shape } from '@/app/components/workflow/store'
+import type { Shape } from '@/app/components/workflow/store/workflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { createRef, useImperativeHandle } from 'react'
+import { createRef, use, useImperativeHandle } from 'react'
 import ReactFlow, { ReactFlowProvider, useNodes, useReactFlow } from 'reactflow'
 import { usePluginStore } from '@/app/components/plugins/plugin-detail-panel/store'
 import { createDatasourceProvider } from '@/app/components/rag-pipeline/__tests__/datasource-fixtures'
@@ -20,7 +20,7 @@ import {
   createNode,
   createNodeTracing,
 } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { fullWorkflowAccessControl } from '@/app/components/workflow/hooks-store/store'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
 import { useSingleRunAuthorization } from '@/app/components/workflow/hooks/use-single-run-authorization'
@@ -34,16 +34,19 @@ import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/que
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import BasePanel from '../index'
 
+const testNavigation = createTestNavigation({
+  url: '/app/app-1/workflow',
+  params: { appId: 'app-1' },
+})
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  testNavigation,
+)
+
 const api = vi.hoisted(() => ({ run: vi.fn(), lastRun: vi.fn() }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/app/app-1/workflow',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -114,13 +117,16 @@ const result = () =>
     status: NodeRunningStatus.Succeeded,
     outputs: { result: 'Finished transformation' },
   })
+let panelContentLoad: Promise<void> | undefined
 beforeEach(() => {
+  panelContentLoad = undefined
   usePluginStore.setState({ detail: undefined })
   api.run.mockReset().mockResolvedValue(result())
   api.lastRun.mockReset().mockResolvedValue(result())
 })
 
 function PanelContent() {
+  if (panelContentLoad) use(panelContentLoad)
   return <h3>Node settings</h3>
 }
 type UpdateNodeData = ReturnType<typeof useNodeDataUpdate>['handleNodeDataUpdate']
@@ -227,7 +233,7 @@ function renderPanel({
   )
   const view = renderWorkflowComponent(
     <NuqsTestingAdapter onUrlUpdate={onUrlUpdate}>
-      <button>Before panel</button>
+      <button type="button">Before panel</button>
       <WorkflowWithDefaultContext nodes={[node, ...otherNodes]} edges={edges}>
         <Workflow nodes={[node, ...otherNodes]} edges={edges}>
           <SelectedPanel graphRef={graph} updateRef={updateNodeData} />
@@ -278,6 +284,19 @@ const toolProvider = (isAuthorized = false) =>
     allow_delete: true,
     is_team_authorization: isAuthorized,
   })
+
+it('shows the node settings together with the sections below them', async () => {
+  const load = createDeferred<void>()
+  panelContentLoad = load.promise
+  renderPanel()
+  expect(panel().getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+  expect(panel().queryByText('workflow.nodes.common.errorHandle.title')).not.toBeInTheDocument()
+
+  await act(async () => load.resolve())
+  expect(await panel().findByRole('heading', { name: 'Node settings' })).toBeInTheDocument()
+  expect(panel().getByText('workflow.nodes.common.errorHandle.title')).toBeInTheDocument()
+  expect(panel().queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
+})
 
 it('keeps Authorization in Settings before tool configuration and preserves navigation without Workspace authorization', async () => {
   const user = userEvent.setup()
@@ -425,20 +444,30 @@ it('persists title and description edits on the selected graph node and closes t
   expect(screen.queryByRole('region', { name: /workflow.panel.nodePanel/ })).not.toBeInTheDocument()
 })
 
-it.each([
-  { canEdit: true, canRun: true, canvasReadOnly: false, visible: true },
-  { canEdit: true, canRun: true, canvasReadOnly: true, visible: false },
-  { canEdit: true, canRun: false, canvasReadOnly: false, visible: false },
-  { canEdit: false, canRun: true, canvasReadOnly: false, visible: false },
-])('respects run access and canvas state: %j', ({ canEdit, canRun, canvasReadOnly, visible }) => {
+it('enables run step when edit and run access are granted on an editable canvas', () => {
   renderPanel({
-    initialStoreState: { canvasReadOnly },
-    accessControl: { ...fullWorkflowAccessControl, canEdit, canRun },
+    initialStoreState: { canvasReadOnly: false },
+    accessControl: { ...fullWorkflowAccessControl, canEdit: true, canRun: true },
   })
-  const run = panel().queryByRole('button', { name: 'workflow.panel.runThisStep' })
-  if (visible) expect(run).toBeEnabled()
-  else expect(run).not.toBeInTheDocument()
+  expect(panel().getByRole('button', { name: 'workflow.panel.runThisStep' })).toBeEnabled()
 })
+
+it.each([
+  { canEdit: true, canRun: true, canvasReadOnly: true },
+  { canEdit: true, canRun: false, canvasReadOnly: false },
+  { canEdit: false, canRun: true, canvasReadOnly: false },
+])(
+  'hides run step when access or canvas blocks running: %j',
+  ({ canEdit, canRun, canvasReadOnly }) => {
+    renderPanel({
+      initialStoreState: { canvasReadOnly },
+      accessControl: { ...fullWorkflowAccessControl, canEdit, canRun },
+    })
+    expect(
+      panel().queryByRole('button', { name: 'workflow.panel.runThisStep' }),
+    ).not.toBeInTheDocument()
+  },
+)
 
 it('runs a configured node and displays its actual service result', async () => {
   const user = userEvent.setup()
@@ -692,50 +721,52 @@ it('does not carry a stopped run into another selected node', async () => {
   await act(async () => pending.resolve(result()))
 })
 
-it.each(['cancel', 'Escape'])(
-  'saves the draft, opens datasource preparation without running, and closes through %s',
-  async (action) => {
-    const user = userEvent.setup()
-    const { syncDraft } = renderPanel({
-      resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      data: {
-        type: BlockEnum.DataSource,
-        title: 'Local files',
-        plugin_id: 'langgenius/file',
-        provider_type: 'local_file',
-        provider_name: 'file',
-        datasource_name: 'local-file',
-        datasource_parameters: {},
-        datasource_configurations: {},
-        fileExtensions: ['txt'],
-      },
-      initialStoreState: { dataSourceList: [createDatasourceProvider()] },
-    })
-    await user.click(panel().getByRole('button', { name: 'workflow.panel.runThisStep' }))
-    expect(
-      await panel().findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
-    ).toBeEnabled()
-    expect(panel().getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
-    expect(syncDraft).toHaveBeenCalledOnce()
-    if (action === 'Escape') {
-      act(() => panel().getByRole('button', { name: 'common.operation.cancel' }).focus())
-      await user.keyboard('{Escape}')
-      expect(
-        screen.queryByRole('region', { name: /workflow.panel.nodePanel/ }),
-      ).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /Local files/ })).toHaveFocus()
-    } else {
-      await user.click(panel().getByRole('button', { name: 'common.operation.cancel' }))
-      expect(
-        panel().getByRole('textbox', { name: 'workflow.common.nodeDescription' }),
-      ).toBeInTheDocument()
-      expect(
-        panel().queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
-      ).not.toBeInTheDocument()
-    }
-    expect(api.run).not.toHaveBeenCalled()
-  },
-)
+async function openDatasourcePreparation() {
+  const user = userEvent.setup()
+  const { syncDraft } = renderPanel({
+    resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
+    data: {
+      type: BlockEnum.DataSource,
+      title: 'Local files',
+      plugin_id: 'langgenius/file',
+      provider_type: 'local_file',
+      provider_name: 'file',
+      datasource_name: 'local-file',
+      datasource_parameters: {},
+      datasource_configurations: {},
+      fileExtensions: ['txt'],
+    },
+    initialStoreState: { dataSourceList: [createDatasourceProvider()] },
+  })
+  await user.click(panel().getByRole('button', { name: 'workflow.panel.runThisStep' }))
+  expect(
+    await panel().findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).toBeEnabled()
+  expect(panel().getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
+  expect(syncDraft).toHaveBeenCalledOnce()
+  return { user }
+}
+
+it('saves the draft, opens datasource preparation without running, and closes through cancel', async () => {
+  const { user } = await openDatasourcePreparation()
+  await user.click(panel().getByRole('button', { name: 'common.operation.cancel' }))
+  expect(
+    panel().getByRole('textbox', { name: 'workflow.common.nodeDescription' }),
+  ).toBeInTheDocument()
+  expect(
+    panel().queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
+  expect(api.run).not.toHaveBeenCalled()
+})
+
+it('saves the draft, opens datasource preparation without running, and closes through Escape', async () => {
+  const { user } = await openDatasourcePreparation()
+  act(() => panel().getByRole('button', { name: 'common.operation.cancel' }).focus())
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('region', { name: /workflow.panel.nodePanel/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Local files/ })).toHaveFocus()
+  expect(api.run).not.toHaveBeenCalled()
+})
 
 it('closes nested tool execution details with Escape and restores canvas focus', async () => {
   const user = userEvent.setup()
@@ -857,13 +888,16 @@ it('updates single-run authorization when a Reuse source is removed from and res
       <>
         <output aria-label="Run authorization">{disabledReason ?? 'Ready'}</output>
         <button
+          type="button"
           onClick={() => {
-            void graph.deleteElements({ nodes: [{ id: source.id }] })
+            graph.deleteElements({ nodes: [{ id: source.id }] })
           }}
         >
           Delete source
         </button>
-        <button onClick={() => graph.addNodes(source)}>Restore source</button>
+        <button type="button" onClick={() => graph.addNodes(source)}>
+          Restore source
+        </button>
       </>
     )
   }

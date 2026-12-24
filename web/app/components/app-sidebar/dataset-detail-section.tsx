@@ -1,22 +1,22 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import ExtraInfo from '@/app/components/datasets/extra-info'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import DatasetInfo from './dataset-info'
+import DatasetInfo, { DatasetInfoSkeleton } from './dataset-info'
 import NavLink from './nav-link'
+import { NavLinkSkeleton } from './nav-link/skeleton'
 
 const getDatasetIdFromPathname = (pathname: string) => {
   const [, section, datasetId] = pathname.split('/')
@@ -29,7 +29,7 @@ type DatasetDetailSectionProps = {
 
 const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   const { t } = useTranslation(['common', 'navigation', 'evaluation'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const datasetId = getDatasetIdFromPathname(pathname)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: currentUserId } = useSuspenseQuery({
@@ -38,7 +38,11 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
-  const { data: datasetRes, refetch: mutateDatasetRes } = useQuery(
+  const {
+    data: datasetRes,
+    isPending: isDatasetPending,
+    refetch: mutateDatasetRes,
+  } = useQuery(
     consoleQuery.datasets.byDatasetId.get.queryOptions({
       input: datasetId ? { params: { dataset_id: datasetId } } : skipToken,
     }),
@@ -149,34 +153,53 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     isEvaluationVisible,
   ])
 
-  if (!datasetRes) return null
+  const sectionClassName = cn('flex min-h-0 flex-1 flex-col', expand ? 'px-2 pb-2' : 'pb-2')
+  const navClassName = cn('mt-3 flex flex-col gap-y-0.5 pb-2', expand ? 'px-1' : 'px-3')
+  const collapsedDivider = (
+    <div className="flex w-full shrink-0 justify-center px-3.5 pt-0.5 pb-0.75">
+      <Separator
+        decorative
+        orientation="horizontal"
+        variant="solid"
+        className="my-0 w-6.75 bg-divider-subtle"
+      />
+    </div>
+  )
+
+  if (!datasetRes) {
+    if (!isDatasetPending) return null
+    return (
+      <div
+        role="status"
+        aria-label={t(($) => $.loading, { ns: 'common' })}
+        className={sectionClassName}
+      >
+        {!expand && collapsedDivider}
+        <div className="py-2">
+          <DatasetInfoSkeleton expand={expand} />
+        </div>
+        <div className={navClassName}>
+          <NavLinkSkeleton expand={expand} />
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <DatasetDetailContext.Provider
+    <ContextSelectorProvider
+      context={DatasetDetailContext}
       value={{
         indexingTechnique: datasetRes.indexing_technique ?? undefined,
         dataset: datasetRes,
         mutateDatasetRes,
       }}
     >
-      <div className={cn('flex min-h-0 flex-1 flex-col', expand ? 'px-2 pb-2' : 'pb-2')}>
-        {!expand && (
-          <div className="flex w-full shrink-0 justify-center px-3.5 pt-0.5 pb-0.75">
-            <Separator
-              decorative
-              orientation="horizontal"
-              variant="solid"
-              className="my-0 w-6.75 bg-divider-subtle"
-            />
-          </div>
-        )}
+      <div className={sectionClassName}>
+        {!expand && collapsedDivider}
         <div className="py-2">
           <DatasetInfo expand={expand} />
         </div>
-        <nav
-          aria-label={datasetRes.name}
-          className={cn('mt-3 flex flex-col gap-y-0.5 pb-2', expand ? 'px-1' : 'px-3')}
-        >
+        <nav aria-label={datasetRes.name} className={navClassName}>
           {navigation.map((item) => (
             <NavLink
               key={item.href}
@@ -200,7 +223,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
           </div>
         )}
       </div>
-    </DatasetDetailContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

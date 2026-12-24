@@ -8,9 +8,9 @@ from typing import Any, Final
 from uuid import UUID
 
 from flask_restx import Resource
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import NotFound, ServiceUnavailable
 
-from constants.oauth_bearer import Scope
+from constants.oauth_bearer import Scope, SubjectType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.errors import ForbiddenError
 from controllers.common.fields import SimpleResultResponse
@@ -18,6 +18,7 @@ from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck, RBACPer
 from controllers.openapi import openapi_ns
 from controllers.openapi._app_response import app_list_row, build_app_describe_response
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
+from controllers.openapi._errors import AppDeployUnavailable, AppInUse
 from controllers.openapi._models import AppDescribeQuery, AppDescribeResponse, AppListQuery, AppListResponse, Hint
 from controllers.openapi.app_info import (
     AdvancedChatAppInfoApi,
@@ -39,9 +40,13 @@ from controllers.openapi.app_webapp import (
     WebAppAccessApi,
     WorkflowWebAppApi,
 )
+from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import get_auth_ctx
+from controllers.openapi.auth.loaders import route_has_workspace
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppApiEnabled,
+    CheckAppDescribeAccess,
     CheckRBACPermission,
     CheckScope,
     CheckSubject,
@@ -49,13 +54,18 @@ from controllers.openapi.auth.requirements import (
     CheckWorkspaceMember,
     CheckWorkspaceRole,
 )
-from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
+from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
 from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext, RequestContext
 from models.model import AppMode
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app.query_service import AppDiscoveryQuery
-from services.errors.app import AppDiscoveryNotFoundError
+from services.app.query_service import AppDiscoveryQuery, AppListLogin
+from services.errors.app import (
+    AppDeploymentCheckError,
+    AppDiscoveryNotFoundError,
+    AppStillDeployedError,
+    PermittedAppsUnavailableError,
+)
 from services.errors.base import NoPermissionError
 
 _SETTINGS_VIEWS: Final[dict[AppMode, tuple[Callable[..., object], ...]]] = {
@@ -107,11 +117,11 @@ class AppDescribeApi(Resource):
             ),
         ),
         requirements=(
-            CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
+            CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
             CheckAppApiEnabled(),
             CheckWorkspaceMember(),
             CheckScope(Scope.APPS_READ),
-            CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
+            CheckAppDescribeAccess(),
         ),
         query=AppDescribeQuery,
         returns=(200, AppDescribeResponse, "App description"),
@@ -122,7 +132,8 @@ class AppDescribeApi(Resource):
         except AppDiscoveryNotFoundError as exc:
             raise NotFound(str(exc)) from exc
         response = build_app_describe_response(result, query.fields)
-        response.hints = settings_hints(result.app.id, result.app.mode)
+        if get_auth_ctx().subject_type is SubjectType.ACCOUNT:
+            response.hints = settings_hints(result.app.id, result.app.mode)
         return response
 
     @endpoint(
@@ -148,8 +159,9 @@ class AppDescribeApi(Resource):
     def delete(self, ctx: RequestContext, app_id: str):
         """Delete the app.
 
-        Answers 404 when the app does not exist in the workspace and 403 when the
-        caller is not allowed to delete it.
+        Answers 404 when the app does not exist in the workspace, 403 when the
+        caller is not allowed to delete it, and 409 while it is deployed to an
+        environment (Enterprise).
         """
         try:
             application_services().apps.console.delete(ctx, str(UUID(app_id)))
@@ -157,39 +169,59 @@ class AppDescribeApi(Resource):
             raise NotFound(str(exc)) from exc
         except NoPermissionError as exc:
             raise ForbiddenError(str(exc)) from exc
+        except AppStillDeployedError as exc:
+            raise AppInUse from exc
+        except AppDeploymentCheckError as exc:
+            raise AppDeployUnavailable from exc
         return SimpleResultResponse(result="success")
 
 
 @openapi_ns.route("/apps")
 class AppListApi(Resource):
     @endpoint(
-        context="workspace",
+        context="orm",
         op="get.console_app",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY,
         kind=Kind.LIST,
-        summary="List apps in a workspace",
+        summary="List the apps this login may use, in one workspace or in all of them",
         examples=(
-            Example(title="List apps in the pinned workspace, first page", input={"page": 1, "limit": 20}),
+            Example(
+                title="List the apps this login may use in every workspace, first page", input={"page": 1, "limit": 20}
+            ),
+            Example(
+                title="List the apps of one workspace, first page",
+                input={"workspace_id": "<workspace_id>", "page": 1, "limit": 20},
+            ),
             Example(
                 title="Find workflow apps whose name contains a word",
                 input={"mode": "workflow", "name": "summary"},
             ),
         ),
         requirements=(
-            CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
+            CheckSubject(allowed=(AccountSubject, ResourceAccessSubject, ExternalSsoSubject)),
             CheckScope(Scope.APPS_READ),
             CheckWorkspaceMember(),
         ),
         query=AppListQuery,
         returns=(HTTPStatus.OK, AppListResponse, "App list"),
     )
-    def get(self, ctx: RequestContext, *, query: AppListQuery):
-        result = application_services().apps.discovery.list_apps(
-            ctx, AppDiscoveryQuery(query.page, query.limit, query.mode.value if query.mode else None, query.name)
-        )
+    def get(self, ctx: Context, *, query: AppListQuery):
+        try:
+            result = application_services().apps.discovery.list_apps_for(
+                _app_list_login(ctx),
+                AppDiscoveryQuery(query.page, query.limit, query.mode.value if query.mode else None, query.name),
+            )
+        except PermittedAppsUnavailableError as exc:
+            raise ServiceUnavailable(str(exc)) from exc
         return AppListResponse.build(
             page=result.page,
             limit=result.per_page,
             total=result.total,
             items=[app_list_row(entry) for entry in result.items],
         )
+
+
+def _app_list_login(ctx: Context) -> AppListLogin:
+    """The caller's identity, with the workspace the request addressed or the one the login is bound to."""
+    workspace_id = str(ctx.workspace.id) if route_has_workspace(ctx) else ctx.subject.bound_workspace_id(ctx)
+    return AppListLogin(kind=ctx.subject.subject_type, caller=ctx.caller_identity, workspace_id=workspace_id)

@@ -81,6 +81,13 @@ export const zAppPermissionQuery = z.object({
 export const zAppSelectorScope = z.enum(['all', 'chat', 'completion', 'workflow'])
 
 /**
+ * AudioBinaryResponse
+ */
+export const zAudioBinaryResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
+)
+
+/**
  * AudioToTextResponse
  */
 export const zAudioToTextResponse = z.object({
@@ -1163,6 +1170,15 @@ export const zForgotPasswordSendPayload = z.object({
 })
 
 /**
+ * FormAccessRequestPayload
+ *
+ * Optional approval-page preference for the verification email.
+ */
+export const zFormAccessRequestPayload = z.object({
+  language: z.string().nullish(),
+})
+
+/**
  * FormAccessRequestResponse
  *
  * Response body returned after creating one OTP challenge.
@@ -1801,18 +1817,6 @@ export const zProviderConfigType = z.enum([
 export const zProviderNotInitializeError = zErrorResponse.and(
   z.object({
     code: z.literal('provider_not_initialize'),
-    status: z.literal(400),
-  }),
-)
-
-/**
- * ProviderNotSupportSpeechToTextError
- *
- * Provider not support speech to text.
- */
-export const zProviderNotSupportSpeechToTextError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_speech_to_text'),
     status: z.literal(400),
   }),
 )
@@ -3577,6 +3581,8 @@ export const zPostFormHumanInputV2PublicByFormTokenPath = z.object({
  */
 export const zPostFormHumanInputV2PublicByFormTokenResponse = zFormSubmitResponse
 
+export const zPostFormHumanInputV2PublicByFormTokenAccessRequestBody = zFormAccessRequestPayload
+
 export const zPostFormHumanInputV2PublicByFormTokenAccessRequestPath = z.object({
   form_token: z.string(),
 })
@@ -3940,7 +3946,9 @@ export const zPostTextToAudioBody = zTextToAudioPayload
 /**
  * Success
  */
-export const zPostTextToAudioResponse = z.record(z.string(), z.unknown())
+export const zPostTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
 export const zGetWebappAccessModeQuery = z.object({
   appCode: z.string().optional(),

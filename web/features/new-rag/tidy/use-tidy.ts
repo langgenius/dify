@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import {
   DEFAULT_FINDING_STATUS,
   DEFAULT_FINDING_TAB,
@@ -150,9 +151,11 @@ export function useTidySettings(spaceId: string) {
   const input = { params }
   const client = useQueryClient()
   // How often each query is read depends on what the other returned, so both intervals are worked
-  // out from the cache; a change to either renders this hook again.
-  const enabled = client.getQueryData(api.settings.get.queryKey({ input }))?.enabled ?? false
-  const scanning = enabled && scanIsActive(client.getQueryData(api.summary.get.queryKey({ input })))
+  // out from what the cache already holds.
+  const cachedSettings = useQuery(api.settings.get.queryOptions({ input, enabled: false })).data
+  const cachedSummary = useQuery(api.summary.get.queryOptions({ input, enabled: false })).data
+  const enabled = cachedSettings?.enabled ?? false
+  const scanning = enabled && scanIsActive(cachedSummary)
   const settings = useQuery(
     api.settings.get.queryOptions({
       input,
@@ -228,6 +231,12 @@ export function useTidyScans(
     api.scans.get.queryOptions({
       input: { params: { control_space_id: spaceId }, query: cursor ? { cursor } : {} },
       ...WATCHED,
+      placeholderData: keepPreviousDataForKey(
+        api.scans.get.key({
+          input: { params: { control_space_id: spaceId } },
+          type: 'query',
+        }),
+      ),
       refetchInterval: live && SCAN_POLL_MS,
     }),
   )
@@ -235,12 +244,15 @@ export function useTidyScans(
     scans,
     paged: Boolean(cursor),
     previousPage: () => {
+      if (!cursor) return
       void setCursor(trail.at(-1) ?? null)
       setTrail(trail.slice(0, -1))
     },
     nextPage: () => {
+      const nextCursor = scans.data?.nextCursor
+      if (scans.isPlaceholderData || !nextCursor || nextCursor === cursor) return
       setTrail([...trail, cursor])
-      void setCursor(scans.data?.nextCursor ?? null)
+      void setCursor(nextCursor)
     },
   }
 }

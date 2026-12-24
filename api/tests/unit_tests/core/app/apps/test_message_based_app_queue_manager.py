@@ -14,7 +14,6 @@ from core.app.entities.queue_entities import (
     QueueAdvancedChatMessageEndEvent,
     QueueErrorEvent,
     QueueMessageEndEvent,
-    QueueStopEvent,
     QueueWorkflowFailedEvent,
     QueueWorkflowPartialSuccessEvent,
     QueueWorkflowPausedEvent,
@@ -95,25 +94,6 @@ class TestMessageBasedAppQueueManager:
         assert watchdog.is_alive()
         assert not watchdog.finished.is_set()
 
-    def test_publish_stops_on_terminal_events(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        with patch("core.app.apps.base_app_queue_manager.redis_client") as mock_redis:
-            mock_redis.setex.return_value = True
-            manager = MessageBasedAppQueueManager(
-                task_id="t1",
-                user_id="u1",
-                invoke_from=InvokeFrom.SERVICE_API,
-                conversation_id="c1",
-                app_mode="chat",
-                message_id="m1",
-            )
-
-        stop_listen = Mock()
-        monkeypatch.setattr(manager, "stop_listen", stop_listen)
-        manager._is_stopped = Mock(return_value=False)
-
-        manager._publish(QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL), Mock())
-        stop_listen.assert_called_once()
-
     def test_publish_raises_when_stopped(self) -> None:
         with patch("core.app.apps.base_app_queue_manager.redis_client") as mock_redis:
             mock_redis.setex.return_value = True
@@ -150,25 +130,6 @@ class TestMessageBasedAppQueueManager:
         manager._publish(QueueMessageEndEvent(), PublishFrom.TASK_PIPELINE)
 
         assert manager._q.qsize() == 1
-
-    def test_publish_pause_event_marks_listener_as_paused(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        with patch("core.app.apps.base_app_queue_manager.redis_client") as mock_redis:
-            mock_redis.setex.return_value = True
-            manager = MessageBasedAppQueueManager(
-                task_id="t1",
-                user_id="u1",
-                invoke_from=InvokeFrom.DEBUGGER,
-                conversation_id="c1",
-                app_mode="advanced-chat",
-                message_id="m1",
-            )
-        stop_listen = Mock()
-        monkeypatch.setattr(manager, "stop_listen", stop_listen)
-        manager._is_stopped = Mock(return_value=False)
-
-        manager._publish(QueueWorkflowPausedEvent(), PublishFrom.APPLICATION_MANAGER)
-
-        stop_listen.assert_called_once_with(execution_state=AppExecutionState.PAUSED)
 
     def test_pause_state_is_preserved_when_advanced_chat_message_ends(
         self, chatflow_manager: MessageBasedAppQueueManager

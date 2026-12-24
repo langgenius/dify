@@ -1,24 +1,9 @@
-'use client'
-
 import type { ReactNode } from 'react'
-import type { PluginPageSelection, PluginPageTab } from './context'
+import type { PluginPageSelection } from './context'
 import type { FilterState } from './filter-management'
-import { parseAsStringEnum, useQueryState } from 'nuqs'
-import { useMemo, useState } from 'react'
-import { useMarketplace } from '@/features/marketplace/client'
-import { PLUGIN_PAGE_TABS_MAP, usePluginPageTabs } from '../hooks'
-import { PLUGIN_TYPE_SEARCH_MAP } from '../marketplace/constants'
+import { useState } from 'react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PluginPageContext } from './context'
-
-const PLUGIN_PAGE_TAB_VALUES: PluginPageTab[] = [
-  PLUGIN_PAGE_TABS_MAP.plugins,
-  PLUGIN_PAGE_TABS_MAP.marketplace,
-  ...Object.values(PLUGIN_TYPE_SEARCH_MAP),
-]
-
-const parseAsPluginPageTab = parseAsStringEnum<PluginPageTab>(PLUGIN_PAGE_TAB_VALUES).withDefault(
-  PLUGIN_PAGE_TABS_MAP.plugins,
-)
 
 type PluginPageContextProviderProps = {
   children: ReactNode
@@ -38,28 +23,17 @@ export const PluginPageContextProvider = ({
   )
   const [selectedItem, setSelectedItem] = useState<PluginPageSelection | undefined>()
 
-  const enable_marketplace = useMarketplace() !== null
-  const tabs = usePluginPageTabs()
-  const options = useMemo(() => {
-    return enable_marketplace
-      ? tabs
-      : tabs.filter((tab) => tab.value !== PLUGIN_PAGE_TABS_MAP.marketplace)
-  }, [tabs, enable_marketplace])
-  const [activeTab, setActiveTab] = useQueryState('tab', parseAsPluginPageTab)
-
   return (
-    <PluginPageContext.Provider
+    <ContextSelectorProvider
+      context={PluginPageContext}
       value={{
         selectedItem,
         setSelectedItem,
         filters,
         setFilters,
-        activeTab,
-        setActiveTab,
-        options,
       }}
     >
       {children}
-    </PluginPageContext.Provider>
+    </ContextSelectorProvider>
   )
 }
