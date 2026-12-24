@@ -454,6 +454,43 @@ class TestWeightRerankRunner:
         mock_cache_embedding.assert_not_called()
         mock_cache_embedding.get_cached_query_embedding.assert_not_called()
 
+    @pytest.mark.parametrize(
+        ("query_vector", "document_vector"),
+        [([0.0, 0.0], [1.0, 0.0]), ([1.0, 0.0], [0.0, 0.0])],
+    )
+    def test_cosine_returns_zero_for_zero_norm_vectors(
+        self,
+        query_vector: list[float],
+        document_vector: list[float],
+        runner: WeightRerankRunner,
+        weights: Weights,
+        mock_cache_embedding: MagicMock,
+    ) -> None:
+        mock_cache_embedding.get_cached_query_embedding.return_value = query_vector
+        documents = [Document(page_content="doc", metadata={}, provider="dify", vector=document_vector)]
+
+        result = runner._calculate_cosine("tenant123", "query", documents, weights.vector_setting)
+
+        assert result == [0.0]
+
+    def test_zero_vector_does_not_bypass_threshold_or_emit_nan(
+        self,
+        runner: WeightRerankRunner,
+        mock_cache_embedding: MagicMock,
+        extract_keywords: MagicMock,
+    ) -> None:
+        mock_cache_embedding.get_cached_query_embedding.return_value = [1.0, 0.0]
+        documents = [
+            Document(page_content="unrelated", metadata={"doc_id": "zero"}, provider="dify", vector=[0.0, 0.0]),
+            Document(page_content="python", metadata={"doc_id": "good"}, provider="dify", vector=[1.0, 0.0]),
+        ]
+
+        result = runner.run("python", documents, score_threshold=0.5)
+
+        assert [document.metadata["doc_id"] for document in result] == ["good"]
+        assert result[0].metadata["score"] == pytest.approx(1.0)
+        assert extract_keywords.call_count == 3
+
     @pytest.mark.parametrize("cache_hit", [True, False])
     def test_cosine_resolves_query_vector_once_for_mixed_documents(
         self,
