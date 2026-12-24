@@ -1,4 +1,3 @@
-'use client'
 import type { ActivePluginType } from '../constants'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -111,7 +110,7 @@ const ListWrapper = ({
         {isError && !plugins?.length ? (
           <div className="flex min-h-60 flex-col items-center justify-center gap-3 text-sm text-text-tertiary">
             <span>{tPlugin(($) => $['marketplace.loadError'], { ns: 'plugin' })}</span>
-            <Button size="small" variant="secondary" onClick={() => void refetch()}>
+            <Button size="sm" variant="secondary" onClick={() => void refetch()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>

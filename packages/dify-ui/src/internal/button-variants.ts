@@ -56,7 +56,7 @@ export const sharedButtonDestructiveCompoundVariants = [
       'hover:bg-components-button-destructive-primary-bg-hover hover:inset-ring-components-button-destructive-primary-border-hover',
       // oxlint-disable-next-line dify/no-focus-ring -- Destructive primary button recolors the 1px inner contrast separator inside the outer 2px outline.
       'focus-visible:inset-ring-components-button-destructive-primary-text',
-      'data-disabled:bg-components-button-destructive-primary-bg-disabled data-disabled:text-components-button-destructive-primary-text-disabled data-disabled:shadow-none data-disabled:inset-ring-components-button-destructive-primary-bg-disabled',
+      'data-disabled:bg-components-button-destructive-primary-bg-disabled data-disabled:text-components-button-destructive-primary-text-disabled data-disabled:shadow-none data-disabled:inset-ring-components-button-destructive-primary-border-disabled',
     ],
   },
   {

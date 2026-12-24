@@ -1,14 +1,13 @@
-'use client'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode } from '@/models/access-control'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import { webAppLogout } from '@/service/webapp-auth'
 import { getClientLoginFallback } from '@/utils/login-redirect'
@@ -26,8 +25,8 @@ function WebSSOForm() {
   const { t } = useTranslation(['login', 'share'])
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const webAppAccessMode = useWebAppStore((s) => s.webAppAccessMode)
-  const searchParams = useSearchParams()
-  const router = useRouter()
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
 
   const redirectUrl = searchParams.get('redirect_url')
   const currentOrigin = useSyncExternalStore(subscribeToOrigin, getClientOrigin, getServerOrigin)
@@ -35,8 +34,8 @@ function WebSSOForm() {
 
   useEffect(() => {
     if (!resolveWebAppLoginRedirect(redirectUrl, window.location.origin))
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
-  }, [redirectUrl, router])
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
+  }, [redirectUrl, navigate])
 
   const getSigninUrl = useCallback(() => {
     const params = new URLSearchParams()
@@ -53,8 +52,8 @@ function WebSSOForm() {
       return
     }
     const url = getSigninUrl()
-    router.replace(url)
-  }, [getSigninUrl, router])
+    void navigate(url, { replace: true })
+  }, [getSigninUrl, navigate])
 
   if (!loginRedirect) return <LoadingPlaceholder />
 

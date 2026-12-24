@@ -2,27 +2,21 @@ import type { NodeTracing } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { Suspense } from 'react'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
 import { useDifyBuilderLocale } from '../../i18n/use-builder-locale'
 import { TestResultOutputs } from './outputs'
 
-const TracingPanel = dynamic(() => import('@/app/components/workflow/run/tracing-panel'))
+const TracingPanel = lazy(() => import('@/app/components/workflow/run/tracing-panel'))
 
 type NativeRunProps = { appId: string; runId: string }
 
 const RunLoading = () => {
   const locale = useDifyBuilderLocale()
-  const { t } = useTranslation(['common', 'difyBuilder'], { lng: locale })
-  return (
-    <SkeletonContainer role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      <SkeletonRectangle aria-hidden className="h-4 w-full" />
-      <SkeletonRectangle aria-hidden className="h-4 w-3/4" />
-    </SkeletonContainer>
-  )
+  const { t } = useTranslation(['common'], { lng: locale })
+  return <LoadingPlaceholder label={t(($) => $.loading)} className="h-10" />
 }
 
 const RunLoadError = ({ retry }: { retry: () => void }) => {
@@ -31,7 +25,7 @@ const RunLoadError = ({ retry }: { retry: () => void }) => {
   return (
     <div className="flex flex-col items-start gap-2">
       <p role="alert">{t(($) => $['testResult.resultLoadFailed'], { ns: 'difyBuilder' })}</p>
-      <Button size="small" variant="secondary" onClick={retry}>
+      <Button size="sm" variant="secondary" onClick={retry}>
         {t(($) => $['operation.retry'], { ns: 'common' })}
       </Button>
     </div>
@@ -72,7 +66,11 @@ const NativeRunTracing = ({ appId, runId }: NativeRunProps) => {
   )
   if (isPending) return <RunLoading />
   if (isError) return <RunLoadError retry={() => void refetch()} />
-  return <TracingPanel list={data.data as NodeTracing[]} />
+  return (
+    <Suspense fallback={null}>
+      <TracingPanel list={data.data as NodeTracing[]} />
+    </Suspense>
+  )
 }
 
 export const TestResultRunDetails = ({ appId, runId }: NativeRunProps) => {

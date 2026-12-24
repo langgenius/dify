@@ -5,14 +5,20 @@ import { createMultiRoundTrace } from '@/app/components/workflow/__tests__/fixtu
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
-import { useParams, usePathname } from '@/next/navigation'
 import { createHttpError } from '@/service/http-error'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHookWithoutRouter } from '@/test/console/query-data'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createTestNavigation } from '@/test/navigation'
 import { useChat } from '../hooks'
+
+const testNavigation = createTestNavigation()
+const renderHookWithConsoleQuery = <Result, Props = void>(
+  callback: (props: Props) => Result,
+  options?: Parameters<typeof renderHookWithoutRouter<Result, Props>>[1],
+) => renderHookWithoutRouter(callback, { ...options, wrapper: testNavigation.NavigationProvider })
 
 type SseTransportCall = (url: string, fetchOptions: unknown, otherOptions: unknown) => Promise<void>
 
@@ -48,12 +54,6 @@ vi.mock('@/app/notifications', () => ({
     warning: vi.fn(),
     info: vi.fn(),
   },
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: vi.fn(() => ({})),
-  usePathname: vi.fn(() => ''),
-  useRouter: vi.fn(() => ({})),
 }))
 
 const createAbortControllerMock = () => {
@@ -128,8 +128,7 @@ describe('useChat', () => {
     audio.getAudioPlayer
       .mockReset()
       .mockReturnValue({ playAudioWithAudio: audio.playAudioWithAudio })
-    vi.mocked(useParams).mockReturnValue({})
-    vi.mocked(usePathname).mockReturnValue('')
+    testNavigation.navigate('/', { params: {} })
   })
 
   afterEach(() => {
@@ -686,7 +685,6 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
@@ -731,7 +729,6 @@ describe('useChat', () => {
         resumedCallbacks = options as HookCallbacks
       })
 
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
@@ -747,12 +744,21 @@ describe('useChat', () => {
       })
       act(() => {
         resumedCallbacks.onThought({ id: 'th-a', tool: 'tool_a', observation: '' })
+        resumedCallbacks.onFile({ id: 'file-a', type: 'document', url: 'result-a.pdf' })
         resumedCallbacks.onThought({ id: 'th-b', tool: 'tool_b', observation: '' })
-        resumedCallbacks.onThought({ id: 'th-a', tool: 'tool_a', observation: 'result a' })
+        resumedCallbacks.onThought({
+          id: 'th-a',
+          tool: 'tool_a',
+          observation: 'result a',
+          message_files: ['file-a'],
+        })
         resumedCallbacks.onThought({ id: 'th-b', tool: 'tool_b', observation: 'result b' })
       })
 
       const response = result.current.chatList[result.current.chatList.length - 1]
+      expect(response!.agent_thoughts![0]!.message_files).toEqual([
+        expect.objectContaining({ id: 'file-a', url: 'result-a.pdf' }),
+      ])
       expect(response!.agent_thoughts!.map((thought) => [thought.id, thought.observation])).toEqual(
         [
           ['th-a', 'result a'],
@@ -1046,7 +1052,8 @@ describe('useChat', () => {
       expect(result.current.isResponding).toBe(false)
     })
 
-    it('should handle file uploads in onFile', () => {
+    // spec: webapp-runtime-and-conversations/legacy-agent-tool-attachments-remain-available-when-the-tool-step-completes
+    it('keeps the tool attachment and answer when a thought update carries file IDs', () => {
       let callbacks: HookCallbacks
 
       vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
@@ -1071,14 +1078,33 @@ describe('useChat', () => {
           url: 'doc.pdf',
           transferMethod: 'local_file',
         })
+        callbacks.onThought({
+          id: 'th-1',
+          message_id: 'm-4',
+          observation: 'Generated a file',
+          message_files: ['missing-file', 'f-2'],
+        })
+        callbacks.onThought({
+          id: 'th-2',
+          message_id: 'm-4',
+          thought: 'Here is your file.',
+          message_files: ['unresolved-file'],
+        })
       })
 
       const lastResponse = result.current.chatList[1]
       expect(lastResponse!.message_files).toEqual([
         expect.objectContaining({ id: 'f-1', url: 'img.png' }),
       ])
-      expect(lastResponse!.agent_thoughts![0]!.message_files).toEqual([
-        expect.objectContaining({ id: 'f-2', url: 'doc.pdf' }),
+      expect(lastResponse!.agent_thoughts).toEqual([
+        expect.objectContaining({
+          observation: 'Generated a file',
+          message_files: [expect.objectContaining({ id: 'f-2', url: 'doc.pdf' })],
+        }),
+        expect.objectContaining({
+          thought: 'Here is your file.',
+          message_files: [],
+        }),
       ])
     })
 
@@ -1942,7 +1968,6 @@ describe('useChat', () => {
           ],
         },
       ]
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
       )
@@ -2734,15 +2759,14 @@ describe('useChat', () => {
         '/installed-apps/app-1/text-to-audio',
         false,
       ],
-      ['send', '/', { token: 'tok-1' }, '/text-to-audio', true],
-      ['resume', '/', { token: 'tok-1' }, '/text-to-audio', true],
+      ['send', '/chat/tok-1', { token: 'tok-1' }, '/text-to-audio', true],
+      ['resume', '/chat/tok-1', { token: 'tok-1' }, '/text-to-audio', true],
       ['send', '/apps/app-1', { appId: 'app-1' }, '/apps/app-1/text-to-audio', false],
       ['resume', '/apps/app-1', { appId: 'app-1' }, '/apps/app-1/text-to-audio', false],
     ])(
       '%s plays speech from %s with the correct API scope',
-      (mode, pathname, params, url, isPublic) => {
-        vi.mocked(usePathname).mockReturnValue(pathname)
-        vi.mocked(useParams).mockReturnValue(params)
+      (mode, pathname, params: Record<string, string>, url, isPublic) => {
+        testNavigation.navigate(pathname, { params })
         const tree = [
           {
             id: 'q',

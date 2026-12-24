@@ -1,11 +1,13 @@
 import type { SnippetWorkflow } from '@/types/snippet'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useAtomValue } from 'jotai'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { WorkflowInitializationProbe } from '@/app/components/workflow/__tests__/workflow-initialization-probe'
 import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
 import codeNodeDefault from '@/app/components/workflow/nodes/code/default'
-import { consoleQuery } from '@/service/console'
+import { ConsoleErrorBoundary } from '@/app/console-route'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -112,6 +114,23 @@ const expectGraph = async (version: string) => {
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
 }
 
+const renderRoute = () =>
+  renderWithConsoleQuery(
+    <RouterProvider
+      router={createMemoryRouter(
+        [
+          {
+            path: '/snippets/:snippetId',
+            element: <SnippetPage snippetId="snippet-1" />,
+            ErrorBoundary: ConsoleErrorBoundary,
+          },
+          { path: '/snippets', element: <p>Snippet list</p> },
+        ],
+        { initialEntries: ['/snippets/snippet-1'] },
+      )}
+    />,
+  )
+
 describe('SnippetPage', () => {
   it.each([
     { published: true, version: 'published' },
@@ -144,24 +163,33 @@ describe('SnippetPage', () => {
     },
   )
 
-  it('keeps the loading fallback when the snippet is unavailable', async () => {
+  it('returns to the list when the snippet does not exist', async () => {
     requests.detail.mockRejectedValue(
       createHttpError(new Response(null, { status: 404 }), { message: 'Not found' }),
     )
-    const { queryClient } = renderWithConsoleQuery(<SnippetPage snippetId="missing-snippet" />)
+    renderRoute()
 
-    await waitFor(() =>
-      expect(
-        queryClient.getQueryState(
-          consoleQuery.workspaces.current.customizedSnippets.bySnippetId.get.queryKey({
-            input: { params: { snippet_id: 'missing-snippet' } },
-          }),
-        )?.status,
-      ).toBe('error'),
-    )
-    expect(screen.getByRole('progressbar')).toBeInTheDocument()
-    expect(screen.queryByRole('status', { name: 'Initialized nodes' })).not.toBeInTheDocument()
+    expect(await screen.findByText('Snippet list')).toBeInTheDocument()
   })
+
+  it.each(['detail', 'draft'] as const)(
+    'offers another try when the %s request fails',
+    async (request) => {
+      const user = userEvent.setup()
+      // The error boundary reports the error, whose response happy-dom cannot print.
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      requests[request].mockRejectedValueOnce(
+        // Not retried, unlike a server error.
+        createHttpError(new Response(null, { status: 403 }), { message: 'Denied' }),
+      )
+      renderRoute()
+
+      expect(await screen.findByText('common.errorBoundary.message')).toBeInTheDocument()
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'common.errorBoundary.tryAgain' }))
+      await expectGraph('published')
+    },
+  )
 
   it('keeps the route shell gated until the draft arrives', async () => {
     const pending = createDeferred<SnippetWorkflow>()

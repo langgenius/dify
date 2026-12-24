@@ -86,7 +86,7 @@ describe('resolveWebAppLoginRedirect', () => {
 })
 
 describe('navigateAfterWebAppLogin', () => {
-  const routerReplace = vi.fn()
+  const navigate = vi.fn()
   const locationReplace = vi.fn()
 
   beforeEach(() => {
@@ -112,12 +112,12 @@ describe('navigateAfterWebAppLogin', () => {
         address: { kind: 'environment', code: 'environment-app' },
         target: { kind: 'internal', href: '/environment/chat/environment-app' },
       },
-      routerReplace,
+      navigate,
       '',
     )
 
     expect(locationReplace).toHaveBeenCalledWith('/environment/chat/environment-app')
-    expect(routerReplace).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -130,12 +130,12 @@ describe('navigateAfterWebAppLogin', () => {
         address: { kind: 'environment', code: 'environment-app' },
         target: { kind: 'internal', href },
       },
-      routerReplace,
+      navigate,
       '/console',
     )
 
     expect(locationReplace).toHaveBeenCalledWith(expected)
-    expect(routerReplace).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it('keeps client navigation for an ordinary Web App login', () => {
@@ -145,11 +145,11 @@ describe('navigateAfterWebAppLogin', () => {
         address: { kind: 'default', code: 'share-app' },
         target: { kind: 'internal', href: '/chatbot/share-app' },
       },
-      routerReplace,
+      navigate,
       '',
     )
 
-    expect(routerReplace).toHaveBeenCalledWith('/chatbot/share-app')
+    expect(navigate).toHaveBeenCalledWith('/chatbot/share-app', { replace: true })
     expect(locationReplace).not.toHaveBeenCalled()
   })
 })

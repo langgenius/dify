@@ -19,12 +19,22 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createDeferred } from '@/test/deferred'
+import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import WorkflowPanel from '../workflow-panel'
 
+const navigation = createTestNavigation({
+  url: '/app/app-123/workflow',
+  params: { appId: 'app-123' },
+})
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter, navigation)
+
 const api = vi.hoisted(() => ({
+  exportDSL: vi.fn<typeof consoleClient.apps.byAppId.export.get>(),
   externalTrace: vi.fn<typeof consoleClient.apps.byAppId.traceRuns.bySourceKind.bySourceId.get>(),
   run: vi.fn<typeof fetchRunDetail>(),
   tracing: vi.fn<typeof fetchTracingList>(),
@@ -48,11 +58,6 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.apps.byAppId.advancedChat.workflows.draft.conversations.workspaces.retire.post
     >(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-123' }),
-  usePathname: () => '/app/app-123/workflow',
-}))
 vi.mock('@/service/log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/log')>()),
   fetchRunDetail: api.run,
@@ -65,6 +70,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.export.get': api.exportDSL,
       'apps.byAppId.workflows.get': api.history,
       'apps.byAppId.workflows.byWorkflowId.patch': api.update,
       'apps.byAppId.workflows.byWorkflowId.delete': api.remove,
@@ -114,10 +120,17 @@ function OpenPanels() {
 function setup(
   initialStoreState: Partial<Shape> = {},
   mode: 'workflow' | 'advanced-chat' = 'workflow',
+  {
+    appDetail,
+    features = {},
+  }: {
+    appDetail?: Parameters<typeof createAppDetailFixture>[0]
+    features?: NonNullable<Parameters<typeof createConsoleQueryWrapper>[0]>['features']
+  } = {},
 ) {
   const { queryClient } = createConsoleQueryWrapper({
     appDslVersion: '0.6.0',
-    features: {},
+    features,
     systemFeatures: { deployment_edition: 'COMMUNITY' },
   })
   seedModelProviderQueries(queryClient)
@@ -133,6 +146,7 @@ function setup(
       id: 'app-123',
       mode,
       workflow: { id: 'release-1', type: 'workflow' },
+      ...appDetail,
     }),
   )
   const rendered = renderWorkflowEditor(
@@ -159,6 +173,7 @@ function setup(
 }
 let originalUrl: string
 beforeEach(() => {
+  api.exportDSL.mockReset().mockResolvedValue({ data: 'kind: app' })
   api.externalTrace.mockReset().mockResolvedValue({
     status: 'accepted',
     source_kind: 'workflow',
@@ -283,6 +298,31 @@ it('edits and deletes an older version through this app’s real history actions
   await waitFor(() => expect(screen.queryByText('Renamed release')).not.toBeInTheDocument())
 })
 
+it('exports a specific workflow version and ignores concurrent export clicks', async () => {
+  const downloads = captureDownloads()
+  const pendingExport = createDeferred<{ data: string }>()
+  api.exportDSL.mockReturnValueOnce(pendingExport.promise)
+  const { user } = setup({ showWorkflowVersionHistoryPanel: true }, 'workflow', {
+    appDetail: { name: 'My App' },
+  })
+  await screen.findByText('First release')
+  await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+  await waitFor(() =>
+    expect(api.exportDSL).toHaveBeenCalledExactlyOnceWith({
+      params: { app_id: 'app-123' },
+      query: { include_secret: false, workflow_id: 'release-1' },
+    }),
+  )
+  await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+  expect(api.exportDSL).toHaveBeenCalledTimes(1)
+  await act(async () => pendingExport.resolve({ data: 'kind: app' }))
+  await waitFor(() => expect(downloads).toHaveLength(1))
+  expect(downloads[0]!.filename).toBe('My App.yml')
+  expect(await downloads[0]!.blob.text()).toBe('kind: app')
+})
+
 it('reopens a closed message log on its default detail tab', async () => {
   const { user } = setup()
   await user.click(screen.getByRole('button', { name: 'Open message log' }))
@@ -365,4 +405,65 @@ it('exposes the system variables belonging to advanced-chat mode', async () => {
   expect(
     screen.queryByText('workflow.globalVar.fieldsDescription.triggerTimestamp'),
   ).not.toBeInTheDocument()
+})
+
+describe('Evaluation guidance after a succeeded test run', () => {
+  const openSucceededRun = async (options: Parameters<typeof setup>[2]) => {
+    setup(
+      {
+        showDebugAndPreviewPanel: true,
+        workflowRunningData: {
+          task_id: 'task-1',
+          tracing: [],
+          result: {
+            status: 'succeeded',
+            inputs_truncated: false,
+            process_data_truncated: false,
+            outputs_truncated: false,
+          },
+        },
+      },
+      'workflow',
+      options,
+    )
+    expect(await screen.findByRole('button', { name: 'runLog.detail' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  }
+  const viewer = { permission_keys: ['app.acl.view_layout', 'app.acl.test_and_run'] }
+
+  it.each([
+    ['is enabled', { evaluation_enabled: true }],
+    ['can be unlocked by upgrading', { evaluation_upgrade_available: true }],
+  ])('links to this app’s Evaluation when it %s', async (_, features) => {
+    await openSucceededRun({ appDetail: viewer, features })
+    expect(screen.getByRole('link', { name: 'evaluation.testRunGuidance.action' })).toHaveAttribute(
+      'href',
+      '/app/app-123/evaluation',
+    )
+  })
+
+  it.each([
+    ['Evaluation is unavailable', { appDetail: viewer }],
+    [
+      'the member can test but not view the app layout',
+      {
+        appDetail: { permission_keys: ['app.acl.test_and_run'] },
+        features: { evaluation_enabled: true },
+      },
+    ],
+    [
+      'the workflow is a Custom Evaluator',
+      {
+        appDetail: { ...viewer, workflow_kind: 'evaluation' as const },
+        features: { evaluation_enabled: true },
+      },
+    ],
+  ])('does not link to Evaluation when %s', async (_, options) => {
+    await openSucceededRun(options)
+    expect(
+      screen.queryByRole('link', { name: 'evaluation.testRunGuidance.action' }),
+    ).not.toBeInTheDocument()
+  })
 })

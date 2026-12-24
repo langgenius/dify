@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl zahteva dostop prek SSO. Če tega niste sprožili iz svojega terminala, zaprite ta zavihek.",
   "authorize.title": "Avtoriziraj difyctl",
   "authorize.viaSSO": "prek SSO",
-  "authorize.workspace": "Delovni prostor:",
   "chooser.signInAccount": "Prijava z računom Dify",
   "chooser.signInSSO": "Prijava s SSO",
   "chooser.subtitle": "Koda <codeTag>{{code}}</codeTag> je veljavna. Izberite način prijave.",

@@ -1,5 +1,3 @@
-'use client'
-
 import type { PersonalAccessTokenResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { SavedTokenFormPayload } from './saved-token-form'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
@@ -10,6 +8,7 @@ import {
   DialogContent,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { keepPreviousData, useIsMutating, useQuery } from '@tanstack/react-query'
 import { parseAsInteger, useQueryState } from 'nuqs'
@@ -24,6 +23,7 @@ import {
 } from '@/app/components/base/pagination'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
+import { AccountTable, AccountTableStatus } from '../account-table'
 import DeleteToken from './delete-token'
 import SavedTokenForm from './saved-token-form'
 import ScopeDetails from './scope-details'
@@ -67,6 +67,7 @@ export default function PersonalAccessTokens() {
     t(($) => $['resourceAccessToken.loadError']),
   )
   const totalPages = query.data ? Math.ceil(query.data.total / query.data.limit) : 0
+  const paged = totalPages > 1
   const correctedPage =
     query.isSuccess && !query.isFetching && !query.isPlaceholderData
       ? Math.min(page, Math.max(1, totalPages))
@@ -107,173 +108,179 @@ export default function PersonalAccessTokens() {
             </DialogContent>
           </Dialog>
         </div>
-        <div className="flex h-106 max-h-[60svh] flex-col">
-          {query.isPending && (
-            <div
-              className="flex-1 animate-pulse rounded-lg bg-background-section"
-              aria-busy="true"
-            />
-          )}
-          {query.isError && (
-            <div role="alert" className="my-auto flex flex-wrap items-center justify-center gap-2">
-              {loadErrorMessage}
-              <Button onClick={() => query.refetch()}>
-                {t(($) => $['operation.retry'], { ns: 'common' })}
-              </Button>
-            </div>
-          )}
-          {query.data &&
-            (query.data.total === 0 ? (
-              <div className="flex flex-1 items-center justify-center rounded-lg bg-background-section system-sm-medium text-text-primary">
-                {t(($) => $['personalAccessToken.noTokens'])}
-              </div>
-            ) : (
-              <div
-                key={query.data.page}
-                className="min-h-0 flex-1 scroll-pt-9 overflow-auto rounded-lg border border-divider-regular bg-components-panel-bg"
-              >
-                <table
-                  className="w-full min-w-200 table-fixed system-xs-regular text-text-secondary"
-                  aria-busy={query.isFetching}
-                >
-                  <caption className="sr-only">{t(($) => $['personalAccessToken.title'])}</caption>
-                  <thead className="sticky top-0 z-10 h-9 bg-components-panel-bg system-xs-medium text-text-tertiary">
-                    <tr>
-                      <th className="w-3/16 px-3">{t(($) => $['resourceAccessToken.name'])}</th>
-                      <th className="w-1/4 px-3">{t(($) => $['personalAccessToken.access'])}</th>
-                      <th className="w-1/5 px-3">{t(($) => $['personalAccessToken.status'])}</th>
-                      <th className="px-3">{t(($) => $['personalAccessToken.expires'])}</th>
-                      <th className="px-3">{t(($) => $['personalAccessToken.lastUsed'])}</th>
-                      <th className="w-24 px-3 text-end">
-                        {t(($) => $['resourceAccessToken.actions'])}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody inert={query.isPlaceholderData}>
-                    {query.data.data.map((token) => (
-                      <tr key={token.id} className="h-16 border-t border-divider-regular">
-                        <td className="px-3">
-                          <div className="flex flex-col items-start">
-                            <Dialog>
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <DialogTrigger className="max-w-full truncate font-medium underline underline-offset-2" />
-                                  }
-                                >
-                                  {token.name}
-                                </TooltipTrigger>
-                                <TooltipContent>{token.name}</TooltipContent>
-                              </Tooltip>
-                              <DialogContent className="w-150 has-data-pat-created:w-130">
-                                <ScopeDetails tokenId={token.id} />
-                              </DialogContent>
-                            </Dialog>
-                            <span className="font-mono system-xs-regular text-text-tertiary">
-                              ••••{token.secret_last_four}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-3">
-                          <span>
-                            {token.resource_scope_mode === 'all'
-                              ? t(($) => $['personalAccessToken.allResources'])
-                              : token.resource_scope_mode === 'none'
-                                ? t(($) => $['personalAccessToken.none'])
-                                : t(($) => $['personalAccessToken.resourcesCount'], {
-                                    count: token.resource_count,
-                                  })}
-                          </span>
-                          {' · '}
-                          <span>
-                            {token.workspace_scope_mode === 'all'
-                              ? t(($) => $['personalAccessToken.allWorkspaces'])
-                              : token.workspace_scope_mode === 'none'
-                                ? t(($) => $['personalAccessToken.none'])
-                                : t(($) => $['personalAccessToken.workspacesCount'], {
-                                    count: token.workspace_count,
-                                  })}
-                          </span>
-                        </td>
-                        <td className="px-3">
-                          <div className="flex flex-wrap gap-1">
-                            <span
-                              className={
-                                token.status === 'expired'
-                                  ? 'rounded-full bg-background-section px-2.5 py-1 text-text-tertiary'
-                                  : 'rounded-full bg-components-badge-bg-green-soft px-2.5 py-1 text-text-success'
-                              }
-                            >
-                              {token.status === 'expired'
-                                ? t(($) => $['personalAccessToken.expired'])
-                                : t(($) => $['personalAccessToken.active'])}
-                            </span>
-                            {token.unavailable_count > 0 && (
-                              <span className="rounded-full bg-components-badge-bg-orange-soft px-2.5 py-1 text-text-warning">
-                                {t(($) => $['personalAccessToken.unavailableCount'], {
-                                  count: token.unavailable_count,
-                                })}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-3">
-                          <TokenTime value={token.expires_at} expiration />
-                        </td>
-                        <td className="px-3 text-text-tertiary">
-                          <TokenTime value={token.last_used_at} />
-                        </td>
-                        <td className="px-2">
-                          <TokenActions
-                            token={token}
-                            deleteDialogHandle={deleteDialogHandle}
-                            formDialogHandle={formDialogHandle}
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-        </div>
-        <div className="mt-3 min-h-8">
-          {query.data && (page > 1 || query.data.has_more) && (
-            <Pagination
-              className="justify-end gap-3 px-0 py-0"
-              aria-label={t(($) => $['personalAccessToken.title'])}
-              page={page}
-              totalPages={totalPages}
-              onPageChange={(nextPage) => {
-                if (!query.isPlaceholderData) setRequestedPage(nextPage)
-              }}
-              labels={{
-                previous: t(($) => $['resourceAccessToken.previous']),
-                next: t(($) => $['resourceAccessToken.next']),
-              }}
-            >
-              {query.isPlaceholderData && (
-                <span role="status" className="me-auto system-xs-regular text-text-tertiary">
-                  {t(($) => $.loading, { ns: 'common' })}
-                </span>
+        <AccountTableStatus
+          query={query}
+          errorMessage={loadErrorMessage}
+          emptyMessage={
+            query.data?.total === 0 ? t(($) => $['personalAccessToken.noTokens']) : undefined
+          }
+        />
+        {(query.isPending || (query.data && query.data.total > 0)) && (
+          <AccountTable
+            key={query.data?.page ?? page}
+            caption={t(($) => $['personalAccessToken.title'])}
+            minWidthClassName="min-w-200"
+            busy={query.isFetching}
+            fullHeight={paged}
+            columns={
+              <>
+                <th className="w-3/16 px-3">{t(($) => $['resourceAccessToken.name'])}</th>
+                <th className="w-1/4 px-3">{t(($) => $['personalAccessToken.access'])}</th>
+                <th className="w-1/5 px-3">{t(($) => $['personalAccessToken.status'])}</th>
+                <th className="px-3">{t(($) => $['personalAccessToken.expires'])}</th>
+                <th className="px-3">{t(($) => $['personalAccessToken.lastUsed'])}</th>
+                <th className="w-24 px-3 text-end">{t(($) => $['resourceAccessToken.actions'])}</th>
+              </>
+            }
+          >
+            <tbody inert={query.isPlaceholderData}>
+              {query.isPending && (
+                <tr className="h-16 border-t border-divider-regular">
+                  <td className="px-3">
+                    <SkeletonText className="w-24 system-xs-regular" />
+                    <SkeletonText className="w-14 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-36 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <Skeleton className="h-6 w-14 rounded-full" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-16 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-16 system-xs-regular" />
+                  </td>
+                  <td className="px-2">
+                    <div className="flex items-center justify-end gap-1">
+                      <Skeleton className="size-5 rounded-md" />
+                      <Skeleton className="size-5 rounded-md" />
+                      <Skeleton className="size-5 rounded-md" />
+                    </div>
+                  </td>
+                </tr>
               )}
-              <PaginationNavigation>
-                <PaginationPrevious
-                  disabled={query.isPlaceholderData}
-                  focusableWhenDisabled={query.isPlaceholderData}
-                />
-                <PaginationPageJump
-                  disabled={query.isPlaceholderData}
-                  focusableWhenDisabled={query.isPlaceholderData}
-                />
-                <PaginationNext
-                  disabled={query.isPlaceholderData}
-                  focusableWhenDisabled={query.isPlaceholderData}
-                />
-              </PaginationNavigation>
-            </Pagination>
-          )}
-        </div>
+              {query.data?.data.map((token) => (
+                <tr key={token.id} className="h-16 border-t border-divider-regular">
+                  <td className="px-3">
+                    <div className="flex flex-col items-start">
+                      <Dialog>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <DialogTrigger className="max-w-full truncate font-medium underline underline-offset-2" />
+                            }
+                          >
+                            {token.name}
+                          </TooltipTrigger>
+                          <TooltipContent>{token.name}</TooltipContent>
+                        </Tooltip>
+                        <DialogContent className="w-150 has-data-pat-created:w-130">
+                          <ScopeDetails token={token} />
+                        </DialogContent>
+                      </Dialog>
+                      <span className="font-mono system-xs-regular text-text-tertiary">
+                        ••••{token.secret_last_four}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="px-3">
+                    <span>
+                      {token.resource_scope_mode === 'all'
+                        ? t(($) => $['personalAccessToken.allResources'])
+                        : token.resource_scope_mode === 'none'
+                          ? t(($) => $['personalAccessToken.none'])
+                          : t(($) => $['personalAccessToken.resourcesCount'], {
+                              count: token.resource_count,
+                            })}
+                    </span>
+                    {' · '}
+                    <span>
+                      {token.workspace_scope_mode === 'all'
+                        ? t(($) => $['personalAccessToken.allWorkspaces'])
+                        : token.workspace_scope_mode === 'none'
+                          ? t(($) => $['personalAccessToken.none'])
+                          : t(($) => $['personalAccessToken.workspacesCount'], {
+                              count: token.workspace_count,
+                            })}
+                    </span>
+                  </td>
+                  <td className="px-3">
+                    <div className="flex flex-wrap gap-1">
+                      <span
+                        className={
+                          token.status === 'expired'
+                            ? 'rounded-full bg-background-section px-2.5 py-1 text-text-tertiary'
+                            : 'rounded-full bg-components-badge-bg-green-soft px-2.5 py-1 text-text-success'
+                        }
+                      >
+                        {token.status === 'expired'
+                          ? t(($) => $['personalAccessToken.expired'])
+                          : t(($) => $['personalAccessToken.active'])}
+                      </span>
+                      {token.unavailable_count > 0 && (
+                        <span className="rounded-full bg-components-badge-bg-orange-soft px-2.5 py-1 text-text-warning">
+                          {t(($) => $['personalAccessToken.unavailableCount'], {
+                            count: token.unavailable_count,
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-3">
+                    <TokenTime value={token.expires_at} expiration />
+                  </td>
+                  <td className="px-3 text-text-tertiary">
+                    <TokenTime value={token.last_used_at} />
+                  </td>
+                  <td className="px-2">
+                    <TokenActions
+                      token={token}
+                      deleteDialogHandle={deleteDialogHandle}
+                      formDialogHandle={formDialogHandle}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </AccountTable>
+        )}
+        {paged && (
+          <Pagination
+            className="mt-3 min-h-8 justify-end gap-3 px-0 py-0"
+            aria-label={t(($) => $['personalAccessToken.title'])}
+            page={page}
+            totalPages={totalPages}
+            onPageChange={(nextPage) => {
+              if (!query.isPlaceholderData) void setRequestedPage(nextPage)
+            }}
+            labels={{
+              previous: t(($) => $['resourceAccessToken.previous']),
+              next: t(($) => $['resourceAccessToken.next']),
+            }}
+          >
+            {query.isPlaceholderData && (
+              <span role="status" className="me-auto system-xs-regular text-text-tertiary">
+                {t(($) => $.loading, { ns: 'common' })}
+              </span>
+            )}
+            <PaginationNavigation>
+              <PaginationPrevious
+                disabled={query.isPlaceholderData}
+                focusableWhenDisabled={query.isPlaceholderData}
+              />
+              <PaginationPageJump
+                disabled={query.isPlaceholderData}
+                focusableWhenDisabled={query.isPlaceholderData}
+              />
+              <PaginationNext
+                disabled={query.isPlaceholderData}
+                focusableWhenDisabled={query.isPlaceholderData}
+              />
+            </PaginationNavigation>
+          </Pagination>
+        )}
       </section>
       <Dialog
         handle={formDialogHandle}
@@ -287,7 +294,7 @@ export default function PersonalAccessTokens() {
           <DialogContent
             className="w-150 has-data-pat-created:w-130"
             finalFocus={() => {
-              const source = query.data?.data.find((token) => token.id === payload?.tokenId)
+              const source = query.data?.data.find((token) => token.id === payload?.token.id)
               if (
                 query.isPlaceholderData ||
                 (payload?.duplicate && query.isFetching) ||
@@ -298,7 +305,13 @@ export default function PersonalAccessTokens() {
               return true
             }}
           >
-            {payload && <SavedTokenForm {...payload} onSaved={() => formDialogHandle.close()} />}
+            {payload && (
+              <SavedTokenForm
+                key={`${payload.token.id}:${payload.duplicate}`}
+                {...payload}
+                onSaved={() => formDialogHandle.close()}
+              />
+            )}
           </DialogContent>
         )}
       </Dialog>

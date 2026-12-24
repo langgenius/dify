@@ -2,8 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { AgentScope } from '@/features/agent-v2/analytics'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { CreateAgentDialog } from '../create-agent-dialog'
+
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mutateRequest = vi.hoisted(() => vi.fn())
 
@@ -12,18 +16,10 @@ const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
 }))
 
-const routerPushMock = vi.hoisted(() => vi.fn())
-
 const trackCreateAppMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/app/notifications', () => ({
   toast: toastMock,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: routerPushMock,
-  }),
 }))
 
 vi.mock('@/utils/create-app-tracking', () => ({
@@ -62,10 +58,25 @@ function Owner({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
 describe('CreateAgentDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    const unexpectedFetch = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.includes('/agent-faces/model5/'))
+          return Promise.resolve(new Response(null, { status: 404 }))
+        return unexpectedFetch(input, init)
+      }),
+    )
     mutateRequest.mockReset().mockResolvedValue({
       id: 'agent-1',
       binding: { agent_id: 'roster-agent-1', binding_type: 'roster_agent' },
     })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('creates an agent with trimmed fields and default icon, then opens its configure page', async () => {
@@ -91,18 +102,22 @@ describe('CreateAgentDialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
-    expect(mutateRequest).toHaveBeenCalledWith({
-      body: {
-        name: 'Research Agent',
-        description: 'Find and summarize market materials.',
-        role: 'Research Assistant',
-        icon_type: 'emoji',
-        icon: '🧸',
-        icon_background: '#F5F3FF',
-      },
-    })
+    await waitFor(() =>
+      expect(mutateRequest).toHaveBeenCalledWith({
+        body: {
+          name: 'Research Agent',
+          description: 'Find and summarize market materials.',
+          role: 'Research Assistant',
+          icon_type: 'emoji',
+          icon: '🧸',
+          icon_background: '#F5F3FF',
+        },
+      }),
+    )
 
-    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith('/agents/agent-1/configure'))
+    await waitFor(() =>
+      expect(navigation.router.push).toHaveBeenCalledWith('/agents/agent-1/configure'),
+    )
     expect(trackCreateAppMock).toHaveBeenCalledWith({
       source: 'studio_blank',
       appMode: 'agent-v2',
@@ -188,16 +203,18 @@ describe('CreateAgentDialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
-    expect(mutateRequest).toHaveBeenCalledWith({
-      body: {
-        name: 'Research Agent',
-        description: '',
-        role: '',
-        icon_type: 'emoji',
-        icon: '🧸',
-        icon_background: '#F5F3FF',
-      },
-    })
+    await waitFor(() =>
+      expect(mutateRequest).toHaveBeenCalledWith({
+        body: {
+          name: 'Research Agent',
+          description: '',
+          role: '',
+          icon_type: 'emoji',
+          icon: '🧸',
+          icon_background: '#F5F3FF',
+        },
+      }),
+    )
   })
 
   it('stays open while the agent is being created', async () => {

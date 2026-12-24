@@ -1,5 +1,3 @@
-'use client'
-
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -171,7 +169,7 @@ function AddAccessSubjectMenu({
           render={
             <Button
               variant="primary"
-              size="medium"
+              size="md"
               disabled={disabled}
               loading={!disabled && isLoadingExisting}
             />
@@ -183,7 +181,7 @@ function AddAccessSubjectMenu({
         <MenuContent
           sideOffset={8}
           aria-label={t(($) => $['accessRule.addMembersTitle'], { ns: 'permission' })}
-          className="w-86 max-w-[calc(100vw-32px)]"
+          className="w-86"
         >
           {existingAccountIds !== undefined && (
             <AddAccessSubjectMenuContent

@@ -1,4 +1,3 @@
-'use client'
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -30,7 +29,7 @@ export function ToolTrigger({
     <Button
       {...buttonProps}
       variant="ghost"
-      size="medium"
+      size="md"
       className={cn(
         'group w-full justify-start bg-components-input-bg-normal px-3 hover:bg-state-base-hover-alt focus-visible:-outline-offset-2',
         open && 'bg-state-base-hover-alt',

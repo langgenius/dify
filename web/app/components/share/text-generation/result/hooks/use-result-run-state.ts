@@ -15,6 +15,7 @@ import {
   stopWorkflowMessage,
   updateFeedback,
 } from '@/service/share'
+import { getErrorMessage } from '@/utils/error-message'
 
 type Notify = (payload: { type: 'error'; message: string }) => void
 
@@ -207,7 +208,7 @@ export const useResultRun = ({
     } catch (error) {
       if (!isCurrentRequest() || isAppAccessError(error)) return
 
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error) ?? String(error)
       notify({ type: 'error', message })
     } finally {
       if (isCurrentRequest()) setIsStopping(false)

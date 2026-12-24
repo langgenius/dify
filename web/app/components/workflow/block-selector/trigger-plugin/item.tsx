@@ -1,4 +1,3 @@
-'use client'
 import type { TriggerPluginActionPreviewCardHandle } from './action-item'
 import type {
   TriggerDefaultValue,

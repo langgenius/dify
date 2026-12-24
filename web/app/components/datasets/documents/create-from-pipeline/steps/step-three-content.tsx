@@ -1,4 +1,3 @@
-'use client'
 import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen'
 import { memo } from 'react'
 import Processing from '../processing'

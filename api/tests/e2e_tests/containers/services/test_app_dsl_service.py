@@ -41,9 +41,9 @@ from models.agent_config_entities import AgentSoulConfig
 from models.model import AppModelConfig, IconType, UploadFile
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
+from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from services import app_dsl_service
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY, make_portable_agent_package
-from services.agent.dsl_service import AgentDslService
 from services.app_creation_records import create_site_record
 from services.app_dsl_service import (
     CHECK_DEPENDENCIES_REDIS_KEY_PREFIX,
@@ -60,6 +60,7 @@ from services.app_dsl_service import (
 from services.app_service import AppService, CreateAppParams
 from services.dsl_version import check_version_compatibility
 from services.errors.app import WorkflowNotFoundError
+from services.workflow.agent_package_import import import_workflow_agent_packages
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
 
@@ -1069,14 +1070,19 @@ class TestAppDslService:
             )
         )
 
-        imported_graph, warnings, retirement_candidates = AgentDslService(
-            db_session_with_containers
-        ).import_workflow_packages(
-            workflow=workflow,
+        import_result = import_workflow_agent_packages(
+            store=SQLAlchemyWorkflowAgentPackageImportStore(
+                session=db_session_with_containers,
+                workflow=workflow,
+                account_id=account.id,
+            ),
+            tenant_id=app.tenant_id,
             portable_graph=graph,
             raw_packages={"agent_1": package.model_dump(mode="json")},
-            account=account,
         )
+        imported_graph = import_result.graph
+        warnings = import_result.warnings
+        retirement_candidates = import_result.retirement_candidates
         db_session_with_containers.commit()
 
         assert warnings == []

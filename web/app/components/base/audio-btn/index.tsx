@@ -1,11 +1,10 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { t } from 'i18next'
 import { useState } from 'react'
+import { useLocation, useParams } from 'react-router'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
-import { useParams, usePathname } from '@/next/navigation'
 import { AudioPlayerManager } from './audio.player.manager'
 
 type AudioBtnProps = {
@@ -22,7 +21,7 @@ export function AudioBtn({ id, voice, value, className, isAudition }: AudioBtnPr
   const [audioState, setAudioState] = useState<AudioState>('initial')
 
   const params = useParams<{ agentId?: string; appId?: string; token?: string }>()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const handleAudioEvent = (event: string): void => {
     switch (event) {
       case 'ended':

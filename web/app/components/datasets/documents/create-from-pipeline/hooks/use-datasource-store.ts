@@ -1,4 +1,3 @@
-import type { DataSourceNotionPageMap, DataSourceNotionWorkspace } from '@/models/common'
 import { useCallback, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { CrawlStep } from '@/models/datasets'
@@ -38,33 +37,13 @@ export const useLocalFile = () => {
  * Hook for online document datasource store operations
  */
 export const useOnlineDocument = () => {
-  const { documentsData, onlineDocuments, currentDocument } = useDataSourceStoreWithSelector(
+  const { onlineDocuments, currentDocument } = useDataSourceStoreWithSelector(
     useShallow((state) => ({
-      documentsData: state.documentsData,
       onlineDocuments: state.onlineDocuments,
       currentDocument: state.currentDocument,
     })),
   )
   const dataSourceStore = useDataSourceStore()
-
-  const currentWorkspace = documentsData[0]
-
-  const PagesMapAndSelectedPagesId: DataSourceNotionPageMap = useMemo(() => {
-    const pagesMap = (documentsData || []).reduce(
-      (prev: DataSourceNotionPageMap, next: DataSourceNotionWorkspace) => {
-        next.pages.forEach((page) => {
-          prev[page.page_id] = {
-            ...page,
-            workspace_id: next.workspace_id,
-          }
-        })
-
-        return prev
-      },
-      {},
-    )
-    return pagesMap
-  }, [documentsData])
 
   const hidePreviewOnlineDocument = useCallback(() => {
     const { setCurrentDocument } = dataSourceStore.getState()
@@ -72,14 +51,8 @@ export const useOnlineDocument = () => {
   }, [dataSourceStore])
 
   const clearOnlineDocumentData = useCallback(() => {
-    const {
-      setDocumentsData,
-      setSearchValue,
-      setSelectedPagesId,
-      setOnlineDocuments,
-      setCurrentDocument,
-    } = dataSourceStore.getState()
-    setDocumentsData([])
+    const { setSearchValue, setSelectedPagesId, setOnlineDocuments, setCurrentDocument } =
+      dataSourceStore.getState()
     setSearchValue('')
     setSelectedPagesId(new Set())
     setOnlineDocuments([])
@@ -87,10 +60,8 @@ export const useOnlineDocument = () => {
   }, [dataSourceStore])
 
   return {
-    currentWorkspace,
     onlineDocuments,
     currentDocument,
-    PagesMapAndSelectedPagesId,
     hidePreviewOnlineDocument,
     clearOnlineDocumentData,
   }

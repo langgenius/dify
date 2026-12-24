@@ -1,4 +1,3 @@
-'use client'
 import type { MCPServerParam } from './mcp-server-param-item'
 import type { MCPServerDetail } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'

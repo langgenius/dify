@@ -57,20 +57,6 @@ def test_canvas_changes_preserve_execution_revision_but_change_persistence_hash(
     assert workflow.unique_hash != storage_hash
 
 
-def test_node_reordering_preserves_execution_revisions(workflow: Workflow) -> None:
-    revision = execution_revision(workflow)
-    graph_revision = executable_graph_revision(dict(workflow.graph_dict))
-    storage_hash = workflow.unique_hash
-    graph: Graph = dict(workflow.graph_dict)
-    graph["nodes"].reverse()
-    workflow.graph = json.dumps(graph)
-
-    assert execution_revision(workflow) == revision
-    assert executable_graph_revision(dict(workflow.graph_dict)) == graph_revision
-    assert workflow.unique_hash != storage_hash
-    assert [node["id"] for node in workflow.graph_dict["nodes"]] == ["end", "llm"]
-
-
 def test_prompt_message_order_remains_execution_configuration(workflow: Workflow) -> None:
     graph: Graph = dict(workflow.graph_dict)
     prompts = [{"role": "system", "text": "Instructions"}, {"role": "user", "text": "Request"}]

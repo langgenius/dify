@@ -9,7 +9,7 @@ import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { seedFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import CollaborationDemoPage from '../page'
 

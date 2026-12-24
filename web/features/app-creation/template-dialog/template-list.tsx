@@ -1,5 +1,3 @@
-'use client'
-
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { TemplateCreatePayload } from '../template-create-dialog'
 import type { AppType } from '@/app/components/apps/app-type'

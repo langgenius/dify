@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -17,7 +15,10 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useDifyBuilderEnabled } from '@/features/dify-builder/use-enabled'
 
-type CreateAppDialogShellProps = Pick<DialogProps, 'open' | 'onOpenChange' | 'actionsRef'> & {
+type CreateAppDialogShellProps = Pick<
+  DialogProps,
+  'handle' | 'open' | 'onOpenChange' | 'actionsRef'
+> & {
   children: ReactNode
   /** A visually hidden dialog title; omit it when the content renders its own `DialogTitle`. */
   title?: string

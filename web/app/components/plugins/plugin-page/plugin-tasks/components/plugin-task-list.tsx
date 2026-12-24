@@ -80,7 +80,7 @@ function PluginTaskList({
                   <Button
                     aria-label={`${successSectionTitle} ${t(($) => $['task.clearAll'], { ns: 'plugin' })}`}
                     className="shrink-0"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={onClearAll}
                   >
@@ -100,7 +100,7 @@ function PluginTaskList({
                   <Button
                     aria-label={`${errorSectionTitle} ${t(($) => $['task.clearAll'], { ns: 'plugin' })}`}
                     className="shrink-0"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={onClearErrors}
                   >

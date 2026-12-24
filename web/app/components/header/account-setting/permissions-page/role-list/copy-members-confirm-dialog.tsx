@@ -1,5 +1,4 @@
-'use client'
-
+import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import type { Role } from '@/models/access-control'
 import {
   AlertDialog,
@@ -14,13 +13,12 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 
-type CopyMembersConfirmDialogProps = {
-  open?: boolean
-  role: Role
-  isCopyingRole: boolean
-  onOpenChange: (open: boolean) => void
-  onDuplicate: (copyMember: boolean) => void
-}
+type CopyMembersConfirmDialogProps = Pick<AlertDialogProps, 'open'> &
+  Required<Pick<AlertDialogProps, 'onOpenChange'>> & {
+    role: Role
+    isCopyingRole: boolean
+    onDuplicate: (copyMember: boolean) => void
+  }
 
 export function CopyMembersConfirmDialog({
   open = true,
@@ -31,7 +29,7 @@ export function CopyMembersConfirmDialog({
 }: CopyMembersConfirmDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
+      <AlertDialogContent>
         <CopyMembersConfirmDialogContent
           role={role}
           isCopyingRole={isCopyingRole}

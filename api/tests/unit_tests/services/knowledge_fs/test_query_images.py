@@ -46,6 +46,7 @@ def _persist_files(session: Session, files: Iterable[UploadFile | ToolFile]) -> 
     session.commit()
 
 
+# spec: knowledge-retrieval/reference-another-user-s-upload-through-the-api
 def test_validate_query_images_checks_actor_bounds_and_marks_usage(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
@@ -85,6 +86,7 @@ def test_validate_query_images_checks_actor_bounds_and_marks_usage(
         (_upload(size=query_images.QUERY_IMAGE_MAX_BYTES + 1), "QUERY_IMAGE_TOO_LARGE"),
     ],
 )
+# spec: knowledge-retrieval/pick-an-unsupported-or-oversized-file
 def test_validate_query_images_rejects_hidden_or_invalid_files(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -147,6 +149,7 @@ def test_load_previews_signs_only_files_the_actor_owns(
     )
 
 
+# spec: knowledge-retrieval/reference-another-user-s-upload-through-the-api
 def test_validate_query_images_rejects_missing_and_oversized_aggregate(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
@@ -388,6 +391,7 @@ def test_workflow_grant_rejects_cross_tenant_files_and_expiry(
     assert expired.value.code == "QUERY_IMAGE_GRANT_EXPIRED"
 
 
+# spec: knowledge-retrieval/reference-another-user-s-upload-through-the-api
 def test_reference_shape_rejects_duplicates_and_over_count() -> None:
     with pytest.raises(query_images.KnowledgeFSQueryImageError, match="duplicate"):
         query_images.normalized_reference_ids(["same", "same"])

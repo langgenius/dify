@@ -29,8 +29,8 @@ import {
 } from './common.ts'
 import './env-register.ts'
 
-const buildIdPath = path.join(webDir, '.next', 'BUILD_ID')
-const webBuildStampPath = path.join(webDir, '.next', 'e2e-web-build.sha256')
+const buildIdPath = path.join(webDir, 'dist', 'server', 'index.mjs')
+const webBuildStampPath = path.join(webDir, 'dist', 'e2e-web-build.sha256')
 const apiLoopbackHost = '127.0.0.1'
 const apiBindHost = '0.0.0.0'
 const apiPort = 5001
@@ -579,6 +579,9 @@ export const startMiddleware = async () => {
       'plugin_daemon',
     ],
     cwd: dockerDir,
+    // Template execution has hit the default sandbox deadline in CI. Keep the
+    // larger budget within the HTTP timeout and workflow result assertions.
+    env: { SANDBOX_WORKER_TIMEOUT: process.env.SANDBOX_WORKER_TIMEOUT || '45' },
   })
 
   const [postgresContainerId, redisContainerId] = await Promise.all([

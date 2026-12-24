@@ -33,6 +33,8 @@ MAX_DEPTH = 4
 _UNCATALOGUED_PREFIX = "/openapi/v1/oauth/"
 # The client fills these from its own context (the workspace pin), so examples leave them out.
 _CLIENT_CONTEXT = frozenset({"workspace_id"})
+# reST literals and roles (``x``, :class:`X`) only come from a Python docstring.
+_DOCSTRING_MARKUP = re.compile(r"``|:[a-z]+:`")
 _UNCATALOGUED = {
     "/openapi/v1/",
     "/openapi/v1/openapi.json",
@@ -180,6 +182,17 @@ def test_input_schemas_are_flat_shallow_and_described(ops: dict[str, CatalogOp])
     desc = ops["run.console_app.chat"]["input"]["properties"]["inputs"]["description"]
     assert "describe.console_app" in desc
     assert "input_schema" in desc
+
+
+def test_input_descriptions_carry_no_docstring_markup(ops: dict[str, CatalogOp]) -> None:
+    # A referenced type's docstring is inlined as its description, so developer notes reach agents.
+    leaked = [
+        (op, path)
+        for op, e in ops.items()
+        for path, _, node in _walk(e["input"])
+        if _DOCSTRING_MARKUP.search(str(node.get("description", "")))
+    ]
+    assert leaked == []
 
 
 def test_every_op_carries_examples_that_pass_its_input_schema(ops: dict[str, CatalogOp]) -> None:
