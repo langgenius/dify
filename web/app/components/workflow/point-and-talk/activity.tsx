@@ -70,7 +70,7 @@ export default function Activity({ activity }: { activity: ReturnType<typeof cre
       <Popover>
         <PopoverTrigger
           openOnHover
-          className={`${styles.activity} flex max-w-60 flex-col items-center gap-1 border border-divider-subtle bg-components-panel-bg px-2.5 py-1 system-xs-regular text-text-secondary tabular-nums shadow-xs hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-accent active:text-text-accent data-popup-open:text-text-accent ${summary ? 'rounded-xl' : 'rounded-full'}`}
+          className={`${styles.activity} flex max-w-60 flex-col items-center gap-1 border border-divider-subtle bg-components-panel-bg px-2.5 py-1 system-xs-regular text-text-secondary tabular-nums shadow-xs hover:text-text-primary active:text-text-accent data-popup-open:text-text-accent ${summary ? 'rounded-xl' : 'rounded-full'}`}
         >
           <span className="sr-only">{label} </span>
           {summary && (

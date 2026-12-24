@@ -360,6 +360,7 @@ it('shows measured output and recent calls without obstructing cancellation at t
   await expect.element(details).not.toBeInTheDocument()
   await expect.element(activity).toHaveFocus()
   expect(close).not.toHaveBeenCalled()
+  await cancel.hover()
   await activity.hover()
   await expect.element(details).toBeVisible()
   await cancel.click()

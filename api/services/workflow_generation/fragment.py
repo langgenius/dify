@@ -1108,7 +1108,10 @@ def generate_fragment(
         ]
         # TypeAdapter on a callable both validates its arguments and invokes it.
         # Keep the allowlist and the schema exposed to the model identical.
-        handlers = {fn.__name__: TypeAdapter(fn) for fn in functions}
+        handlers = {
+            fn.__name__: TypeAdapter(fn)  # guard-ignore: no-new-in-function-type-adapter -- per-request closures
+            for fn in functions
+        }
         tools = [
             PromptMessageTool(
                 name=fn.__name__, description=fn.__doc__ or "", parameters=handlers[fn.__name__].json_schema()
