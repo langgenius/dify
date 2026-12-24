@@ -608,16 +608,19 @@ def test_pat_rejects_management_outside_phase_one(
 
 
 @pytest.mark.parametrize("rbac_enabled", [True], indirect=True)
-@pytest.mark.parametrize("allowed", [True, False])
 @pytest.mark.parametrize(
-    ("method", "suffix"),
+    ("allowed", "method", "suffix"),
     [
-        ("POST", "model-providers/openai/credentials"),
-        ("PATCH", "model-providers/openai/credentials/credential"),
-        ("POST", "model-providers/openai/models/credentials"),
-        ("PATCH", "model-providers/openai/models/credentials/credential"),
-        ("POST", "tool-providers/custom/credentials"),
-        ("PATCH", "tool-providers/custom/credentials/credential"),
+        (allowed, method, suffix)
+        for allowed in (True, False)
+        for method, suffix in (
+            ("POST", "model-providers/openai/credentials"),
+            ("PATCH", "model-providers/openai/credentials/credential"),
+            ("POST", "model-providers/openai/models/credentials"),
+            ("PATCH", "model-providers/openai/models/credentials/credential"),
+            ("POST", "tool-providers/custom/credentials"),
+            ("PATCH", "tool-providers/custom/credentials/credential"),
+        )
     ],
 )
 def test_pat_credential_management_still_requires_rbac(
@@ -2091,8 +2094,14 @@ def test_runner_create_uses_validated_catalog_without_a_post_commit_remote_read(
 
 
 @pytest.mark.parametrize("rbac_enabled", [True], indirect=True)
-@pytest.mark.parametrize("resource_type", ["app", "dataset"])
-@pytest.mark.parametrize("visibility", ["preview", "override", "own", "restricted", "run_only"])
+@pytest.mark.parametrize(
+    ("resource_type", "visibility"),
+    [
+        (resource_type, visibility)
+        for resource_type in ("app", "dataset")
+        for visibility in ("preview", "override", "own", "restricted", "run_only")
+    ],
+)
 def test_configuration_reuses_list_visibility_for_candidates_and_save(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],

@@ -435,19 +435,22 @@ def test_asr_rejects_invalid_upload_before_identity_and_feature_check(
 @pytest.mark.parametrize(
     "admission_app", [(AppMode.ADVANCED_CHAT, kind, WhereisUserArg.JSON) for kind in ("app", "resource")], indirect=True
 )
-@pytest.mark.parametrize("path", ["audio-to-text", "text-to-audio"])
 @pytest.mark.parametrize(
-    "stage",
+    ("path", "stage"),
     [
-        "parse",
-        "login",
-        "unchanged",
-        "app_api_disabled",
-        "app_abnormal_status",
-        "workspace_archived",
-        "disable_on_login",
-        "revoke_on_login",
-        "revoke_token",
+        (path, stage)
+        for path in ("audio-to-text", "text-to-audio")
+        for stage in (
+            "parse",
+            "login",
+            "unchanged",
+            "app_api_disabled",
+            "app_abnormal_status",
+            "workspace_archived",
+            "disable_on_login",
+            "revoke_on_login",
+            "revoke_token",
+        )
     ],
 )
 def test_service_audio_uses_only_an_authorized_publication(

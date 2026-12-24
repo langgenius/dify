@@ -56,9 +56,11 @@ def client(
         yield client
 
 
-@pytest.mark.parametrize("anonymous", [False, True])
+@pytest.mark.parametrize(
+    ("anonymous", "allow_anonymous"),
+    [(anonymous, allow_anonymous) for anonymous in (False, True) for allow_anonymous in (False, True)],
+)
 @pytest.mark.parametrize("name", [None, "", "Custom name"])
-@pytest.mark.parametrize("allow_anonymous", [False, True])
 def test_http_api_key_management_round_trip(
     client: FlaskClient,
     harness: ConnectionHarness,

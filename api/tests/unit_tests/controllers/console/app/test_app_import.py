@@ -111,8 +111,10 @@ class TestAppImportApiCases:
 
     @staticmethod
     @pytest.mark.usefixtures("app_query_services")
-    @pytest.mark.parametrize("confirm", [False, True])
-    @pytest.mark.parametrize("overwrite", [False, True])
+    @pytest.mark.parametrize(
+        ("confirm", "overwrite"),
+        [(confirm, overwrite) for confirm in (False, True) for overwrite in (False, True)],
+    )
     @pytest.mark.parametrize("status", list(ImportStatus))
     def test_import_transaction_and_response_contract(
         app: Flask,
@@ -609,8 +611,10 @@ class TestRosterPackageRoutesCases:
             _post(app, imports, **kwargs)
 
     @staticmethod
-    @pytest.mark.parametrize("from_url", [False, True])
-    @pytest.mark.parametrize("app_id", [None, "existing"])
+    @pytest.mark.parametrize(
+        ("from_url", "app_id"),
+        [(from_url, app_id) for from_url in (False, True) for app_id in (None, "existing")],
+    )
     @pytest.mark.parametrize("status", [ImportStatus.COMPLETED, ImportStatus.PENDING, ImportStatus.FAILED])
     def test_ordinary_package_import_uses_dsl_permissions_and_confirmation(
         app: Flask,
