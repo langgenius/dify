@@ -172,6 +172,22 @@ it('asks before discarding a draft and starts the next session from the saved ro
   expect(roles().byRoleId.put).not.toHaveBeenCalled()
 })
 
+it('shows the summary of an area only while the area is closed', async () => {
+  const { screen } = await renderPage()
+  const sheet = await openRole(screen, 'Support')
+  const area = sheet.getByRole('button', { name: /^permission.group.workspace/ })
+  const summary = area.getByText(/permissionKeys.workspace.member.manage/)
+  await expect.element(summary).toBeVisible()
+  await expect.element(area).toHaveAccessibleName(/workspace.member.manage/)
+
+  await area.click()
+  await expect
+    .element(sheet.getByRole('checkbox', permission('workspace.member.manage')))
+    .toBeVisible()
+  await expect.element(summary).not.toBeVisible()
+  await expect.element(area).not.toHaveAccessibleName(/workspace.member.manage/)
+})
+
 it('names a needed permission without moving the list, and grants it on request', async () => {
   const { screen } = await renderPage()
   const sheet = await openRole(screen, 'Support')
