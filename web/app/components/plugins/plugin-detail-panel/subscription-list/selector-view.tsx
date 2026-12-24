@@ -125,7 +125,7 @@ export const SubscriptionSelectorView = ({
                 isDeleting={isDeleting}
                 onDeleted={() => {
                   deleteActionsRef.current?.close()
-                  onSelect({ id: '', name: '' })
+                  if (payload.id === selectedId) onSelect({ id: '', name: '' })
                 }}
               />
             )}

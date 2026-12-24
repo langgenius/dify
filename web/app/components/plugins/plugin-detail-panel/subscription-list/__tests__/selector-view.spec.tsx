@@ -132,3 +132,18 @@ it('deletes the row whose button opened the dialog, which stays open while delet
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   expect(requests.remove).toHaveBeenCalledExactlyOnceWith({ params: { subscription_id: 'sub-2' } })
 })
+it('keeps the selection when another subscription is deleted', async () => {
+  const user = userEvent.setup()
+  const second = { ...subscription, id: 'sub-2', name: 'Subscription Two' }
+  requests.list.mockResolvedValueOnce([subscription, second]).mockResolvedValue([subscription])
+  renderSelector(true)
+  await screen.findByRole('button', { name: 'Subscription Two' })
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[1]!)
+  await user.click(await screen.findByRole('button', { name: /deleteConfirm.confirm/ }))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Subscription Two' })).not.toBeInTheDocument(),
+  )
+  expect(screen.getByLabelText('Selected subscription')).toHaveTextContent(
+    'sub-1: Subscription One',
+  )
+})
