@@ -2,7 +2,7 @@ import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { ReactNode } from 'react'
 import type { TemplateDetailSelection } from './template-links'
 import { useEffect, useMemo, useRef } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate, useNavigation } from 'react-router'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import TemplateDetailDialog from './template-detail-dialog'
 import { buildTemplateDetailHref } from './template-links'
@@ -72,6 +72,9 @@ function CloudTemplateDetailRouteProvider({
   initialSelection,
 }: TemplateDetailRouteProps) {
   const navigate = useNavigate()
+  // Installing leaves for a page that may still load. The dialog closes right away, and closing it
+  // by hand cannot cancel that navigation.
+  const isLeaving = useNavigation().state !== 'idle'
   const { mask, pathname, search, state } = useLocation()
   const openedTemplate = mask && (state as TemplateDetailState)?.template
   const template = openedTemplate ?? (initialSelection && templateFromSelection(initialSelection))
@@ -99,7 +102,7 @@ function CloudTemplateDetailRouteProvider({
   return (
     <TemplateDetailRouteContext value={value}>
       {children}
-      {template && (
+      {template && !isLeaving && (
         <TemplateDetailDialog
           open
           template={template}

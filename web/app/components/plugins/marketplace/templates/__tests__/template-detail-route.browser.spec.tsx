@@ -5,6 +5,7 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { RoutePage } from '@/app/router-helpers'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { TemplateDetailRouteProvider } from '../template-detail-route'
 import { parseTemplatesRoute } from '../template-links'
@@ -59,9 +60,11 @@ function CatalogPage() {
   )
 }
 
+let appsLoading = createDeferred<null>()
 const currentUrl = () => `${window.location.pathname}${window.location.search}`
 
 beforeEach(() => {
+  appsLoading = createDeferred<null>()
   onTestFinished(guardUnexpectedFetch())
   const original = window.location.href
   onTestFinished(() => window.history.replaceState(null, '', original))
@@ -74,7 +77,7 @@ async function startApp() {
   })
   const router = createBrowserRouter([
     { path: '/templates/*', element: <RoutePage component={CatalogPage} /> },
-    { path: '/apps', element: <h1>Apps</h1> },
+    { path: '/apps', loader: () => appsLoading.promise, element: <h1>Apps</h1> },
   ])
   onTestFinished(() => router.dispose())
   const screen = await render(
@@ -175,4 +178,27 @@ it('leaves the template route after closing a linked template', async () => {
   await expect.poll(currentUrl).toBe('/templates')
   // A search only changes the query, so it stays on the path the router holds.
   expect(router.state.location.pathname).toBe('/templates')
+})
+
+it('closes the template at once on install, while the next page is still loading', async () => {
+  const { screen } = await openPage('/templates?q=research')
+  await screen.getByRole('button', { name: 'Open template' }).click()
+  const dialog = screen.getByRole('dialog', { name: /Campaign planner/ })
+  await expect.element(dialog).toBeVisible()
+  const frame = screen.getByTitle(/Campaign planner/).element() as HTMLIFrameElement
+
+  window.dispatchEvent(
+    new MessageEvent('message', {
+      data: { type: 'dify-marketplace:install-template', templateId: id },
+      origin: 'null',
+      source: frame.contentWindow,
+    }),
+  )
+
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(screen.getByRole('heading', { name: 'Apps' })).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  appsLoading.resolve(null)
+  await expect.element(screen.getByRole('heading', { name: 'Apps' })).toBeVisible()
+  expect(currentUrl()).toBe(`/apps?template-id=${id}`)
 })
