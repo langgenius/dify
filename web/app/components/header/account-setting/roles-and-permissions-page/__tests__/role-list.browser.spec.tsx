@@ -173,7 +173,6 @@ it('keeps another role open in a narrow window when an earlier duplicate is read
   const editor = screen.getByRole('dialog', { name: 'Editor' })
   await editor.getByRole('button', { name: 'permission.common.duplicateAction' }).click()
   await pending.arrived
-  await editor.getByRole('button', { name: 'common.operation.close' }).click()
   await expect.element(editor).not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'Viewer', exact: true }).click()
   const viewer = screen.getByRole('dialog', { name: 'Viewer' })
