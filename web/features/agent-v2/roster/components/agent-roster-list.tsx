@@ -19,6 +19,7 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -39,6 +40,7 @@ import {
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { toast } from '@/app/notifications'
+import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
@@ -206,7 +208,10 @@ function AgentRosterCard({
   const { formatTime } = useTimestamp()
   const itemRef = useRef<HTMLLIElement>(null)
   const { exportAppDsl, isExporting } = useExportAppDsl()
-  const capabilities = getAgentACLCapabilities(agent.permission_keys)
+  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
+  const capabilities = getAgentACLCapabilities(agent.permission_keys, {
+    resourceAccessConfigAvailable,
+  })
   const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const hasActions =

@@ -27,6 +27,7 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -44,6 +45,7 @@ import {
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
+import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import {
   getExternalAgentMonitoringPath,
@@ -101,7 +103,10 @@ function ExternalAgentCard({
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const itemRef = useRef<HTMLLIElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
-  const canEditTags = getAgentACLCapabilities(agent.permissionKeys).canEdit
+  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
+  const canEditTags = getAgentACLCapabilities(agent.permissionKeys, {
+    resourceAccessConfigAvailable,
+  }).canEdit
   function actionTarget(): ExternalAgentEditRequest {
     return {
       agent,

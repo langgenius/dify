@@ -33,10 +33,9 @@ import { useStore, useWorkflowStore } from '@/app/components/workflow/store/work
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import {
-  workspacePermissionKeysAtom,
+  permissionContextAtom,
   workspacePermissionKeysLoadingAtom,
 } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
@@ -75,12 +74,8 @@ export function Popup({
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
   const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
   const mutateDatasetRes = useDatasetDetailContextWithSelector((s) => s.mutateDatasetRes)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
   const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const [published, setPublished] = useState(false)
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const { handleCheckBeforePublish } = useChecklistBeforePublish()
@@ -97,11 +92,7 @@ export function Popup({
   )
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const apiReferenceUrl = useDatasetApiAccessUrl()
-  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-  }).canUse
+  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset, permissionContext).canUse
   const isAddDocumentsDisabled =
     !publishedAt || isLoadingWorkspacePermissionKeys || !canAddDocumentsToDataset
   const [localConfirmVisible, setLocalConfirmVisible] = useState(false)

@@ -1,7 +1,10 @@
-import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { canCreateAgentsAtom, canImportAgentsAtom } from '@/context/permission-state'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import {
+  canCreateAgentsAtom,
+  canImportAgentsAtom,
+  resourceAccessConfigAvailableAtom,
+} from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getAgentACLCapabilities } from './acl'
 
@@ -14,17 +17,18 @@ export function useCanImportAgents() {
 }
 
 export function useAgentPermissions(agentId: string | undefined) {
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
   const agentQuery = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: agentId ? { params: { agent_id: agentId } } : skipToken,
     }),
   )
 
-  const capabilities = getAgentACLCapabilities(agentQuery.data?.permission_keys)
+  const capabilities = getAgentACLCapabilities(agentQuery.data?.permission_keys, {
+    resourceAccessConfigAvailable,
+  })
   return {
     agentQuery,
     ...capabilities,
-    canAccessConfig: capabilities.canAccessConfig && systemFeatures.rbac_enabled,
   }
 }

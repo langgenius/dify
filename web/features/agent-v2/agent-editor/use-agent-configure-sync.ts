@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
+import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { formStateToAgentSoulConfig } from '@/features/agent-v2/agent-composer/conversions'
 import {
@@ -91,8 +92,9 @@ export function useAgentConfigureSync({
             input: { params: { agent_id: agentId } },
           }),
         )?.permission_keys,
+        { resourceAccessConfigAvailable: store.get(resourceAccessConfigAvailableAtom) },
       ),
-    [agentId, queryClient],
+    [agentId, queryClient, store],
   )
 
   useEffect(() => {

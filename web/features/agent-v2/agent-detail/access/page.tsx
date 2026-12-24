@@ -6,9 +6,11 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
+import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
 import { consoleQuery } from '@/service/console'
@@ -34,7 +36,10 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
     }),
   )
   const agent = agentQuery.data
-  const capabilities = getAgentACLCapabilities(agent?.permission_keys)
+  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
+  const capabilities = getAgentACLCapabilities(agent?.permission_keys, {
+    resourceAccessConfigAvailable,
+  })
 
   return (
     <AgentDetailSectionSurface label={t(($) => $['agentDetail.sections.access'])}>

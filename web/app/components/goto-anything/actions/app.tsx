@@ -1,16 +1,13 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { ActionItem, AppSearchResult, SearchQueryOptions } from './types'
+import type { PermissionContext } from '@/utils/permission'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 
-function getAppPath(app: AppPartial) {
-  return getRedirectionPath({
-    id: app.id,
-    mode: app.mode,
-    permission_keys: app.permission_keys,
-  })
+function getAppPath(app: AppPartial, permissionContext: PermissionContext) {
+  return getRedirectionPath(app, permissionContext)
 }
 
 const appIcon = (app: AppPartial) => (
@@ -24,13 +21,16 @@ const appIcon = (app: AppPartial) => (
   </div>
 )
 
-function getAppResults(apps: AppPartial[]): AppSearchResult[] {
+function getAppResults(
+  apps: AppPartial[],
+  permissionContext: PermissionContext,
+): AppSearchResult[] {
   return apps.map((app) => ({
     id: app.id,
     title: app.name,
     description: app.description ?? undefined,
     type: 'app' as const,
-    path: getAppPath(app),
+    path: getAppPath(app, permissionContext),
     icon: appIcon(app),
     data: app,
   }))
@@ -44,7 +44,11 @@ export const appAction: ActionItem = {
   source: 'remote',
 }
 
-export function appSearchQueryOptions(searchTerm: string, options: SearchQueryOptions = {}) {
+export function appSearchQueryOptions(
+  searchTerm: string,
+  permissionContext: PermissionContext,
+  options: SearchQueryOptions = {},
+) {
   return consoleQuery.apps.get.queryOptions({
     input: {
       query: {
@@ -54,6 +58,6 @@ export function appSearchQueryOptions(searchTerm: string, options: SearchQueryOp
     },
     retry: false,
     ...options,
-    select: (response) => getAppResults(response.data),
+    select: (response) => getAppResults(response.data, permissionContext),
   })
 }

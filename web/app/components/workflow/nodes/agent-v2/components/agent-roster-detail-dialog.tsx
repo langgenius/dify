@@ -12,9 +12,11 @@ import {
   DialogViewport,
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useAtomValue } from 'jotai'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { EditInConsoleLink } from './edit-in-console-link'
 import { InlineAgentLoading } from './inline-agent-loading'
@@ -38,7 +40,10 @@ export function AgentRosterDetailDialogContent({
   ...props
 }: AgentRosterDetailDialogContentProps) {
   const { t } = useTranslation(['workflowAgent', 'common'])
-  const canConfigureAgent = getAgentACLCapabilities(agent.permission_keys).canConfigure
+  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
+  const canConfigureAgent = getAgentACLCapabilities(agent.permission_keys, {
+    resourceAccessConfigAvailable,
+  }).canConfigure
 
   return (
     <DialogPortal container={container}>
