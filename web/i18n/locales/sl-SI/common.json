@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "Slike ni bilo mogoče naložiti.",
   "lightbox.next": "Naslednja slika",
   "lightbox.previous": "Prejšnja slika",
+  "lightbox.title": "Predogled slike",
   "loading": "Nalaganje",
   "mcpConnect.authentication": "Preverjanje pristnosti",
   "mcpConnect.claudeCodeHint": "Zaženite /mcp in izberite {{name}}, da se prijavite.",

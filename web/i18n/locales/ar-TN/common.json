@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "تعذر تحميل الصورة.",
   "lightbox.next": "الصورة التالية",
   "lightbox.previous": "الصورة السابقة",
+  "lightbox.title": "معاينة الصورة",
   "loading": "جارٍ التحميل",
   "mcpConnect.authentication": "المصادقة",
   "mcpConnect.claudeCodeHint": "شغّل /mcp واختر {{name}} لتسجيل الدخول.",

@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "Imaginea nu a putut fi încărcată.",
   "lightbox.next": "Imaginea următoare",
   "lightbox.previous": "Imaginea anterioară",
+  "lightbox.title": "Previzualizare imagine",
   "loading": "Se încarcă",
   "mcpConnect.authentication": "Autentificare",
   "mcpConnect.claudeCodeHint": "Rulează /mcp și selectează {{name}} pentru a te autentifica.",

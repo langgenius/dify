@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "ไม่สามารถโหลดรูปภาพได้",
   "lightbox.next": "รูปภาพถัดไป",
   "lightbox.previous": "รูปภาพก่อนหน้า",
+  "lightbox.title": "ตัวอย่างรูปภาพ",
   "loading": "กำลังโหลด",
   "mcpConnect.authentication": "การยืนยันตัวตน",
   "mcpConnect.claudeCodeHint": "เรียกใช้ /mcp แล้วเลือก {{name}} เพื่อลงชื่อเข้าใช้",

@@ -2420,6 +2420,7 @@ export default interface Resources {
     'lightbox.loadFailed': 'The image could not be loaded.'
     'lightbox.next': 'Next image'
     'lightbox.previous': 'Previous image'
+    'lightbox.title': 'Image preview'
     loading: 'Loading'
     'mcpConnect.authentication': 'Authentication'
     'mcpConnect.claudeCodeHint': 'Run /mcp and select {{name}} to sign in.'

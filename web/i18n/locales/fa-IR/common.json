@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "بارگیری تصویر ممکن نشد.",
   "lightbox.next": "تصویر بعدی",
   "lightbox.previous": "تصویر قبلی",
+  "lightbox.title": "پیش‌نمایش تصویر",
   "loading": "در حال بارگذاری",
   "mcpConnect.authentication": "احراز هویت",
   "mcpConnect.claudeCodeHint": "برای ورود، /mcp را اجرا و {{name}} را انتخاب کنید.",

@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "Şəkli yükləmək mümkün olmadı.",
   "lightbox.next": "Növbəti şəkil",
   "lightbox.previous": "Əvvəlki şəkil",
+  "lightbox.title": "Şəkil önizləməsi",
   "loading": "Yüklənir",
   "mcpConnect.authentication": "Autentifikasiya",
   "mcpConnect.claudeCodeHint": "Daxil olmaq üçün /mcp əmrini işə salın və {{name}} seçin.",

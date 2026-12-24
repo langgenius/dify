@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "De afbeelding kon niet worden geladen.",
   "lightbox.next": "Volgende afbeelding",
   "lightbox.previous": "Vorige afbeelding",
+  "lightbox.title": "Afbeeldingsvoorbeeld",
   "loading": "Loading",
   "mcpConnect.authentication": "Authenticatie",
   "mcpConnect.claudeCodeHint": "Voer /mcp uit en selecteer {{name}} om in te loggen.",

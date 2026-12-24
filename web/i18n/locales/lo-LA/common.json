@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "ບໍ່ສາມາດໂຫຼດຮູບພາບໄດ້",
   "lightbox.next": "ຮູບພາບຕໍ່ໄປ",
   "lightbox.previous": "ຮູບພາບກ່ອນໜ້າ",
+  "lightbox.title": "ຕົວຢ່າງຮູບພາບ",
   "loading": "ກຳລັງໂຫຼດ",
   "mcpConnect.authentication": "ການຢືນຢັນຕົວຕົນ",
   "mcpConnect.claudeCodeHint": "ແລ່ນ /mcp ແລ້ວເລືອກ {{name}} ເພື່ອເຂົ້າສູ່ລະບົບ.",

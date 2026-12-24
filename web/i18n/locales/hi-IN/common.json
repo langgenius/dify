@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "छवि लोड नहीं हो सकी।",
   "lightbox.next": "अगली छवि",
   "lightbox.previous": "पिछली छवि",
+  "lightbox.title": "छवि पूर्वावलोकन",
   "loading": "लोड हो रहा है",
   "mcpConnect.authentication": "प्रमाणीकरण",
   "mcpConnect.claudeCodeHint": "साइन इन करने के लिए /mcp चलाएँ और {{name}} चुनें।",

@@ -25,6 +25,9 @@ type LightboxProps = Pick<
 /**
  * Shows images over the whole window, one at a time.
  * Doesn't render its own HTML element.
+ *
+ * It knows only images: its copy comes from `lightbox.*` and `operation.*` in the `common`
+ * namespace, and callers pass everything about their own files through `items`.
  */
 function Lightbox({
   items,

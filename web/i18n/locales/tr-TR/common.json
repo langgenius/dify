@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "Görsel yüklenemedi.",
   "lightbox.next": "Sonraki görsel",
   "lightbox.previous": "Önceki görsel",
+  "lightbox.title": "Görsel önizlemesi",
   "loading": "Yükleniyor",
   "mcpConnect.authentication": "Kimlik doğrulama",
   "mcpConnect.claudeCodeHint": "Oturum açmak için /mcp komutunu çalıştırıp {{name}} öğesini seçin.",

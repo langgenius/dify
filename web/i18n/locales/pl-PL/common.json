@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "Nie udało się załadować obrazu.",
   "lightbox.next": "Następny obraz",
   "lightbox.previous": "Poprzedni obraz",
+  "lightbox.title": "Podgląd obrazu",
   "loading": "Ładowanie",
   "mcpConnect.authentication": "Uwierzytelnianie",
   "mcpConnect.claudeCodeHint": "Uruchom /mcp i wybierz {{name}}, aby się zalogować.",

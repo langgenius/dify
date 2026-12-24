@@ -117,7 +117,7 @@ it('leaves out navigation for a single image and names an unnamed one', async ()
       <LightboxContent />
     </Lightbox>,
   )
-  await expect.element(viewer('workflow.common.preview')).toBeVisible()
+  await expect.element(viewer('common.lightbox.title')).toBeVisible()
   await expect.element(button('operation.zoomIn')).toBeVisible()
   await expect.element(button('lightbox.next')).not.toBeInTheDocument()
 })

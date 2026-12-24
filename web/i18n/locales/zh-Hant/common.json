@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "圖片載入失敗。",
   "lightbox.next": "下一張圖片",
   "lightbox.previous": "上一張圖片",
+  "lightbox.title": "圖片預覽",
   "loading": "載入中",
   "mcpConnect.authentication": "身分驗證",
   "mcpConnect.claudeCodeHint": "執行 /mcp 並選擇 {{name}} 進行登入。",

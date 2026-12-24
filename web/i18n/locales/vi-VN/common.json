@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "Không thể tải hình ảnh.",
   "lightbox.next": "Hình ảnh tiếp theo",
   "lightbox.previous": "Hình ảnh trước",
+  "lightbox.title": "Xem trước hình ảnh",
   "loading": "Đang tải",
   "mcpConnect.authentication": "Xác thực",
   "mcpConnect.claudeCodeHint": "Chạy /mcp và chọn {{name}} để đăng nhập.",

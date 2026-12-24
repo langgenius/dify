@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "Не удалось загрузить изображение.",
   "lightbox.next": "Следующее изображение",
   "lightbox.previous": "Предыдущее изображение",
+  "lightbox.title": "Просмотр изображения",
   "loading": "Загрузка",
   "mcpConnect.authentication": "Аутентификация",
   "mcpConnect.claudeCodeHint": "Выполните /mcp и выберите {{name}}, чтобы войти.",

@@ -24,13 +24,13 @@ describe('SVGRenderer', () => {
     const circle = container.querySelector('circle')!
     await page.elementLocator(circle).click()
 
-    await expect.element(page.getByRole('img', { name: 'workflow.common.preview' })).toBeVisible()
+    await expect.element(page.getByRole('img', { name: 'common.lightbox.title' })).toBeVisible()
     await expect
-      .element(page.getByRole('img', { name: 'workflow.common.preview' }))
+      .element(page.getByRole('img', { name: 'common.lightbox.title' }))
       .toHaveAttribute('src', expect.stringContaining('data:image/svg+xml;base64,'))
     await page.getByRole('button', { name: 'common.operation.close' }).click()
     await expect
-      .element(page.getByRole('img', { name: 'workflow.common.preview' }))
+      .element(page.getByRole('img', { name: 'common.lightbox.title' }))
       .not.toBeInTheDocument()
   })
 

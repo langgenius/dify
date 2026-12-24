@@ -19,7 +19,7 @@ const PAGE_SHARE = 0.85
 
 /** One open session. It unmounts with the portal, so every opening starts fitted. */
 export function LightboxViewer() {
-  const { t } = useTranslation(['common', 'workflow'])
+  const { t } = useTranslation(['common'])
   const direction = useDirection()
   const { items, index, setValue, close } = useLightboxContext()
   const popupRef = useRef<HTMLDivElement>(null)
@@ -34,7 +34,7 @@ export function LightboxViewer() {
   const previous = items[index - 1]
   const next = items[index + 1]
   const name = item?.name?.trim()
-  const label = name || t(($) => $['common.preview'], { ns: 'workflow' })
+  const label = name || t(($) => $['lightbox.title'], { ns: 'common' })
   // Without the source: a refetch that only signs the URL again keeps the element and its zoom.
   const imageKey = `${attempt}:${item?.value}`
   if (settled && settled.imageKey !== imageKey) setSettled(null)

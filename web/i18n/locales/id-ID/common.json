@@ -142,6 +142,7 @@
   "lightbox.loadFailed": "Gambar tidak dapat dimuat.",
   "lightbox.next": "Gambar berikutnya",
   "lightbox.previous": "Gambar sebelumnya",
+  "lightbox.title": "Pratinjau gambar",
   "loading": "Memuat",
   "mcpConnect.authentication": "Autentikasi",
   "mcpConnect.claudeCodeHint": "Jalankan /mcp dan pilih {{name}} untuk masuk.",
