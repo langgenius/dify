@@ -9,25 +9,23 @@ import MCPDetailContent from './content'
 
 type Props = Pick<SheetContentProps, 'finalFocus'> & {
   detail?: ToolWithProvider
-  onUpdate: () => void
   onEdit: (providerID: string) => void
   onDeleted: (deleted: DeleteMCPDialogPayload) => void
   getAdjacentCards: (providerID: string) => HTMLElement[]
   onHide: () => void
-  isTriggerAuthorize: boolean
-  onFirstCreate: () => void
+  authorizeOnOpen: boolean
+  onAuthorizeStarted: () => void
 }
 
 const MCPDetailPanel = ({
   detail,
-  onUpdate,
   onEdit,
   onDeleted,
   getAdjacentCards,
   finalFocus,
   onHide,
-  isTriggerAuthorize,
-  onFirstCreate,
+  authorizeOnOpen,
+  onAuthorizeStarted,
 }: Props) => {
   const [shownDetail, setShownDetail] = useState(detail)
   if (detail && detail !== shownDetail) setShownDetail(detail)
@@ -52,12 +50,11 @@ const MCPDetailPanel = ({
         {shownDetail && (
           <MCPDetailContent
             detail={shownDetail}
-            onUpdate={onUpdate}
             onEdit={onEdit}
             onDeleted={onDeleted}
             getAdjacentCards={getAdjacentCards}
-            isTriggerAuthorize={isTriggerAuthorize}
-            onFirstCreate={onFirstCreate}
+            authorizeOnOpen={authorizeOnOpen}
+            onAuthorizeStarted={onAuthorizeStarted}
           />
         )}
       </SheetContent>

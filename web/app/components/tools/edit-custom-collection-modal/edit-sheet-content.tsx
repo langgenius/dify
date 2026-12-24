@@ -7,9 +7,9 @@ import {
 } from '@langgenius/dify-ui/sheet'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
-import { ToolsLoadError } from '../load-error'
 import { selectCustomCollection } from '../utils/query-select'
 import { toCustomCollectionUpdateBody } from '../utils/request-body'
 import { CustomCollectionForm } from './index'
@@ -54,7 +54,7 @@ function CustomToolEditor({ provider, onSaved, onDeleted }: EditCustomToolSheetC
     return (
       <SheetBody>
         {collectionQuery.isLoadingError ? (
-          <ToolsLoadError
+          <LoadError
             isRetrying={collectionQuery.isFetching}
             onRetry={() => void collectionQuery.refetch()}
           />

@@ -7534,7 +7534,6 @@ export default interface Resources {
     'mcp.update': 'Update'
     'mcp.updateTime': 'Updated'
     'mcp.updateTools': 'Updating Tools...'
-    noTools: 'No tools found'
     notAuthorized: 'Not authorized'
     openInStudio: 'Open in Studio'
     'setBuiltInTools.file': 'file'
@@ -7557,9 +7556,6 @@ export default interface Resources {
     'thought.using': 'Using'
     toolNameUsageTip: 'Tool call name for agent reasoning and prompting'
     toolRemoved: 'Tool removed'
-    'type.builtIn': 'Tools'
-    'type.custom': 'Custom'
-    'type.workflow': 'Workflow'
     'workflowToolEmpty.description': "To use a workflow as a tool, publish it from Studio first — then it'll appear here and can be added to any app."
     'workflowToolEmpty.goToStudio': 'Go to Studio'
     'workflowToolEmpty.learnMore': 'Need help? Learn how to publish a workflow as a tool'

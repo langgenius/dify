@@ -22,7 +22,7 @@ import CardFrame from './base/frame'
 import OrgInfo from './base/org-info'
 import Title from './base/title'
 
-export type CardPayload = Omit<Plugin, 'icon' | 'icon_dark'> & {
+type CardPayload = Omit<Plugin, 'icon' | 'icon_dark'> & {
   icon: string | { content: string; background: string }
   icon_dark?: string | { content: string; background: string }
 }
