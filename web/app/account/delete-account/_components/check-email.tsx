@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogBody, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'

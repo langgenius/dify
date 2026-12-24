@@ -1,5 +1,3 @@
-'use client'
-
 import type { contract } from '@dify/contracts/api/console/account/orpc.gen'
 import type { SubscriptionModel } from '@dify/contracts/api/console/features/types.gen'
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
@@ -7,25 +5,32 @@ import type { ErrorFromErrorMap, InferContractRouterErrorMap } from '@orpc/contr
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import type { EducationRole } from './types'
-import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { Field, FieldDescription, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Form } from '@langgenius/dify-ui/form'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { isDefinedError } from '@orpc/client'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
+import {
+  billingPermissionsErrorAtom,
+  billingPermissionsLoadingAtom,
+  canChangePlanAtom,
+  canManageBillingPortalAtom,
+} from '@/app/components/billing/permissions'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
-import Link from '@/next/link'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
@@ -37,6 +42,8 @@ import RoleSelector from './role-selector'
 const REQUIRED_AGREEMENTS = ['age', 'inSchool', 'personalUse']
 
 const AppliedEducationCase = {
+  loadingPermissions: 'loadingPermissions',
+  permissionsError: 'permissionsError',
   eligible: 'eligible',
   activeSubscription: 'activeSubscription',
   noPaymentPermission: 'noPaymentPermission',
@@ -75,6 +82,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   const [agreements, setAgreements] = useState<string[]>([])
   const [hasSubmittedEducation, setHasSubmittedEducation] = useState(false)
   const [isOpeningBillingPortal, setIsOpeningBillingPortal] = useState(false)
+  const queryClient = useQueryClient()
   const {
     error: submitError,
     isPending,
@@ -90,7 +98,10 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
     }),
   )
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const isPermissionsLoading = useAtomValue(billingPermissionsLoadingAtom)
+  const permissionsError = useAtomValue(billingPermissionsErrorAtom)
+  const canChangePlan = useAtomValue(canChangePlanAtom)
+  const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
   const docLink = useDocLink()
   const educationCheckout = useMutation(
     consoleQuery.billing.subscription.get.mutationOptions({
@@ -107,11 +118,18 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   )
 
   const appliedEducationCase = (() => {
-    if (!isCurrentWorkspaceManager) return AppliedEducationCase.noPaymentPermission
+    if (isPermissionsLoading) return AppliedEducationCase.loadingPermissions
+    if (permissionsError) return AppliedEducationCase.permissionsError
 
-    if (plan === 'sandbox') return AppliedEducationCase.eligible
+    if (plan === 'sandbox') {
+      return canChangePlan
+        ? AppliedEducationCase.eligible
+        : AppliedEducationCase.noPaymentPermission
+    }
 
-    return AppliedEducationCase.activeSubscription
+    return canManageBillingPortal
+      ? AppliedEducationCase.activeSubscription
+      : AppliedEducationCase.noPaymentPermission
   })()
   const handleSubmit = () => {
     educationAdd(
@@ -156,7 +174,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
     }
   }
   const renderBackToDifyButton = () => (
-    <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
+    <Link className={buttonVariants({ variant: 'ghost-accent' })} to="/">
       <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
       {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
     </Link>
@@ -174,7 +192,42 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
     }
   }
 
+  const handleRetryPermissions = () => {
+    void queryClient.refetchQueries({
+      queryKey: consoleQuery.workspaces.current.rbac.myPermissions.get.queryKey(),
+    })
+  }
+
   const renderAppliedEducationAction = () => {
+    if (appliedEducationCase === AppliedEducationCase.loadingPermissions) {
+      return (
+        <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
+          <Skeleton className="h-9 w-48 rounded-lg" />
+        </div>
+      )
+    }
+
+    if (appliedEducationCase === AppliedEducationCase.permissionsError) {
+      return (
+        <div className="flex w-full flex-col items-start gap-3">
+          <Alert type="error" className="w-full">
+            <AlertTitle>
+              {describeRequestError(
+                permissionsError,
+                t(($) => $.error, { ns: 'common' }),
+              )}
+            </AlertTitle>
+            <AlertActions>
+              <Button size="sm" onClick={handleRetryPermissions}>
+                {t(($) => $['operation.retry'], { ns: 'common' })}
+              </Button>
+            </AlertActions>
+          </Alert>
+          {renderBackToDifyButton()}
+        </div>
+      )
+    }
+
     if (appliedEducationCase === AppliedEducationCase.eligible) {
       return (
         <Button

@@ -7,11 +7,11 @@ import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { v4 as uuid4 } from 'uuid'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { isAppAccessError } from '@/features/app-access-error/state'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { webAppClient } from '@/service/webapp'
@@ -317,7 +317,7 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
       t,
       describeRequestError,
       handleRemoveFile,
-      fileConfig?.allowed_file_types,
+      fileConfig.allowed_file_types,
       fileConfig.allowed_file_extensions,
       startProgressTimer,
       uploadStrategy,
@@ -436,9 +436,9 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
       uploadStrategy,
       params.token,
       trialAppId,
-      fileConfig?.allowed_file_types,
-      fileConfig?.allowed_file_extensions,
-      fileConfig?.enabled,
+      fileConfig.allowed_file_types,
+      fileConfig.allowed_file_extensions,
+      fileConfig.enabled,
       fileStore,
     ],
   )

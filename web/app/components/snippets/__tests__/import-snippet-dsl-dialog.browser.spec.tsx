@@ -1,5 +1,5 @@
 import type { SnippetWorkflowResponse } from '@dify/contracts/api/console/snippets/types.gen'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { Toaster } from '@langgenius/dify-ui/toast'
 import { useState } from 'react'
 import { onTestFinished } from 'vite-plus/test'
@@ -13,7 +13,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createSnippetImportResponseFixture } from '@/test/fixtures/snippet'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import ImportSnippetDSLDialog from '../import-snippet-dsl-dialog'
 
 let navigation: TestNavigation
@@ -261,6 +261,7 @@ it('shows the HTTP confirm error while preserving the import for retry', async (
   const confirmation = page.getByRole('alertdialog', {
     name: 'snippet.dslVersionMismatchTitle',
   })
+  expect(document.querySelectorAll('[role="presentation"][data-open]')).toHaveLength(1)
   await expect
     .element(confirmation.getByRole('button', { name: 'common.operation.confirm' }))
     .toBeEnabled()

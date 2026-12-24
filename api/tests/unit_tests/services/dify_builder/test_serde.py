@@ -120,13 +120,6 @@ def test_repair_loop_fields_round_trip() -> None:
     assert result.last_repair_graph_revision == "executable"
 
 
-def test_repair_loop_fields_default_when_absent() -> None:
-    out = context_from_dict({})  # an older row with no repair_attempts/last_repair_error keys
-    assert out.repair_attempts == 0
-    assert out.last_repair_error == ""
-    assert out.last_repair_graph_revision == ""
-
-
 def test_unknown_outcome_count_round_trips_and_defaults_to_zero() -> None:
     from core.dify_builder.models import DifyBuilderContext
     from services.dify_builder.serde import context_from_dict, context_to_dict

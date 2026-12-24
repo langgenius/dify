@@ -1,4 +1,3 @@
-'use client'
 import type {
   WorkflowGenerateResponse as StreamResult,
   WorkflowGenerateErrorResponse,
@@ -6,6 +5,7 @@ import type {
   WorkflowGeneratePlanEventResponse,
   WorkflowGraph,
 } from '@dify/contracts/api/console/workflow-generate/types.gen'
+import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { SelectorParam, TFunction } from 'i18next'
 import type { GeneratedGraph } from './types'
@@ -31,6 +31,7 @@ import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import VersionSelector from '@/app/components/app/configuration/config/automatic/version-selector'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -39,11 +40,10 @@ import WorkflowPreview from '@/app/components/workflow/workflow-preview'
 import { toast } from '@/app/notifications'
 import { WORKFLOW_GENERATION_TIMEOUT_MS } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { consoleClient } from '@/service/console'
 import { generateWorkflow, generateWorkflowStream } from '@/service/workflow-generator'
 import { getRedirectionPath } from '@/utils/app-redirection'
+import { getErrorMessage } from '@/utils/error-message'
 import {
   applyToCurrentApp,
   applyToNewApp,
@@ -118,9 +118,7 @@ const renderPlaceholder = (label: string) => (
 const isAbortError = (e: unknown): boolean =>
   (e instanceof DOMException || e instanceof Error) && e.name === 'AbortError'
 
-type RecoveryDialogProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type RecoveryDialogProps = Required<Pick<AlertDialogProps, 'open' | 'onOpenChange'>> & {
   title: string
   description: string
   cancelLabel: string
@@ -141,7 +139,7 @@ const RecoveryDialog = ({
   confirmLabel,
   onConfirm,
 }: RecoveryDialogProps) => (
-  <AlertDialog open={open} onOpenChange={(o) => !o && onOpenChange(false)}>
+  <AlertDialog open={open} onOpenChange={onOpenChange}>
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
@@ -157,7 +155,7 @@ const RecoveryDialog = ({
 
 function WorkflowGeneratorModal() {
   const { t } = useTranslation(['workflowGenerator', 'common', 'workflow'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isRbacEnabled = systemFeatures.rbac_enabled
 
@@ -418,9 +416,8 @@ function WorkflowGeneratorModal() {
             .then((res) => handleResult(res))
             .catch((e: unknown) => {
               if (isAbortError(e)) return
-              const message = e instanceof Error ? e.message : ''
               toast.error(
-                message ||
+                getErrorMessage(e) ??
                   t(($) => $['workflowGenerator.generateFailed'], { ns: 'workflowGenerator' }),
               )
             })
@@ -468,7 +465,7 @@ function WorkflowGeneratorModal() {
       // instead of regenerating from scratch for a small tweak.
       toast.success(t(($) => $['workflowGenerator.appliedRefineHint'], { ns: 'workflowGenerator' }))
       closeGenerator()
-      router.push(
+      void navigate(
         getRedirectionPath(
           { id: appId, mode: appMode, permission_keys: permissionKeys },
           { isRbacEnabled },
@@ -482,17 +479,17 @@ function WorkflowGeneratorModal() {
           t(($) => $['workflowGenerator.errors.apply_failed_orphan'], { ns: 'workflowGenerator' }),
         )
         closeGenerator()
-        router.push('/apps')
+        void navigate('/apps')
         return
       }
-      const message = e instanceof Error ? e.message : ''
       toast.error(
-        message || t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
+        getErrorMessage(e) ??
+          t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
       )
     } finally {
       setIsApplying(false)
     }
-  }, [current, instruction, mode, router, closeGenerator, t, isApplying, isRbacEnabled])
+  }, [current, instruction, mode, navigate, closeGenerator, t, isApplying, isRbacEnabled])
 
   const handleApplyToCurrentConfirmed = useCallback(async () => {
     if (!current?.graph || !currentAppId || isApplying) return
@@ -519,9 +516,9 @@ function WorkflowGeneratorModal() {
         setIsShowHashCollision(true)
         return
       }
-      const message = e instanceof Error ? e.message : ''
       toast.error(
-        message || t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
+        getErrorMessage(e) ??
+          t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
       )
     } finally {
       setIsApplying(false)
@@ -690,7 +687,7 @@ function WorkflowGeneratorModal() {
                 </Button>
                 {genErrorHasUnknownTool && (
                   <Link
-                    href="/tools"
+                    to="/tools"
                     className={buttonVariants({ size: 'sm', variant: 'secondary' })}
                     onClick={closeGenerator}
                   >

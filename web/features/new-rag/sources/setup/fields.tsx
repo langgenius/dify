@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { InstalledSourceProviderOption, SourceProviderOption } from './provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from './source-draft'
@@ -10,12 +8,12 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import PluginIdentityIcon, {
   PluginIdentityArtwork,
 } from '@/app/components/plugins/marketplace/plugin-identity-icon'
-import Link from '@/next/link'
 import { NEW_KNOWLEDGE_SOURCE_NAME_MAX_LENGTH } from './source-draft'
 import { SyncPolicyField } from './sync-policy-field'
 
@@ -228,7 +226,7 @@ export function SourceProviderSelector({
             'gap-1 ps-2.25 pe-1.5 text-[13px] leading-4 font-normal active:bg-state-accent-active',
           )}
           data-disabled={disabled ? '' : undefined}
-          href={buildIntegrationPath('data-source')}
+          to={buildIntegrationPath('data-source')}
           rel="noopener noreferrer"
           tabIndex={disabled ? -1 : undefined}
           target="_blank"

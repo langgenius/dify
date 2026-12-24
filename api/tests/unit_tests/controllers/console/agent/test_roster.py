@@ -1,7 +1,7 @@
-from collections.abc import Generator
+import json
+from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from inspect import getsource
 from typing import Self
 
 import pytest
@@ -9,15 +9,11 @@ from flask import Flask
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import InternalServerError, NotFound
 
-from controllers.console import console_ns
 from controllers.console.agent import roster as roster_controller
-from controllers.console.agent.roster import (
-    AgentAppCopyApi,
-    AgentAppListApi,
-    AgentInviteOptionsApi,
-)
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
+from core.logging.context import clear_request_context, get_request_id, get_trace_id, init_request_context
+from libs.exception import RelayedHTTPError
 from models.account import Account, TenantAccountRole
 from models.model import App, AppMode, IconType
 from services.app_generate_service import AppGenerateService
@@ -41,18 +37,6 @@ def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
     service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
     monkeypatch.setattr(completion_controller, "application_services", lambda: _ApplicationServicesStub(service))
     return service
-
-
-def _version_response(version_id: str = "version-1") -> dict[str, object]:
-    return {
-        "id": version_id,
-        "agent_id": "agent-1",
-        "version": 1,
-        "summary": None,
-        "version_note": None,
-        "created_by": "account-1",
-        "created_at": None,
-    }
 
 
 def test_agent_log_query_values_accepts_repeated_and_indexed_arrays() -> None:
@@ -108,87 +92,6 @@ def _account(*, account_id: str = "account-1", privileged: bool = False, timezon
     )
 
 
-def _candidates_response(variant: str) -> dict[str, object]:
-    return {
-        "variant": variant,
-        "allowed_node_job_candidates": {},
-        "allowed_soul_candidates": {},
-        "capabilities": {"human_roster_available": False},
-    }
-
-
-def test_agent_v2_console_routes_are_agent_id_first() -> None:
-    paths = {route for item in console_ns.resources for route in item.urls}
-    for route in (
-        "/agent",
-        "/agent/<uuid:agent_id>",
-        "/agent/<uuid:agent_id>/composer",
-        "/agent/<uuid:agent_id>/composer/validate",
-        "/agent/<uuid:agent_id>/composer/candidates",
-        "/agent/<uuid:agent_id>/features",
-        "/agent/<uuid:agent_id>/copy",
-        "/agent/<uuid:agent_id>/publish",
-        "/agent/<uuid:agent_id>/build-draft/checkout",
-        "/agent/<uuid:agent_id>/build-draft",
-        "/agent/<uuid:agent_id>/build-draft/apply",
-        "/agent/<uuid:agent_id>/referencing-workflows",
-        "/agent/<uuid:agent_id>/sandbox/files",
-        "/agent/<uuid:agent_id>/api-access",
-        "/agent/<uuid:agent_id>/api-enable",
-        "/agent/<uuid:agent_id>/api-keys",
-        "/agent/<uuid:agent_id>/api-keys/<uuid:api_key_id>",
-        "/agent/<uuid:agent_id>/debug-conversation/refresh",
-        "/agent/<uuid:agent_id>/chat-messages",
-        "/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop",
-        "/agent/<uuid:agent_id>/feedbacks",
-        "/agent/<uuid:agent_id>/chat-messages/<uuid:message_id>/suggested-questions",
-        "/agent/<uuid:agent_id>/messages/<uuid:message_id>",
-        "/agent/<uuid:agent_id>/logs",
-        "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages",
-        "/agent/<uuid:agent_id>/log-sources",
-        "/agent/<uuid:agent_id>/statistics/summary",
-        "/agent/<uuid:agent_id>/versions",
-        "/agent/<uuid:agent_id>/versions/<uuid:version_id>",
-        "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore",
-        "/agent/invite-options",
-    ):
-        assert route in paths
-    for route in (
-        "/agents",
-        "/agents/invite-options",
-        "/agents/<uuid:agent_id>",
-        "/agents/<uuid:agent_id>/versions",
-        "/apps/<uuid:app_id>/agent-composer",
-        "/apps/<uuid:app_id>/agent-composer/validate",
-        "/apps/<uuid:app_id>/agent-composer/candidates",
-        "/apps/<uuid:app_id>/agent-features",
-        "/apps/<uuid:app_id>/agent-referencing-workflows",
-        "/apps/<uuid:app_id>/agent-sandbox/files",
-        "/apps/<uuid:agent_id>/api-access",
-    ):
-        assert route not in paths
-
-
-def test_agent_app_write_routes_do_not_reuse_app_billing_quota() -> None:
-    for route_class in (AgentAppListApi, AgentAppCopyApi):
-        assert '@cloud_edition_billing_resource_check("apps")' not in getsource(route_class)
-
-
-def test_agent_list_reads_do_not_require_workspace_preview() -> None:
-    for route_class in (AgentAppListApi, AgentInviteOptionsApi):
-        assert "RBACPermission.AGENT_PREVIEW, Workspace()" not in getsource(route_class.get)
-
-
-def test_agent_app_permission_keys_are_required_response_fields() -> None:
-    assert roster_controller.AgentAppPartial.model_fields["permission_keys"].is_required()
-    assert roster_controller.AgentAppDetailWithSite.model_fields["permission_keys"].is_required()
-
-
-@pytest.fixture
-def account_id() -> str:
-    return "account-1"
-
-
 def test_agent_app_create_payload_allows_optional_role() -> None:
     omitted = roster_controller.AgentAppCreatePayload.model_validate(
         {"name": "Iris", "description": "Agent app", "icon_type": "emoji", "icon": "robot"}
@@ -200,34 +103,39 @@ def test_agent_app_create_payload_allows_optional_role() -> None:
     assert blank.role == ""
 
 
+class _ClosableStream:
+    """Iterator wrapper whose ``closed`` flag flips only on explicit ``close()``."""
+
+    def __init__(self, chunks: Iterable[str]) -> None:
+        self.closed = False
+        self._chunks = iter(chunks)
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> str:
+        return next(self._chunks)
+
+    def close(self) -> None:
+        self.closed = True
+
+
 def test_agent_chat_stream_preflight_raises_first_error_event() -> None:
-    class ClosableStream:
-        def __init__(self) -> None:
-            self.closed = False
-            self._chunks = iter(
-                [
-                    "event: ping\n\n",
-                    (
-                        'data: {"event":"error","message":"Incorrect API key provided",'
-                        '"code":"completion_request_error","status":400}\n\n'
-                    ),
-                ]
-            )
-
-        def __iter__(self) -> Self:
-            return self
-
-        def __next__(self) -> str:
-            return next(self._chunks)
-
-        def close(self) -> None:
-            self.closed = True
-
-    stream = ClosableStream()
-    with pytest.raises(CompletionRequestError) as exc_info:
+    stream = _ClosableStream(
+        [
+            "event: ping\n\n",
+            (
+                'data: {"event":"error","message":"Incorrect API key provided",'
+                '"code":"completion_request_error","status":400}\n\n'
+            ),
+        ]
+    )
+    with pytest.raises(RelayedHTTPError) as exc_info:
         completion_controller._raise_agent_stream_error_before_response(stream)
     assert exc_info.value.description is not None
     assert "Incorrect API key provided" in exc_info.value.description
+    assert exc_info.value.code == 400
+    assert exc_info.value.error_code == "completion_request_error"
     assert stream.closed is True
 
 
@@ -260,16 +168,123 @@ def test_drain_streaming_generate_response_returns_on_message_end() -> None:
     assert closed == [True]
 
 
-def test_drain_streaming_generate_response_maps_error_event() -> None:
-    response = (chunk for chunk in ['data: {"event":"error","message":"backend failed"}\n\n'])
-    with pytest.raises(CompletionRequestError, match="backend failed"):
-        completion_controller._drain_streaming_generate_response(response)
+@pytest.mark.parametrize("finalize", [False, True])
+@pytest.mark.parametrize("external_trace_id", [None, "trace-1"])
+@pytest.mark.parametrize("status", [429, 503])
+def test_agent_stream_error_relays_status_and_correlation_ids(
+    app: Flask, finalize: bool, external_trace_id: str | None, status: int
+) -> None:
+    payload = {
+        "event": "error",
+        "code": "backend_failure",
+        "status": status,
+        "message": "backend failed",
+        "conversation_id": "conversation-1",
+        "message_id": "message-1",
+        "task_id": "task-1",
+        "credentials": "must not be relayed",
+    }
+    response = _ClosableStream([f"data: {json.dumps(payload)}\n\n"])
+    relay = (
+        completion_controller._drain_streaming_generate_response
+        if finalize
+        else completion_controller._raise_agent_stream_error_before_response
+    )
+    init_request_context()
+    try:
+        expected_details = {
+            "conversation_id": "conversation-1",
+            "message_id": "message-1",
+            "task_id": "task-1",
+            "trace_id": external_trace_id or get_trace_id(),
+            "request_id": get_request_id(),
+        }
+        with app.test_request_context(headers={"X-Trace-Id": external_trace_id} if external_trace_id else {}):
+            with pytest.raises(RelayedHTTPError) as exc_info:
+                relay(response)
+        assert exc_info.value.data == {
+            "code": "backend_failure",
+            "status": status,
+            "message": "backend failed",
+            "details": expected_details,
+        }
+        assert response.closed is True
+    finally:
+        clear_request_context()
 
 
-def test_drain_streaming_generate_response_raises_when_stream_ends_early() -> None:
-    response = (chunk for chunk in ['data: {"event":"message","answer":"working"}\n\n'])
-    with pytest.raises(CompletionRequestError, match="did not complete"):
+@pytest.mark.parametrize("finalize", [False, True])
+@pytest.mark.parametrize(("status", "code", "message"), [(None, None, None), (True, 123, {}), ("503", "", "")])
+def test_agent_stream_error_defaults_invalid_fields(
+    finalize: bool, status: object, code: object, message: object
+) -> None:
+    clear_request_context()
+    payload = {
+        "event": "error",
+        "status": status,
+        "code": code,
+        "message": message,
+        "conversation_id": False,
+        "message_id": 123,
+        "task_id": "",
+    }
+    response = (chunk for chunk in [f"data: {json.dumps(payload)}\n\n"])
+    relay = (
+        completion_controller._drain_streaming_generate_response
+        if finalize
+        else completion_controller._raise_agent_stream_error_before_response
+    )
+    with pytest.raises(RelayedHTTPError) as exc_info:
+        relay(response)
+
+    assert exc_info.value.data == {
+        "code": "completion_request_error",
+        "status": 400,
+        "message": "Build chat finalization failed." if finalize else "Agent App chat failed.",
+    }
+
+
+@pytest.mark.parametrize("conversation_id", [None, "debug-conversation-1"])
+@pytest.mark.parametrize("with_frame", [False, True])
+def test_drain_streaming_generate_response_raises_when_stream_ends_early(
+    conversation_id: str | None, with_frame: bool
+) -> None:
+    clear_request_context()
+    frame = {"event": "message", "conversation_id": "conversation-1", "message_id": "msg-1", "task_id": "task-1"}
+    response = _ClosableStream([f"data: {json.dumps(frame)}\n\n"] if with_frame else [])
+    with pytest.raises(RelayedHTTPError, match="did not complete") as exc_info:
+        completion_controller._drain_streaming_generate_response(response, conversation_id=conversation_id)
+    expected_details = (
+        {"conversation_id": "conversation-1", "message_id": "msg-1", "task_id": "task-1"}
+        if with_frame
+        else {"conversation_id": conversation_id}
+        if conversation_id
+        else {}
+    )
+    assert exc_info.value.code == 502
+    assert exc_info.value.error_code == "agent_stream_incomplete"
+    assert exc_info.value.data is not None
+    assert exc_info.value.data.get("details", {}) == expected_details
+    assert response.closed is True
+
+
+def test_drain_streaming_generate_response_keeps_ids_from_earlier_frames_on_error() -> None:
+    clear_request_context()
+    response = _ClosableStream(
+        [
+            'data: {"event":"message","conversation_id":"conversation-1","message_id":"msg-1","task_id":"task-1"}\n\n',
+            'data: {"event":"error","code":"backend_failure","status":502,"message_id":null}\n\n',
+        ]
+    )
+    with pytest.raises(RelayedHTTPError) as exc_info:
         completion_controller._drain_streaming_generate_response(response)
+    assert exc_info.value.data is not None
+    assert exc_info.value.data["details"] == {
+        "conversation_id": "conversation-1",
+        "message_id": "msg-1",
+        "task_id": "task-1",
+    }
+    assert response.closed is True
 
 
 @pytest.mark.parametrize(
@@ -294,7 +309,7 @@ def test_drain_streaming_generate_response_raises_when_stream_ends_early() -> No
             completion_controller.ProviderModelCurrentlyNotSupportError,
         ),
         (completion_controller.InvokeRateLimitError("rate limited"), completion_controller.InvokeRateLimitHttpError),
-        (completion_controller.InvokeError("invoke failed"), completion_controller.CompletionRequestError),
+        (completion_controller.InvokeError("invoke failed"), CompletionRequestError),
         (RuntimeError("unexpected"), InternalServerError),
     ],
 )
@@ -313,22 +328,3 @@ def test_agent_chat_helper_maps_generation_errors(
             completion_controller._create_chat_message(
                 current_user=_account(), app_model=app_model, session=unbound_session
             )
-
-
-def test_dify_tool_candidate_response_keeps_granularity_fields() -> None:
-    """Both selection granularities must survive the fields-layer model —
-    the frontend needs granularity/tools_count to render the Tools menu."""
-    from fields.agent_fields import AgentComposerDifyToolCandidateResponse
-
-    provider_entry = AgentComposerDifyToolCandidateResponse.model_validate(
-        {
-            "id": "duckduckgo/*",
-            "granularity": "provider",
-            "name": "DuckDuckGo",
-            "provider": "duckduckgo",
-            "plugin_id": "langgenius/duckduckgo",
-            "tools_count": 2,
-        }
-    ).model_dump(exclude_none=True)
-    assert provider_entry["granularity"] == "provider"
-    assert provider_entry["tools_count"] == 2

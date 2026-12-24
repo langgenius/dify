@@ -51,6 +51,7 @@ const refreshCurrentWorkspaceAtom = atom(null, (get) =>
 
 const workspacePermissionKeysAtom = atom<string[]>([])
 const workspacePermissionKeysLoadingAtom = atom(false)
+const workspacePermissionKeysLoadErrorAtom = atom<unknown>(null)
 
 const systemFeaturesAtom = atom(createSystemFeaturesFixture())
 const deploymentEditionAtom = atom((get) => get(systemFeaturesAtom).deployment_edition)
@@ -133,6 +134,7 @@ export const createPermissionStateModuleMock = (getState: ConsoleStateFixtureRes
   return {
     workspacePermissionKeysAtom,
     workspacePermissionKeysLoadingAtom,
+    workspacePermissionKeysLoadErrorAtom,
   }
 }
 

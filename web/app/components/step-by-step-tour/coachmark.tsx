@@ -1,5 +1,3 @@
-'use client'
-
 import type { CoachmarkSide } from '@langgenius/dify-ui/coachmark'
 import type { StepByStepTourGuide, StepByStepTourGuideInteractionPolicy } from './target-registry'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'

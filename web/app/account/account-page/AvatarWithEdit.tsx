@@ -1,5 +1,3 @@
-'use client'
-
 import type { AvatarProps } from '@langgenius/dify-ui/avatar'
 import type { ImageIconInputValue } from '@/app/components/base/icon-picker/image-input'
 import type { ImageFile } from '@/types/app'
@@ -23,6 +21,7 @@ import { toast } from '@/app/notifications'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
 import { consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
+import { getErrorMessage } from '@/utils/error-message'
 import { createAvatarImageFile, createCroppedAvatarImage } from './avatar-image'
 
 type AvatarWithEditProps = {
@@ -52,7 +51,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
         await updateProfile({ body: { avatar: uploadedFileId } })
         setIsShowAvatarPicker(false)
       } catch (e) {
-        toast.error((e as Error).message)
+        toast.error(getErrorMessage(e))
       }
     },
     [updateProfile],
@@ -63,7 +62,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
       await updateProfile({ body: { avatar: '' } })
       setIsShowDeleteConfirm(false)
     } catch (e) {
-      toast.error((e as Error).message)
+      toast.error(getErrorMessage(e))
     }
   }, [updateProfile])
 

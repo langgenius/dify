@@ -16,16 +16,19 @@ import {
 } from '@/test/console/network-access'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import {
   createAppDetailFixture,
   createAppModelConfigFixture,
   createAppSiteFixture,
 } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AccessPoint from '..'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 let appMode: AppMode = 'workflow'
 let appPublished = false

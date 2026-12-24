@@ -1,11 +1,14 @@
 import type { VarInInspect } from '@/types/workflow'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { VarType } from '@/app/components/workflow/types'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { VarInInspectType } from '@/types/workflow'
 import ValueContent from '../value-content'
+
+const renderWorkflowComponent = createRouterTestRenderer(renderWorkflowComponentWithoutRouter)
 
 // Rich JSON editing is independently tested; this shim keeps ValueContent's value contract visible.
 vi.mock(
@@ -50,10 +53,6 @@ vi.mock('@/app/components/base/file-uploader/file-uploader-in-attachment', () =>
       </button>
     </div>
   ),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: '' }),
 }))
 
 const createVar = (overrides: Partial<VarInInspect> = {}): VarInInspect => ({

@@ -1,5 +1,4 @@
 import type { MouseEventHandler } from 'react'
-import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
@@ -45,14 +44,21 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   const [currentFile, setDSLFile] = useState<File>()
   const [fileContent, setFileContent] = useState<string>()
   // Modal state
-  const [show, setShow] = useState(true)
   const [showErrorModal, setShowErrorModal] = useState(false)
   // Import state
   const [loading, setLoading] = useState(false)
   const [versions, setVersions] = useState<VersionInfo>()
   const [importId, setImportId] = useState<string>()
   const isCreatingRef = useRef(false)
-  const errorModalTimeout = useTimeout()
+  const reset = useCallback(() => {
+    setDSLFile(undefined)
+    setFileContent(undefined)
+    setShowErrorModal(false)
+    setLoading(false)
+    setVersions(undefined)
+    setImportId(undefined)
+    isCreatingRef.current = false
+  }, [])
   const readFile = (file: File) => {
     const reader = new FileReader()
     reader.onload = (event) => {
@@ -122,22 +128,21 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   )
   const showVersionMismatch = useCallback(
     (id: string, importedVersion?: string, systemVersion?: string) => {
-      setShow(false)
-      errorModalTimeout.start(300, () => setShowErrorModal(true))
+      setLoading(false)
+      setShowErrorModal(true)
       setVersions({
         importedVersion: importedVersion ?? '',
         systemVersion: systemVersion ?? '',
       })
       setImportId(id)
     },
-    [errorModalTimeout],
+    [],
   )
   const handleImport: MouseEventHandler = useCallback(async () => {
     if (isCreatingRef.current) return
     isCreatingRef.current = true
-    if (!currentFile) return
     try {
-      if (!pipelineId || !fileContent) return
+      if (!currentFile || !pipelineId || !fileContent) return
       setLoading(true)
       const response = await importDSL({
         body: {
@@ -153,8 +158,9 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
       else notifyError(response.error)
     } catch (error) {
       notifyError(getErrorMessage(error)?.trim() || undefined)
+    } finally {
+      isCreatingRef.current = false
     }
-    isCreatingRef.current = false
   }, [
     currentFile,
     fileContent,
@@ -182,12 +188,12 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   return {
     currentFile,
     handleFile,
-    show,
     showErrorModal,
     setShowErrorModal,
     loading,
     versions,
     handleImport,
     onUpdateDSLConfirm,
+    reset,
   }
 }

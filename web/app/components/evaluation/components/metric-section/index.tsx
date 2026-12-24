@@ -1,5 +1,3 @@
-'use client'
-
 import type { NonPipelineEvaluationResourceProps } from '../../types'
 import { useTranslation } from 'react-i18next'
 import { useDefaultEvaluationMetrics } from '../../queries'

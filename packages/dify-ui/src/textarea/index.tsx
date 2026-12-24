@@ -5,7 +5,7 @@ import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Field as BaseField } from '@base-ui/react/field'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
-import { textControlClassName } from '../internal/form-control'
+import { textControlClassName, textControlRadiusBySize } from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const textareaVariants = cva([textControlClassName, 'min-h-20 overflow-auto'], {
@@ -15,9 +15,9 @@ const textareaVariants = cva([textControlClassName, 'min-h-20 overflow-auto'], {
      * @default 'md'
      */
     size: {
-      sm: 'rounded-md px-2 py-1 system-xs-regular',
-      md: 'rounded-lg px-3 py-2 system-sm-regular',
-      lg: 'rounded-[10px] px-4 py-2 system-md-regular',
+      sm: [textControlRadiusBySize.sm, 'px-2 py-1 system-xs-regular'],
+      md: [textControlRadiusBySize.md, 'px-3 py-2 system-sm-regular'],
+      lg: [textControlRadiusBySize.lg, 'px-4 py-2 system-md-regular'],
     },
   },
   defaultVariants: {
