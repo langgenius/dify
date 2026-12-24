@@ -185,6 +185,7 @@ it.each([
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
     expect(await screen.findByRole('button', { name })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'navigation.menus.tools' })).toHaveFocus()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   },
 )

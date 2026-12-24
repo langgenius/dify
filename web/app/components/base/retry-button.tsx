@@ -13,13 +13,14 @@ export function RetryButton({ isRetrying = false, onRetry, size }: RetryButtonPr
   const { t } = useTranslation(['common'])
   const buttonRef = useRef<HTMLButtonElement>(null)
 
-  // Removing the focused button would drop keyboard focus out of the dialog around it.
+  // Removing the focused button would drop keyboard focus, so the dialog or region around it, which
+  // opts in with `tabIndex={-1}`, takes it.
   useLayoutEffect(() => {
     const button = buttonRef.current
     if (!button) return
     return () => {
       if (button.ownerDocument.activeElement === button)
-        button.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')?.focus()
+        button.closest<HTMLElement>('[tabindex="-1"]')?.focus()
     }
   }, [])
 
