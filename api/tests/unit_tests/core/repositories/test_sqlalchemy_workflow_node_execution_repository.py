@@ -6,10 +6,12 @@ from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
+import psycopg2.errors
 import pytest
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.exc import IntegrityError
@@ -210,6 +212,25 @@ def _raise_on_execution_insert(engine: Engine) -> Generator[None]:
         yield
     finally:
         event.remove(engine, "before_cursor_execute", raise_error)
+
+
+@contextmanager
+def _before_next_execution_insert(engine: Engine, write: Callable[[], None]) -> Generator[None]:
+    """Run the other writer after the lookup misses and before SQLite receives the INSERT."""
+    inserted = False
+
+    def insert_first(_conn: Connection, _cursor: object, statement: str, *_args: object) -> None:
+        nonlocal inserted
+        if not inserted and statement.startswith("INSERT INTO workflow_node_executions "):
+            inserted = True
+            write()
+
+    event.listen(engine, "before_cursor_execute", insert_first)
+    try:
+        yield
+        assert inserted
+    finally:
+        event.remove(engine, "before_cursor_execute", insert_first)
 
 
 @contextmanager
@@ -1016,25 +1037,25 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
         assert repo._truncate_and_upload({"value": 1}, "execution-1", ExecutionOffLoadType.INPUTS) is None
 
     @staticmethod
-    def test_save_logs_and_reraises_non_duplicate_and_unexpected_errors(
+    def test_postgres_conflict_requires_a_matching_primary_key_and_persisted_row(
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         repo = _repository(monkeypatch, sqlite_session_factory)
-        non_duplicate = IntegrityError("other", params=None, orig=Exception("constraint"))
-        monkeypatch.setattr(repo, "_persist_to_database", Mock(side_effect=non_duplicate))
-        caplog.set_level(logging.ERROR)
-
-        with pytest.raises(IntegrityError):
-            repo.save(_sqlalchemy_workflow_node_execution_repository_execution())
-        assert "Failed to save workflow node execution execution-1" in caplog.text
-
-        caplog.clear()
-        monkeypatch.setattr(repo, "_persist_to_database", Mock(side_effect=RuntimeError("boom")))
-        with pytest.raises(RuntimeError, match="boom"):
-            repo.save(_sqlalchemy_workflow_node_execution_repository_execution(execution_id="unexpected"))
-        assert "Failed to save workflow node execution" in caplog.text
+        violation = Mock(spec=psycopg2.errors.UniqueViolation)
+        violation.diag.constraint_name = "workflow_node_execution_pkey"
+        duplicate = IntegrityError("duplicate", params=None, orig=violation)
+        assert repo._is_duplicate_key_error(duplicate)
+        assert not repo._is_duplicate_key_error(IntegrityError("other", params=None, orig=Exception("other")))
+        execution = _sqlalchemy_workflow_node_execution_repository_execution(execution_id="old")
+        db_model = repo._to_db_model(execution)
+        caplog.set_level(logging.WARNING)
+        with pytest.raises(IntegrityError) as raised:
+            repo._persist_to_database(db_model, insert_conflict=duplicate)
+        assert raised.value is duplicate
+        assert execution.id == db_model.id == "old"
+        assert "Duplicate key conflict" in caplog.text
 
 
 """Unit tests for workflow node execution conflict handling."""
@@ -1045,6 +1066,12 @@ class ConflictDatabase:
     engine: Engine
     session: Session
     session_factory: sessionmaker[Session]
+
+
+@dataclass(frozen=True)
+class ConflictEvents:
+    insert_attempts: list[str]
+    rollbacks: list[bool]
 
 
 def _workflow_node_execution_conflict_handling_account() -> Account:
@@ -1065,7 +1092,7 @@ def _workflow_node_execution_conflict_handling_execution(
         id=execution_id,
         workflow_id="test-workflow-id",
         workflow_execution_id="test-workflow-execution-id",
-        node_execution_id=execution_id,
+        node_execution_id="test-node-execution-id",
         node_id="test-node-id",
         node_type=BuiltinNodeTypes.START,
         title="Test Node",
@@ -1073,6 +1100,48 @@ def _workflow_node_execution_conflict_handling_execution(
         status=status,
         created_at=naive_utc_now(),
     )
+
+
+@contextmanager
+def _fail_inserts(
+    engine: Engine,
+    *,
+    failure_count: int,
+    duplicate: bool,
+) -> Generator[ConflictEvents]:
+    insert_attempts: list[str] = []
+    rollbacks: list[bool] = []
+
+    def fail_insert(
+        _connection: Any,
+        _cursor: Any,
+        statement: str,
+        parameters: Any,
+        _context: Any,
+        _executemany: Any,
+    ) -> None:
+        if not statement.lstrip().upper().startswith("INSERT INTO WORKFLOW_NODE_EXECUTIONS"):
+            return
+        insert_attempts.append(statement)
+        if len(insert_attempts) > failure_count:
+            return
+        if duplicate:
+            original_error = Mock(spec=psycopg2.errors.UniqueViolation)
+            original_error.diag.constraint_name = "other_unique_constraint"
+        else:
+            original_error = RuntimeError("forced non-duplicate constraint failure")
+        raise IntegrityError(statement, parameters, original_error)
+
+    def record_rollback(_connection) -> None:
+        rollbacks.append(True)
+
+    event.listen(engine, "before_cursor_execute", fail_insert)
+    event.listen(engine, "rollback", record_rollback)
+    try:
+        yield ConflictEvents(insert_attempts=insert_attempts, rollbacks=rollbacks)
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_insert)
+        event.remove(engine, "rollback", record_rollback)
 
 
 class TestWorkflowNodeExecutionConflictHandlingCases:
@@ -1106,48 +1175,112 @@ class TestWorkflowNodeExecutionConflictHandlingCases:
     class TestWorkflowNodeExecutionConflictHandling:
         """Test cases for handling duplicate key conflicts in workflow node execution."""
 
-        @pytest.mark.parametrize("start_wins", [True, False], ids=["start-first", "finish-first"])
-        @pytest.mark.parametrize("with_data", [False, True], ids=["save", "save-with-data"])
         def test_concurrent_inserts_preserve_one_finished_execution(
             self,
             repository: SQLAlchemyWorkflowNodeExecutionRepository,
             conflict_database: ConflictDatabase,
-            start_wins: bool,
-            with_data: bool,
         ) -> None:
-            """Commit another writer after the lookup misses and before the first INSERT reaches SQLite."""
-            started = _workflow_node_execution_conflict_handling_execution(execution_id="execution-id")
-            finished = _workflow_node_execution_conflict_handling_execution(
-                execution_id="execution-id", status=_ConflictExecutionStatus.SUCCEEDED
+            expected_ids: set[str] = set()
+            for method, save in (("save", repository.save), ("with-data", repository.save_with_execution_data)):
+                for first in ("start", "finish"):
+                    execution_id = f"{method}-{first}"
+                    expected_ids.add(execution_id)
+                    started = _execution(
+                        execution_id=execution_id,
+                        node_execution_id=execution_id,
+                        status=WorkflowNodeExecutionStatus.RUNNING,
+                    )
+                    finished = started.model_copy(
+                        update={"status": WorkflowNodeExecutionStatus.SUCCEEDED, "outputs": {"result": "done"}}
+                    )
+                    winner, delayed = (started, finished) if first == "start" else (finished, started)
+                    winner.process_data = {"workflow_agent_binding_id": "binding-id"}
+
+                    with _before_next_execution_insert(conflict_database.engine, partial(repository.save, winner)):
+                        save(delayed)
+
+                    assert delayed.id == delayed.node_execution_id == execution_id
+                    assert (
+                        repository._node_execution_cache[execution_id].status == WorkflowNodeExecutionStatus.SUCCEEDED
+                    )
+
+            rows = conflict_database.session.scalars(select(WorkflowNodeExecutionModel)).all()
+            assert {row.id for row in rows} == expected_ids
+            for row in rows:
+                assert row.id == row.node_execution_id
+                assert row.status == WorkflowNodeExecutionStatus.SUCCEEDED
+                assert row.outputs_dict == {"result": "done"}
+                assert row.process_data_dict == {"workflow_agent_binding_id": "binding-id"}
+
+        def test_duplicate_id_in_another_run_raises_without_inserting_a_new_row(
+            self,
+            repository: SQLAlchemyWorkflowNodeExecutionRepository,
+            conflict_database: ConflictDatabase,
+        ) -> None:
+            original = _execution(execution_id="shared-id", status=WorkflowNodeExecutionStatus.RUNNING)
+            repository.save(original)
+            conflicting = original.model_copy(
+                update={"workflow_execution_id": "different-run", "status": WorkflowNodeExecutionStatus.SUCCEEDED}
             )
-            finished.outputs = {"result": "done"}
-            winner, delayed = (started, finished) if start_wins else (finished, started)
-            winner.process_data = {"workflow_agent_binding_id": "binding-id"}
-            inserted = False
 
-            def insert_first(_conn: Connection, _cursor: object, statement: str, *_args: object) -> None:
-                nonlocal inserted
-                if not inserted and statement.startswith("INSERT INTO workflow_node_executions "):
-                    inserted = True
-                    repository.save(winner)
+            with _record_execution_statements(conflict_database.engine) as statements, pytest.raises(IntegrityError):
+                repository.save(conflicting)
 
-            event.listen(conflict_database.engine, "before_cursor_execute", insert_first)
-            try:
-                if with_data:
-                    repository.save_with_execution_data(delayed)
-                else:
-                    repository.save(delayed)
-            finally:
-                event.remove(conflict_database.engine, "before_cursor_execute", insert_first)
-
-            assert inserted
-            assert delayed.id == delayed.node_execution_id == "execution-id"
+            assert sum(statement.startswith("INSERT") for statement in statements) == 1
+            assert conflicting.id == "shared-id"
             persisted = conflict_database.session.scalars(select(WorkflowNodeExecutionModel)).one()
-            assert persisted.id == persisted.node_execution_id == "execution-id"
-            assert persisted.status == _ConflictExecutionStatus.SUCCEEDED
-            assert persisted.outputs_dict == {"result": "done"}
-            assert persisted.process_data_dict == {"workflow_agent_binding_id": "binding-id"}
-            assert repository._node_execution_cache["execution-id"].status == _ConflictExecutionStatus.SUCCEEDED
+            assert persisted.workflow_run_id == original.workflow_execution_id
+            assert persisted.status == original.status
+
+        def test_missing_app_id_fails_on_first_insert(
+            self,
+            monkeypatch: pytest.MonkeyPatch,
+            conflict_database: ConflictDatabase,
+        ) -> None:
+            repository = _repository(monkeypatch, conflict_database.session_factory, app_id=None)
+            execution = _execution(execution_id="missing-app")
+
+            with (
+                _record_execution_statements(conflict_database.engine) as statements,
+                pytest.raises(IntegrityError, match="NOT NULL constraint failed: workflow_node_executions.app_id"),
+            ):
+                repository.save(execution)
+
+            assert [statement.split()[0] for statement in statements] == ["SELECT", "INSERT"]
+            assert conflict_database.session.get(WorkflowNodeExecutionModel, execution.id) is None
+
+        def test_failed_insert_leaves_the_node_available_for_a_new_execution(
+            self,
+            repository: SQLAlchemyWorkflowNodeExecutionRepository,
+            conflict_database: ConflictDatabase,
+        ) -> None:
+            execution = _workflow_node_execution_conflict_handling_execution(execution_id="original-id")
+            original_id = execution.id
+
+            with _fail_inserts(conflict_database.engine, failure_count=1, duplicate=True) as conflicts:
+                with pytest.raises(IntegrityError):
+                    repository.save(execution)
+
+            assert execution.id == original_id
+            assert execution.node_execution_id not in repository._node_execution_cache
+            assert len(conflicts.insert_attempts) == 1
+            assert len(conflicts.rollbacks) == 1
+
+            # A later attempt for the same node has its own ID supplied by the caller.
+            execution = execution.model_copy(update={"id": "next-id"})
+            repository.save(execution)
+            assert execution.id != original_id
+            assert (
+                conflict_database.session.get(
+                    _workflow_node_execution_conflict_handling_WorkflowNodeExecutionModel, original_id
+                )
+                is None
+            )
+            persisted = conflict_database.session.get(
+                _workflow_node_execution_conflict_handling_WorkflowNodeExecutionModel, execution.id
+            )
+            assert persisted is not None
+            assert persisted.node_execution_id == execution.node_execution_id
 
         def test_save_with_existing_record_updates_instead_of_insert(
             self,
@@ -1173,44 +1306,52 @@ class TestWorkflowNodeExecutionConflictHandlingCases:
                 == 1
             )
 
-        def test_duplicate_id_in_another_run_raises_without_inserting_a_new_row(
+        def test_non_primary_unique_violation_does_not_retry_any_save_path(
             self,
             repository: SQLAlchemyWorkflowNodeExecutionRepository,
             conflict_database: ConflictDatabase,
         ) -> None:
-            """An existing row outside the repository scope must not be updated or bypassed with a new ID."""
-            original = _workflow_node_execution_conflict_handling_execution(execution_id="shared-id")
-            repository.save(original)
-            conflicting = original.model_copy(
-                update={"workflow_execution_id": "different-run", "status": _ConflictExecutionStatus.SUCCEEDED}
+            execution = _workflow_node_execution_conflict_handling_execution(execution_id="test-id")
+
+            with _fail_inserts(conflict_database.engine, failure_count=3, duplicate=True) as conflicts:
+                for save, status in (
+                    (repository.save, WorkflowNodeExecutionStatus.RUNNING),
+                    (repository.save_with_execution_data, WorkflowNodeExecutionStatus.RUNNING),
+                    (repository.save_with_execution_data, WorkflowNodeExecutionStatus.SUCCEEDED),
+                ):
+                    execution.status = status
+                    with pytest.raises(IntegrityError):
+                        save(execution)
+                    assert execution.id == "test-id"
+
+            assert len(conflicts.insert_attempts) == 3
+            assert len(conflicts.rollbacks) == 3
+            assert (
+                conflict_database.session.query(
+                    _workflow_node_execution_conflict_handling_WorkflowNodeExecutionModel
+                ).count()
+                == 0
             )
-
-            with _record_execution_statements(conflict_database.engine) as statements, pytest.raises(IntegrityError):
-                repository.save(conflicting)
-
-            assert sum(statement.startswith("INSERT") for statement in statements) == 1
-            assert conflicting.id == "shared-id"
-            persisted = conflict_database.session.scalars(select(WorkflowNodeExecutionModel)).one()
-            assert persisted.workflow_run_id == original.workflow_execution_id
-            assert persisted.status == original.status
 
         def test_save_non_duplicate_integrity_error_raises_immediately(
             self,
-            monkeypatch: pytest.MonkeyPatch,
+            repository: SQLAlchemyWorkflowNodeExecutionRepository,
             conflict_database: ConflictDatabase,
         ) -> None:
-            """A missing required app ID fails on the first write, without attempting conflict recovery."""
-            repository = _repository(monkeypatch, conflict_database.session_factory, app_id=None)
             execution = _workflow_node_execution_conflict_handling_execution(execution_id="test-id")
 
-            with (
-                _record_execution_statements(conflict_database.engine) as statements,
-                pytest.raises(IntegrityError, match="NOT NULL constraint failed: workflow_node_executions.app_id"),
-            ):
-                repository.save(execution)
+            with _fail_inserts(conflict_database.engine, failure_count=1, duplicate=False) as conflicts:
+                with pytest.raises(IntegrityError):
+                    repository.save(execution)
 
-            assert [statement.split()[0] for statement in statements] == ["SELECT", "INSERT"]
-            assert conflict_database.session.get(WorkflowNodeExecutionModel, execution.id) is None
+            assert len(conflicts.insert_attempts) == 1
+            assert len(conflicts.rollbacks) == 1
+            assert (
+                conflict_database.session.get(
+                    _workflow_node_execution_conflict_handling_WorkflowNodeExecutionModel, execution.id
+                )
+                is None
+            )
 
 
 """

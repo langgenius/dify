@@ -391,6 +391,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 return self._persist_to_database(self._to_db_model(execution), execution_data=execution_data)
             except IntegrityError as error:
                 if not self._is_duplicate_key_error(error):
+                    logger.exception("Non-duplicate key integrity error while saving workflow node execution")
                     raise
                 # The first session rolled back. Retry once with a fresh snapshot and
                 # transaction so the winning writer and its owned process data are visible.
@@ -400,7 +401,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         except _ExecutionDataNeedsOffloadError:
             return False
         except Exception:
-            logger.exception("Failed to save workflow node execution %s", execution.id)
+            logger.exception("Failed to save workflow node execution after all retries")
             raise
 
     def _needs_truncation(self, values: Mapping[str, Any] | None) -> bool:
@@ -569,6 +570,9 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                     select(WorkflowNodeExecutionModel.status).where(*execution_scope).with_for_update()
                 )
                 if status is None:
+                    logger.warning(
+                        "Duplicate key conflict without a matching node execution in this run: %s", db_model.id
+                    )
                     raise insert_conflict
                 if live_snapshot and status not in _LIVE_STATUSES:
                     return False
