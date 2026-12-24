@@ -1,6 +1,6 @@
 import Cookies from 'js-cookie'
 import { useEffect, useRef } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { sendGAEvent } from '@/utils/gtag'
 import {
   clearOAuthRegistrationGAGuard,
@@ -16,7 +16,8 @@ import {
 
 export function OAuthRegistrationAnalytics() {
   const analyticsConsent = useAnalyticsConsent()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const oauthNewUserParam = searchParams.get(OAUTH_NEW_USER_PARAM)
   const gaHandledRef = useRef(false)
   const amplitudeHandledRef = useRef(false)
@@ -26,14 +27,16 @@ export function OAuthRegistrationAnalytics() {
   )
 
   useEffect(() => {
-    const removeOAuthNewUserParam = () =>
-      setSearchParams(
-        (current) => {
-          current.delete(OAUTH_NEW_USER_PARAM)
-          return current
-        },
+    const removeOAuthNewUserParam = () => {
+      // The router's own query leaves out filters that nuqs has written since the page opened.
+      const { hash, search } = window.location
+      const params = new URLSearchParams(search)
+      params.delete(OAUTH_NEW_USER_PARAM)
+      void navigate(
+        { search: params.toString(), hash },
         { replace: true, preventScrollReset: true },
       )
+    }
 
     if (oauthNewUserParam === null) {
       clearOAuthRegistrationGAGuard()
@@ -86,7 +89,7 @@ export function OAuthRegistrationAnalytics() {
       Cookies.remove('utm_info')
       removeOAuthNewUserParam()
     }
-  }, [analyticsConsent, oauthNewUserParam, searchParams, setSearchParams])
+  }, [analyticsConsent, navigate, oauthNewUserParam, searchParams])
 
   return null
 }

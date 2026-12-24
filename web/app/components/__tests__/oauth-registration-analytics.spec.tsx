@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
-import { render as renderWithoutRouter, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
+import { useQueryState } from 'nuqs'
 import { StrictMode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -116,6 +117,35 @@ describe('OAuthRegistrationAnalytics', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/apps'))
     expect(window.location.search).toBe('')
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the hash and a filter chosen while consent was still unknown', async () => {
+    mockConsent.value = 'unknown'
+    mockRememberRegistrationSuccess.mockReturnValue(false)
+    setSearchParams('oauth_new_user=true&source=signin#section')
+    let chooseFilter!: (value: string) => Promise<URLSearchParams>
+    function Filter() {
+      const [filter, setFilter] = useQueryState('filter')
+      chooseFilter = setFilter
+      return <output>{filter}</output>
+    }
+    const content = () => (
+      <>
+        <OAuthRegistrationAnalytics />
+        <Filter />
+      </>
+    )
+    const { rerender } = render(content())
+    await act(() => chooseFilter('failed'))
+    await waitFor(() =>
+      expect(window.location.search).toBe('?oauth_new_user=true&source=signin&filter=failed'),
+    )
+
+    mockConsent.value = 'denied'
+    rerender(content())
+
+    await waitFor(() => expect(window.location.search).toBe('?source=signin&filter=failed'))
+    expect(window.location.hash).toBe('#section')
   })
 
   it('queues immediately with pre-granted consent and keeps only allowlisted UTM fields', async () => {
