@@ -30,16 +30,6 @@ def normalize_uuid(value: str | uuid.UUID) -> str:
         raise ValueError("must be a valid UUID") from exc
 
 
-def parse_uuid(value: str | None) -> str | None:
-    """Return the canonical lowercase UUID string when `value` parses as a UUID, else `None`."""
-    if not value:
-        return None
-    try:
-        return str(uuid.UUID(value))
-    except ValueError:
-        return None
-
-
 def _strict_uuid(value: str | uuid.UUID) -> str:
     """Normalize a non-empty UUID; reject empty or malformed input without side effects."""
     if not value:
@@ -71,17 +61,27 @@ _PACK_TIMESTAMP = ">Q"
 _PACK_RAND_A = ">H"
 
 
+def canonical_uuid_or_none(value: str | None) -> str | None:
+    """Return the canonical lowercase UUID string when `value` parses as a UUID, else `None`."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+def canonical_uuid_strings(values: Iterable[str]) -> list[str]:
+    """Collect valid IDs for a batch lookup without modifying the original references."""
+    return list(
+        dict.fromkeys(normalized for value in values if (normalized := canonical_uuid_or_none(value)) is not None)
+    )
+
+
 def filter_uuid_strings(values: Iterable[str]) -> list[str]:
     """Keep strings accepted by UUID parsing in their original spelling and order."""
 
-    def valid(value: str) -> bool:
-        try:
-            uuid.UUID(value)
-        except (TypeError, ValueError):
-            return False
-        return True
-
-    return [value for value in values if valid(value)]
+    return [value for value in values if canonical_uuid_or_none(value) is not None]
 
 
 def _create_uuidv7_bytes(timestamp_ms: int, random_bytes: bytes) -> bytes:

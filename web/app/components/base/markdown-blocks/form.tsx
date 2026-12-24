@@ -45,7 +45,7 @@ import {
 } from '@/app/components/base/date-time-picker/time-picker'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { MARKDOWN_FORM_FIELD_NAME_EXTRA_CHARS, MARKDOWN_FORM_FIELD_NAME_MAX_LENGTH } from '@/config'
-import { getBrowserTimezone } from '@/utils/timezone'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { getMarkdownButtonAppearance } from './button-appearance'
 import { parseFormInstant, parseFormTime } from './date-values'
 

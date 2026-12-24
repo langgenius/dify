@@ -1,5 +1,5 @@
 import type { AgentLogMessageListResponse } from '@dify/contracts/api/console/agent/types.gen'
-import { Drawer } from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { page } from 'vite-plus/test/browser'
 import { renderChatOwner } from '@/app/components/base/chat/chat/__tests__/chat-owner-preset'
 import { TEST_AGENT_ID } from '@/test/console/ids'
@@ -111,23 +111,26 @@ it('renders user and generated attachments on their messages and downloads the s
   onTestFinished(() => document.removeEventListener('click', captureDownload, true))
 
   await renderChatOwner(
-    <Drawer open>
-      <AgentLogDetailPanel
-        agentId={TEST_AGENT_ID}
-        log={{
-          id: CONVERSATION_ID,
-          conversation_id: CONVERSATION_ID,
-          message_count: 1,
-          unread: false,
-          status: 'success',
-          source: { id: 'webapp:app-1', app_id: 'app-1', app_name: 'Agent', type: 'webapp' },
-        }}
-        onClose={() => {}}
-      />
-    </Drawer>,
+    <Sheet open>
+      <SheetContent>
+        <AgentLogDetailPanel
+          agentId={TEST_AGENT_ID}
+          log={{
+            id: CONVERSATION_ID,
+            conversation_id: CONVERSATION_ID,
+            message_count: 1,
+            unread: false,
+            status: 'success',
+            source: { id: 'webapp:app-1', app_id: 'app-1', app_name: 'Agent', type: 'webapp' },
+          }}
+        />
+      </SheetContent>
+    </Sheet>,
   )
 
   const question = page.getByTestId('question-content')
+  await expect.element(question.getByText('Create a report from these files')).toBeVisible()
+  await expect.element(page.getByText('Your report is ready')).toBeVisible()
   await expect
     .element(question.getByRole('button', { name: 'input.pdf', exact: true }))
     .toBeVisible()

@@ -411,10 +411,17 @@ def merge_blob_chunks(
     from every chunk is retained; later values override earlier ones for the same
     file, including when the final chunk has no metadata.
 
-    When ``isolate_errors=True``, chunk-level decoding, size, sequence,
-    completeness, framing, or premature stream-end failures are isolated per
-    ``chunk_id`` into a single ``BLOB_CHUNK`` item carrying ``chunk_error``
-    instead of aborting the whole tool stream.
+    With default ``isolate_errors=False``, ``chunk_error`` items, framing errors,
+    negative/oversized ``total_length``, ``max_file_size``, and ``max_chunk_size``
+    violations raise ``ValueError`` or ``TypeError`` without enforcing chunk
+    sequence continuity, ``total_length`` consistency across chunks, final
+    byte-count completeness, or premature stream-end validation.
+
+    With ``isolate_errors=True``, sequence continuity, ``total_length``
+    consistency across chunks, final byte-count completeness, and premature
+    stream-end validation are also enforced, and all per-``chunk_id`` (and
+    framing) failures are isolated into a single ``BLOB_CHUNK`` item carrying
+    ``chunk_error`` instead of aborting the whole tool stream.
     """
     files: dict[str, FileChunk] = {}
     failed_files: dict[str, tuple[DifyPluginToolInvokeMessage, dict[str, object]]] = {}

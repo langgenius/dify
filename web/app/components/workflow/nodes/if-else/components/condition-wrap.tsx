@@ -1,4 +1,3 @@
-'use client'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   CaseItem,

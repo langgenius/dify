@@ -1,5 +1,3 @@
-'use client'
-
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'

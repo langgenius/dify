@@ -1,7 +1,5 @@
-'use client'
-
 import { useSyncExternalStore } from 'react'
-import { usePathname, useSearchParams } from '@/next/navigation'
+import { useLocation, useSearchParams } from 'react-router'
 import { parseWebAppAddress, removeWebAppBasePath } from '@/service/webapp-address'
 import { basePath } from '@/utils/var'
 import { useWebAppEntry } from './webapp-entry'
@@ -14,8 +12,8 @@ const getClientLocation = () => `${window.location.origin}${window.location.hash
 const getServerLocation = () => undefined
 
 export default function useSignInUrl() {
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { pathname } = useLocation()
+  const [searchParams] = useSearchParams()
   const entry = useWebAppEntry()
   const query = searchParams.toString()
   const prefix = basePath.replace(/\/$/, '')

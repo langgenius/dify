@@ -1,14 +1,12 @@
-'use client'
-
 import type { SsoProtocol } from '@dify/contracts/api/console/system-features/types.gen'
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { ORPCError } from '@orpc/client'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleClient } from '@/service/console'
 
 type SSOAuthProps = {
@@ -23,9 +21,8 @@ const hasServerErrorMessage = (error: unknown) =>
     (typeof error.data?.error === 'string' && !!error.data.error))
 
 const SSOAuth = ({ protocol }: SSOAuthProps) => {
-  const router = useRouter()
   const { t } = useTranslation(['login'])
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const invite_token = decodeURIComponent(searchParams.get('invite_token') || '')
 
   const [isLoading, setIsLoading] = useState(false)
@@ -45,7 +42,7 @@ const SSOAuth = ({ protocol }: SSOAuthProps) => {
       consoleClient.enterprise.consoleSso
         .samlLogin(ssoInput)
         .then((res) => {
-          router.push(res.url)
+          window.location.assign(res.url)
         })
         .catch(handleSSOError)
         .finally(() => {
@@ -56,7 +53,7 @@ const SSOAuth = ({ protocol }: SSOAuthProps) => {
         .oidcLogin(ssoInput)
         .then((res) => {
           document.cookie = `user-oidc-state=${res.state};Path=/`
-          router.push(res.url)
+          window.location.assign(res.url)
         })
         .catch(handleSSOError)
         .finally(() => {
@@ -67,7 +64,7 @@ const SSOAuth = ({ protocol }: SSOAuthProps) => {
         .oAuth2Login(ssoInput)
         .then((res) => {
           document.cookie = `user-oauth2-state=${res.state};Path=/`
-          router.push(res.url)
+          window.location.assign(res.url)
         })
         .catch(handleSSOError)
         .finally(() => {

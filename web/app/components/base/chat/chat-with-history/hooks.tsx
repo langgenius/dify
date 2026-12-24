@@ -19,7 +19,6 @@ import {
   useConversationSelection,
   useWebAppSidebarCollapseState,
 } from '@/app/components/base/chat/storage'
-import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { InputVarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -51,7 +50,7 @@ import {
 import { getWebAppConversationScopeId, resolveWebAppAddress } from '@/service/webapp-address'
 import { TransferMethod } from '@/types/app'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
-import { toFileResponse } from '../message-files'
+import { partitionMessageFiles } from '../message-files'
 import {
   buildChatItemTree,
   getHistoryAnswerError,
@@ -372,17 +371,14 @@ function shouldFlushSidebarRefresh(ledger: SidebarOptimisticLedger): boolean {
 function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boolean }) {
   const newChatList: ChatItem[] = []
   messages.forEach((item) => {
-    const questionFiles =
-      item.message_files?.filter((file: any) => file.belongs_to === 'user') || []
+    const { allFiles, questionFiles, answerFiles } = partitionMessageFiles(item.message_files)
     newChatList.push({
       id: `question-${item.id}`,
       content: item.query,
       isAnswer: false,
-      message_files: getProcessedFilesFromResponse(questionFiles.map(toFileResponse)),
+      message_files: questionFiles,
       parentMessageId: item.parent_message_id || undefined,
     })
-    const answerFiles =
-      item.message_files?.filter((file: any) => file.belongs_to === 'assistant') || []
     const answerTokens = item.answer_tokens ?? 0
     const messageTokens = item.message_tokens ?? 0
     const latency = Number(item.provider_response_latency)
@@ -428,14 +424,14 @@ function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boo
       content: item.answer,
       agent_thoughts: addFileInfos(
         item.agent_thoughts ? sortAgentSorts(item.agent_thoughts) : item.agent_thoughts,
-        getProcessedFilesFromResponse((item.message_files ?? []).map(toFileResponse)),
+        allFiles,
       ),
       feedback: item.feedback,
       isAnswer: true,
       citation: item.retriever_resources,
       reasoningContent: item.metadata?.reasoning,
       reasoningFinished: true,
-      message_files: getProcessedFilesFromResponse(answerFiles.map(toFileResponse)),
+      message_files: answerFiles,
       parentMessageId: `question-${item.id}`,
       humanInputFormDataList,
       humanInputFilledFormDataList,

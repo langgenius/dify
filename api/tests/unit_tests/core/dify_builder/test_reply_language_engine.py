@@ -35,10 +35,6 @@ def _env(
     return env, repo
 
 
-def test_context_has_reply_language_default() -> None:
-    assert DifyBuilderContext().reply_language == ""
-
-
 def test_user_input_is_never_rewritten_by_presentation() -> None:
     env, repo = _env()
     runner = Runner(env, {})

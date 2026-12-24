@@ -1,12 +1,15 @@
 import type { Node } from '../types'
 import type { RunAndHistoryProps } from './run-and-history'
 import { Separator } from '@langgenius/dify-ui/separator'
+import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useInputFieldPanel } from '@/app/components/rag-pipeline/hooks/use-input-field-panel'
+import { editorResourceKindAtom } from '../editor-resource/state'
 import { useHooksStore } from '../hooks-store/store'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import { useNodesReadOnly } from '../hooks/use-workflow'
+import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
 import { useStore, useWorkflowStore } from '../store/workflow'
 import EditingTitle from './editing-title'
@@ -37,6 +40,8 @@ const HeaderInNormal = ({ components, controls, runAndHistoryProps }: HeaderInNo
   const { nodesReadOnly } = useNodesReadOnly()
   const canReleaseAndVersion = useHooksStore((s) => s.accessControl.canReleaseAndVersion)
   const { handleNodeSelect } = useNodesInteractions()
+  const isApp = useAtomValue(editorResourceKindAtom) === 'app'
+  const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const setShowWorkflowVersionHistoryPanel = useStore((s) => s.setShowWorkflowVersionHistoryPanel)
   const setShowEnvPanel = useStore((s) => s.setShowEnvPanel)
   const setShowDebugAndPreviewPanel = useStore((s) => s.setShowDebugAndPreviewPanel)
@@ -56,12 +61,13 @@ const HeaderInNormal = ({ components, controls, runAndHistoryProps }: HeaderInNo
       (node) => node.data.selected,
     )
     workflowStore.setState({ isRestoring: true })
+    if (isApp) handleCancelDebugAndPreviewPanel()
     handleBackupDraft()
     // clear right panel
     if (selectedNode) handleNodeSelect(selectedNode.id, true)
     setShowWorkflowVersionHistoryPanel(true)
     setShowEnvPanel(false)
-    setShowDebugAndPreviewPanel(false)
+    if (!isApp) setShowDebugAndPreviewPanel(false)
     setShowVariableInspectPanel(false)
     setShowChatVariablePanel(false)
     setShowGlobalVariablePanel(false)
@@ -70,6 +76,8 @@ const HeaderInNormal = ({ components, controls, runAndHistoryProps }: HeaderInNo
   }, [
     workflowStore,
     canvasStore,
+    isApp,
+    handleCancelDebugAndPreviewPanel,
     handleBackupDraft,
     handleNodeSelect,
     setShowWorkflowVersionHistoryPanel,

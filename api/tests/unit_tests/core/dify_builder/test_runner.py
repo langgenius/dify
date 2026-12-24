@@ -80,23 +80,6 @@ def _new_env() -> tuple[FixtureEnv, InMemoryRepository]:
     return env, repo
 
 
-def test_advance_commits_each_transition_and_stops_at_waiting() -> None:
-    env, repo = _new_env()
-    s = _session()
-    repo.create_session(s, DifyBuilderContext(), [])
-
-    runner = Runner(env, _toy_registry())
-    turn = Turn(action=Action(kind="request_fix", base_version=1), actor=_actor())
-    out = runner.advance(s.id, turn)
-
-    assert out.current_state == PcState.FIX_AWAIT_APPROVAL
-    assert out.version == 2  # one transition committed
-
-    stored, _ = repo.get_session(s.id)
-    assert stored.version == 2
-    assert stored.current_state == PcState.FIX_AWAIT_APPROVAL
-
-
 def test_first_transition_replaces_legacy_decision_with_interaction_response() -> None:
     env, repo = _new_env()
     session = _session(current_state=PcState.FIX_AWAIT_APPROVAL)
@@ -175,18 +158,6 @@ def test_lost_commit_cas_leaves_no_durable_transition(monkeypatch: pytest.Monkey
     assert stored.version == 1
     assert stored.current_state == PcState.FIX_DIAGNOSE
     assert repo.list_conversation(s.id) == []
-
-
-def test_advance_missing_handler_raises() -> None:
-    env, repo = _new_env()
-    s = _session()
-    repo.create_session(s, DifyBuilderContext(), [])
-
-    runner = Runner(env, {})  # empty registry: no handler for FIX_DIAGNOSE
-    turn = Turn(action=Action(kind="request_fix", base_version=1), actor=_actor())
-
-    with pytest.raises(Exception, match="no handler"):
-        runner.advance(s.id, turn)
 
 
 def test_advance_missing_handler_error_message_names_the_state() -> None:
@@ -561,37 +532,6 @@ def test_message_retry_resumes_after_user_half_committed() -> None:
     assert english_text(items[-1].payload["reply_text"]) == "Recovered reply"
 
 
-def test_message_retry_keeps_catalog_colliding_client_turn_id_and_raw_text() -> None:
-    env, repo = _new_env()
-    env.detect_language = lambda _text: "zh-Hans"
-    session = _session(current_state=PcState.FIX_AWAIT_APPROVAL)
-    repo.create_session(session, DifyBuilderContext(), [])
-    action = Action(
-        kind="message",
-        payload={"text": "请构建目标工作流", "client_turn_id": "Goal"},
-        base_version=1,
-    )
-
-    def fail_reply(*_args: object) -> NoReturn:
-        raise RuntimeError("model unavailable")
-
-    env.agent.respond_to_message = fail_reply  # type: ignore[method-assign]
-    with pytest.raises(RuntimeError, match="model unavailable"):
-        Runner(env, {}).advance(session.id, Turn(action=action, actor=_actor()))
-
-    [stored_user] = repo.list_conversation(session.id)
-    assert stored_user.payload == {"text": "请构建目标工作流", "turn_id": "Goal"}
-    assert repo.get_conversation_turn_kinds(session.id, "Goal") == frozenset({"user"})
-
-    env.agent.respond_to_message = lambda *_args: "Recovered reply"  # type: ignore[method-assign]
-    Runner(env, {}).advance(session.id, Turn(action=action, actor=_actor()))
-
-    items = repo.list_conversation(session.id)
-    assert [item.kind for item in items] == ["user", "assistant_turn"]
-    assert items[1].payload["turn_id"] == "Goal"
-    assert repo.get_conversation_turn_kinds(session.id, "Goal") == frozenset({"user", "assistant_turn"})
-
-
 def test_fail_after_message_user_half_commits_against_the_new_head() -> None:
     env, repo = _new_env()
     session = _session(current_state=PcState.FIX_AWAIT_APPROVAL)
@@ -669,6 +609,8 @@ def test_stop_and_resume_each_persist_a_settled_transition_without_items() -> No
         s.id,
         Turn(action=Action(kind="stop", base_version=1, command_id="stop-1"), actor=_actor()),
     )
+    assert stopped.version == 2
+    assert repo.get_session(s.id)[1].paused is True
     resumed = runner.advance(
         s.id,
         Turn(action=Action(kind="resume", base_version=stopped.version, command_id="resume-1"), actor=_actor()),

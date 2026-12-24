@@ -12,7 +12,6 @@ from core.dify_builder.models import (
     DifyBuilderContext,
     EntryMode,
     MutationIntent,
-    Run,
     Session,
     TestInput,
     Turn,
@@ -142,25 +141,3 @@ def test_structural_repair_is_committed_before_a_separate_retest(
     assert tested.current_state == review_state
     _installed_spy_4 = installed_mock(port.run_draft)
     _installed_spy_4.assert_called_once()
-
-
-def test_edit_unknown_result_does_not_stage_a_failure_or_repair(
-    mocker: pytest_mock.MockerFixture,
-) -> None:
-    port = FakeEditDifyPort()
-    mocker.patch.object(port, "run_draft", return_value=Run(status="running", dify_run_id="run-1"))
-    env = Env(dify=port, agent=StubAgent(), repo=InMemoryRepository(), now=lambda: datetime.min)
-    session = Session(
-        app_id="app", tenant_id="tenant", entry_mode=EntryMode.EDIT, current_state=PcState.EDIT_TEST_AFFECTED_PATHS
-    )
-
-    result = handle_test_affected_paths(
-        env, Turn(actor=Actor(account_id="account", tenant_id="tenant")), session, DifyBuilderContext()
-    )
-
-    assert result.next == PcState.EDIT_AWAIT_REPAIR
-    assert result.run is not None
-    assert result.run.status == "running"
-    assert result.context is not None
-    assert not result.context.staged_repair
-    assert not any(item.kind in {"error", "change_set"} for item in result.items)

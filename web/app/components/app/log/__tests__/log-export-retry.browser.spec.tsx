@@ -129,7 +129,7 @@ async function submitFilteredExport(initialStatus: 'processing' | 'failed') {
   })
 
   await trigger.click()
-  await dialog.getByRole('combobox', { name: 'appLog.export.annotationStatus' }).click()
+  await dialog.getByRole('combobox', { name: 'appLog.filter.annotationStatus' }).click()
   await page.getByRole('option', { name: /^appLog.filter.annotation.annotated:/ }).click()
   await dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
   await page.getByRole('option', { name: /^user-1024 · / }).click()
@@ -166,7 +166,7 @@ it('checks latest without creating another export when the retry response is los
   lostRetry.reject(networkError())
 
   const retryStatus = progressDialog.getByRole('button', { name: 'common.operation.retry' })
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.statusFailed')
+  await expect.element(progressAlert).toHaveTextContent('requestErrors.generic.network')
   await expect.element(retryExport).not.toBeInTheDocument()
   const statusCheck = hold(latest.get)
   await retryStatus.click()

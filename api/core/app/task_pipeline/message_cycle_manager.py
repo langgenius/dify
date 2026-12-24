@@ -29,14 +29,19 @@ from core.app.entities.task_entities import (
     StreamEvent,
     WorkflowTaskState,
 )
-from core.app.task_pipeline.message_file_utils import normalize_basename
+from core.app.task_pipeline.message_file_utils import (
+    extract_tool_file_uuid,
+    normalize_non_negative_size,
+    normalize_tool_file_metadata,
+    resolve_tool_file_url,
+)
 from core.db.session_factory import session_factory
 from core.llm_generator.llm_generator import LLMGenerator
-from core.tools.signature import sign_tool_file
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from graphon.file import FileTransferMethod
-from libs.uuid_utils import parse_uuid
+from libs.file_utils import normalize_basename
+from libs.uuid_utils import canonical_uuid_or_none
 from models.enums import MessageFileBelongsTo
 from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile, UploadFile
 from models.tools import ToolFile
@@ -45,6 +50,18 @@ from repositories.entities.web_execution import EndUserBusyError
 from services.annotation_service import AppAnnotationService
 
 logger = logging.getLogger(__name__)
+
+
+def _load_tenant_file[ModelT: (ToolFile, UploadFile)](
+    session: Session,
+    model: type[ModelT],
+    *,
+    record_id: str | None,
+    tenant_id: str,
+) -> ModelT | None:
+    if record_id is None:
+        return None
+    return session.scalar(select(model).where(model.id == record_id, model.tenant_id == tenant_id))
 
 
 class MessageCycleManager:
@@ -253,7 +270,6 @@ class MessageCycleManager:
         session: Session,
         message_file: MessageFile,
         *,
-        tool_file_id: str,
         extension: str,
     ) -> tuple[str | None, str | None, int | None, str | None]:
         """Resolve filename, MIME type, size, and backing file ID for a streamed attachment.
@@ -266,41 +282,33 @@ class MessageCycleManager:
         raw_tenant_id = self._application_generate_entity.app_config.tenant_id
         if not isinstance(raw_tenant_id, str) or not raw_tenant_id:
             return None, None, None, message_file.upload_file_id
-        tenant_id = raw_tenant_id
 
         if message_file.transfer_method == FileTransferMethod.TOOL_FILE:
-            candidate_id = parse_uuid(message_file.upload_file_id or tool_file_id)
-            if candidate_id is None:
-                return None, None, None, message_file.upload_file_id
-            tool_file = session.scalar(
-                select(ToolFile).where(
-                    ToolFile.id == candidate_id,
-                    ToolFile.tenant_id == tenant_id,
-                )
+            tool_file = _load_tenant_file(
+                session,
+                ToolFile,
+                record_id=extract_tool_file_uuid(message_file),
+                tenant_id=raw_tenant_id,
             )
             if tool_file is None:
                 return None, None, None, message_file.upload_file_id
-            filename = normalize_basename(tool_file.name) or f"{tool_file.id}{extension}"
-            size = tool_file.size if isinstance(tool_file.size, int) and tool_file.size >= 0 else None
+            filename, size = normalize_tool_file_metadata(tool_file, extension=extension)
             return filename, tool_file.mimetype or None, size, tool_file.id
 
-        if message_file.upload_file_id:
-            candidate_id = parse_uuid(message_file.upload_file_id)
-            if candidate_id is None:
-                return None, None, None, message_file.upload_file_id
-            upload_file = session.scalar(
-                select(UploadFile).where(
-                    UploadFile.id == candidate_id,
-                    UploadFile.tenant_id == tenant_id,
-                )
-            )
-            if upload_file is None:
-                return None, None, None, message_file.upload_file_id
-            filename = normalize_basename(upload_file.name)
-            size = upload_file.size if isinstance(upload_file.size, int) and upload_file.size >= 0 else None
-            return filename, upload_file.mime_type or None, size, upload_file.id
-
-        return None, None, None, message_file.upload_file_id
+        upload_file = _load_tenant_file(
+            session,
+            UploadFile,
+            record_id=canonical_uuid_or_none(message_file.upload_file_id),
+            tenant_id=raw_tenant_id,
+        )
+        if upload_file is None:
+            return None, None, None, message_file.upload_file_id
+        return (
+            normalize_basename(upload_file.name),
+            upload_file.mime_type or None,
+            normalize_non_negative_size(upload_file.size),
+            upload_file.id,
+        )
 
     def message_file_to_stream_response(self, event: QueueMessageFileEvent) -> MessageFileStreamResponse | None:
         """
@@ -314,31 +322,11 @@ class MessageCycleManager:
                 return None
 
             self._message_has_file.add(message_file.message_id)
-
-            # get tool file id
-            tool_file_id = message_file.url.split("/")[-1]
-            # trim extension
-            tool_file_id = tool_file_id.split(".")[0]
-
-            # get extension
-            if "." in message_file.url:
-                extension = f".{message_file.url.split('.')[-1]}"
-                if len(extension) > 10:
-                    extension = ".bin"
-            else:
-                extension = ".bin"
-            # add sign url to local file
-            if message_file.url.startswith("http"):
-                url = message_file.url
-            else:
-                signing_tool_file_id = parse_uuid(tool_file_id) or tool_file_id
-                url = sign_tool_file(tool_file_id=signing_tool_file_id, extension=extension)
-
+            resolved_url = resolve_tool_file_url(message_file.url)
             filename, mime_type, size, upload_file_id = self._resolve_stream_file_metadata(
                 session,
                 message_file,
-                tool_file_id=tool_file_id,
-                extension=extension,
+                extension=resolved_url.extension,
             )
 
         return MessageFileStreamResponse(
@@ -346,7 +334,7 @@ class MessageCycleManager:
             id=message_file.id,
             type=message_file.type,
             belongs_to=message_file.belongs_to or MessageFileBelongsTo.USER,
-            url=url,
+            url=resolved_url.url,
             filename=filename,
             mime_type=mime_type,
             size=size,

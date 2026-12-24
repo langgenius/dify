@@ -18,6 +18,7 @@ import { noop } from 'es-toolkit/function'
 import { produce, setAutoFreeze } from 'immer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useParams } from 'react-router'
 import { v4 as uuidV4 } from 'uuid'
 import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
 import {
@@ -35,13 +36,12 @@ import {
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
 import useTimestamp from '@/hooks/use-timestamp'
-import { useParams, usePathname } from '@/next/navigation'
 import { streamEvents } from '@/service/event-stream'
 import { isServerReportedStreamError } from '@/service/stream-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { TransferMethod } from '@/types/app'
-import { toFileResponse } from '../message-files'
+import { partitionMessageFiles, processMessageFiles } from '../message-files'
 import { getThreadMessages } from '../utils'
 import { upsertWorkflowToolActivity } from '../workflow-agent-tool-activity'
 import {
@@ -49,6 +49,7 @@ import {
   updateHumanInputFormTimeout,
   updatePendingHumanInputForm,
 } from './answer/human-input-content/form-state'
+import { snapshotResponseItem } from './snapshot-response-item'
 import { getProcessedInputs, processOpeningStatement } from './utils'
 
 type GetAbortController = (abortController: AbortController) => void
@@ -143,8 +144,8 @@ function normalizeStreamingFile(file: VisionFile): FileEntity {
 
   const fallbackTransferMethod =
     fileType === 'image' ? TransferMethod.remote_url : TransferMethod.local_file
-  const [processed] = getProcessedFilesFromResponse([
-    toFileResponse({
+  const [processed] = processMessageFiles([
+    {
       id: file.id,
       filename: file.filename ?? undefined,
       size: file.size ?? undefined,
@@ -153,7 +154,7 @@ function normalizeStreamingFile(file: VisionFile): FileEntity {
       type: defaultStreamingSupportFileType(fileType),
       mime_type: file.mime_type || defaultStreamingMimeType(fileType),
       transfer_method: file.transfer_method || fallbackTransferMethod,
-    }),
+    },
   ])
 
   return {
@@ -398,21 +399,15 @@ function upsertAgentResponseThoughtPart(responseItem: ChatItemInTree, thought: T
 }
 
 /** Resolve persisted thought file IDs to the same display-ready attachments as answer files. */
-function getHistoryAgentThoughts(responseItem: HistoryConversationMessage) {
+function getHistoryAgentThoughts(
+  responseItem: HistoryConversationMessage,
+  processedFiles?: FileEntity[],
+) {
   if (!Array.isArray(responseItem.agent_thoughts)) return []
 
-  const messageFiles = getProcessedFilesFromResponse(
-    (responseItem.message_files ?? []).map(toFileResponse),
-  )
+  const messageFiles = processedFiles ?? processMessageFiles(responseItem.message_files)
 
   return addFileInfos(sortAgentSorts(responseItem.agent_thoughts), messageFiles)
-}
-
-function getHistoryAnswerFiles(responseItem: HistoryConversationMessage) {
-  const answerFiles =
-    responseItem.message_files?.filter((file) => file.belongs_to === 'assistant') || []
-
-  return getProcessedFilesFromResponse(answerFiles.map(toFileResponse))
 }
 
 function isHistoryConversationMessage(value: unknown): value is HistoryConversationMessage {
@@ -507,7 +502,7 @@ export const useChat = (
     ((workflowRunId: string, options: StreamCallbacks) => void) | null
   >(null)
   const params = useParams<{ appId?: string; token?: string }>()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
 
   const prevChatTree = history?.length ? history : emptyChatTree
   const [localChatTree, setLocalChatTree] = useState<ChatItemInTree[]>()
@@ -1287,7 +1282,10 @@ export const useChat = (
       questionItem: ChatItem
     }) => {
       let nextState: ChatItemInTree[]
-      const currentQA = { ...questionItem, children: [{ ...responseItem, children: [] }] }
+      const currentQA = {
+        ...questionItem,
+        children: [{ ...snapshotResponseItem(responseItem), children: [] }],
+      }
       if (
         !parentId &&
         !chatTree.some((item) => [placeholderQuestionId, questionItem.id].includes(item.id))
@@ -1551,7 +1549,12 @@ export const useChat = (
               completedWorkflowRunId = newResponseItem?.workflow_run_id ?? completedWorkflowRunId
               if (!newResponseItem) return notifyConversationComplete(completedWorkflowRunId)
 
-              const historyAgentThoughts = getHistoryAgentThoughts(newResponseItem)
+              const { allFiles: historyMessageFiles, answerFiles: historyAnswerFiles } =
+                partitionMessageFiles(newResponseItem.message_files)
+              const historyAgentThoughts = getHistoryAgentThoughts(
+                newResponseItem,
+                historyMessageFiles,
+              )
               const lastHistoryAgentThought = historyAgentThoughts.at(-1)
               const historyAnswer = newResponseItem.answer || ''
               const isUseAgentThought =
@@ -1562,7 +1565,6 @@ export const useChat = (
               const answerTokens = newResponseItem.answer_tokens ?? 0
               const messageTokens = newResponseItem.message_tokens ?? 0
               const providerResponseLatency = newResponseItem.provider_response_latency ?? 0
-              const historyAnswerFiles = getHistoryAnswerFiles(newResponseItem)
               updateChatTreeNode(responseItem.id, {
                 content: isUseAgentThought ? '' : historyAnswer,
                 isError:

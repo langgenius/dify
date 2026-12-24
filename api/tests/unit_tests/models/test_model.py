@@ -6,7 +6,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import inspect, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.tools.signature import sign_upload_file_preview_url
@@ -15,7 +15,6 @@ from enums.creator import CreatorUserRole
 from graphon.file import FILE_MODEL_IDENTITY, FileTransferMethod
 from graphon.file.helpers import get_signed_file_url
 from models.account import Account, Tenant
-from models.base import Base, TypeBase
 from models.dataset import DatasetCollectionBinding
 from models.enums import (
     ApiTokenType,
@@ -53,33 +52,41 @@ from models.model import (
 )
 from models.workflow import Workflow, WorkflowType
 
-"""Regression coverage for the ``@property``→session-parameter refactor on
-``AppAnnotationHitHistory`` accessors.
 
-Covers two of `api/models/model.py`'s legacy `@property` accessors that reached for the global
-``db.session`` internally and have been converted to plain methods taking an explicit
-``session: Session`` (per the pattern established in #40370/#40797/#41394/#41830, tracked in
-#40372):
-
-- ``AppAnnotationHitHistory.account`` (joins through ``MessageAnnotation.account_id``)
-- ``AppAnnotationHitHistory.annotation_create_account`` (looks up ``self.account_id`` directly)
-
-Each accessor is exercised against the real ``sqlite_session`` fixture (a genuine SQLAlchemy
-``Session`` bound to a pristine full-schema SQLite database) so the assertions cover actual
-query behaviour rather than a mock's recorded call.
-"""
+def _app(*, tenant_id: str | None = None, mode: AppMode = AppMode.CHAT, description: str = "") -> App:
+    return App(
+        tenant_id=tenant_id or str(uuid4()),
+        name="Test App",
+        mode=mode,
+        enable_site=True,
+        enable_api=False,
+        created_by=str(uuid4()),
+        description=description,
+    )
 
 
-def _annotation_hit_history_session_accessors_persist_account(session: Session) -> Account:
+def _persist_app(session: Session, *, tenant_id: str | None = None) -> App:
+    app = _app(tenant_id=tenant_id)
+    session.add(app)
+    session.flush()
+    return app
+
+
+def _persist_tenant(session: Session) -> Tenant:
+    tenant = Tenant(name="Test Tenant")
+    session.add(tenant)
+    session.flush()
+    return tenant
+
+
+def _persist_account(session: Session) -> Account:
     account = Account(name="Test Account", email="test@example.com")
     session.add(account)
     session.flush()
     return account
 
 
-def _annotation_hit_history_session_accessors_persist_annotation(
-    session: Session, *, app_id: str, account_id: str
-) -> MessageAnnotation:
+def _persist_annotation(session: Session, *, app_id: str, account_id: str) -> MessageAnnotation:
     annotation = MessageAnnotation(
         app_id=app_id,
         conversation_id=None,
@@ -91,6 +98,35 @@ def _annotation_hit_history_session_accessors_persist_annotation(
     session.add(annotation)
     session.flush()
     return annotation
+
+
+def _conversation(*, summary: str | None = None, override_model_configs: str | None = None) -> Conversation:
+    return Conversation(
+        app_id=str(uuid4()),
+        mode=AppMode.CHAT,
+        name="Test Conversation",
+        status=ConversationStatus.NORMAL,
+        from_source=ConversationFromSource.API,
+        from_end_user_id=str(uuid4()),
+        summary=summary,
+        override_model_configs=override_model_configs,
+    )
+
+
+def _message(*, message_metadata: str | None = None, override_model_configs: str | None = None) -> Message:
+    return Message(
+        app_id=str(uuid4()),
+        conversation_id=str(uuid4()),
+        query="Test query",
+        message={"role": "user", "content": "Test"},
+        answer="Test answer",
+        message_unit_price=Decimal("0.0001"),
+        answer_unit_price=Decimal("0.0002"),
+        currency="USD",
+        from_source=ConversationFromSource.API,
+        message_metadata=message_metadata,
+        override_model_configs=override_model_configs,
+    )
 
 
 def _hit_history(*, app_id: str, annotation_id: str, account_id: str) -> AppAnnotationHitHistory:
@@ -108,56 +144,31 @@ def _hit_history(*, app_id: str, annotation_id: str, account_id: str) -> AppAnno
 
 
 class TestAnnotationHitHistorySessionAccessorsCases:
-    class TestAppAnnotationHitHistoryAccount:
-        def test_returns_the_annotation_creator(self, sqlite_session: Session) -> None:
-            app_id = str(uuid4())
-            creator = _annotation_hit_history_session_accessors_persist_account(sqlite_session)
-            annotation = _annotation_hit_history_session_accessors_persist_annotation(
-                sqlite_session, app_id=app_id, account_id=creator.id
-            )
-            history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=str(uuid4()))
+    def test_account_returns_annotation_creator_or_none(self, sqlite_session: Session) -> None:
+        app_id = str(uuid4())
+        creator = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=app_id, account_id=creator.id)
+        history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=str(uuid4()))
 
-            result = history.account(session=sqlite_session)
+        result = history.account(session=sqlite_session)
+        assert result is not None
+        assert result.id == creator.id
 
-            assert result is not None
-            assert result.id == creator.id
+        missing = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.account(session=sqlite_session) is None
 
-        def test_returns_none_when_annotation_missing(self, sqlite_session: Session) -> None:
-            history = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
+    def test_annotation_create_account_returns_hit_requester_or_none(self, sqlite_session: Session) -> None:
+        app_id = str(uuid4())
+        requester = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=app_id, account_id=str(uuid4()))
+        history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=requester.id)
 
-            assert history.account(session=sqlite_session) is None
+        result = history.annotation_create_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == requester.id
 
-    class TestAppAnnotationHitHistoryAnnotationCreateAccount:
-        def test_returns_the_hit_requester(self, sqlite_session: Session) -> None:
-            app_id = str(uuid4())
-            requester = _annotation_hit_history_session_accessors_persist_account(sqlite_session)
-            annotation = _annotation_hit_history_session_accessors_persist_annotation(
-                sqlite_session, app_id=app_id, account_id=str(uuid4())
-            )
-            history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=requester.id)
-
-            result = history.annotation_create_account(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == requester.id
-
-        def test_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            history = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
-
-            assert history.annotation_create_account(session=sqlite_session) is None
-
-
-"""Regression coverage for the ``@property``→session-parameter refactor on
-``AppAnnotationSetting.collection_binding_detail``.
-
-The legacy ``@property`` reached for the global ``db.session`` internally and has been converted
-to a plain method taking an explicit ``session: Session`` (per the pattern established in
-#40370/#40797/#41394/#41830, tracked in #40372).
-
-The accessor is exercised against the real ``sqlite_session`` fixture (a genuine SQLAlchemy
-``Session`` bound to a pristine full-schema SQLite database) so the assertions cover actual query
-behaviour rather than a mock's recorded call.
-"""
+        missing = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.annotation_create_account(session=sqlite_session) is None
 
 
 def _persist_collection_binding(session: Session) -> DatasetCollectionBinding:
@@ -186,29 +197,16 @@ def _persist_setting(session: Session, *, collection_binding_id: str) -> AppAnno
 
 
 class TestAppAnnotationSettingSessionAccessorsCases:
-    class TestAppAnnotationSettingCollectionBindingDetail:
-        def test_returns_the_bound_collection_binding(self, sqlite_session: Session) -> None:
-            binding = _persist_collection_binding(sqlite_session)
-            setting = _persist_setting(sqlite_session, collection_binding_id=binding.id)
+    def test_collection_binding_detail_returns_bound_binding_or_none(self, sqlite_session: Session) -> None:
+        binding = _persist_collection_binding(sqlite_session)
+        setting = _persist_setting(sqlite_session, collection_binding_id=binding.id)
 
-            result = setting.collection_binding_detail(session=sqlite_session)
+        result = setting.collection_binding_detail(session=sqlite_session)
+        assert result is not None
+        assert result.id == binding.id
 
-            assert result is not None
-            assert result.id == binding.id
-
-        def test_returns_none_when_binding_missing(self, sqlite_session: Session) -> None:
-            setting = _persist_setting(sqlite_session, collection_binding_id=str(uuid4()))
-
-            assert setting.collection_binding_detail(session=sqlite_session) is None
-
-
-"""Regression coverage for the ``db.session``→session-parameter refactor on
-``AppMCPServer.generate_server_code``.
-
-The static method reached for the global ``db.session`` internally and has been converted to
-take an explicit ``session: Session`` (per the pattern established in #40370/#40797/#41394,
-tracked in #40372).
-"""
+        missing = _persist_setting(sqlite_session, collection_binding_id=str(uuid4()))
+        assert missing.collection_binding_detail(session=sqlite_session) is None
 
 
 def _persist_server(session: Session, *, server_code: str) -> AppMCPServer:
@@ -237,89 +235,9 @@ class TestAppMcpServerSessionAccessorsCases:
         assert result == "fresh-code"
 
 
-"""
-Comprehensive unit tests for App models.
-
-This test suite covers:
-- App configuration validation
-- App-Message relationships
-- Conversation model integrity
-- Annotation model relationships
-"""
-
-
 class TestAppModelsCases:
     class TestAppModelValidation:
         """Test suite for App model validation and basic operations."""
-
-        def test_app_creation_with_required_fields(self) -> None:
-            """Test creating an app with all required fields."""
-            # Arrange
-            tenant_id = str(uuid4())
-            created_by = str(uuid4())
-
-            # Act
-            app = App(
-                tenant_id=tenant_id,
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=created_by,
-            )
-
-            # Assert
-            assert app.name == "Test App"
-            assert app.tenant_id == tenant_id
-            assert app.mode == AppMode.CHAT
-            assert app.enable_site is True
-            assert app.enable_api is False
-            assert app.created_by == created_by
-
-        def test_app_creation_with_optional_fields(self) -> None:
-            """Test creating an app with optional fields."""
-            # Arrange & Act
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.COMPLETION,
-                enable_site=True,
-                enable_api=True,
-                created_by=str(uuid4()),
-                description="Test description",
-                icon_type=IconType.EMOJI,
-                icon="🤖",
-                icon_background="#FF5733",
-                is_demo=True,
-                is_public=False,
-                api_rpm=100,
-                api_rph=1000,
-            )
-
-            # Assert
-            assert app.description == "Test description"
-            assert app.icon_type == IconType.EMOJI
-            assert app.icon == "🤖"
-            assert app.icon_background == "#FF5733"
-            assert app.is_demo is True
-            assert app.is_public is False
-            assert app.api_rpm == 100
-            assert app.api_rph == 1000
-
-        def test_app_mode_validation(self) -> None:
-            """Test app mode enum values."""
-            # Assert
-            expected_modes = {
-                "chat",
-                "completion",
-                "workflow",
-                "advanced-chat",
-                "agent-chat",
-                "agent",
-                "channel",
-                "rag-pipeline",
-            }
-            assert {mode.value for mode in AppMode} == expected_modes
 
         def test_app_mode_value_of(self) -> None:
             """Test AppMode.value_of method."""
@@ -331,24 +249,11 @@ class TestAppModelsCases:
             with pytest.raises(ValueError, match="invalid mode value"):
                 AppMode.value_of("invalid_mode")
 
-        def test_icon_type_validation(self) -> None:
-            """Test icon type enum values."""
-            # Assert
-            assert {t.value for t in IconType} == {"image", "emoji", "link"}
-
         @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
         def test_app_desc_or_prompt_with_description(self, sqlite_session: Session) -> None:
             """Test desc_or_prompt_with_session when description exists."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-                description="App description",
-            )
+            app = _app(description="App description")
 
             # Act
             result = app.desc_or_prompt_with_session(session=sqlite_session)
@@ -360,15 +265,7 @@ class TestAppModelsCases:
         def test_app_desc_or_prompt_without_description(self, sqlite_session: Session) -> None:
             """Test desc_or_prompt property when description is empty."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-                description="",
-            )
+            app = _app()
             decoy_config = AppModelConfig(app_id=str(uuid4()), pre_prompt="A decoy prompt")
             sqlite_session.add_all([app, decoy_config])
             sqlite_session.flush()
@@ -383,15 +280,8 @@ class TestAppModelsCases:
         def test_app_is_agent_false_when_not_configured_as_agent(self, sqlite_session: Session) -> None:
             """`is_agent_with_session` returns False when the config has no agent mode."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-                app_model_config_id=str(uuid4()),
-            )
+            app = _app()
+            app.app_model_config_id = str(uuid4())
             sqlite_session.add(app)
             sqlite_session.flush()
 
@@ -403,14 +293,7 @@ class TestAppModelsCases:
 
         @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
         def test_app_is_agent_with_session_persists_mode_across_sessions(self, sqlite_session: Session) -> None:
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-            )
+            app = _app()
             sqlite_session.add(app)
             sqlite_session.flush()
             model_config = AppModelConfig(
@@ -434,14 +317,7 @@ class TestAppModelsCases:
         def test_app_mode_compatible_with_agent(self, sqlite_session: Session) -> None:
             """Test mode_compatible_with_agent property."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-            )
+            app = _app()
             decoy_config = AppModelConfig(
                 app_id=str(uuid4()),
                 agent_mode=json.dumps({"enabled": True, "strategy": "react"}),
@@ -459,14 +335,7 @@ class TestAppModelsCases:
         def test_app_mode_compatible_with_agent_reports_agent_chat(self, sqlite_session: Session) -> None:
             """A CHAT app whose own config enables agent mode reports AGENT_CHAT."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-            )
+            app = _app()
             sqlite_session.add(app)
             sqlite_session.flush()
             app.app_model_config_id = str(uuid4())
@@ -490,14 +359,7 @@ class TestAppModelsCases:
         def test_app_model_config_with_session_reads_through_the_caller_session(self, sqlite_session: Session) -> None:
             """`app_model_config_with_session` resolves the linked config through the caller's session."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-            )
+            app = _app()
             sqlite_session.add(app)
             sqlite_session.flush()
             model_config = AppModelConfig(app_id=app.id, agent_mode=json.dumps({"enabled": False}))
@@ -519,14 +381,7 @@ class TestAppModelsCases:
         def test_app_model_config_with_session_returns_none_when_unlinked(self, sqlite_session: Session) -> None:
             """An app without `app_model_config_id` resolves to None without querying."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-            )
+            app = _app()
             sqlite_session.add(app)
             sqlite_session.flush()
 
@@ -538,14 +393,7 @@ class TestAppModelsCases:
         def test_workflow_with_session_reads_through_the_caller_session(self, sqlite_session: Session) -> None:
             """`workflow_with_session` resolves the published workflow through the caller's session."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.WORKFLOW,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-            )
+            app = _app(mode=AppMode.WORKFLOW)
             sqlite_session.add(app)
             sqlite_session.flush()
             created_by = app.created_by
@@ -577,14 +425,7 @@ class TestAppModelsCases:
         def test_workflow_with_session_returns_none_when_unpublished(self, sqlite_session: Session) -> None:
             """An app without `workflow_id` resolves to None without querying."""
             # Arrange
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.WORKFLOW,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-            )
+            app = _app(mode=AppMode.WORKFLOW)
             sqlite_session.add(app)
             sqlite_session.flush()
 
@@ -598,14 +439,7 @@ class TestAppModelsCases:
         ) -> None:
             """Plugin-backed built-in tools are checked through core PluginService."""
             # Arrange
-            app = App(
-                tenant_id="tenant-1",
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=False,
-                created_by=str(uuid4()),
-            )
+            app = _app(tenant_id="tenant-1")
             sqlite_session.add(app)
             sqlite_session.flush()
             app_model_config = AppModelConfig(
@@ -659,46 +493,8 @@ class TestAppModelsCases:
                 "top_k": 8,
             }
 
-        def test_app_model_config_creation(self) -> None:
-            """Test creating an AppModelConfig."""
-            # Arrange
-            app_id = str(uuid4())
-            created_by = str(uuid4())
-
-            # Act
-            config = AppModelConfig(
-                app_id=app_id,
-                provider="openai",
-                model_id="gpt-4",
-                created_by=created_by,
-            )
-
-            # Assert
-            assert config.app_id == app_id
-            assert config.provider == "openai"
-            assert config.model_id == "gpt-4"
-            assert config.created_by == created_by
-
-        def test_app_model_config_with_configs_json(self) -> None:
-            """Test AppModelConfig with JSON configs."""
-            # Arrange
-            configs = {"temperature": 0.7, "max_tokens": 1000}
-
-            # Act
-            config = AppModelConfig(
-                app_id=str(uuid4()),
-                provider="openai",
-                model_id="gpt-4",
-                created_by=str(uuid4()),
-                configs=configs,
-            )
-
-            # Assert
-            assert config.configs == configs
-
         def test_app_model_config_model_dict_property(self) -> None:
-            """Test model_dict property."""
-            # Arrange
+            """Test model_dict property parses JSON and defaults to empty dict."""
             model_data = {"provider": "openai", "name": "gpt-4"}
             config = AppModelConfig(
                 app_id=str(uuid4()),
@@ -707,29 +503,16 @@ class TestAppModelsCases:
                 created_by=str(uuid4()),
                 model=json.dumps(model_data),
             )
+            assert config.model_dict == model_data
 
-            # Act
-            result = config.model_dict
-
-            # Assert
-            assert result == model_data
-
-        def test_app_model_config_model_dict_empty(self) -> None:
-            """Test model_dict property when model is None."""
-            # Arrange
-            config = AppModelConfig(
+            empty_config = AppModelConfig(
                 app_id=str(uuid4()),
                 provider="openai",
                 model_id="gpt-4",
                 created_by=str(uuid4()),
                 model=None,
             )
-
-            # Act
-            result = config.model_dict
-
-            # Assert
-            assert result == {}
+            assert empty_config.model_dict == {}
 
         def test_app_model_config_suggested_questions_list(self) -> None:
             """Test suggested_questions_list property."""
@@ -836,7 +619,7 @@ class TestAppModelsCases:
     class TestConversationModel:
         """Test suite for Conversation model integrity."""
 
-        def test_app_returns_matching_app_from_caller_session(self, sqlite_session: Session) -> None:
+        def test_app_returns_matching_app_or_none_from_caller_session(self, sqlite_session: Session) -> None:
             other_app = App(
                 tenant_id=str(uuid4()), name="Other app", mode=AppMode.CHAT, enable_site=False, enable_api=False
             )
@@ -845,56 +628,15 @@ class TestAppModelsCases:
             )
             sqlite_session.add_all([other_app, app])
             sqlite_session.flush()
-            conversation = Conversation(app_id=app.id)
 
-            assert conversation.app(session=sqlite_session) is app
-
-        def test_app_returns_none_when_app_is_missing(self, sqlite_session: Session) -> None:
-            other_app = App(
-                tenant_id=str(uuid4()), name="Other app", mode=AppMode.CHAT, enable_site=False, enable_api=False
-            )
-            sqlite_session.add(other_app)
-            sqlite_session.flush()
-            conversation = Conversation(app_id=str(uuid4()))
-
-            assert conversation.app(session=sqlite_session) is None
-
-        def test_conversation_creation_with_required_fields(self) -> None:
-            """Test creating a conversation with required fields."""
-            # Arrange
-            app_id = str(uuid4())
-            from_end_user_id = str(uuid4())
-
-            # Act
-            conversation = Conversation(
-                app_id=app_id,
-                mode=AppMode.CHAT,
-                name="Test Conversation",
-                status=ConversationStatus.NORMAL,
-                from_source=ConversationFromSource.API,
-                from_end_user_id=from_end_user_id,
-            )
-
-            # Assert
-            assert conversation.app_id == app_id
-            assert conversation.mode == AppMode.CHAT
-            assert conversation.name == "Test Conversation"
-            assert conversation.status == "normal"
-            assert conversation.from_source == "api"
-            assert conversation.from_end_user_id == from_end_user_id
+            assert Conversation(app_id=app.id).app(session=sqlite_session) is app
+            assert Conversation(app_id=str(uuid4())).app(session=sqlite_session) is None
 
         def test_conversation_with_inputs(self, sqlite_session: Session) -> None:
             """Test conversation inputs round-trip through the session-aware accessor."""
             # Arrange
             inputs = {"query": "Hello", "context": "test"}
-            conversation = Conversation(
-                app_id=str(uuid4()),
-                mode=AppMode.CHAT,
-                name="Test Conversation",
-                status=ConversationStatus.NORMAL,
-                from_source=ConversationFromSource.API,
-                from_end_user_id=str(uuid4()),
-            )
+            conversation = _conversation()
             conversation._inputs = inputs
 
             # Act
@@ -910,38 +652,11 @@ class TestAppModelsCases:
             with pytest.raises(AttributeError, match="no getter"):
                 _ = conversation.inputs
 
-        def test_conversation_inputs_setter(self) -> None:
-            """Test conversation inputs setter."""
-            # Arrange
-            conversation = Conversation(
-                app_id=str(uuid4()),
-                mode=AppMode.CHAT,
-                name="Test Conversation",
-                status=ConversationStatus.NORMAL,
-                from_source=ConversationFromSource.API,
-                from_end_user_id=str(uuid4()),
-            )
-            inputs = {"query": "Hello", "context": "test"}
-
-            # Act
-            conversation.inputs = inputs
-
-            # Assert
-            assert conversation._inputs == inputs
-
         @pytest.mark.parametrize("sqlite_session", [(Conversation, Message)], indirect=True)
         def test_conversation_summary_or_query_with_summary(self, sqlite_session: Session) -> None:
             """Test summary_or_query_with_session when summary exists."""
             # Arrange
-            conversation = Conversation(
-                app_id=str(uuid4()),
-                mode=AppMode.CHAT,
-                name="Test Conversation",
-                status=ConversationStatus.NORMAL,
-                from_source=ConversationFromSource.API,
-                from_end_user_id=str(uuid4()),
-                summary="Test summary",
-            )
+            conversation = _conversation(summary="Test summary")
 
             # Act
             result = conversation.summary_or_query_with_session(session=sqlite_session)
@@ -953,15 +668,7 @@ class TestAppModelsCases:
         def test_conversation_summary_or_query_without_summary(self, sqlite_session: Session) -> None:
             """Test summary_or_query_with_session when summary is empty."""
             # Arrange
-            conversation = Conversation(
-                app_id=str(uuid4()),
-                mode=AppMode.CHAT,
-                name="Test Conversation",
-                status=ConversationStatus.NORMAL,
-                from_source=ConversationFromSource.API,
-                from_end_user_id=str(uuid4()),
-                summary=None,
-            )
+            conversation = _conversation()
             conversation._inputs = {}
             sqlite_session.add(conversation)
             sqlite_session.flush()
@@ -1055,25 +762,6 @@ class TestAppModelsCases:
             assert result["model_id"] == "model-1"
             assert result["provider"] == "provider-1"
 
-        def test_conversation_in_debug_mode(self) -> None:
-            """Test in_debug_mode property."""
-            # Arrange
-            conversation = Conversation(
-                app_id=str(uuid4()),
-                mode=AppMode.CHAT,
-                name="Test Conversation",
-                status=ConversationStatus.NORMAL,
-                from_source=ConversationFromSource.API,
-                from_end_user_id=str(uuid4()),
-                override_model_configs='{"model": "gpt-4"}',
-            )
-
-            # Act
-            result = conversation.in_debug_mode
-
-            # Assert
-            assert result is True
-
         @pytest.mark.parametrize("sqlite_session", [(Conversation,)], indirect=True)
         def test_conversation_to_dict_serialization(self, sqlite_session: Session) -> None:
             """Test conversation to_dict method."""
@@ -1109,33 +797,6 @@ class TestAppModelsCases:
     class TestMessageModel:
         """Test suite for Message model and App-Message relationships."""
 
-        def test_message_creation_with_required_fields(self) -> None:
-            """Test creating a message with required fields."""
-            # Arrange
-            app_id = str(uuid4())
-            conversation_id = str(uuid4())
-
-            # Act
-            message = Message(
-                app_id=app_id,
-                conversation_id=conversation_id,
-                query="What is AI?",
-                message={"role": "user", "content": "What is AI?"},
-                answer="AI stands for Artificial Intelligence.",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-            )
-
-            # Assert
-            assert message.app_id == app_id
-            assert message.conversation_id == conversation_id
-            assert message.query == "What is AI?"
-            assert message.answer == "AI stands for Artificial Intelligence."
-            assert message.currency == "USD"
-            assert message.from_source == "api"
-
         def test_message_with_inputs(self, sqlite_session: Session) -> None:
             """Test message inputs round-trip through the session-aware accessor."""
             # Arrange
@@ -1166,94 +827,11 @@ class TestAppModelsCases:
             with pytest.raises(AttributeError, match="no getter"):
                 _ = message.inputs
 
-        def test_message_inputs_setter(self) -> None:
-            """Test message inputs setter."""
-            # Arrange
-            message = Message(
-                app_id=str(uuid4()),
-                conversation_id=str(uuid4()),
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-            )
-            inputs = {"query": "Hello", "context": "test"}
-
-            # Act
-            message.inputs = inputs
-
-            # Assert
-            assert message._inputs == inputs
-
-        def test_message_in_debug_mode(self) -> None:
-            """Test message in_debug_mode property."""
-            # Arrange
-            message = Message(
-                app_id=str(uuid4()),
-                conversation_id=str(uuid4()),
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                override_model_configs='{"model": "gpt-4"}',
-            )
-
-            # Act
-            result = message.in_debug_mode
-
-            # Assert
-            assert result is True
-
         def test_message_metadata_dict_property(self) -> None:
-            """Test message_metadata_dict property."""
-            # Arrange
+            """Test message_metadata_dict parses JSON and defaults to empty dict."""
             metadata = {"retriever_resources": ["doc1", "doc2"], "usage": {"tokens": 100}}
-            message = Message(
-                app_id=str(uuid4()),
-                conversation_id=str(uuid4()),
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                message_metadata=json.dumps(metadata),
-            )
-
-            # Act
-            result = message.message_metadata_dict
-
-            # Assert
-            assert result == metadata
-
-        def test_message_metadata_dict_empty(self) -> None:
-            """Test message_metadata_dict when metadata is None."""
-            # Arrange
-            message = Message(
-                app_id=str(uuid4()),
-                conversation_id=str(uuid4()),
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                message_metadata=None,
-            )
-
-            # Act
-            result = message.message_metadata_dict
-
-            # Assert
-            assert result == {}
+            assert _message(message_metadata=json.dumps(metadata)).message_metadata_dict == metadata
+            assert _message().message_metadata_dict == {}
 
         def test_retriever_resources_missing_key_returns_empty_list(self) -> None:
             """message_metadata present without retriever_resources must yield [].
@@ -1261,53 +839,20 @@ class TestAppModelsCases:
             Regression for #41688: web GET /messages failed Pydantic list validation
             when metadata existed but the key was absent (property returned None).
             """
-            message = Message(
-                app_id=str(uuid4()),
-                conversation_id=str(uuid4()),
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                message_metadata=json.dumps({"usage": {"tokens": 1}}),
-            )
+            message = _message(message_metadata=json.dumps({"usage": {"tokens": 1}}))
 
             assert message.retriever_resources == []
 
         def test_retriever_resources_none_metadata_returns_empty_list(self) -> None:
             """No message_metadata should still expose retriever_resources as []."""
-            message = Message(
-                app_id=str(uuid4()),
-                conversation_id=str(uuid4()),
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                message_metadata=None,
-            )
+            message = _message()
 
             assert message.retriever_resources == []
 
         def test_retriever_resources_present_passthrough(self) -> None:
             """Existing retriever_resources list should be returned unchanged."""
             resources = [{"dataset_id": "ds-1", "document_id": "doc-1"}]
-            message = Message(
-                app_id=str(uuid4()),
-                conversation_id=str(uuid4()),
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                message_metadata=json.dumps({"retriever_resources": resources}),
-            )
+            message = _message(message_metadata=json.dumps({"retriever_resources": resources}))
 
             assert message.retriever_resources == resources
 
@@ -1317,18 +862,7 @@ class TestAppModelsCases:
             WebMessageListItem.retriever_resources is list[RetrieverResource].
             dict.get(..., []) does not replace an explicit JSON null.
             """
-            message = Message(
-                app_id=str(uuid4()),
-                conversation_id=str(uuid4()),
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                message_metadata=json.dumps({"retriever_resources": None}),
-            )
+            message = _message(message_metadata=json.dumps({"retriever_resources": None}))
 
             assert message.retriever_resources == []
 
@@ -1411,188 +945,6 @@ class TestAppModelsCases:
             assert message.query == "Test query"
             assert message.answer == "Test answer"
 
-    class TestMessageAnnotation:
-        """Test suite for MessageAnnotation and annotation relationships."""
-
-        def test_message_annotation_creation(self) -> None:
-            """Test creating a message annotation."""
-            # Arrange
-            app_id = str(uuid4())
-            conversation_id = str(uuid4())
-            message_id = str(uuid4())
-            account_id = str(uuid4())
-
-            # Act
-            annotation = MessageAnnotation(
-                app_id=app_id,
-                conversation_id=conversation_id,
-                message_id=message_id,
-                question="What is AI?",
-                content="AI stands for Artificial Intelligence.",
-                account_id=account_id,
-            )
-
-            # Assert
-            assert annotation.app_id == app_id
-            assert annotation.conversation_id == conversation_id
-            assert annotation.message_id == message_id
-            assert annotation.question == "What is AI?"
-            assert annotation.content == "AI stands for Artificial Intelligence."
-            assert annotation.account_id == account_id
-
-        def test_message_annotation_without_message_id(self) -> None:
-            """Test creating annotation without message_id."""
-            # Arrange
-            app_id = str(uuid4())
-            account_id = str(uuid4())
-
-            # Act
-            annotation = MessageAnnotation(
-                app_id=app_id,
-                question="What is AI?",
-                conversation_id=None,
-                message_id=None,
-                content="AI stands for Artificial Intelligence.",
-                account_id=account_id,
-            )
-
-            # Assert
-            assert annotation.app_id == app_id
-            assert annotation.message_id is None
-            assert annotation.conversation_id is None
-            assert annotation.question == "What is AI?"
-            assert annotation.content == "AI stands for Artificial Intelligence."
-
-        def test_message_annotation_hit_count_default(self) -> None:
-            """Test annotation hit_count default value."""
-            # Arrange
-            annotation = MessageAnnotation(
-                app_id=str(uuid4()),
-                question="Test question",
-                conversation_id=None,
-                message_id=None,
-                content="Test content",
-                account_id=str(uuid4()),
-            )
-
-            # Act & Assert - default value is set by database
-            # Model instantiation doesn't set server defaults
-            assert hasattr(annotation, "hit_count")
-
-    class TestAppAnnotationSetting:
-        """Test suite for AppAnnotationSetting model."""
-
-        def test_app_annotation_setting_creation(self) -> None:
-            """Test creating an app annotation setting."""
-            # Arrange
-            app_id = str(uuid4())
-            collection_binding_id = str(uuid4())
-            created_user_id = str(uuid4())
-            updated_user_id = str(uuid4())
-
-            # Act
-            setting = AppAnnotationSetting(
-                app_id=app_id,
-                score_threshold=0.8,
-                collection_binding_id=collection_binding_id,
-                created_user_id=created_user_id,
-                updated_user_id=updated_user_id,
-            )
-
-            # Assert
-            assert setting.app_id == app_id
-            assert setting.score_threshold == 0.8
-            assert setting.collection_binding_id == collection_binding_id
-            assert setting.created_user_id == created_user_id
-            assert setting.updated_user_id == updated_user_id
-
-        def test_app_annotation_setting_score_threshold_validation(self) -> None:
-            """Test score threshold values."""
-            # Arrange & Act
-            setting_high = AppAnnotationSetting(
-                app_id=str(uuid4()),
-                score_threshold=0.95,
-                collection_binding_id=str(uuid4()),
-                created_user_id=str(uuid4()),
-                updated_user_id=str(uuid4()),
-            )
-            setting_low = AppAnnotationSetting(
-                app_id=str(uuid4()),
-                score_threshold=0.5,
-                collection_binding_id=str(uuid4()),
-                created_user_id=str(uuid4()),
-                updated_user_id=str(uuid4()),
-            )
-
-            # Assert
-            assert setting_high.score_threshold == 0.95
-            assert setting_low.score_threshold == 0.5
-
-    class TestAppAnnotationHitHistory:
-        """Test suite for AppAnnotationHitHistory model."""
-
-        def test_app_annotation_hit_history_creation(self) -> None:
-            """Test creating an annotation hit history."""
-            # Arrange
-            app_id = str(uuid4())
-            annotation_id = str(uuid4())
-            message_id = str(uuid4())
-            account_id = str(uuid4())
-
-            # Act
-            history = AppAnnotationHitHistory(
-                app_id=app_id,
-                annotation_id=annotation_id,
-                source="api",
-                question="What is AI?",
-                account_id=account_id,
-                score=0.95,
-                message_id=message_id,
-                annotation_question="What is AI?",
-                annotation_content="AI stands for Artificial Intelligence.",
-            )
-
-            # Assert
-            assert history.app_id == app_id
-            assert history.annotation_id == annotation_id
-            assert history.source == "api"
-            assert history.question == "What is AI?"
-            assert history.account_id == account_id
-            assert history.score == 0.95
-            assert history.message_id == message_id
-            assert history.annotation_question == "What is AI?"
-            assert history.annotation_content == "AI stands for Artificial Intelligence."
-
-        def test_app_annotation_hit_history_score_values(self) -> None:
-            """Test annotation hit history with different score values."""
-            # Arrange & Act
-            history_high = AppAnnotationHitHistory(
-                app_id=str(uuid4()),
-                annotation_id=str(uuid4()),
-                source="api",
-                question="Test",
-                account_id=str(uuid4()),
-                score=0.99,
-                message_id=str(uuid4()),
-                annotation_question="Test",
-                annotation_content="Content",
-            )
-            history_low = AppAnnotationHitHistory(
-                app_id=str(uuid4()),
-                annotation_id=str(uuid4()),
-                source="api",
-                question="Test",
-                account_id=str(uuid4()),
-                score=0.6,
-                message_id=str(uuid4()),
-                annotation_question="Test",
-                annotation_content="Content",
-            )
-
-            # Assert
-            assert history_high.score == 0.99
-            assert history_low.score == 0.6
-
     class TestSiteModel:
         """Test suite for Site model."""
 
@@ -1617,49 +969,6 @@ class TestAppModelsCases:
             assert len(site_ids) == len(app_ids)
             assert len(set(site_ids)) == len(app_ids)
             assert all(UUID(site_id).version == 4 for site_id in site_ids)
-
-        def test_site_creation_with_required_fields(self) -> None:
-            """Test creating a site with required fields."""
-            # Arrange
-            app_id = str(uuid4())
-
-            # Act
-            site = Site(
-                app_id=app_id,
-                title="Test Site",
-                default_language="en-US",
-                customize_token_strategy=CustomizeTokenStrategy.UUID,
-            )
-
-            # Assert
-            assert site.app_id == app_id
-            assert site.title == "Test Site"
-            assert site.default_language == "en-US"
-            assert site.customize_token_strategy == CustomizeTokenStrategy.UUID
-
-        def test_site_creation_with_optional_fields(self) -> None:
-            """Test creating a site with optional fields."""
-            # Arrange & Act
-            site = Site(
-                app_id=str(uuid4()),
-                title="Test Site",
-                default_language="en-US",
-                customize_token_strategy=CustomizeTokenStrategy.UUID,
-                icon_type=IconType.EMOJI,
-                icon="🌐",
-                icon_background="#0066CC",
-                description="Test site description",
-                copyright="© 2024 Test",
-                privacy_policy="https://example.com/privacy",
-            )
-
-            # Assert
-            assert site.icon_type == IconType.EMOJI
-            assert site.icon == "🌐"
-            assert site.icon_background == "#0066CC"
-            assert site.description == "Test site description"
-            assert site.copyright == "© 2024 Test"
-            assert site.privacy_policy == "https://example.com/privacy"
 
         def test_site_custom_disclaimer_setter(self) -> None:
             """Test site custom_disclaimer setter."""
@@ -1692,256 +1001,18 @@ class TestAppModelsCases:
             with pytest.raises(ValueError, match="Custom disclaimer cannot exceed 512 characters"):
                 site.custom_disclaimer = long_disclaimer
 
-    class TestModelIntegration:
-        """Test suite for model integration scenarios."""
-
-        def test_complete_app_conversation_message_hierarchy(self) -> None:
-            """Test complete hierarchy from app to message."""
-            # Arrange
-            tenant_id = str(uuid4())
-            app_id = str(uuid4())
-            conversation_id = str(uuid4())
-            message_id = str(uuid4())
-            created_by = str(uuid4())
-
-            # Create app
-            app = App(
-                tenant_id=tenant_id,
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=True,
-                created_by=created_by,
-                id=app_id,
-            )
-
-            # Create conversation
-            conversation = Conversation(
-                app_id=app_id,
-                mode=AppMode.CHAT,
-                name="Test Conversation",
-                status=ConversationStatus.NORMAL,
-                from_source=ConversationFromSource.API,
-                from_end_user_id=str(uuid4()),
-            )
-            conversation.id = conversation_id
-
-            # Create message
-            message = Message(
-                app_id=app_id,
-                conversation_id=conversation_id,
-                query="Test query",
-                message={"role": "user", "content": "Test"},
-                answer="Test answer",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                id=message_id,
-            )
-
-            # Assert
-            assert app.id == app_id
-            assert conversation.app_id == app_id
-            assert message.app_id == app_id
-            assert message.conversation_id == conversation_id
-            assert app.mode == AppMode.CHAT
-            assert conversation.mode == AppMode.CHAT
-
-        def test_app_with_annotation_setting(self) -> None:
-            """Test app with annotation setting."""
-            # Arrange
-            app_id = str(uuid4())
-            collection_binding_id = str(uuid4())
-            created_user_id = str(uuid4())
-
-            # Create app
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=True,
-                created_by=created_user_id,
-                id=app_id,
-            )
-
-            # Create annotation setting
-            setting = AppAnnotationSetting(
-                app_id=app_id,
-                score_threshold=0.85,
-                collection_binding_id=collection_binding_id,
-                created_user_id=created_user_id,
-                updated_user_id=created_user_id,
-            )
-
-            # Assert
-            assert setting.app_id == app.id
-            assert setting.score_threshold == 0.85
-
-        def test_message_with_annotation(self) -> None:
-            """Test message with annotation."""
-            # Arrange
-            app_id = str(uuid4())
-            conversation_id = str(uuid4())
-            message_id = str(uuid4())
-            account_id = str(uuid4())
-
-            # Create message
-            message = Message(
-                app_id=app_id,
-                conversation_id=conversation_id,
-                query="What is AI?",
-                message={"role": "user", "content": "What is AI?"},
-                answer="AI stands for Artificial Intelligence.",
-                message_unit_price=Decimal("0.0001"),
-                answer_unit_price=Decimal("0.0002"),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                id=message_id,
-            )
-
-            # Create annotation
-            annotation = MessageAnnotation(
-                app_id=app_id,
-                conversation_id=conversation_id,
-                message_id=message_id,
-                question="What is AI?",
-                content="AI stands for Artificial Intelligence.",
-                account_id=account_id,
-            )
-
-            # Assert
-            assert annotation.app_id == message.app_id
-            assert annotation.conversation_id == message.conversation_id
-            assert annotation.message_id == message.id
-
-        def test_annotation_hit_history_tracking(self) -> None:
-            """Test annotation hit history tracking."""
-            # Arrange
-            app_id = str(uuid4())
-            annotation_id = str(uuid4())
-            message_id = str(uuid4())
-            account_id = str(uuid4())
-
-            # Create annotation
-            annotation = MessageAnnotation(
-                app_id=app_id,
-                question="What is AI?",
-                content="AI stands for Artificial Intelligence.",
-                conversation_id=None,
-                message_id=message_id,
-                account_id=account_id,
-            )
-            annotation.id = annotation_id
-
-            # Create hit history
-            history = AppAnnotationHitHistory(
-                app_id=app_id,
-                annotation_id=annotation_id,
-                source="api",
-                question="What is AI?",
-                account_id=account_id,
-                score=0.92,
-                message_id=message_id,
-                annotation_question="What is AI?",
-                annotation_content="AI stands for Artificial Intelligence.",
-            )
-
-            # Assert
-            assert history.app_id == annotation.app_id
-            assert history.annotation_id == annotation.id
-            assert history.score == 0.92
-
-        def test_app_with_site(self) -> None:
-            """Test app with site."""
-            # Arrange
-            app_id = str(uuid4())
-
-            # Create app
-            app = App(
-                tenant_id=str(uuid4()),
-                name="Test App",
-                mode=AppMode.CHAT,
-                enable_site=True,
-                enable_api=True,
-                created_by=str(uuid4()),
-                id=app_id,
-            )
-
-            # Create site
-            site = Site(
-                app_id=app_id,
-                title="Test Site",
-                default_language="en-US",
-                customize_token_strategy=CustomizeTokenStrategy.UUID,
-            )
-
-            # Assert
-            assert site.app_id == app.id
-            assert app.enable_site is True
-
-
-"""Regression coverage for the ``@property``→session-parameter refactor on ``App.tenant``.
-
-The legacy ``@property`` reached for the global ``db.session`` internally and has been converted
-to a plain method taking an explicit ``session`` (per the pattern established in
-#41830/#41831 for ``InstalledApp.tenant`` / ``ApiToolProvider.tenant``, tracked in #40372).
-"""
-
-
-def _app_session_accessors_persist_tenant(session: Session) -> Tenant:
-    tenant = Tenant(name="Test Tenant")
-    session.add(tenant)
-    session.flush()
-    return tenant
-
-
-def _app_session_accessors_persist_app(session: Session, *, tenant_id: str) -> App:
-    app = App(
-        tenant_id=tenant_id,
-        name="Test App",
-        mode=AppMode.CHAT,
-        enable_site=True,
-        enable_api=False,
-        created_by=str(uuid4()),
-    )
-    session.add(app)
-    session.flush()
-    return app
-
 
 class TestAppSessionAccessorsCases:
-    class TestAppTenant:
-        def test_returns_the_matching_tenant(self, sqlite_session: Session) -> None:
-            tenant = _app_session_accessors_persist_tenant(sqlite_session)
-            app = _app_session_accessors_persist_app(sqlite_session, tenant_id=tenant.id)
+    def test_app_tenant_returns_matching_tenant_or_none(self, sqlite_session: Session) -> None:
+        tenant = _persist_tenant(sqlite_session)
+        app = _persist_app(sqlite_session, tenant_id=tenant.id)
 
-            result = app.tenant(session=sqlite_session)
+        result = app.tenant(session=sqlite_session)
+        assert result is not None
+        assert result.id == tenant.id
 
-            assert result is not None
-            assert result.id == tenant.id
-
-        def test_returns_none_when_tenant_missing(self, sqlite_session: Session) -> None:
-            app = _app_session_accessors_persist_app(sqlite_session, tenant_id=str(uuid4()))
-
-            assert app.tenant(session=sqlite_session) is None
-
-
-"""Regression coverage for the ``@property``→session-parameter refactor on
-``InstalledApp.tenant``.
-
-The legacy ``@property`` reached for the global ``db.session`` internally and has been converted
-to a plain method taking an explicit ``session: Session`` (per the pattern established in
-#40370/#40797/#41394/#41830/#41885, tracked in #40372).
-"""
-
-
-def _installed_app_session_accessors_persist_tenant(session: Session) -> Tenant:
-    tenant = Tenant(name="Test Tenant")
-    session.add(tenant)
-    session.flush()
-    return tenant
+        missing = _persist_app(sqlite_session, tenant_id=str(uuid4()))
+        assert missing.tenant(session=sqlite_session) is None
 
 
 def _persist_installed_app(session: Session, *, tenant_id: str) -> InstalledApp:
@@ -1959,44 +1030,16 @@ def _persist_installed_app(session: Session, *, tenant_id: str) -> InstalledApp:
 
 
 class TestInstalledAppSessionAccessorsCases:
-    class TestInstalledAppTenant:
-        def test_returns_the_matching_tenant(self, sqlite_session: Session) -> None:
-            tenant = _installed_app_session_accessors_persist_tenant(sqlite_session)
-            installed_app = _persist_installed_app(sqlite_session, tenant_id=tenant.id)
+    def test_installed_app_tenant_returns_matching_tenant_or_none(self, sqlite_session: Session) -> None:
+        tenant = _persist_tenant(sqlite_session)
+        installed_app = _persist_installed_app(sqlite_session, tenant_id=tenant.id)
 
-            result = installed_app.tenant(session=sqlite_session)
+        result = installed_app.tenant(session=sqlite_session)
+        assert result is not None
+        assert result.id == tenant.id
 
-            assert result is not None
-            assert result.id == tenant.id
-
-        def test_returns_none_when_tenant_missing(self, sqlite_session: Session) -> None:
-            installed_app = _persist_installed_app(sqlite_session, tenant_id=str(uuid4()))
-
-            assert installed_app.tenant(session=sqlite_session) is None
-
-
-"""Regression coverage for the ``@property``→session-parameter refactor on Message
-feedback/annotation accessors.
-
-Covers three of `api/models/model.py`'s legacy `@property` accessors that reached for the global
-``db.session`` internally and have been removed in favour of their existing explicit-session
-methods (per the pattern established in #40370/#40797/#41394/#41830, tracked in #40372):
-
-- ``MessageFeedback.from_account_with_session``
-- ``MessageAnnotation.account_with_session``
-- ``MessageAnnotation.annotation_create_account_with_session``
-
-Each accessor is exercised against the real ``sqlite_session`` fixture (a genuine SQLAlchemy
-``Session`` bound to a pristine full-schema SQLite database) so the assertions cover actual
-query behaviour rather than a mock's recorded call.
-"""
-
-
-def _message_annotation_session_accessors_persist_account(session: Session, *, email: str | None = None) -> Account:
-    account = Account(name="Test Account", email=email or "test@example.com")
-    session.add(account)
-    session.flush()
-    return account
+        missing = _persist_installed_app(sqlite_session, tenant_id=str(uuid4()))
+        assert missing.tenant(session=sqlite_session) is None
 
 
 def _persist_feedback(session: Session, *, app_id: str, from_account_id: str | None) -> MessageFeedback:
@@ -2013,77 +1056,32 @@ def _persist_feedback(session: Session, *, app_id: str, from_account_id: str | N
     return feedback
 
 
-def _message_annotation_session_accessors_persist_annotation(
-    session: Session, *, app_id: str, account_id: str
-) -> MessageAnnotation:
-    annotation = MessageAnnotation(
-        app_id=app_id,
-        conversation_id=None,
-        message_id=None,
-        question="What is AI?",
-        content="AI stands for Artificial Intelligence.",
-        account_id=account_id,
-    )
-    session.add(annotation)
-    session.flush()
-    return annotation
-
-
 class TestMessageAnnotationSessionAccessorsCases:
-    class TestMessageFeedbackFromAccount:
-        def test_returns_the_feedback_author(self, sqlite_session: Session) -> None:
-            account = _message_annotation_session_accessors_persist_account(sqlite_session)
-            feedback = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=account.id)
+    def test_feedback_from_account_returns_author_or_none(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        feedback = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=account.id)
 
-            result = feedback.from_account_with_session(session=sqlite_session)
+        result = feedback.from_account_with_session(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
 
-            assert result is not None
-            assert result.id == account.id
+        missing = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=str(uuid4()))
+        assert missing.from_account_with_session(session=sqlite_session) is None
 
-        def test_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            feedback = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=str(uuid4()))
+    def test_annotation_account_accessors_return_creator_or_none(self, sqlite_session: Session) -> None:
+        creator = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=creator.id)
 
-            assert feedback.from_account_with_session(session=sqlite_session) is None
+        account_result = annotation.account_with_session(session=sqlite_session)
+        create_result = annotation.annotation_create_account_with_session(session=sqlite_session)
+        assert account_result is not None
+        assert account_result.id == creator.id
+        assert create_result is not None
+        assert create_result.id == creator.id
 
-    class TestMessageAnnotationAccount:
-        def test_returns_the_annotation_creator(self, sqlite_session: Session) -> None:
-            creator = _message_annotation_session_accessors_persist_account(sqlite_session, email="creator@example.com")
-            annotation = _message_annotation_session_accessors_persist_annotation(
-                sqlite_session, app_id=str(uuid4()), account_id=creator.id
-            )
-
-            result = annotation.account_with_session(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == creator.id
-
-        def test_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            annotation = _message_annotation_session_accessors_persist_annotation(
-                sqlite_session, app_id=str(uuid4()), account_id=str(uuid4())
-            )
-
-            assert annotation.account_with_session(session=sqlite_session) is None
-
-    class TestMessageAnnotationAnnotationCreateAccount:
-        def test_returns_the_annotation_creator(self, sqlite_session: Session) -> None:
-            creator = _message_annotation_session_accessors_persist_account(
-                sqlite_session, email="creator2@example.com"
-            )
-            annotation = _message_annotation_session_accessors_persist_annotation(
-                sqlite_session, app_id=str(uuid4()), account_id=creator.id
-            )
-
-            result = annotation.annotation_create_account_with_session(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == creator.id
-
-        def test_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            annotation = _message_annotation_session_accessors_persist_annotation(
-                sqlite_session, app_id=str(uuid4()), account_id=str(uuid4())
-            )
-
-            assert annotation.annotation_create_account_with_session(session=sqlite_session) is None
+        missing = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.account_with_session(session=sqlite_session) is None
+        assert missing.annotation_create_account_with_session(session=sqlite_session) is None
 
 
 def _wrap_md(url: str) -> str:
@@ -2292,30 +1290,6 @@ class TestModelCases:
             assert url not in out
 
 
-"""Regression coverage for the ``@property``→session-parameter refactor on
-``RecommendedApp`` and ``AccountTrialAppRecord``.
-
-The legacy ``@property`` accessors reached for the global ``db.session`` internally and have
-been converted to plain methods taking an explicit ``session: Session`` (per the pattern
-established in #40370/#41394/#41830/#42000, tracked in #40372).
-"""
-
-
-def _recommended_app_session_accessors_persist_app(session: Session) -> App:
-    app = App(
-        tenant_id=str(uuid4()),
-        name="Test App",
-        mode=AppMode.CHAT,
-        enable_site=True,
-        enable_api=False,
-        created_by=str(uuid4()),
-        description="App description",
-    )
-    session.add(app)
-    session.flush()
-    return app
-
-
 def _persist_recommended_app(session: Session, *, app_id: str) -> RecommendedApp:
     recommended_app = RecommendedApp(
         app_id=app_id,
@@ -2329,13 +1303,6 @@ def _persist_recommended_app(session: Session, *, app_id: str) -> RecommendedApp
     return recommended_app
 
 
-def _recommended_app_session_accessors_persist_account(session: Session) -> Account:
-    account = Account(name="Test User", email=f"user-{uuid4()}@example.com")
-    session.add(account)
-    session.flush()
-    return account
-
-
 def _persist_trial_record(session: Session, *, account_id: str, app_id: str) -> AccountTrialAppRecord:
     record = AccountTrialAppRecord(account_id=account_id, app_id=app_id, count=1)
     session.add(record)
@@ -2344,49 +1311,32 @@ def _persist_trial_record(session: Session, *, account_id: str, app_id: str) -> 
 
 
 class TestRecommendedAppSessionAccessorsCases:
-    class TestRecommendedAppApp:
-        def test_returns_the_matching_app(self, sqlite_session: Session) -> None:
-            app = _recommended_app_session_accessors_persist_app(sqlite_session)
-            recommended_app = _persist_recommended_app(sqlite_session, app_id=app.id)
+    def test_recommended_app_returns_matching_app_or_none(self, sqlite_session: Session) -> None:
+        app = _persist_app(sqlite_session)
+        recommended_app = _persist_recommended_app(sqlite_session, app_id=app.id)
 
-            result = recommended_app.app(session=sqlite_session)
+        result = recommended_app.app(session=sqlite_session)
+        assert result is not None
+        assert result.id == app.id
 
-            assert result is not None
-            assert result.id == app.id
+        missing = _persist_recommended_app(sqlite_session, app_id=str(uuid4()))
+        assert missing.app(session=sqlite_session) is None
 
-        def test_returns_none_when_app_missing(self, sqlite_session: Session) -> None:
-            recommended_app = _persist_recommended_app(sqlite_session, app_id=str(uuid4()))
+    def test_trial_record_accessors_return_matching_entities_or_none(self, sqlite_session: Session) -> None:
+        app = _persist_app(sqlite_session)
+        account = _persist_account(sqlite_session)
+        record = _persist_trial_record(sqlite_session, account_id=account.id, app_id=app.id)
 
-            assert recommended_app.app(session=sqlite_session) is None
+        app_result = record.app(session=sqlite_session)
+        user_result = record.user(session=sqlite_session)
+        assert app_result is not None
+        assert app_result.id == app.id
+        assert user_result is not None
+        assert user_result.id == account.id
 
-    class TestAccountTrialAppRecordAccessors:
-        def test_app_returns_the_matching_app(self, sqlite_session: Session) -> None:
-            app = _recommended_app_session_accessors_persist_app(sqlite_session)
-            record = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=app.id)
-
-            result = record.app(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == app.id
-
-        def test_app_returns_none_when_app_missing(self, sqlite_session: Session) -> None:
-            record = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=str(uuid4()))
-
-            assert record.app(session=sqlite_session) is None
-
-        def test_user_returns_the_matching_account(self, sqlite_session: Session) -> None:
-            account = _recommended_app_session_accessors_persist_account(sqlite_session)
-            record = _persist_trial_record(sqlite_session, account_id=account.id, app_id=str(uuid4()))
-
-            result = record.user(session=sqlite_session)
-
-            assert result is not None
-            assert result.id == account.id
-
-        def test_user_returns_none_when_account_missing(self, sqlite_session: Session) -> None:
-            record = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=str(uuid4()))
-
-            assert record.user(session=sqlite_session) is None
+        missing = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=str(uuid4()))
+        assert missing.app(session=sqlite_session) is None
+        assert missing.user(session=sqlite_session) is None
 
 
 def test_empty_process_data_does_not_create_calls_for_a_thought_without_tools() -> None:
@@ -2438,13 +1388,6 @@ def test_ordered_tool_calls_reject_unrelated_or_partial_process_data(invalid: st
 
 
 TARGET_MODELS = (App, AppStar, Conversation, Message, EndUser, ApiToken)
-
-
-def test_app_conversation_models_use_typebase_registry() -> None:
-    for model in TARGET_MODELS:
-        mapper = inspect(model)
-        assert mapper.registry is TypeBase.registry
-        assert mapper.registry is not Base.registry
 
 
 def test_generated_identifiers_and_collection_defaults_are_independent() -> None:

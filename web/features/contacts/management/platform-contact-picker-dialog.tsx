@@ -1,17 +1,16 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import {
-  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
@@ -20,13 +19,7 @@ import { availablePlatformCandidatesOptions } from './available-platform-candida
 import { useContactsFeatureContext } from './composition-context'
 import { ContactAvatar } from './contact-avatar'
 
-function PlatformContactPickerContent({
-  onOpenChange,
-  onBusyChange,
-}: {
-  onOpenChange: (open: boolean) => void
-  onBusyChange: (busy: boolean) => void
-}) {
+function PlatformContactPickerContent({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
   const context = useContactsFeatureContext()
@@ -52,9 +45,6 @@ function PlatformContactPickerContent({
       meta: { errorToast: false },
     }),
   )
-  useEffect(() => {
-    onBusyChange(add.isPending)
-  }, [add.isPending, onBusyChange])
 
   function toggleContact(id: string, checked: boolean) {
     add.reset()
@@ -87,7 +77,6 @@ function PlatformContactPickerContent({
         <SearchInput
           ref={searchRef}
           aria-label={t(($) => $['platformPicker.search'])}
-          className="h-8 bg-components-input-bg-normal shadow-none"
           disabled={add.isPending || !canImport}
           placeholder={t(($) => $['platformPicker.search'])}
           value={search}
@@ -108,12 +97,16 @@ function PlatformContactPickerContent({
           </p>
         )}
         {pending && (
-          <div className="space-y-2 p-3">
-            {[0, 1, 2].map((key) => (
-              <div
-                key={key}
-                className="h-12 animate-pulse rounded-lg bg-background-default-subtle"
-              />
+          <div aria-hidden="true">
+            {Array.from({ length: 6 }, (_, index) => (
+              <div key={index} className="flex min-h-8 items-center gap-2 py-1 ps-2 pe-3">
+                <CheckboxSkeleton />
+                <Skeleton className="size-6 rounded-full" />
+                <div className="min-w-0 flex-1">
+                  <SkeletonText className="w-24 system-sm-medium" />
+                </div>
+                <SkeletonText className="w-28 system-xs-regular" />
+              </div>
             ))}
           </div>
         )}
@@ -201,19 +194,16 @@ function PlatformContactPickerContent({
             {t(($) => $['platformPicker.selected'], { count: selectedIds.length })}
           </span>
           <div className="flex gap-2">
-            <Button disabled={add.isPending} onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button disabled={add.isPending} />}>
               {t(($) => $['action.cancel'])}
-            </Button>
+            </DialogClose>
             <Button
               variant="primary"
               disabled={!canImport || !selectedIds.length}
               loading={add.isPending}
               onClick={() => {
                 if (canImport && selectedIds.length)
-                  add.mutate(
-                    { body: { candidate_ids: selectedIds } },
-                    { onSuccess: () => onOpenChange(false) },
-                  )
+                  add.mutate({ body: { candidate_ids: selectedIds } }, { onSuccess: onClose })
               }}
             >
               {t(($) => $['platformPicker.add'])}
@@ -225,25 +215,10 @@ function PlatformContactPickerContent({
   )
 }
 
-export function PlatformContactPickerDialog({
-  onOpenChange,
-  open,
-}: {
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}) {
-  const [busy, setBusy] = useState(false)
+export function PlatformContactPickerDialogContent({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!busy) onOpenChange(nextOpen)
-      }}
-      disablePointerDismissal={busy}
-    >
-      <DialogContent className="h-84 w-86.5 overflow-hidden">
-        <PlatformContactPickerContent onOpenChange={onOpenChange} onBusyChange={setBusy} />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="h-84 w-86.5 overflow-hidden">
+      <PlatformContactPickerContent onClose={onClose} />
+    </DialogContent>
   )
 }

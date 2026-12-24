@@ -1,17 +1,14 @@
-'use client'
-
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { ConsentHeading } from '@/features/auth-consent/consent-heading'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { deviceLookup } from '@/service/device-flow'
 import AuthorizeAccount from './_components/authorize-account'
@@ -55,9 +52,9 @@ function resolveUrlView({
 
 export default function DevicePage() {
   const { t } = useTranslation(['deviceFlow'])
-  const searchParams = useSearchParams()
-  const router = useRouter()
-  const pathname = usePathname()
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const urlUserCode = (searchParams.get('user_code') || '').trim().toUpperCase()
   const ssoVerified = searchParams.get('sso_verified') === '1'
   const ssoError = searchParams.get('sso_error') || ''
@@ -133,8 +130,8 @@ export default function DevicePage() {
   // Scrub consumed query params from the URL so they don't leak via
   // history / Referer / server logs (RFC 8628 §5.4).
   useEffect(() => {
-    if (hasConsumableUrlParams) router.replace(pathname)
-  }, [hasConsumableUrlParams, pathname, router])
+    if (hasConsumableUrlParams) void navigate(pathname, { replace: true })
+  }, [hasConsumableUrlParams, pathname, navigate])
 
   const advanceFromCode = async (code: string) => {
     try {
@@ -233,7 +230,7 @@ export default function DevicePage() {
           </h1>
           <p className="text-sm text-text-secondary">{t(($) => $['success.subtitle'])}</p>
           <Separator decorative className="my-3 h-[0.5px]" />
-          <Link href="/" className={cn(buttonVariants({ variant: 'ghost' }), 'w-full')}>
+          <Link to="/" className={cn(buttonVariants({ variant: 'ghost' }), 'w-full')}>
             {t(($) => $['success.goToConsole'])}
           </Link>
         </div>

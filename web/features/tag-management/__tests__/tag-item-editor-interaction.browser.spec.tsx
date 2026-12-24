@@ -124,7 +124,7 @@ it('shows a single Japanese notification when creating from a card races a concu
     <TagSelector type="agent" targetId="agent-1" value={[original]} canBindOrUnbindTags />,
   )
   await page.getByRole('combobox', { name: 'Original' }).click()
-  await page.getByRole('combobox', { name: ja['tag.selectorPlaceholder'] }).fill('Finance')
+  await page.getByRole('searchbox', { name: ja['tag.selectorPlaceholder'] }).fill('Finance')
   await page.getByRole('option', { name: /Finance/ }).click()
   const notifications = page.getByRole('region', { name: ja['toast.notifications'] })
   await expect

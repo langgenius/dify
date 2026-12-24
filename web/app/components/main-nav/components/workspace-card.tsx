@@ -1,9 +1,8 @@
-'use client'
-
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import {
   noop,
   useMutation,
@@ -15,6 +14,7 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import {
   pricingQueryParamName,
@@ -29,7 +29,6 @@ import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
@@ -41,35 +40,22 @@ import { WorkspaceSwitcher } from './workspace-switcher'
 
 const workspaceMenuTriggerHeight = 36
 const workspaceMenuAlignOffset = -28
-const workspaceCardSkeletonClassName =
-  'animate-pulse rounded bg-text-quaternary opacity-20 motion-reduce:animate-none'
-function WorkspaceCardSkeleton({
-  showCloudBilling,
-  showPlanAction,
-}: {
-  showCloudBilling: boolean
-  showPlanAction: boolean
-}) {
+
+function WorkspaceCardSkeleton({ showCloudBilling }: { showCloudBilling: boolean }) {
   return (
     <div
       aria-hidden="true"
       className="overflow-hidden rounded-xl border border-components-card-border bg-components-card-bg shadow-xs"
     >
       <div className="flex w-full items-center gap-1.5 py-1.5 ps-1.5 pe-3">
-        <div className={cn(workspaceCardSkeletonClassName, 'size-6 shrink-0 rounded-lg')} />
-        <div className="flex min-w-0 grow items-center">
-          <div className={cn(workspaceCardSkeletonClassName, 'h-4 w-32 max-w-full')} />
-        </div>
-        <div className={cn(workspaceCardSkeletonClassName, 'size-4 shrink-0')} />
+        <Skeleton className="size-6 rounded-md" />
+        <SkeletonText className="w-28 system-sm-medium" />
+        <Skeleton className="ms-auto size-4" />
       </div>
       {showCloudBilling && (
-        <div className="flex items-center justify-center gap-1.5 border-t border-divider-subtle py-2 ps-2 pe-2.5">
-          <div className="flex min-w-0 flex-1 items-center px-1">
-            <div className={cn(workspaceCardSkeletonClassName, 'h-4 w-24 max-w-full')} />
-          </div>
-          {showPlanAction && (
-            <div className={cn(workspaceCardSkeletonClassName, 'h-4 w-16 shrink-0')} />
-          )}
+        <div className="flex items-center justify-between gap-1.5 border-t border-divider-subtle py-2 ps-3 pe-3.5">
+          <SkeletonText className="w-24 system-xs-regular" />
+          <SkeletonText className="w-14 system-xs-semibold-uppercase" />
         </div>
       )}
     </div>
@@ -149,7 +135,7 @@ function WorkspaceCardTrigger({
         <div className="flex items-center justify-center gap-1.5 border-t border-divider-subtle py-2 ps-2 pe-2.5">
           {credits !== null && (
             <Link
-              href={creditsHref}
+              to={creditsHref}
               className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary -outline-offset-2 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
             >
               <span className="i-custom-vender-main-nav-credits size-3 shrink-0" aria-hidden />
@@ -283,9 +269,14 @@ export function WorkspaceCard() {
     void queryClient.query(workspacesQueryOptions).catch(noop)
   }
 
-  if (currentWorkspaceQuery.isPending || !currentWorkspace?.name) {
+  if (currentWorkspaceQuery.isPending)
+    return <WorkspaceCardSkeleton showCloudBilling={isCloudEdition} />
+
+  if (!currentWorkspace?.name) {
     return (
-      <WorkspaceCardSkeleton showCloudBilling={isCloudEdition} showPlanAction={isCloudEdition} />
+      <div className="flex rounded-xl border border-components-card-border bg-components-card-bg p-1.5 shadow-xs">
+        <WorkspaceAvatar size="sm" />
+      </div>
     )
   }
 

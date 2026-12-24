@@ -1,5 +1,3 @@
-'use client'
-
 import type { ToasterProps } from '@langgenius/dify-ui/toast'
 import { Toaster } from '@langgenius/dify-ui/toast'
 import { useTranslation } from 'react-i18next'
@@ -16,6 +14,9 @@ export function AppToaster({
   ...props
 }: AppToasterProps) {
   const { t } = useTranslation(['common'])
+  // Without a connection the text that explains it can no longer be loaded, so it is loaded up
+  // front, without holding back the page.
+  useTranslation(['requestErrors'], { useSuspense: false })
 
   return (
     <Toaster

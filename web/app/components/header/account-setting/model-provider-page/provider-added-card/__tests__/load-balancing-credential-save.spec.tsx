@@ -100,10 +100,6 @@ function CredentialFlow({
         provider={provider}
         model={model}
         configurationMethod={configurationMethod}
-        currentCustomConfigurationModelFixedFields={{
-          __model_name: model.model,
-          __model_type: model.model_type,
-        }}
         draftConfig={draftConfig}
         setDraftConfig={setDraftConfig}
         modelCredential={{
@@ -161,7 +157,7 @@ describe('Saving credentials from load balancing', () => {
       const dialog = await screen.findByRole('dialog', {
         name: 'modelProvider.modelProvider.auth.addModelCredential',
       })
-      await user.type(within(dialog).getByPlaceholderText('Enter API key'), 'test-api-key')
+      await user.type(await within(dialog).findByPlaceholderText('Enter API key'), 'test-api-key')
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
 
       const create =
@@ -173,8 +169,7 @@ describe('Saving credentials from load balancing', () => {
           params: { provider: provider.provider },
           body: expect.objectContaining({
             credentials: expect.objectContaining({ api_key: 'test-api-key' }),
-            model: model.model,
-            model_type: model.model_type,
+            ...(configurationMethod === ConfigurationMethodEnum.customizableModel ? model : {}),
           }),
         }),
       )

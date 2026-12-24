@@ -1,9 +1,11 @@
 'use client'
 
-import type * as React from 'react'
+import type { DecorativeSpanProps } from '../internal/decorative'
 import type { NonNullableVariantProps } from '../internal/variant-props'
+import type { SkeletonProps } from '../skeleton'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
+import { Skeleton } from '../skeleton'
 
 const statusDotVariants = cva('block shrink-0 border border-solid', {
   variants: {
@@ -30,35 +32,22 @@ const statusDotVariants = cva('block shrink-0 border border-solid', {
   },
 })
 
-const statusDotSkeletonVariants = cva(
-  'block shrink-0 border border-transparent bg-text-primary opacity-30',
-  {
-    variants: {
-      size: {
-        sm: 'size-1.5 rounded-xs',
-        md: 'size-2 rounded-[3px]',
-      },
-    },
-    defaultVariants: {
-      size: 'md',
+const statusDotSkeletonVariants = cva('', {
+  variants: {
+    size: {
+      sm: 'size-1.5 rounded-xs',
+      md: 'size-2 rounded-[3px]',
     },
   },
-)
+  defaultVariants: {
+    size: 'md',
+  },
+})
 
 type StatusDotVariantProps = NonNullableVariantProps<typeof statusDotVariants>
 
 type StatusDotStatus = NonNullable<StatusDotVariantProps['status']>
 type StatusDotSize = NonNullable<StatusDotVariantProps['size']>
-
-type DecorativeSpanProps = Omit<
-  React.ComponentProps<'span'>,
-  'children' | 'role' | 'tabIndex' | keyof React.AriaAttributes
-> & {
-  [Key in keyof React.AriaAttributes]?: never
-} & {
-  role?: never
-  tabIndex?: never
-}
 
 type StatusDotProps = DecorativeSpanProps & {
   /**
@@ -73,7 +62,7 @@ type StatusDotProps = DecorativeSpanProps & {
   size?: StatusDotSize
 }
 
-type StatusDotSkeletonProps = DecorativeSpanProps & {
+type StatusDotSkeletonProps = SkeletonProps & {
   /**
    * The size of the dot.
    * @default 'md'
@@ -102,13 +91,7 @@ function StatusDot({ className, status = 'success', size = 'md', ...props }: Sta
  * Renders a `<span>` element.
  */
 function StatusDotSkeleton({ className, size = 'md', ...props }: StatusDotSkeletonProps) {
-  return (
-    <span
-      {...props}
-      className={cn(statusDotSkeletonVariants({ size }), className)}
-      aria-hidden="true"
-    />
-  )
+  return <Skeleton {...props} className={cn(statusDotSkeletonVariants({ size }), className)} />
 }
 
 export { StatusDot, StatusDotSkeleton }

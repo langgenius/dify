@@ -1,24 +1,25 @@
-import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TypedDict
 
 from core.tools.signature import sign_tool_file
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from graphon.file import FileTransferMethod
 from graphon.file import helpers as file_helpers
-from libs.uuid_utils import parse_uuid
+from libs.file_utils import normalize_basename
+from libs.uuid_utils import canonical_uuid_or_none
 from models.model import MessageFile, UploadFile
 from models.tools import ToolFile
 
 MAX_TOOL_FILE_EXTENSION_LENGTH = 10
 
 
-def normalize_basename(name: str | None) -> str | None:
-    """Reduce a filename to a safe basename, returning `None` for empty or dot segments."""
-    basename = os.path.basename((name or "").replace("\\", "/")).strip()
-    if basename in {"", ".", ".."}:
-        return None
-    return basename
+@dataclass(frozen=True, slots=True)
+class ResolvedToolFileUrl:
+    url: str
+    filename: str
+    extension: str
+    tool_file_id: str
 
 
 def _split_url_file_part(url: str) -> tuple[str, str, str]:
@@ -30,14 +31,57 @@ def _split_url_file_part(url: str) -> tuple[str, str, str]:
     return file_part, file_part, ""
 
 
+def _extract_raw_tool_file_id(url: str) -> str:
+    """Extract the raw tool-file identifier from a `/files/tools/...` or plain filename URL."""
+    extracted = ToolFileMessageTransformer.extract_tool_file_id(url)
+    if extracted is not None:
+        return extracted
+    _, stem, _ = _split_url_file_part(url)
+    return stem
+
+
 def extract_tool_file_uuid(message_file: MessageFile) -> str | None:
     """Extract and canonicalize the backing `ToolFile` UUID from a `MessageFile` row."""
     candidate = message_file.upload_file_id
     if not candidate and message_file.url:
-        candidate = ToolFileMessageTransformer.extract_tool_file_id(message_file.url)
-        if candidate is None:
-            _, candidate, _ = _split_url_file_part(message_file.url)
-    return parse_uuid(candidate)
+        candidate = _extract_raw_tool_file_id(message_file.url)
+    return canonical_uuid_or_none(candidate)
+
+
+def resolve_tool_file_url(raw_url: str) -> ResolvedToolFileUrl:
+    """Parse a stored or external tool-file URL, clamping and signing local tool-file references."""
+    file_part, _, parsed_extension = _split_url_file_part(raw_url)
+    raw_tool_file_id = _extract_raw_tool_file_id(raw_url)
+    if raw_url.startswith(("http://", "https://")):
+        return ResolvedToolFileUrl(
+            url=raw_url,
+            filename=file_part,
+            extension=parsed_extension,
+            tool_file_id=raw_tool_file_id,
+        )
+    extension = (
+        parsed_extension if parsed_extension and len(parsed_extension) <= MAX_TOOL_FILE_EXTENSION_LENGTH else ".bin"
+    )
+    signing_tool_file_id = canonical_uuid_or_none(raw_tool_file_id) or raw_tool_file_id
+    return ResolvedToolFileUrl(
+        url=sign_tool_file(tool_file_id=signing_tool_file_id, extension=extension),
+        filename=file_part,
+        extension=extension,
+        tool_file_id=raw_tool_file_id,
+    )
+
+
+def normalize_non_negative_size(size: object) -> int | None:
+    """Return `size` when it is a non-negative integer (excluding `bool`), else `None`."""
+    if isinstance(size, int) and not isinstance(size, bool) and size >= 0:
+        return size
+    return None
+
+
+def normalize_tool_file_metadata(tool_file: ToolFile, *, extension: str) -> tuple[str, int | None]:
+    """Return safe `(filename, size)` for a `ToolFile`, falling back to `{id}{extension}` and `None`."""
+    filename = normalize_basename(tool_file.name) or f"{tool_file.id}{extension}"
+    return filename, normalize_non_negative_size(tool_file.size)
 
 
 class MessageFileInfoDict(TypedDict):
@@ -92,30 +136,18 @@ def prepare_file_dict(
             elif message_file.upload_file_id:
                 url = file_helpers.get_signed_file_url(upload_file_id=str(message_file.upload_file_id))
         case FileTransferMethod.TOOL_FILE:
-            parsed_tool_file_id: str | None = None
             if message_file.url:
-                file_part, stem, parsed_extension = _split_url_file_part(message_file.url)
-                parsed_tool_file_id = ToolFileMessageTransformer.extract_tool_file_id(message_file.url) or stem
-                if message_file.url.startswith(("http://", "https://")):
-                    url = message_file.url
-                    filename = file_part
-                    extension = parsed_extension
-                else:
-                    extension = (
-                        parsed_extension
-                        if parsed_extension and len(parsed_extension) <= MAX_TOOL_FILE_EXTENSION_LENGTH
-                        else ".bin"
-                    )
-                    signing_tool_file_id = parse_uuid(parsed_tool_file_id) or parsed_tool_file_id
-                    url = sign_tool_file(tool_file_id=signing_tool_file_id, extension=extension)
-                    filename = file_part
+                resolved = resolve_tool_file_url(message_file.url)
+                url = resolved.url
+                filename = resolved.filename
+                extension = resolved.extension
             if tool_files_map:
-                lookup_id = parse_uuid(message_file.upload_file_id or parsed_tool_file_id)
+                lookup_id = extract_tool_file_uuid(message_file)
                 tool_file = tool_files_map.get(lookup_id) if lookup_id else None
                 if tool_file is not None:
-                    filename = normalize_basename(tool_file.name) or f"{tool_file.id}{extension}"
+                    filename, normalized_size = normalize_tool_file_metadata(tool_file, extension=extension)
                     mime_type = tool_file.mimetype or "application/octet-stream"
-                    size = tool_file.size if isinstance(tool_file.size, int) and tool_file.size >= 0 else 0
+                    size = normalized_size if normalized_size is not None else 0
                     upload_file_id = tool_file.id
         case FileTransferMethod.DATASOURCE_FILE:
             pass

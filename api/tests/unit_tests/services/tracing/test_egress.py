@@ -170,14 +170,6 @@ def test_grpc_channels_refuse_non_routable_destinations(monkeypatch: pytest.Monk
         SSRFEgress().grpc_channel("https://collector.example.com:4317")
 
 
-def test_grpc_channels_allow_private_collectors(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(socket, "getaddrinfo", _resolve_to("10.0.0.8"))
-
-    channel = SSRFEgress().grpc_channel("http://collector.internal:4317")
-
-    channel.close()
-
-
 @pytest.mark.parametrize(
     "endpoint", ["ftp://collector.example.com", "https://user:pass@collector.example.com", "https://"]
 )

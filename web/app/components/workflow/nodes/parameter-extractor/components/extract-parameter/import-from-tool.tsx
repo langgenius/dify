@@ -1,4 +1,3 @@
-'use client'
 import type { Param, ParamType } from '../../types'
 import type { ToolParameter } from '@/app/components/tools/types'
 import type { BlockDefaultValue } from '@/app/components/workflow/block-selector/types'

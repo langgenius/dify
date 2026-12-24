@@ -1,5 +1,3 @@
-'use client'
-
 import type { AvatarSize } from '@langgenius/dify-ui/avatar'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'

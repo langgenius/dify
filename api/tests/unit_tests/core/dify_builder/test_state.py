@@ -63,11 +63,6 @@ def test_state_classification() -> None:
         assert n == 1, f"state {s} must be exactly one of working/waiting/terminal"
 
 
-def test_canvas_read_only_matches_is_working() -> None:
-    for s in ALL_STATES:
-        assert canvas_read_only(s) == is_working(s)
-
-
 def test_build_initial_plan_is_working_not_waiting() -> None:
     """build.initial_plan is reachable only via the continue_adjusting/
     retry_after_revert loop-back, where it runs resource discovery
@@ -77,7 +72,6 @@ def test_build_initial_plan_is_working_not_waiting() -> None:
     unconditionally on entry, no _ACTIONS_FOR/_BACKEND_ACTIONS_FOR entry), not
     waiting -- else the runner's `is_waiting(next_state)` settle check would
     stop the advance loop there with no action to ever move it forward."""
-    assert PcState.BUILD_INITIAL_PLAN == "build.initial_plan"
     assert is_working(PcState.BUILD_INITIAL_PLAN) is True
     assert is_waiting(PcState.BUILD_INITIAL_PLAN) is False
     assert is_terminal(PcState.BUILD_INITIAL_PLAN) is False

@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import cache
 from io import BytesIO
 from uuid import uuid4
 
@@ -48,60 +49,11 @@ class AdmissionApp:
     fetch_from: WhereisUserArg
 
 
-@pytest.fixture
-def admission_app(
-    app: Flask,
-    sqlite_engine: Engine,
-    sqlite_session_factory: sessionmaker[Session],
-    account_application_services: ApplicationServices,
-    monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
-) -> Iterator[AdmissionApp]:
-    mode, token_kind, fetch_from = request.param
-    tenant = Tenant(name="API workspace")
-    account = Account(name="Owner", email="owner@example.com")
-    app_model = App(tenant_id=tenant.id, name="API app", mode=mode, enable_api=True, enable_site=True)
-    token = (
-        ResourceAccessToken(
-            tenant_id=tenant.id,
-            name="API integration",
-            token=f"sk-{uuid4()}",
-            track_id=uuid4().hex,
-            created_by=account.id,
-        )
-        if token_kind == "resource"
-        else ApiToken(tenant_id=tenant.id, app_id=app_model.id, token=f"app-{uuid4()}", type=ApiTokenType.APP)
-    )
-    with sqlite_session_factory.begin() as session:
-        session.add_all(
-            [
-                tenant,
-                account,
-                app_model,
-                token,
-                TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER),
-            ]
-        )
-        session.flush()
-        if isinstance(token, ResourceAccessToken):
-            session.add(
-                ResourceAccessTokenRelation(
-                    token_id=token.id, resource_type=ResourceAccessTokenResourceType.APP, app_id=app_model.id
-                )
-            )
-
-    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
-    monkeypatch.setitem(wraps.db._app_engines, app, {None: sqlite_engine})
-    session_proxy = scoped_session(sqlite_session_factory)
-    monkeypatch.setattr(wraps.db, "session", session_proxy)
+@cache
+def _shared_admission_app(fetch_from: WhereisUserArg) -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
     LoginManager(app)
-    logins: list[str] = []
-
-    def record_login(sender: Flask, *, user: Account | EndUser) -> None:
-        assert sender is app
-        logins.append(user.id)
-
-    user_logged_in.connect(record_login, sender=app)
     fetch_user_arg = FetchUserArg(fetch_from=fetch_from, required=False)
     namespace = Namespace("admission", path="/")
 
@@ -138,6 +90,63 @@ def admission_app(
 
     api = ExternalApi(app)
     api.add_namespace(namespace)
+    app.register_blueprint(service_api_blueprint)
+    return app
+
+
+@pytest.fixture
+def admission_app(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> Iterator[AdmissionApp]:
+    mode, token_kind, fetch_from = request.param
+    app = _shared_admission_app(fetch_from)
+    tenant = Tenant(name="API workspace")
+    account = Account(name="Owner", email="owner@example.com")
+    app_model = App(tenant_id=tenant.id, name="API app", mode=mode, enable_api=True, enable_site=True)
+    token = (
+        ResourceAccessToken(
+            tenant_id=tenant.id,
+            name="API integration",
+            token=f"sk-{uuid4()}",
+            track_id=uuid4().hex,
+            created_by=account.id,
+        )
+        if token_kind == "resource"
+        else ApiToken(tenant_id=tenant.id, app_id=app_model.id, token=f"app-{uuid4()}", type=ApiTokenType.APP)
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                tenant,
+                account,
+                app_model,
+                token,
+                TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER),
+            ]
+        )
+        session.flush()
+        if isinstance(token, ResourceAccessToken):
+            session.add(
+                ResourceAccessTokenRelation(
+                    token_id=token.id, resource_type=ResourceAccessTokenResourceType.APP, app_id=app_model.id
+                )
+            )
+
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
+    monkeypatch.setitem(wraps.db._app_engines, app, {None: sqlite_engine})
+    session_proxy = scoped_session(sqlite_session_factory)
+    monkeypatch.setattr(wraps.db, "session", session_proxy)
+    logins: list[str] = []
+
+    def record_login(sender: Flask, *, user: Account | EndUser) -> None:
+        assert sender is app
+        logins.append(user.id)
+
+    user_logged_in.connect(record_login, sender=app)
     try:
         yield AdmissionApp(app, app_model.id, tenant.id, account.id, token.token, logins, fetch_from)
     finally:
@@ -305,7 +314,6 @@ def test_actual_execution_route_rejects_personal_auth_in_historical_version(
     config_overrides(APP_DEFAULT_ACTIVE_REQUESTS=0, APP_MAX_ACTIVE_REQUESTS=0)
     protected_id = _publish(admission_app, sqlite_session_factory, credential_source="end_user", version="old")
     _publish(admission_app, sqlite_session_factory, credential_source="workspace", version="current")
-    admission_app.flask.register_blueprint(service_api_blueprint)
     with sqlite_session_factory() as session:
         app_model = session.get_one(App, admission_app.app_id)
         mode = app_model.mode
@@ -349,7 +357,6 @@ def test_actual_execution_route_rejects_personal_auth_in_historical_version(
 def test_audio_rejects_invalid_json_before_creating_user(
     admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], body: str, status: int
 ) -> None:
-    admission_app.flask.register_blueprint(service_api_blueprint)
     client = admission_app.flask.test_client()
     path = "/v1/text-to-audio"
     assert client.post(path, data=body, content_type="application/json").status_code == 401
@@ -367,7 +374,6 @@ def test_audio_personal_auth_precedes_json_validation(
     admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     _publish(admission_app, sqlite_session_factory, credential_source="end_user")
-    admission_app.flask.register_blueprint(service_api_blueprint)
     response = admission_app.flask.test_client().post(
         "/v1/text-to-audio", json=[], headers={"Authorization": f"Bearer {admission_app.token}"}
     )
@@ -389,7 +395,6 @@ def test_asr_accepts_client_detected_media_type(
         credential_source="workspace",
         features='{"speech_to_text":{"enabled":true}}',
     )
-    admission_app.flask.register_blueprint(service_api_blueprint)
     response = admission_app.flask.test_client().post(
         "/v1/audio-to-text",
         data={"file": (BytesIO(b"recording"), filename), "user": "caller"},
@@ -421,7 +426,6 @@ def test_asr_rejects_invalid_upload_before_identity_and_feature_check(
     code: str,
 ) -> None:
     monkeypatch.setattr(audio_upload, "FILE_SIZE_LIMIT", 4)
-    admission_app.flask.register_blueprint(service_api_blueprint)
     fields: dict[str, object] = {"user": "trial"}
     if data is not None:
         fields["file"] = (BytesIO(data), "recording.mp3", mime)
@@ -489,7 +493,6 @@ def test_service_audio_uses_only_an_authorized_publication(
     revoke = stage in {"app_api_disabled", "app_abnormal_status", "workspace_archived", "revoke_token"}
     publish("workspace", enabled=not revoke)
     flask = admission_app.flask
-    flask.register_blueprint(service_api_blueprint)
     if stage == "parse" or revoke:
         change_during_audio_parse(
             flask, monkeypatch, path, lambda: publish("workspace" if revoke else "end_user", revoke=revoke)
@@ -537,7 +540,6 @@ def test_valid_missing_message_is_null_without_model(
     workflow_id = _publish(admission_app, sqlite_session_factory, credential_source="workspace")
     with sqlite_session_factory.begin() as session:
         session.get_one(Workflow, workflow_id)._features = '{"text_to_speech":{"enabled":true}}'
-    admission_app.flask.register_blueprint(service_api_blueprint)
     response = admission_app.flask.test_client().post(
         "/v1/text-to-audio",
         json={"message_id": str(uuid4()), "user": "caller"},
@@ -563,7 +565,6 @@ def test_service_audio_lifecycle_precedes_graph_decoding(
     with sqlite_session_factory.begin() as session:
         session.get_one(Workflow, workflow_id).graph = graph
         session.get_one(App, admission_app.app_id).enable_api = enabled
-    admission_app.flask.register_blueprint(service_api_blueprint)
     response = admission_app.flask.test_client().post(
         "/v1/text-to-audio",
         json={"user": "caller", "text": "hello"},
@@ -588,7 +589,6 @@ def test_audio_binding_rechecks_do_not_repeat_resource_token_usage(
         credential_source="workspace",
         features='{"text_to_speech":{"enabled":true,"voice":"echo"}}',
     )
-    admission_app.flask.register_blueprint(service_api_blueprint)
     updates: list[str] = []
 
     def track_usage(_mapper, _connection, token: ResourceAccessToken) -> None:
@@ -626,7 +626,6 @@ def test_abnormal_app_status_is_private_before_token_admission(
         session.execute(
             text("UPDATE apps SET status = 'retired_status_marker' WHERE id = :id"), {"id": admission_app.app_id}
         )
-    admission_app.flask.register_blueprint(service_api_blueprint)
     response = admission_app.flask.test_client().open(
         f"/v1/{path}", method=method, headers={"Authorization": f"Bearer {admission_app.token}"}
     )
