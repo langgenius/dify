@@ -1903,6 +1903,19 @@ class TestExportLeaseCases:
         assert not _renew_export_lease(case, token, now)
 
     @staticmethod
+    def test_wrong_token_cannot_renew_or_complete(case: _ExportLeaseCollection) -> None:
+        leased = _export_lease_claim(case)
+        assert leased is not None
+        before = _stored(case)
+        assert not _renew_export_lease(case, "other-token", naive_utc_now())
+        _accept_export(case, "other-token", result("wrong"))
+        current = _stored(case)
+        assert current.export_token == leased[1]
+        assert current.export_heartbeat_at == before.export_heartbeat_at
+        assert current.state == TraceRunState.EXPORTING
+        assert current.provider_trace_id is None
+
+    @staticmethod
     def test_late_success_wins_before_manual_retry_and_is_idempotent(case: _ExportLeaseCollection) -> None:
         token = _expire(case)
         assert not _renew_export_lease(case, token, naive_utc_now())
