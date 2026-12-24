@@ -59,6 +59,8 @@
   "dataset.create_and_management": "ज्ञान आधार बनाएं",
   "dataset.external.connect": "बाहरी ज्ञान आधार कनेक्ट करें",
   "dataset.tag.manage": "ज्ञान आधार टैग प्रबंधित करें",
+  "ip_policy.manage": "IP नीतियाँ बनाएं, संपादित करें और हटाएं",
+  "ip_policy.view": "IP नीतियाँ देखें",
   "mcp.manage": "MCP प्रबंधित करें",
   "plugin.debug": "प्लगइन्स डिबग करें",
   "plugin.delete": "प्लगइन्स हटाएं",

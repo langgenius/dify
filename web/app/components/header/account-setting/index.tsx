@@ -11,7 +11,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { lazy, Suspense, useDeferredValue, useRef } from 'react'
+import { lazy, Suspense, useDeferredValue } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
@@ -32,14 +32,13 @@ import { canReadNetworkAccessAtom } from '@/features/network-access/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
-import AccessRulesPage from './access-rules-page'
 import { ACCOUNT_SETTING_TAB } from './constants'
 import IpPoliciesPage from './ip-policies-page'
 import { MembersPage } from './members-page'
 import MenuDialog from './menu-dialog'
-import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
+import { RolesAndPermissionsPage } from './roles-and-permissions-page'
 import WorkflowLogArchivesPage from './workflow-log-archives-page'
 
 const ContactsImPlatformAccountSettingPage = lazy(() =>
@@ -147,7 +146,6 @@ function AccountSettingContent({
   // from tearing down the current settings panel into a Suspense fallback on tab changes.
   const deferredMenu = useDeferredValue(activeMenu)
   const isMenuTransitioning = deferredMenu !== activeMenu
-  const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   const settingItems: GroupItem[] = [
     {
@@ -178,13 +176,6 @@ function AccountSettingContent({
       name: t(($) => $['settings.rolesAndPermissions'], { ns: 'navigation' }),
       icon: <span className={cn('i-ri-shield-user-line', iconClassName)} />,
       activeIcon: <span className={cn('i-ri-shield-user-fill', iconClassName)} />,
-    },
-    {
-      key: ACCOUNT_SETTING_TAB.PERMISSION_SET,
-      name: t(($) => $['settings.permissionSet'], { ns: 'navigation' }),
-      description: t(($) => $['settings.permissionSetDescription'], { ns: 'navigation' }),
-      icon: <span className={cn('i-ri-lock-2-line', iconClassName)} />,
-      activeIcon: <span className={cn('i-ri-lock-2-fill', iconClassName)} />,
     },
     {
       key: ACCOUNT_SETTING_TAB.ACCESS_TOKEN,
@@ -221,7 +212,12 @@ function AccountSettingContent({
       activeIcon: <span className={cn('i-ri-equalizer-2-fill', iconClassName)} />,
     },
   ]
-  const activeItem = settingItems.find((item) => item.key === activeMenu)
+  // Permission sets are a tab of the roles page with a link of their own.
+  const activeItemKey =
+    activeMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET
+      ? ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS
+      : activeMenu
+  const activeItem = settingItems.find((item) => item.key === activeItemKey)
 
   const visibleSettingItems: GroupItem[] = (() => {
     const visibleTabs: AccountSettingTab[] = []
@@ -231,10 +227,7 @@ function AccountSettingContent({
 
     if (canViewContactsImPlatform) visibleTabs.push(ACCOUNT_SETTING_TAB.IM_PLATFORM)
 
-    if (canManageWorkspaceRoles) {
-      visibleTabs.push(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
-      visibleTabs.push(ACCOUNT_SETTING_TAB.PERMISSION_SET)
-    }
+    if (canManageWorkspaceRoles) visibleTabs.push(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
 
     if (canViewAccessTokens) visibleTabs.push(ACCOUNT_SETTING_TAB.ACCESS_TOKEN)
 
@@ -292,18 +285,18 @@ function AccountSettingContent({
                     key={item.key}
                     className={cn(
                       'mb-0.5 flex h-8 w-full items-center justify-center rounded-lg px-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:justify-start sm:px-3',
-                      activeMenu === item.key
+                      activeItemKey === item.key
                         ? 'bg-state-base-active system-sm-semibold text-components-menu-item-text-active'
                         : 'system-sm-medium text-components-menu-item-text',
                     )}
                     aria-label={item.name}
-                    aria-current={activeMenu === item.key ? 'page' : undefined}
+                    aria-current={activeItemKey === item.key ? 'page' : undefined}
                     title={item.name}
                     onClick={() => {
                       onTabChangeAction(item.key)
                     }}
                   >
-                    {activeMenu === item.key ? item.activeIcon : item.icon}
+                    {activeItemKey === item.key ? item.activeIcon : item.icon}
                     <div className="hidden truncate sm:block">{item.name}</div>
                   </button>
                 ))}
@@ -338,7 +331,6 @@ function AccountSettingContent({
             </div>
           )}
           <ScrollAreaViewport
-            ref={scrollContainerRef}
             style={{ overflowX: 'hidden' }}
             className="min-h-0 flex-1 overscroll-contain"
           >
@@ -364,10 +356,10 @@ function AccountSettingContent({
                       />
                     )}
                   {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && (
-                    <PermissionsPage containerRef={scrollContainerRef} />
+                  {(deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS ||
+                    deferredMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET) && (
+                    <RolesAndPermissionsPage tab={deferredMenu} onTabChange={onTabChangeAction} />
                   )}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET && <AccessRulesPage />}
                   {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && <ResourceAccessTokenPage />}
                   {deferredMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
                   {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (

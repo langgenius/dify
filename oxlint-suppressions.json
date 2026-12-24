@@ -2566,16 +2566,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/permissions-page/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/permissions-page/role-list/delete-role-dialog.tsx": {
-    "react/refs": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/resource-access-token-page/index.tsx": {
     "react/refs": {
       "count": 1
