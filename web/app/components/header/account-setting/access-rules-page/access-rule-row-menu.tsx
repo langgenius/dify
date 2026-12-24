@@ -22,6 +22,8 @@ import { toast } from '@langgenius/dify-ui/toast'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocale } from '@/context/i18n'
+import { getAccessControlTemplateLanguage } from '@/i18n-config/language'
 import { consoleQuery } from '@/service/console'
 
 type AccessRuleRowMenuProps = {
@@ -32,6 +34,7 @@ type AccessRuleRowMenuProps = {
 
 const AccessRuleRowMenu = ({ rule, onView, onEdit }: AccessRuleRowMenuProps) => {
   const { t } = useTranslation()
+  const language = getAccessControlTemplateLanguage(useLocale())
   const [open, setOpen] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
@@ -48,7 +51,7 @@ const AccessRuleRowMenu = ({ rule, onView, onEdit }: AccessRuleRowMenuProps) => 
 
   const handleCopyRules = useCallback(() => {
     copyAccessRule(
-      { params: { policy_id: rule.id } },
+      { params: { policy_id: rule.id }, query: { language } },
       {
         onSuccess: () => {
           toast.success(t(($) => $['accessRule.copied'], { ns: 'permission' }))
@@ -56,7 +59,7 @@ const AccessRuleRowMenu = ({ rule, onView, onEdit }: AccessRuleRowMenuProps) => 
         },
       },
     )
-  }, [copyAccessRule, rule.id, t])
+  }, [copyAccessRule, language, rule.id, t])
 
   const openDeleteConfirm = useCallback(() => {
     setShowDeleteConfirm(true)

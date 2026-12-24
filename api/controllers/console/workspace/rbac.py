@@ -401,6 +401,10 @@ class _AccessPolicyUpdateRequest(BaseModel):
     permission_keys: list[str] = []
 
 
+class _AccessControlLanguageQuery(BaseModel):
+    language: Literal["en", "ja", "zh"] | None = Field(default=None, description="Localized policy label language")
+
+
 register_schema_models(console_ns, _AccessPolicyCreateRequest, _AccessPolicyUpdateRequest)
 
 
@@ -482,10 +486,12 @@ class RBACAccessPolicyItemApi(Resource):
 
 @console_ns.route("/workspaces/current/rbac/access-policies/<uuid:policy_id>/copy")
 class RBACAccessPolicyCopyApi(Resource):
+    @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
     @login_required
     @rbac_permission_required(RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace()))
     @console_ns.response(201, "Policy copied", console_ns.models[svc.AccessPolicy.__name__])
     def post(self, policy_id):
+        """Copy a permission set. A built-in's name and description are saved in `language`, or English if omitted."""
         tenant_id, account_id = _current_ids()
         policy = svc.RBACService.AccessPolicies.copy(tenant_id, account_id, str(policy_id))
         return _dump(policy), 201
@@ -536,10 +542,6 @@ class _DeleteMemberBindingsRequest(BaseModel):
         if value is None:
             return []
         return value
-
-
-class _AccessControlLanguageQuery(BaseModel):
-    language: Literal["en", "ja", "zh"] | None = Field(default=None, description="Localized policy label language")
 
 
 class _ResourceUserAccessPoliciesQuery(_PaginationQuery):
