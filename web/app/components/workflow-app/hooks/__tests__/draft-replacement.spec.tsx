@@ -7,7 +7,7 @@ import { useReactFlow } from 'reactflow'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import WorkflowWithDefaultContext, { Workflow } from '@/app/components/workflow'
 import { createNode, createStartNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import {
@@ -24,9 +24,16 @@ import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-d
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { useNodesSyncDraft } from '../use-nodes-sync-draft'
 import { useWorkflowRefreshDraft } from '../use-workflow-refresh-draft'
 import { useWorkflowRun } from '../use-workflow-run'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow' })
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 type Graph = {
   nodes: { id: string }[]
@@ -54,14 +61,6 @@ const server = vi.hoisted(() => {
       state.replacementId = `import-${state.version}`
     },
   }
-})
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: () => '/app/app-1/workflow',
-    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
-  })
 })
 
 const node = (id: string) =>

@@ -3,21 +3,17 @@ import type { FileUpload } from '@/app/components/base/features/types'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { fileUpload } from '../../utils'
 import FileUploaderInAttachmentWrapper from '../index'
 
+const render = createRouterTestRenderer(renderWithoutRouter)
+
 const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
 vi.mock('@/service/base', () => ({ request }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({}),
-    pathname: () => '/',
-  })
-})
 vi.mock('../../utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils')>()),
   fileUpload: vi.fn(),

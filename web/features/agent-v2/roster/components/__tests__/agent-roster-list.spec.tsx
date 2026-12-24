@@ -5,14 +5,12 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AgentRosterList } from '../agent-roster-list'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const { duplicateAgentMutationFn } = vi.hoisted(() => ({
   duplicateAgentMutationFn: vi.fn(),

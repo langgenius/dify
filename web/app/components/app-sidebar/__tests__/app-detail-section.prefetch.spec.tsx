@@ -8,25 +8,24 @@ import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import { renderWithConsoleQuery, seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
+import {
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+  seedFeatures,
+  seedSystemFeatures,
+} from '@/test/console/query-data'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AppDetailSection from '../app-detail-section'
 
-const navigationState = vi.hoisted(() => ({
-  pathname: '/app/app-1/overview',
-}))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: () => navigationState.pathname,
-    navigation: () => ({ replace: vi.fn(), push: vi.fn() }),
-  })
-})
+const testNavigation = createTestNavigation({ url: '/app/app-1/overview' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   workflowLogs: vi.fn(),
@@ -73,7 +72,7 @@ function renderAppDetailSection({
   enableAppDeploy?: boolean
   workflow?: AppDetailWithSite['workflow']
 } = {}) {
-  navigationState.pathname = pathname
+  testNavigation.navigate(pathname)
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient, { id: 'user-1', timezone: 'Asia/Shanghai' })
   seedSystemFeatures(queryClient, {

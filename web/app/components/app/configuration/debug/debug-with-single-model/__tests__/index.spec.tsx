@@ -15,14 +15,24 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ContextSelectorProvider } from '@/context/selector-provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ModelModeType, TransferMethod } from '@/types/app'
 import DebugWithSingleModel from '../index'
+
+const navigation = createTestNavigation({
+  url: '/app/test-app-id/configuration',
+  params: { appId: 'test-app-id' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
@@ -66,13 +76,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.chatMessages.byTaskId.stop.post': (input) => api.stop(input),
     }),
   }
-})
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'test-app-id' }),
-    pathname: () => '/app/test-app-id/configuration',
-  })
 })
 
 const onOpenFeatures = vi.fn()

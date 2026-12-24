@@ -1,13 +1,11 @@
 import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vite-plus/test'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Empty from '../empty'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('Empty', () => {
   it.each([

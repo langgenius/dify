@@ -21,6 +21,7 @@ from controllers.openapi._mcp_tools import CallTool
 from controllers.openapi._upload import UploadLimits, UploadPart, UploadParts, upload_limits
 from controllers.openapi.auth.requirements import EDITOR_ROLES, account_app_guards
 from machinery.context import RequestContext
+from tests.unit_tests.controllers.openapi.conftest import new_openapi_app
 from tests.unit_tests.controllers.openapi.test_one_shot_calls import World
 from tests.unit_tests.controllers.openapi.test_one_shot_calls import world as world  # noqa: PLC0414
 
@@ -121,14 +122,13 @@ class NamedApi(MethodView):
         return _of_mapping(body.variables)
 
 
-@pytest.fixture
-def openapi_app(openapi_app: Flask) -> Flask:
-    """The server with the sample endpoints, added before anything reads its catalog."""
+@pytest.fixture(scope="module")
+def _cached_openapi_app() -> Flask:
+    """A server of its own: the shared one takes no more endpoints once it has answered."""
+    app = new_openapi_app()
     for view in (LimitedApi, FolderApi, NamedApi):
-        openapi_app.add_url_rule(
-            f"/openapi/v1/apps/<string:app_id>/{view.__name__}", view_func=view.as_view(view.__name__)
-        )
-    return openapi_app
+        app.add_url_rule(f"/openapi/v1/apps/<string:app_id>/{view.__name__}", view_func=view.as_view(view.__name__))
+    return app
 
 
 def test_a_mapping_without_a_folder_takes_named_files_only(world: World) -> None:

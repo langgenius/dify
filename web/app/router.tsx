@@ -1,9 +1,11 @@
 import type { RouteObject } from 'react-router'
 import { createBrowserRouter } from 'react-router'
 import { env } from '@/env'
+import { searchParamsToRecord } from '@/utils/url-path'
 import ConsoleNotFound from './(console)/not-found'
 import RootLayout from './layout'
 import { setPreloadableRoutes } from './route-code'
+import { redirectRoute } from './route-redirect'
 import {
   AppRouteErrorBoundary,
   CanonicalPathOutlet,
@@ -106,7 +108,8 @@ const rootChildren: RouteObject[] = [
     children: [
       {
         path: 'account/knowledge-agent/authorize',
-        ...lazyPage(() => import('./(auth)/account/knowledge-agent/authorize/page')),
+        // Agents that registered before the consent page served every MCP server still open this URL.
+        ...redirectRoute(({ searchParams }) => `/account/mcp/authorize?${searchParams}`),
       },
       {
         path: 'account/mcp/authorize',
@@ -132,7 +135,10 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'forgot-password',
-        ...lazyPage(() => import('./(auth)/forgot-password/page')),
+        ...redirectRoute(({ searchParams }) => {
+          const query = searchParams.toString()
+          return query ? `/reset-password?${query}` : '/reset-password'
+        }),
       },
       {
         path: 'init',
@@ -387,7 +393,7 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'explore/installed/:appId',
-        ...lazyPage(() => import('./(console)/explore/installed/[appId]/page')),
+        ...redirectRoute(({ params }) => `/installed/${encodeURIComponent(params.appId!)}`),
       },
       {
         path: 'installed/:appId',
@@ -395,7 +401,11 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'plugins',
-        ...lazyPage(() => import('./(console)/plugins/page')),
+        ...redirectRoute(async ({ searchParams }) => {
+          const { resolveLegacyPluginsRedirect } =
+            await import('./components/plugins/legacy-plugins-redirect')
+          return resolveLegacyPluginsRedirect(searchParams)
+        }),
       },
       {
         path: 'published-apps',
@@ -413,7 +423,13 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'tools',
-        ...lazyPage(() => import('./(console)/tools/page')),
+        ...redirectRoute(async ({ searchParams }) => {
+          const { getIntegrationRedirectPathByLegacyToolsSearchParams } =
+            await import('./components/integrations/routes')
+          return getIntegrationRedirectPathByLegacyToolsSearchParams(
+            searchParamsToRecord(searchParams),
+          )
+        }),
       },
       {
         path: 'templates',
@@ -479,7 +495,9 @@ const rootChildren: RouteObject[] = [
             children: [
               {
                 index: true,
-                ...lazyPage(() => import('./(console)/snippets/[snippetId]/page')),
+                ...redirectRoute(
+                  ({ params }) => `/snippets/${encodeURIComponent(params.snippetId!)}/orchestrate`,
+                ),
               },
               {
                 path: 'evaluation',
@@ -563,7 +581,9 @@ const rootChildren: RouteObject[] = [
             children: [
               {
                 index: true,
-                ...lazyPage(() => import('./(console)/agents/[agentId]/page')),
+                ...redirectRoute(
+                  ({ params }) => `/agents/${encodeURIComponent(params.agentId!)}/configure`,
+                ),
               },
               {
                 path: 'access',

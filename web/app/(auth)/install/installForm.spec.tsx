@@ -5,20 +5,18 @@ import { consoleClient } from '@/service/console'
 import { isErrorHandled } from '@/service/handled-error'
 import { createHttpError } from '@/service/http-error'
 import { expectLoadingButton } from '@/test/button'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { encryptPassword } from '@/utils/encryption'
 import InstallForm from './installForm'
 
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const render = (ui: ReactElement) => renderWithConsoleQuery(ui)
-
-const mockReplace = vi.fn()
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ replace: mockReplace }),
-  })
-})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -169,7 +167,7 @@ describe('InstallForm', () => {
     })
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/')
     })
   })
 
@@ -191,7 +189,7 @@ describe('InstallForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /login\.installBtn/ }))
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/signin')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/signin')
     })
   })
 
@@ -211,7 +209,7 @@ describe('InstallForm', () => {
     fireEvent.change(screen.getByLabelText('login.password'), { target: { value: 'Password123' } })
     fireEvent.click(screen.getByRole('button', { name: /login\.installBtn/ }))
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/signin'))
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/signin'))
     expect(mockLogin).not.toHaveBeenCalled()
     expect(isErrorHandled(error)).toBe(true)
   })
@@ -258,6 +256,6 @@ describe('InstallForm', () => {
 
     render(<InstallForm />)
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/init'))
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/init'))
   })
 })

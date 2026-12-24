@@ -23,8 +23,15 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import RagPipelinePanel from '../index'
+
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter, navigation)
 
 const api = vi.hoisted(() => ({
   history:
@@ -40,12 +47,6 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.workflows.byWorkflowId.delete
     >(),
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ datasetId: 'dataset-1' }),
-  })
-})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

@@ -5,15 +5,24 @@ import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryWrapper,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { DatasetACLPermission } from '@/utils/permission'
 import ActionsMenu from '../actions-menu'
 
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 let mockDataset: DatasetDetailWithPartialMembersResponse
-const mockReplace = vi.fn()
 let invalidateQueries: ReturnType<typeof vi.spyOn>
 const mockUpdateDatasetSetting = vi.fn()
 const datasetListKey = consoleQuery.datasets.get.key()
@@ -99,13 +108,6 @@ const createDataset = (
     DatasetACLPermission.ImportExportDSL,
   ],
   ...overrides,
-})
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ replace: mockReplace }),
-  })
 })
 
 vi.mock('@/context/dataset-detail', () => ({
@@ -218,10 +220,10 @@ describe('ActionsMenu callback coverage', () => {
     expect(screen.getByRole('button', { name: 'common.operation.cancel' })).toBeDisabled()
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-    expect(mockReplace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
 
     await act(async () => pending.resolve())
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/datasets'))
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/datasets'))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   })
 

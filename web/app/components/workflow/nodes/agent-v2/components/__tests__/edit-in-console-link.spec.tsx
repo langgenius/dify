@@ -1,10 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { EditInConsoleLink } from '../edit-in-console-link'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('EditInConsoleLink', () => {
   it('renders a link to the agent console without a workspace preview gate', () => {

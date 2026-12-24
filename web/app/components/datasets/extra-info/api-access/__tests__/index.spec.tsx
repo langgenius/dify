@@ -1,13 +1,11 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithAccountProfile as render } from '@/test/console/account-profile'
+import { renderWithAccountProfile as renderWithoutRouter } from '@/test/console/account-profile'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import ApiAccess from '../index'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 let mockDatasetId = 'dataset-123'
 let mockMutateDatasetRes = vi.fn()

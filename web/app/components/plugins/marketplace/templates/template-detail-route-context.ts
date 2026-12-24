@@ -10,3 +10,10 @@ export const TemplateDetailRouteContext = createContext<TemplateDetailRouteValue
 export function useOptionalTemplateDetailRoute() {
   return use(TemplateDetailRouteContext)
 }
+
+export function useTemplateDetailRoute() {
+  const route = use(TemplateDetailRouteContext)
+  if (!route)
+    throw new Error('useTemplateDetailRoute must be used within TemplateDetailRouteProvider')
+  return route
+}

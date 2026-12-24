@@ -23,8 +23,15 @@ import { createDeferred } from '@/test/deferred'
 import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import WorkflowPanel from '../workflow-panel'
+
+const navigation = createTestNavigation({
+  url: '/app/app-123/workflow',
+  params: { appId: 'app-123' },
+})
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter, navigation)
 
 const api = vi.hoisted(() => ({
   exportDSL: vi.fn<typeof consoleClient.apps.byAppId.export.get>(),
@@ -51,13 +58,6 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.apps.byAppId.advancedChat.workflows.draft.conversations.workspaces.retire.post
     >(),
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-123' }),
-    pathname: () => '/app/app-123/workflow',
-  })
-})
 vi.mock('@/service/log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/log')>()),
   fetchRunDetail: api.run,

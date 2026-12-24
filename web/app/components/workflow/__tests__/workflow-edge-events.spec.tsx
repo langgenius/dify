@@ -17,13 +17,20 @@ import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import { WORKFLOW_DATA_UPDATE } from '../constants'
 import WorkflowWithDefaultContext, { Workflow } from '../index'
 import codeNodeDefault from '../nodes/code/default'
 import { BlockEnum } from '../types'
 import { createEdge, createNode } from './fixtures'
-import { renderWorkflowComponent } from './workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from './workflow-test-env'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   comments:
@@ -45,15 +52,6 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.apps.byAppId.workflow.comments.byCommentId.resolve.post
     >(),
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-1' }),
-    searchParams: () => new URLSearchParams(),
-    pathname: () => '/app/app-1/workflow',
-    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
-  })
-})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =

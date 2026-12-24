@@ -12,6 +12,7 @@ import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { render } from '@/test/render-with-router'
 import CardWrapper from '../card-wrapper'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 // boundary: the remote iframe document stays local; dialog rendering and message handling remain real.
 vi.mock('@/features/marketplace/links', async (importOriginal) => {
@@ -85,7 +86,9 @@ describe('CardWrapper', () => {
         <ThemeProvider defaultPreference="dark">
           <PluginInstallPermissionContext value={store}>
             <div style={{ width: 320 }}>
-              <CardWrapper plugin={plugin} {...props} />
+              <PluginListDialogs>
+                <CardWrapper plugin={plugin} {...props} />
+              </PluginListDialogs>
             </div>
           </PluginInstallPermissionContext>
         </ThemeProvider>
@@ -138,6 +141,7 @@ describe('CardWrapper', () => {
       .not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Plugin A' }))
     await expect.element(screen.getByRole('dialog', { name: detailTitle })).toBeVisible()
+    await expect.element(screen.getByTitle(detailTitle)).toBeInTheDocument()
     const src = screen.getByTitle(detailTitle).element().getAttribute('src')!
     expect(new URL(src).searchParams.get('canInstall')).toBe('false')
   })

@@ -5,10 +5,14 @@ import type {
 import type { ReactNode } from 'react'
 import { webcrypto } from 'node:crypto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render as renderView, screen, waitFor } from '@testing-library/react'
+import { render as renderViewWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SignIn from '../sign-in'
 import { getWebAppEntryState, WebAppEntryContext } from '../webapp-entry'
+
+const navigation = createTestNavigation({ url: '/chat/app-code' })
+const renderView = createRouterTestRenderer(renderViewWithoutRouter, navigation)
 
 type EntryInput = Parameters<typeof getWebAppEntryState>[0]
 type EntryParameters = NonNullable<EntryInput['parameters']>
@@ -32,14 +36,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   window.history.replaceState({}, '', '/')
-})
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: () => '/chat/app-code',
-    searchParams: () => new URLSearchParams(),
-  })
 })
 
 const requirement: WebAppConnectionRequirement = {

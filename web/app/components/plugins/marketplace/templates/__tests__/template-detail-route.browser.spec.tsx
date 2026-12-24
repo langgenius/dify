@@ -9,8 +9,8 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { TemplateDetailRouteProvider } from '../template-detail-route'
+import { useOptionalTemplateDetailRoute } from '../template-detail-route-context'
 import { parseTemplatesRoute } from '../template-links'
-import { useOptionalTemplateDetailRoute } from '../use-optional-template-detail-route'
 
 // boundary: the remote iframe is a local document; host message handling and focus stay real.
 vi.mock('@/features/marketplace/links', async (importOriginal) => {

@@ -10,8 +10,12 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+
+const navigation = createTestNavigation({ url: '/billing' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const { mockGetSubscription, mockGetInvoices } = vi.hoisted(() => ({
   mockGetSubscription: vi.fn(),
@@ -32,14 +36,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'billing.invoices.get': mockGetInvoices,
     }),
   }
-})
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push: vi.fn() }),
-    pathname: () => '/billing',
-    searchParams: () => new URLSearchParams(),
-  })
 })
 
 const renderPlan = ({

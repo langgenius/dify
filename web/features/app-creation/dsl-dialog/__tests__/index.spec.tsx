@@ -4,10 +4,16 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import CreateFromDSLDialog from '../index'
 
-const mockPush = vi.fn()
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
 const mockTrackCreateApp = vi.fn()
@@ -89,13 +95,6 @@ function render(ui: ReactElement) {
     features: { apps: { size: appCount, limit: appLimit } },
   })
 }
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push: mockPush }),
-  })
-})
 
 function submitWithKeyboard() {
   const target =
@@ -535,7 +534,7 @@ describe('CreateFromDSLDialog', () => {
       if (confirmed)
         await user.click(await screen.findByRole('button', { name: /newApp\.Confirm/ }))
 
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/created-app'))
+      await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/created-app'))
       expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(
         false,
         expect.objectContaining({ reason: 'imperative-action' }),

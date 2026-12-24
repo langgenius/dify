@@ -4,20 +4,16 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { webAppQuery } from '@/service/webapp'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { testApiKeySchema } from '@/test/webapp-credential-schema'
 import { WebAppEntryContext } from '../../webapp-entry'
 import { ConnectionsContext } from '../use-connections'
 import WebAppConnectionControls from '../webapp-connection-controls'
 import WebAppConnectionSetup from '../webapp-connection-setup'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: () => '/chat/shared-app',
-    searchParams: () => new URLSearchParams(),
-  })
-})
+const navigation = createTestNavigation({ url: '/chat/shared-app' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const connectionId = '11111111-1111-4111-8111-111111111111'
 const otherConnectionId = '22222222-2222-4222-8222-222222222222'

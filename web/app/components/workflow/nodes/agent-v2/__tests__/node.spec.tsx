@@ -1,23 +1,23 @@
 import type { ReactNode } from 'react'
 import type { AgentV2NodeType } from '../types'
 import { screen } from '@testing-library/react'
-import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ErrorHandleTypeEnum } from '../../_base/components/error-handle/types'
 import BaseNode from '../../_base/node'
 import { AgentV2Node } from '../node'
 
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWorkflowFlowComponent = createRouterTestRenderer(
+  renderWorkflowFlowComponentWithoutRouter,
+  navigation,
+)
+
 const { mockUseAgentRosterDetail } = vi.hoisted(() => ({
   mockUseAgentRosterDetail: vi.fn(),
 }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-1' }),
-  })
-})
 
 vi.mock('../../_base/components/setting-item', () => ({
   SettingItem: ({
