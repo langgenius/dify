@@ -438,7 +438,8 @@ it('explains endpoint unavailability while paused and links to Deploy', async ()
       </I18nextProvider>
     </QueryClientProvider>
   )
-  const screen = await render(content(true))
+  const { NavigationProvider } = createTestNavigation({ url: '/app/app/access-api' })
+  const screen = await render(content(true), { wrapper: NavigationProvider })
   await expect.element(page.getByText('Service in this environment is paused')).toBeVisible()
   await expect
     .element(
