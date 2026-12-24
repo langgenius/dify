@@ -19,7 +19,7 @@ import mimetypes
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import override
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict
@@ -61,13 +61,8 @@ from dify_agent.protocol.tool_call_limits import TOOL_VALIDATION_FAILED_METADATA
 PLUGIN_TOOL_STRICT = False
 PLUGIN_FILE_DEFAULT_TYPE = "custom"
 _SUPPORTED_REMOTE_URL_PREFIXES = ("http://", "https://")
-_FILE_PARAMETER_TYPES = frozenset(
-    {
-        DifyPluginToolParameterType.FILE,
-        DifyPluginToolParameterType.FILES,
-        DifyPluginToolParameterType.SYSTEM_FILES,
-    }
-)
+
+type _PreparedFileItem = dict[str, object] | AgentStubFileMapping | str
 
 
 class Config(DifyPluginToolsLayerConfig):
@@ -150,7 +145,7 @@ def _build_pydantic_ai_tool(
     client: DifyPluginDaemonToolClient,
     tool_config: DifyPluginToolConfig,
     effective_parameters: Sequence[DifyPluginToolParameter],
-    file_context: "_PluginToolFileContext",
+    file_context: _PluginToolFileContext,
     call_limit: ToolCallLimitGuard | None = None,
 ) -> Tool[Deps]:
     tool_name = tool_config.name or tool_config.tool_name
@@ -158,11 +153,19 @@ def _build_pydantic_ai_tool(
     tool_schema = deepcopy(tool_config.parameters_json_schema)
 
     async def invoke_tool(_ctx: RunContext[Deps], **tool_arguments: object) -> str | ToolReturn:
-        """Validate before reservation; retain admitted usage on every transport outcome."""
+        """Validate and reserve before file I/O or dispatch; retain admitted usage on failures.
+
+        Phase 1 prepares arguments and validates file locators purely in memory.
+        For limited tools, schema validation and quota reservation run before any
+        sandbox upload or control-plane download request. Once a reservation is
+        acquired, post-admission file-resolution failures (``ValueError`` or
+        ``httpx.HTTPError``) and daemon failures retain the reserved slot as a
+        failed admitted execution.
+        """
         reservation = None
         failed = False
         try:
-            prepared_arguments, pending_files = _prepare_tool_arguments_for_validation(
+            prepared_arguments, pending_files = _prepare_tool_arguments(
                 effective_parameters,
                 tool_config,
                 tool_arguments,
@@ -179,17 +182,17 @@ def _build_pydantic_ai_tool(
                 reservation = await call_limit.reserve(_ctx)
                 if not reservation.allowed:
                     return call_limit.denied(reservation)
-            merged_arguments = await _resolve_tool_file_arguments(
-                prepared_arguments,
-                pending_files,
-                file_context=file_context,
-            )
+            for name, pending in pending_files.items():
+                if isinstance(pending, list):
+                    prepared_arguments[name] = [await file_context.resolve_file_parameter(item) for item in pending]
+                else:
+                    prepared_arguments[name] = await file_context.resolve_file_parameter(pending)
             messages = await client.invoke(
                 provider=tool_config.provider,
                 tool_name=tool_config.tool_name,
                 credential_type=tool_config.credential_type,
                 credentials=dict(tool_config.credentials),
-                tool_parameters=merged_arguments,
+                tool_parameters=prepared_arguments,
             )
             observation = await _convert_tool_response_to_text(messages, file_context=file_context)
         except DifyPluginToolClientError as exc:
@@ -201,9 +204,13 @@ def _build_pydantic_ai_tool(
             if call_limit is not None and reservation is None:
                 # This attempt failed before admission and consumed no quota.
                 return ToolReturn(observation, metadata={TOOL_VALIDATION_FAILED_METADATA_KEY: True})
+            # Post-admission file-resolution ValueError (e.g. sandbox upload failure or
+            # invalid control-plane response) falls through and retains the reserved slot.
         except httpx.HTTPError as exc:
             failed = True
             observation = f"tool file request failed: {exc}"
+            # File HTTP I/O runs only after admission; limited calls fall through and
+            # retain the reserved slot as a failed admitted execution.
         if call_limit is not None and reservation is not None:
             return call_limit.result(reservation, observation, failed=failed)
         return observation
@@ -220,22 +227,14 @@ def _build_pydantic_ai_tool(
     )
 
 
-@dataclass(slots=True)
-class _PendingFileParameter:
-    name: str
-    parameter_type: DifyPluginToolParameterType
-    value: object
-    allow_prepared: bool
-
-
-def _prepare_tool_arguments_for_validation(
+def _prepare_tool_arguments(
     effective_parameters: Sequence[DifyPluginToolParameter],
     tool_config: DifyPluginToolConfig,
     tool_arguments: Mapping[str, object],
     *,
-    file_context: "_PluginToolFileContext",
-) -> tuple[dict[str, object], list[_PendingFileParameter]]:
-    """Build side-effect-free prepared arguments and pending file locators.
+    file_context: _PluginToolFileContext,
+) -> tuple[dict[str, object], dict[str, _PreparedFileItem | list[_PreparedFileItem]]]:
+    """Build side-effect-free prepared arguments and pending file items.
 
     Argument precedence intentionally mirrors the old Dify tool runtime contract:
 
@@ -244,15 +243,21 @@ def _prepare_tool_arguments_for_validation(
     3. if neither provided a value, fall back to the prepared parameter default;
     4. if a required parameter still has no value, raise validation error.
 
-    File parameters are validated purely in memory here and resolved after schema
-    validation and quota reservation so invalid or denied calls never trigger
-    sandbox uploads or control-plane download requests. Provenance is tracked so
-    model-supplied mappings cannot hit the pre-prepared file normalization path.
+    Only parameters declared in ``effective_parameters`` are type-cast here;
+    extra merged keys are passed through unchanged for forward compatibility with
+    prepared config that may contain additional daemon inputs.
+
+    File parameters keep their model-facing locator shapes in ``prepared_arguments``
+    (unwrapped single item for ``FILE``; list of items for ``FILES`` and
+    ``SYSTEM_FILES``) so limited-tool schema validation runs directly against the
+    model-facing schema, while pre-validated items in ``pending_files`` are
+    resolved into daemon wire objects after admission. Only values coming from
+    ``tool_config.runtime_parameters`` (not overridden by ``tool_arguments``)
+    grant ``allow_prepared=True``; model arguments and plugin declaration
+    ``parameter.default`` values use ``allow_prepared=False``.
     """
-    merged_arguments: dict[str, object] = dict(tool_config.runtime_parameters)
-    merged_arguments.update(tool_arguments)
     prepared_arguments: dict[str, object] = {}
-    pending_files: list[_PendingFileParameter] = []
+    pending_files: dict[str, _PreparedFileItem | list[_PreparedFileItem]] = {}
 
     for parameter in effective_parameters:
         if parameter.name in tool_arguments:
@@ -263,7 +268,7 @@ def _prepare_tool_arguments_for_validation(
             allow_prepared = True
         elif parameter.default is not None:
             value = parameter.default
-            allow_prepared = True
+            allow_prepared = False
         elif parameter.required:
             raise ValueError(f"tool parameter {parameter.name} not found in tool config")
         else:
@@ -274,54 +279,29 @@ def _prepare_tool_arguments_for_validation(
             DifyPluginToolParameterType.DYNAMIC_SELECT,
         }:
             parameter_type = DifyPluginToolParameterType.ARRAY
-        if parameter_type in _FILE_PARAMETER_TYPES:
-            if parameter_type is DifyPluginToolParameterType.FILE:
-                if isinstance(value, list):
-                    if len(value) != 1:
-                        raise ValueError("This parameter only accepts one file but got multiple files while invoking.")
-                    normalized_value: object = value[0]
-                else:
-                    normalized_value = value
-                file_context.validate_file_parameter(normalized_value, allow_prepared=allow_prepared)
-                prepared_arguments[parameter.name] = normalized_value
-                pending_files.append(
-                    _PendingFileParameter(parameter.name, parameter_type, normalized_value, allow_prepared)
-                )
+        if parameter_type is DifyPluginToolParameterType.FILE:
+            if isinstance(value, list):
+                if len(value) != 1:
+                    raise ValueError("This parameter only accepts one file but got multiple files while invoking.")
+                item: object = value[0]
             else:
-                values = value if isinstance(value, list) else [value]
-                for item in values:
-                    file_context.validate_file_parameter(item, allow_prepared=allow_prepared)
-                prepared_arguments[parameter.name] = values
-                pending_files.append(_PendingFileParameter(parameter.name, parameter_type, values, allow_prepared))
+                item = value
+            prepared_arguments[parameter.name] = item
+            pending_files[parameter.name] = file_context.prepare_file_parameter(item, allow_prepared=allow_prepared)
+        elif parameter_type in {DifyPluginToolParameterType.FILES, DifyPluginToolParameterType.SYSTEM_FILES}:
+            items = value if isinstance(value, list) else [value]
+            prepared_arguments[parameter.name] = items
+            pending_files[parameter.name] = [
+                file_context.prepare_file_parameter(item, allow_prepared=allow_prepared) for item in items
+            ]
         else:
+            pending_files.pop(parameter.name, None)
             prepared_arguments[parameter.name] = _cast_non_file_parameter_value(parameter_type, value)
 
-    for key, value in merged_arguments.items():
-        prepared_arguments.setdefault(key, value)
+    for source in (tool_arguments, tool_config.runtime_parameters):
+        for key, value in source.items():
+            prepared_arguments.setdefault(key, value)
     return prepared_arguments, pending_files
-
-
-async def _resolve_tool_file_arguments(
-    prepared_arguments: Mapping[str, object],
-    pending_files: Sequence[_PendingFileParameter],
-    *,
-    file_context: "_PluginToolFileContext",
-) -> dict[str, object]:
-    """Resolve validated file parameters into daemon wire objects after admission."""
-    resolved = dict(prepared_arguments)
-    for pending in pending_files:
-        if pending.parameter_type is DifyPluginToolParameterType.FILE:
-            resolved[pending.name] = await file_context.to_plugin_file_parameter(
-                pending.value,
-                allow_prepared=pending.allow_prepared,
-            )
-        else:
-            assert isinstance(pending.value, list)
-            resolved[pending.name] = [
-                await file_context.to_plugin_file_parameter(item, allow_prepared=pending.allow_prepared)
-                for item in pending.value
-            ]
-    return resolved
 
 
 @dataclass(slots=True)
@@ -330,61 +310,59 @@ class _PluginToolFileContext:
     deps: Deps
     shell: str | None
 
-    def validate_file_parameter(self, value: object, *, allow_prepared: bool = False) -> None:
-        """Validate a file parameter locator without performing sandbox or API I/O."""
-        if isinstance(value, str):
-            if _is_remote_url(value):
-                return
-            if self.shell is None:
-                raise ValueError("sandbox file path parameters require an active shell layer.")
-            return
+    def _require_download_context(self) -> None:
+        if not self.execution_context.user_id or not self.execution_context.user_from:
+            raise ValueError("file operations require execution context user_id and user_from")
 
-        if isinstance(value, Mapping):
-            if allow_prepared and _is_plugin_file_parameter(value):
-                _normalize_plugin_file_parameter(value)
-                return
-            locator = {key: value[key] for key in ("transfer_method", "reference", "url") if key in value}
-            mapping = AgentStubFileMapping.model_validate(locator)
-            if mapping.transfer_method == "remote_url":
-                assert mapping.url is not None
-                if not _is_remote_url(mapping.url):
-                    raise ValueError("remote file URL must start with http:// or https://.")
-            return
+    def prepare_file_parameter(self, value: object, *, allow_prepared: bool = False) -> _PreparedFileItem:
+        """Validate and classify one file parameter without sandbox or API I/O.
 
-        raise ValueError("file parameter must be an HTTP(S) URL, sandbox path, or file mapping.")
-
-    async def to_plugin_file_parameter(self, value: object, *, allow_prepared: bool = False) -> dict[str, object]:
-        """Convert a URL, workspace path or copied handle into a daemon file parameter.
-
-        Display metadata on a handle is untrusted and ignored; managed files
-        obtain authoritative metadata through the control plane. Invalid
-        locators raise ValueError before daemon invocation.
+        Only ``tool_config.runtime_parameters`` sets ``allow_prepared=True``.
+        Model-supplied mappings and declaration defaults must validate as
+        ``AgentStubFileMapping`` (requiring ``transfer_method`` and discarding
+        untrusted display metadata). Sandbox paths and managed file mappings
+        also verify shell and execution-context identity requirements before
+        admission.
         """
         if isinstance(value, str):
-            if _is_remote_url(value):
+            if value.lower().startswith(_SUPPORTED_REMOTE_URL_PREFIXES):
                 return _plugin_file_parameter_from_url(value)
-            mapping = await self._upload_sandbox_path(value)
-            return await self._plugin_file_parameter_from_mapping(mapping)
+            if not value.strip():
+                raise ValueError("sandbox file path must not be blank.")
+            if self.shell is None:
+                raise ValueError("sandbox file path parameters require an active shell layer.")
+            self._require_download_context()
+            return value
 
         if isinstance(value, Mapping):
             if allow_prepared and _is_plugin_file_parameter(value):
                 return _normalize_plugin_file_parameter(value)
             locator = {key: value[key] for key in ("transfer_method", "reference", "url") if key in value}
-            return await self._plugin_file_parameter_from_mapping(AgentStubFileMapping.model_validate(locator))
+            mapping = AgentStubFileMapping.model_validate(locator)
+            if mapping.transfer_method == "remote_url":
+                assert mapping.url is not None
+                return _plugin_file_parameter_from_url(mapping.url)
+            self._require_download_context()
+            return mapping
 
         raise ValueError("file parameter must be an HTTP(S) URL, sandbox path, or file mapping.")
 
-    async def _upload_sandbox_path(self, path: str) -> AgentStubFileMapping:
-        if self.shell is None:
-            raise ValueError("sandbox file path parameters require an active shell layer.")
-        return await upload_sandbox_path(self.deps.resources.shells[self.shell], path)
+    async def resolve_file_parameter(self, prepared: _PreparedFileItem) -> dict[str, object]:
+        """Resolve one pre-validated file item into a daemon wire object after admission.
 
-    async def _plugin_file_parameter_from_mapping(self, mapping: AgentStubFileMapping) -> dict[str, object]:
-        """Dispatch a validated locator without revalidating sandbox upload results."""
-        if mapping.transfer_method == "remote_url":
-            assert mapping.url is not None
-            return _plugin_file_parameter_from_url(mapping.url)
-
+        Pre-normalized HTTP(S) and config-prepared dicts pass through without I/O.
+        Sandbox paths upload via the active shell session, and managed locators
+        obtain authoritative metadata and signed download URIs through the Dify
+        API control plane.
+        """
+        if isinstance(prepared, dict):
+            return prepared
+        if isinstance(prepared, str):
+            if self.shell is None:
+                raise ValueError("sandbox file path parameters require an active shell layer.")
+            mapping = await upload_sandbox_path(self.deps.resources.shells[self.shell], prepared)
+        else:
+            mapping = prepared
         download = await request_agent_file_download(
             self.deps.services,
             self.execution_context,
@@ -465,19 +443,25 @@ def _cast_non_file_parameter_value(
 
 
 def _is_remote_url(value: str) -> bool:
-    return value.lower().startswith(_SUPPORTED_REMOTE_URL_PREFIXES)
+    parsed = urlsplit(value)
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
 def _is_plugin_file_parameter(value: Mapping[str, object]) -> bool:
+    """Return whether a config-prepared mapping uses the daemon file shape without ``transfer_method``.
+
+    Callers must only use this shortcut for ``tool_config.runtime_parameters``
+    values (``allow_prepared=True``), never for model-supplied arguments or
+    plugin declaration defaults.
+    """
     url = value.get("url")
     return isinstance(url, str) and bool(url) and "transfer_method" not in value
 
 
 def _normalize_plugin_file_parameter(value: Mapping[str, object]) -> dict[str, object]:
+    """Normalize a config-prepared file mapping after verifying its HTTP(S) URL has a host."""
     url = value.get("url")
-    if not isinstance(url, str) or not url:
-        raise ValueError("plugin file parameter requires url.")
-    if not _is_remote_url(url):
+    if not isinstance(url, str) or not _is_remote_url(url):
         raise ValueError("remote file URL must start with http:// or https://.")
     return _plugin_file_parameter(
         url=url,
@@ -537,13 +521,13 @@ def _plugin_file_parameter(
         normalized["mime_type"] = mime_type
     if isinstance(extension, str) and extension:
         normalized["extension"] = extension
-    if isinstance(size, int):
+    if isinstance(size, int) and not isinstance(size, bool):
         normalized["size"] = size
     return normalized
 
 
 def _filename_from_url(url: str) -> str | None:
-    parsed = urlparse(url)
+    parsed = urlsplit(url)
     filename = parsed.path.rsplit("/", 1)[-1]
     return filename or None
 
