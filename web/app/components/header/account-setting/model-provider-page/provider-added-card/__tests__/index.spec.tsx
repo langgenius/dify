@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import type { ModelProviderPluginSummary } from '../../index'
+import type { ModelProviderPluginSummary } from '../../model-provider-page-body'
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zModelWithProviderEntityResponse } from '@dify/contracts/api/console/workspaces/zod.gen'

@@ -178,7 +178,17 @@ async function renderProvider({
         resource={{ 'en-US': { billing, common, modelProvider, navigation, plugin, workflow } }}
       >
         <NuqsTestingAdapter searchParams={search} hasMemory onUrlUpdate={onUrlUpdate}>
-          <ModelProviderPage searchText="" />
+          <ModelProviderPage
+            searchText=""
+            onSearchTextChange={vi.fn()}
+            layout={({ heading, toolbar, body }) => (
+              <>
+                {heading && <h1>{heading}</h1>}
+                {toolbar}
+                {body}
+              </>
+            )}
+          />
         </NuqsTestingAdapter>
       </I18nClientProvider>
     </Providers>,

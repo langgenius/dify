@@ -472,7 +472,7 @@ const rootChildren: RouteObject[] = [
               },
               {
                 path: '*',
-                ...pageDataLoader('/integrations/*'),
+                ...pageDataLoader('/integrations/*', { waitAtStartup: true }),
                 ...lazyPage(() => import('./(console)/integrations/[[...slug]]/page')),
               },
             ],

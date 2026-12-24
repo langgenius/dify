@@ -59,13 +59,13 @@ const { mockSaveAutoUpgrade } = vi.hoisted(() => ({
   mockSaveAutoUpgrade: vi.fn(),
 }))
 
-const { mockDefaultModelQuery, mockPluginSettingsAccess, mockModelConfigAccess } = vi.hoisted(
-  () => ({
+const { mockDefaultModelQuery, mockSummaryQuery, mockPluginSettingsAccess, mockModelConfigAccess } =
+  vi.hoisted(() => ({
     mockDefaultModelQuery: vi.fn(),
+    mockSummaryQuery: vi.fn(),
     mockPluginSettingsAccess: { canSetPluginPreferences: true },
     mockModelConfigAccess: { granted: true },
-  }),
-)
+  }))
 
 const { mockReferenceSetting, mockAutoUpgradeError } = vi.hoisted(() => ({
   mockReferenceSetting: {
@@ -86,6 +86,7 @@ const { mockReferenceSetting, mockAutoUpgradeError } = vi.hoisted(() => ({
 const { mockSummaryState } = vi.hoisted(() => ({
   mockSummaryState: {
     isLoading: false,
+    isFailing: false,
     plugins: {},
   },
 }))
@@ -171,10 +172,9 @@ const renderModelProviderPage = (
   props: {
     enableMarketplace?: boolean
     searchText?: string
-    stickyToolbar?: boolean
   } = {},
 ) => {
-  const { searchText = '', enableMarketplace = true, stickyToolbar = true } = props
+  const { searchText = '', enableMarketplace = true } = props
   const queryClient = createConsoleQueryClient()
   // Seed the auto-upgrade query synchronously; these specs run with fake timers.
   const autoUpgradeKey = consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryKey({
@@ -219,7 +219,7 @@ const renderModelProviderPage = (
       consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
       { queryFn: () => new Promise(() => {}) },
     )
-  } else {
+  } else if (!mockSummaryState.isFailing) {
     queryClient.setQueryData(
       consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
       {
@@ -243,7 +243,16 @@ const renderModelProviderPage = (
   }
   return renderWithConsoleQuery(
     <>
-      <ModelProviderPage searchText={searchText} stickyToolbar={stickyToolbar} />
+      <ModelProviderPage
+        searchText={searchText}
+        onSearchTextChange={vi.fn()}
+        layout={({ body, toolbar }) => (
+          <>
+            {toolbar}
+            {body}
+          </>
+        )}
+      />
       <SystemModelDialog />
     </>,
     {
@@ -309,7 +318,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.modelProviders.summary.get': () => new Promise(() => {}),
+      'workspaces.current.modelProviders.summary.get': mockSummaryQuery,
       'workspaces.current.modelProviders.credits.get': () => new Promise(() => {}),
       'workspaces.current.defaultModel.get': mockDefaultModelQuery,
       'workspaces.current.models.modelTypes.byModelType.get': () => ({ data: [] }),
@@ -330,6 +339,7 @@ describe('ModelProviderPage', () => {
     vi.clearAllMocks()
     mockDefaultModelQuery.mockImplementation(() => new Promise(() => {}))
     mockSummaryState.isLoading = false
+    mockSummaryState.isFailing = false
     mockSummaryState.plugins = {}
     mockPluginSettingsAccess.canSetPluginPreferences = true
     mockModelConfigAccess.granted = true
@@ -618,7 +628,28 @@ describe('ModelProviderPage', () => {
     expect(
       screen.queryByText('modelProvider.modelProvider.emptyProviderTitle'),
     ).not.toBeInTheDocument()
-    expect(screen.queryByText('modelProvider.modelProvider.noneConfigured')).not.toBeInTheDocument()
+  })
+
+  it('offers a retry instead of the empty state when the providers fail to load', async () => {
+    vi.useRealTimers()
+    const user = userEvent.setup()
+    mockSummaryState.isFailing = true
+    mockSummaryQuery.mockRejectedValueOnce(new Error('Unavailable'))
+    renderModelProviderPage()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    expect(
+      screen.queryByText('modelProvider.modelProvider.emptyProviderTitle'),
+    ).not.toBeInTheDocument()
+
+    mockSummaryQuery.mockResolvedValue({
+      data: [{ ...providerSummaryFixture, label: { en_US: 'OpenAI' } }],
+      plugins: {},
+    })
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+    expect(await screen.findByTestId('provider-card')).toHaveTextContent('openai')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('should filter providers based on search text', () => {
@@ -770,6 +801,30 @@ describe('ModelProviderPage', () => {
       expect(
         screen.queryByText('modelProvider.modelProvider.notConfigured'),
       ).not.toBeInTheDocument()
+    })
+
+    it('should not show the warning when a default model fails to load', async () => {
+      vi.useRealTimers()
+      mockDefaultModels.llm = { data: null, isLoading: true }
+      mockDefaultModelQuery.mockRejectedValue(new Error('Unavailable'))
+
+      const { queryClient } = renderModelProviderPage()
+
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryState(
+            consoleQuery.workspaces.current.defaultModel.get.queryKey({
+              input: { query: { model_type: 'llm' } },
+            }),
+          )?.status,
+        ).toBe('error'),
+      )
+      expect(
+        screen.queryByText('modelProvider.modelProvider.noneConfigured'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /modelProvider.systemModelSettings/ }),
+      ).toBeEnabled()
     })
 
     it('should not show warning while loading', () => {
