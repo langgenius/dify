@@ -98,7 +98,7 @@ function AccountActions({
         }
       />
       <MenuContent
-        className="w-50 max-w-(--available-width)"
+        className="w-50"
         align="end"
         finalFocus={() => (transferringFocusRef.current ? false : returnFocus.current)}
       >

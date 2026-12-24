@@ -183,7 +183,7 @@ function AddAccessSubjectMenu({
         <MenuContent
           sideOffset={8}
           aria-label={t(($) => $['accessRule.addMembersTitle'], { ns: 'permission' })}
-          className="w-86 max-w-[calc(100vw-32px)]"
+          className="w-86"
         >
           {existingAccountIds !== undefined && (
             <AddAccessSubjectMenuContent

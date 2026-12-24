@@ -101,7 +101,7 @@ export const MemberMenu = memo(
               </IconButton>
             }
           />
-          <MenuContent align="end" className="min-w-45 rounded-xl">
+          <MenuContent align="end" className="min-w-45">
             {canAssignRoles && (
               <MenuItem
                 className="system-sm-medium text-text-secondary"

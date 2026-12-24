@@ -122,8 +122,8 @@ const InstallPluginMenu = ({
           <MenuContent
             align={popupAlign}
             className={cn(
-              'w-50 pb-2',
-              sources.some((source) => source.requiresUpgrade) && 'w-max min-w-60',
+              'pb-2',
+              sources.some((source) => source.requiresUpgrade) ? 'min-w-60' : 'w-50',
             )}
           >
             <MenuGroup>

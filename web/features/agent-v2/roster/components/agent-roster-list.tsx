@@ -293,7 +293,7 @@ function AgentRosterCard({
           }
         />
         {hasActions && (
-          <ContextMenuContent className="w-max min-w-40">
+          <ContextMenuContent className="min-w-40">
             <AgentCardActionMenuItems
               kind="context"
               isExporting={isExporting}
@@ -327,7 +327,7 @@ function AgentRosterCard({
                 </IconButton>
               }
             />
-            <MenuContent align="end" className="w-max min-w-40">
+            <MenuContent align="end" className="min-w-40">
               <AgentCardActionMenuItems
                 kind="menu"
                 isExporting={isExporting}
