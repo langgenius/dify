@@ -1,9 +1,8 @@
-import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
-import type { Plugin } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo, useCallback, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
@@ -11,6 +10,8 @@ import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/us
 import ProviderCard, { ProviderCardListSkeleton } from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
+import { consoleQuery } from '@/service/console'
+import { LoadError } from '../load-error'
 import { useMarketplaceAllPlugins } from './hooks/use-marketplace-all-plugins'
 
 const CARD_CLASS_NAME = 'h-36.5'
@@ -19,38 +20,28 @@ const CARD_CONTAINER_CLASS_NAME =
 
 type InstallFromMarketplaceProps = {
   marketplace: MarketplaceLinks
-  providers: DatasourceProviderAuthResponse[]
   searchText: string
 }
-const InstallFromMarketplace = ({
-  marketplace,
-  providers,
-  searchText,
-}: InstallFromMarketplaceProps) => {
+
+export function InstallFromMarketplace({ marketplace, searchText }: InstallFromMarketplaceProps) {
   const { t } = useTranslation(['plugin', 'modelProvider'])
   const theme = useResolvedTheme()
   const { canInstallPlugin } = usePluginSettingsAccess()
   const [collapse, setCollapse] = useState(false)
-  const { plugins: allPlugins, isLoading: isAllPluginsLoading } = useMarketplaceAllPlugins(
-    providers,
-    searchText,
+  const installedIdsQuery = useQuery(
+    consoleQuery.workspaces.current.plugin.installedIds.get.queryOptions({
+      input: { query: { category: 'datasource' } },
+      select: (data) => data.plugin_ids,
+    }),
   )
-
-  const cardRender = useCallback(
-    (plugin: Plugin) => {
-      if (plugin.type === 'bundle') return null
-
-      return (
-        <ProviderCard
-          key={plugin.plugin_id}
-          className={CARD_CLASS_NAME}
-          marketplace={marketplace}
-          payload={plugin}
-        />
-      )
-    },
-    [marketplace],
-  )
+  const {
+    plugins,
+    isLoading: isLoadingPlugins,
+    isLoadingError: hasPluginsError,
+    refetch: refetchPlugins,
+  } = useMarketplaceAllPlugins(searchText, installedIdsQuery.data)
+  const hasError = installedIdsQuery.isLoadingError || (hasPluginsError && plugins.length === 0)
+  const isLoading = !hasError && (installedIdsQuery.isPending || isLoadingPlugins)
 
   return (
     <div className="mb-2">
@@ -81,35 +72,48 @@ const InstallFromMarketplace = ({
           </TextLink>
         </div>
       </div>
-      {!!searchText.trim() && !isAllPluginsLoading && !collapse && (
+      {!!searchText.trim() && !collapse && !isLoading && !hasError && (
         <div role="status" className="sr-only">
           {t(($) => $['modelProvider.installDataSource'], { ns: 'modelProvider' })}
           {': '}
           {t(($) => $['marketplace.pluginsResult'], {
             ns: 'plugin',
-            num: allPlugins.filter((plugin) => plugin.type !== 'bundle').length,
+            num: plugins.length,
           })}
         </div>
       )}
-      {!collapse && isAllPluginsLoading && (
+      {!collapse && isLoading && (
         <ProviderCardListSkeleton
           cardClassName={CARD_CLASS_NAME}
           cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
         />
       )}
-      {!isAllPluginsLoading && !collapse && (
+      {!collapse && hasError && (
+        <LoadError
+          onRetry={() => {
+            if (installedIdsQuery.isLoadingError) void installedIdsQuery.refetch()
+            if (hasPluginsError) void refetchPlugins()
+          }}
+        />
+      )}
+      {!collapse && !isLoading && !hasError && (
         <List
           marketplaceCollections={[]}
           marketplaceCollectionPluginsMap={{}}
-          plugins={allPlugins}
+          plugins={plugins}
           showInstallButton={canInstallPlugin}
           cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
-          cardRender={cardRender}
+          cardRender={(plugin) => (
+            <ProviderCard
+              key={plugin.plugin_id}
+              className={CARD_CLASS_NAME}
+              marketplace={marketplace}
+              payload={plugin}
+            />
+          )}
           emptyClassName="h-auto"
         />
       )}
     </div>
   )
 }
-
-export default memo(InstallFromMarketplace)
