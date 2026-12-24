@@ -8,6 +8,7 @@ import {
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
+import { LoadError } from '../../plugin-detail-panel/subscription-list/load-error'
 import Authorize from '../authorize'
 import Authorized from '../authorized'
 import { AuthCategory } from '../types'
@@ -35,6 +36,7 @@ const WorkspaceAuth = ({
     canApiKey,
     credentials,
     invalidPluginCredentialInfo,
+    loadError,
     notAllowCustomCredential,
   } = authorization
   const showPermissionHint =
@@ -44,7 +46,7 @@ const WorkspaceAuth = ({
     pluginPayload.category === AuthCategory.tool &&
     (canOAuth || canApiKey)
 
-  if (nodeAuth && (isAuthorized || authorization.loadError))
+  if (nodeAuth && (isAuthorized || loadError))
     return (
       <WorkspaceConnectionSelector
         pluginPayload={pluginPayload}
@@ -73,13 +75,17 @@ const WorkspaceAuth = ({
           {t(($) => $['auth.workspaceAuthDescription'], { ns: 'plugin' })}
         </p>
       )}
-      <Authorize
-        pluginPayload={pluginPayload}
-        canOAuth={canOAuth}
-        canApiKey={canApiKey}
-        onUpdate={invalidPluginCredentialInfo}
-        notAllowCustomCredential={notAllowCustomCredential}
-      />
+      {loadError && !canOAuth && !canApiKey ? (
+        <LoadError isRetrying={loadError.isRetrying} onRetry={loadError.onRetry} />
+      ) : (
+        <Authorize
+          pluginPayload={pluginPayload}
+          canOAuth={canOAuth}
+          canApiKey={canApiKey}
+          onUpdate={invalidPluginCredentialInfo}
+          notAllowCustomCredential={notAllowCustomCredential}
+        />
+      )}
       {showPermissionHint && (
         <div className="mt-2 rounded-lg border border-divider-subtle bg-background-section-burn px-2.5 py-2">
           <div className="flex items-start gap-2">

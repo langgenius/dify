@@ -1,4 +1,6 @@
+import type { ComponentProps } from 'react'
 import type { FormSchema } from '@/app/components/base/form/types'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,7 +9,7 @@ import { FormTypeEnum } from '@/app/components/base/form/types'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { AuthCategory } from '../../types'
-import OAuthClientSettings from '../oauth-client-settings'
+import { OAuthClientSettingsDialogContent } from '../oauth-client-settings'
 
 const commands = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn() }))
 vi.mock('../../hooks/use-credential', () => ({
@@ -15,6 +17,18 @@ vi.mock('../../hooks/use-credential', () => ({
   useDeletePluginOAuthCustomClientHook: () => ({ mutateAsync: commands.remove }),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn() } }))
+function OAuthClientSettings({
+  onClose,
+  ...props
+}: Omit<ComponentProps<typeof OAuthClientSettingsDialogContent>, 'onClose'> & {
+  onClose?: () => void
+}) {
+  return (
+    <Dialog defaultOpen>
+      <OAuthClientSettingsDialogContent onClose={() => onClose?.()} {...props} />
+    </Dialog>
+  )
+}
 const payload = { category: AuthCategory.tool, provider: 'test-provider' }
 const schemas: FormSchema[] = [
   {
@@ -99,13 +113,7 @@ it('keeps the source popover open when typing in the OAuth settings dialog', asy
       >
         <PopoverTrigger render={<button type="button">OAuth</button>} />
         <PopoverContent>
-          <OAuthClientSettings
-            open={open}
-            onOpenChange={setOpen}
-            pluginPayload={payload}
-            schemas={schemas}
-            onClose={onClose}
-          />
+          <OAuthClientSettings pluginPayload={payload} schemas={schemas} onClose={onClose} />
         </PopoverContent>
       </Popover>
     )

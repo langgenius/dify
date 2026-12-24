@@ -3,17 +3,20 @@ import type {
   DatasourceProviderAuthResponse,
 } from '@dify/contracts/api/console/auth/types.gen'
 import type { ReactNode } from 'react'
+import type { EditedApiKey } from '@/app/components/plugins/plugin-auth/authorize/api-key-dialog'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
-import ApiKeyModal from '@/app/components/plugins/plugin-auth/authorize/api-key-modal'
+import { ApiKeyDialogContent } from '@/app/components/plugins/plugin-auth/authorize/api-key-dialog'
 import { DeleteCredentialDialogContent } from '@/app/components/plugins/plugin-auth/delete-credential-dialog-content'
 import { useDeletePluginCredentialHook } from '@/app/components/plugins/plugin-auth/hooks/use-credential'
+import { useIsSavingApiKey } from '@/app/components/plugins/plugin-auth/hooks/use-credential-saving'
 import { usePluginAuthAction } from '@/app/components/plugins/plugin-auth/hooks/use-plugin-auth-action'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { CollectionType } from '@/app/components/tools/types'
@@ -91,7 +94,8 @@ export function Card({ item, pluginDetail, onPluginUpdate }: CardProps) {
     providerType: CollectionType.datasource,
   }
   const { doingAction, handleRename, handleSetDefault } = usePluginAuthAction(pluginPayload)
-  const [editValues, setEditValues] = useState<Record<string, unknown> | null>(null)
+  const [apiKeyDialog] = useState(() => createDialogHandle<EditedApiKey>())
+  const isSavingApiKey = useIsSavingApiKey(pluginPayload)
   const [deleteDialog] = useState(() => createAlertDialogHandle<string>())
   const { mutateAsync: deleteCredential, isPending: isDeleting } =
     useDeletePluginCredentialHook(pluginPayload)
@@ -125,10 +129,10 @@ export function Card({ item, pluginDetail, onPluginUpdate }: CardProps) {
     renamePayload?: { credential_id: string; name: string },
   ) => {
     if (action === 'edit') {
-      setEditValues({
-        ...credentialItem.credential,
-        __name__: credentialItem.name,
-        __credential_id__: credentialItem.id,
+      apiKeyDialog.openWithPayload({
+        id: credentialItem.id,
+        name: credentialItem.name,
+        credentials: credentialItem.credential,
       })
     }
     if (action === 'delete') deleteDialog.openWithPayload(credentialItem.id)
@@ -219,15 +223,23 @@ export function Card({ item, pluginDetail, onPluginUpdate }: CardProps) {
           />
         )}
       </AlertDialog>
-      {!!editValues && (
-        <ApiKeyModal
-          pluginPayload={pluginPayload}
-          onClose={() => setEditValues(null)}
-          formSchemas={credential_schema.map(providerConfigToFormSchema)}
-          editValues={editValues}
-          disabled={doingAction || !canManageCredential}
-        />
-      )}
+      <Dialog
+        handle={apiKeyDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && isSavingApiKey && details.reason !== 'imperative-action') details.cancel()
+        }}
+      >
+        {({ payload: credential }) => (
+          <ApiKeyDialogContent
+            pluginPayload={pluginPayload}
+            credential={credential}
+            formSchemas={credential_schema.map(providerConfigToFormSchema)}
+            disabled={!canManageCredential}
+            onClose={() => apiKeyDialog.close()}
+          />
+        )}
+      </Dialog>
     </div>
   )
 }
