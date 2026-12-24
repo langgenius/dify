@@ -18,8 +18,10 @@ on:
       - '**/*.[sS][vV][gG]'
       - 'packages/image-resources/**'
       - 'packages/tsconfig/**'
+      - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
+      - 'patches/**'
       - '.github/actions/setup-web/**'
       - '.github/workflows/image-resources.yml'
 
