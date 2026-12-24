@@ -1,13 +1,13 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Actions from '../index'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ datasetId: 'dataset-1' }),
-  })
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1',
+  params: { datasetId: 'dataset-1' },
 })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 it('returns to the current dataset documents when canceled', () => {
   render(<Actions handleNextStep={vi.fn()} />)

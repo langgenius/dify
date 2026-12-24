@@ -10,16 +10,14 @@ import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/con
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricing,
+  renderWithConsoleQuery as renderWithoutPricingWithoutRouter,
   seedSystemFeaturesLicense,
 } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { WorkspaceCard } from '../workspace-card'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderWithoutPricing = createRouterTestRenderer(renderWithoutPricingWithoutRouter)
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 

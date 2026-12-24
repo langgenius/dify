@@ -5,19 +5,16 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Operations from '../operations'
 
-const mockPush = vi.fn()
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({
-      push: mockPush,
-    }),
-  })
-})
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 type DocumentsClient = typeof consoleClient.datasets.byDatasetId.documents
 
@@ -303,7 +300,9 @@ describe('Operations', () => {
         name: 'datasetDocuments.list.action.settings',
       })
       await user.click(settingsButton)
-      expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-1/documents/doc-1/settings')
+      expect(testNavigation.router.push).toHaveBeenCalledWith(
+        '/datasets/dataset-1/documents/doc-1/settings',
+      )
     })
 
     it('should hide document settings when settings permission is not granted', async () => {

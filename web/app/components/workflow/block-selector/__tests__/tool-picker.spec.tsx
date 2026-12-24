@@ -18,15 +18,13 @@ import { createMutationInvalidation } from '@/service/console/mutation-invalidat
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithQuery,
+  renderWithConsoleQuery as renderWithQueryWithoutRouter,
 } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createRouterTestRenderer } from '@/test/navigation'
 import ToolPicker, { ToolPickerContent } from '../tool-picker'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderWithQuery = createRouterTestRenderer(renderWithQueryWithoutRouter)
 
 let mockWorkspacePermissionKeys: string[] = ['tool.manage', 'plugin.install']
 let queryClient = createConsoleQueryClient()

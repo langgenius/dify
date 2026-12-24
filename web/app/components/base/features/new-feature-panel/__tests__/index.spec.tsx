@@ -8,9 +8,19 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { FeaturesProvider } from '../../context'
 import NewFeaturePanel from '../index'
+
+const navigation = createTestNavigation({ url: '/app/test-app-id/configuration' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const defaultModelGet = vi.hoisted(() => vi.fn())
 
@@ -27,14 +37,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       },
     }),
   }
-})
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push: vi.fn() }),
-    pathname: () => '/app/test-app-id/configuration',
-  })
 })
 
 const defaultFeatures: Features = {

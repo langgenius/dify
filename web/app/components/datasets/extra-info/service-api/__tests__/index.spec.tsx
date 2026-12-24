@@ -1,14 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { ServiceApi } from '../index'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 let mockPermissionKeys = ['dataset.api_key.manage']
 

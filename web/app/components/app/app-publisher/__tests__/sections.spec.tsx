@@ -8,15 +8,13 @@ import { useRef } from 'react'
 import { consoleQuery } from '@/service/console'
 import { expectLoadingButton } from '@/test/button'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render as renderWithConsoleState } from '@/test/console/render'
+import { render as renderWithConsoleStateWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { PublisherActionsSection } from '../built-in-publisher/actions-section'
 import { PublisherSummarySection } from '../built-in-publisher/summary-section'
 import { usePublishController } from '../publisher-content/use-publish-controller'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderWithConsoleState = createRouterTestRenderer(renderWithConsoleStateWithoutRouter)
 
 const createVersionInfo = (
   overrides: Partial<FetchWorkflowDraftResponse> = {},

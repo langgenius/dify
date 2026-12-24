@@ -6,12 +6,19 @@ import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/t
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { createHttpError } from '@/service/http-error'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHookWithoutRouter } from '@/test/console/query-data'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createTestNavigation } from '@/test/navigation'
 import { useChat } from '../hooks'
+
+const testNavigation = createTestNavigation()
+const renderHookWithConsoleQuery = <Result, Props = void>(
+  callback: (props: Props) => Result,
+  options?: Parameters<typeof renderHookWithoutRouter<Result, Props>>[1],
+) => renderHookWithoutRouter(callback, { ...options, wrapper: testNavigation.NavigationProvider })
 
 type SseTransportCall = (url: string, fetchOptions: unknown, otherOptions: unknown) => Promise<void>
 
@@ -48,21 +55,6 @@ vi.mock('@/app/notifications', () => ({
     info: vi.fn(),
   },
 }))
-
-const mockRouter = vi.hoisted(() => ({
-  params: vi.fn(() => ({})),
-  pathname: vi.fn(() => ''),
-  navigation: vi.fn(() => ({})),
-}))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: mockRouter.params,
-    pathname: mockRouter.pathname,
-    navigation: mockRouter.navigation,
-  })
-})
 
 const createAbortControllerMock = () => {
   const controller = new AbortController()
@@ -136,8 +128,7 @@ describe('useChat', () => {
     audio.getAudioPlayer
       .mockReset()
       .mockReturnValue({ playAudioWithAudio: audio.playAudioWithAudio })
-    mockRouter.params.mockReturnValue({})
-    mockRouter.pathname.mockReturnValue('')
+    testNavigation.navigate('/', { params: {} })
   })
 
   afterEach(() => {
@@ -2771,15 +2762,14 @@ describe('useChat', () => {
         '/installed-apps/app-1/text-to-audio',
         false,
       ],
-      ['send', '/', { token: 'tok-1' }, '/text-to-audio', true],
-      ['resume', '/', { token: 'tok-1' }, '/text-to-audio', true],
+      ['send', '/chat/tok-1', { token: 'tok-1' }, '/text-to-audio', true],
+      ['resume', '/chat/tok-1', { token: 'tok-1' }, '/text-to-audio', true],
       ['send', '/apps/app-1', { appId: 'app-1' }, '/apps/app-1/text-to-audio', false],
       ['resume', '/apps/app-1', { appId: 'app-1' }, '/apps/app-1/text-to-audio', false],
     ])(
       '%s plays speech from %s with the correct API scope',
-      (mode, pathname, params, url, isPublic) => {
-        mockRouter.pathname.mockReturnValue(pathname)
-        mockRouter.params.mockReturnValue(params)
+      (mode, pathname, params: Record<string, string>, url, isPublic) => {
+        testNavigation.navigate(pathname, { params })
         const tree = [
           {
             id: 'q',

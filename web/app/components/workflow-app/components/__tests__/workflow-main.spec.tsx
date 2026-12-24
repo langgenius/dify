@@ -12,7 +12,7 @@ import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import {
   baseRunningData,
-  renderWorkflowComponent,
+  renderWorkflowComponent as renderWorkflowComponentWithoutRouter,
 } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createSocket } from '@/app/components/workflow/collaboration/core/__tests__/test-socket'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
@@ -36,9 +36,16 @@ import { createDeferred } from '@/test/deferred'
 import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { createWorkflowSlice } from '../../store/workflow/workflow-slice'
 import WorkflowMain from '../workflow-main'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   exportDSL: vi.fn(),
@@ -54,15 +61,6 @@ vi.mock('socket.io-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('socket.io-client')>()),
   io: socketIo,
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-1' }),
-    searchParams: () => new URLSearchParams(),
-    pathname: () => '/app/app-1/workflow',
-    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
-  })
-})
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   fetchAppWorkflowDraft: api.fetchDraft,
