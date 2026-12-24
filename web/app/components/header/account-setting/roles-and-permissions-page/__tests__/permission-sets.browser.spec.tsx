@@ -1,5 +1,5 @@
 import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { ACCOUNT_SETTING_TAB } from '../../constants'
 import { createWorkspaceData, permissionSet, renderPage, workspaceApi } from './page-fixture'
@@ -271,4 +271,22 @@ it('names the listed roles that use a permission set by default', async () => {
   await expect
     .element(row)
     .toMatchTextContent('permission.permissionSet.defaultFor:{"roles":"Editor"}')
+})
+
+it('shows the next permission set after one whose permissions failed to load', async () => {
+  await page.viewport(1440, 900)
+  onTestFinished(() => page.viewport(414, 896))
+  fake.console.workspaces.current.rbac.rolePermissions.catalog.app.get.mockRejectedValue(
+    apiError({ status: 500, message: 'Unavailable' }),
+  )
+  const screen = await renderSets()
+  await screen.getByRole('button', { name: 'app full', exact: true }).click()
+  await expect
+    .element(screen.getByRole('dialog').getByRole('button', { name: 'common.operation.retry' }))
+    .toBeVisible()
+  await screen
+    .getByRole('button', { name: 'dataset full', exact: true })
+    .click({ position: { x: 300, y: 12 } })
+  const sheet = screen.getByRole('dialog', { name: 'dataset full' })
+  await expect.element(sheet.getByText(/^permissionKeys.dataset.acl.edit/)).toBeVisible()
 })

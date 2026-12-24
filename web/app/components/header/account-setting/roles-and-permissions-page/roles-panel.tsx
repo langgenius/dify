@@ -19,6 +19,7 @@ import { RoleList } from './role-list'
 import { RoleTableSkeleton } from './role-table-skeleton'
 import { RoleViewer } from './role-viewer'
 import { SettingsBoundary } from './settings-boundary'
+import { useViewerCoversList } from './use-viewer-covers-list'
 import { ViewerSheet } from './viewer-sheet'
 
 export function RolesPanel() {
@@ -31,15 +32,20 @@ export function RolesPanel() {
   const { data: members } = useQuery(memberListOptions(getAccessControlTemplateLanguage(locale)))
   const client = useQueryClient()
   const api = consoleQuery.workspaces.current.rbac.roles.byRoleId
-  const duplication = useMutation(
-    // A narrow window shows the copy only once the sheet is gone.
-    api.copy.post.mutationOptions({ onSuccess: () => viewerHandle.close() }),
-  )
+  const duplication = useMutation(api.copy.post.mutationOptions())
+  const viewerCoversList = useViewerCoversList()
+  // The copy is in the list by then, which a narrow window shows only without the sheet.
+  const showCopy = () => {
+    if (viewerCoversList) viewerHandle.close()
+  }
   const duplicateRole = (role: RbacRole) => {
     if (client.isMutating(roleDuplicationFilter(role.id))) return
     const hasNoMembers = members && getRoleMembers(members, role.id).length === 0
     if (hasNoMembers)
-      duplication.mutate({ params: { role_id: role.id }, body: { copy_member: false } })
+      duplication.mutate(
+        { params: { role_id: role.id }, body: { copy_member: false } },
+        { onSuccess: showCopy },
+      )
     else duplicateHandle.openWithPayload(role)
   }
   const deletion = useMutation(api.delete.mutationOptions({ meta: { errorToast: false } }))
@@ -72,7 +78,7 @@ export function RolesPanel() {
       <ViewerSheet handle={viewerHandle}>
         {(role) => <RoleViewer role={role} onDuplicate={() => duplicateRole(role)} />}
       </ViewerSheet>
-      <DuplicateRoleDialog handle={duplicateHandle} onDuplicated={() => viewerHandle.close()} />
+      <DuplicateRoleDialog handle={duplicateHandle} onDuplicated={showCopy} />
       <DeleteDialog
         handle={deleteHandle}
         deletion={deletion}
