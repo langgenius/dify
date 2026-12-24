@@ -6,7 +6,6 @@ from threading import get_ident
 
 import pytest
 from flask import Flask, current_app, has_app_context
-from sqlalchemy import Table, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.dify_builder.models import Actor
@@ -15,7 +14,6 @@ from extensions.application_services import dify_builder_cognition_policy as com
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from models.account import Tenant, TenantAccountJoin, TenantAccountRole
-from models.dify_builder_cognition_policy import DifyBuilderCognitionPolicy
 from services.dify_builder.application.cognition_policy import (
     CognitionModel,
     CognitionPolicy,
@@ -131,22 +129,18 @@ def test_build_cognition_policy_service_uses_configured_session_factory(
         service.select(actor, None)
 
 
-def test_build_cognition_policy_service_uses_injected_session_maker() -> None:
+def test_build_cognition_policy_service_uses_injected_session_maker(
+    sqlite_session_factory: sessionmaker[Session],
+    unbound_session_factory: sessionmaker[Session],
+) -> None:
+    assert unbound_session_factory is not sqlite_session_factory
     actor = Actor(
         tenant_id="33333333-3333-3333-3333-333333333333",
         account_id="44444444-4444-4444-4444-444444444444",
     )
-    engine = create_engine("sqlite://")
-    try:
-        for table in (Tenant.__table__, TenantAccountJoin.__table__, DifyBuilderCognitionPolicy.__table__):
-            assert isinstance(table, Table)
-            table.create(engine)
-        injected_sessions = sessionmaker(bind=engine, expire_on_commit=False)
-        _seed_disabled_policy(injected_sessions, actor)
+    _seed_disabled_policy(sqlite_session_factory, actor)
 
-        service = composition.build_cognition_policy_service(session_maker=injected_sessions)
+    service = composition.build_cognition_policy_service(session_maker=sqlite_session_factory)
 
-        with pytest.raises(CognitionPolicyDeniedError, match="builder_disabled"):
-            service.select(actor, None)
-    finally:
-        engine.dispose()
+    with pytest.raises(CognitionPolicyDeniedError, match="builder_disabled"):
+        service.select(actor, None)
