@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
-import { act, render as renderWithoutRouter, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
 import { useQueryState } from 'nuqs'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
 import { StrictMode, useEffect } from 'react'
-import { createBrowserRouter, Navigate, RouterProvider, useLocation } from 'react-router'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
@@ -34,8 +34,10 @@ const setSearchParams = (searchParams = '') => {
   url = `/signin${searchParams ? `?${searchParams}` : ''}`
 }
 
-const render = (ui: ReactNode) =>
-  renderWithoutRouter(ui, { wrapper: createBrowserRouterWrapper(url).wrapper })
+const render = (ui: ReactNode) => {
+  const { router, wrapper } = createBrowserRouterWrapper(url)
+  return { ...renderWithoutRouter(ui, { wrapper }), router }
+}
 
 describe('OAuthRegistrationAnalytics', () => {
   beforeEach(() => {
@@ -58,7 +60,7 @@ describe('OAuthRegistrationAnalytics', () => {
     Cookies.set('utm_info', JSON.stringify({ utm_source: 'linkedin', slug: 'agent-launch' }))
     setSearchParams('oauth_new_user=true&source=signin')
 
-    render(<OAuthRegistrationAnalytics />)
+    const { router } = render(<OAuthRegistrationAnalytics />)
 
     await waitFor(() => {
       expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
@@ -69,6 +71,7 @@ describe('OAuthRegistrationAnalytics', () => {
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
     expect(Cookies.get('utm_info')).toBeUndefined()
     await waitFor(() => expect(window.location.search).toBe('?source=signin'))
+    expect(router.state.location.search).toBe('?source=signin')
   })
 
   it('keeps the recoverable OAuth signal when marker persistence fails', () => {
@@ -102,20 +105,33 @@ describe('OAuthRegistrationAnalytics', () => {
     expect(Cookies.get('utm_info')).toBeUndefined()
   })
 
-  it('does not stop the redirect of a landing page', async () => {
-    setSearchParams('oauth_new_user=true')
-    function LandingPage() {
-      return useLocation().pathname === '/signin' ? <Navigate to="/apps" replace /> : null
-    }
+  it('does not stop the redirect of a landing page to a page that is still loading', async () => {
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', '/tools?oauth_new_user=true')
+    const router = createBrowserRouter([
+      {
+        path: '/tools',
+        element: (
+          <>
+            <OAuthRegistrationAnalytics />
+            <Navigate to="/integrations" replace />
+          </>
+        ),
+      },
+      {
+        path: '/integrations',
+        loader: () => new Promise((resolve) => setTimeout(() => resolve(null), 20)),
+        element: <main>Integrations</main>,
+      },
+    ])
+    onTestFinished(() => {
+      router.dispose()
+      window.history.replaceState(null, '', originalUrl)
+    })
 
-    render(
-      <>
-        <OAuthRegistrationAnalytics />
-        <LandingPage />
-      </>,
-    )
+    renderWithoutRouter(<RouterProvider router={router} />)
 
-    await waitFor(() => expect(window.location.pathname).toBe('/apps'))
+    expect(await screen.findByRole('main')).toHaveTextContent('Integrations')
     expect(window.location.search).toBe('')
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
   })
