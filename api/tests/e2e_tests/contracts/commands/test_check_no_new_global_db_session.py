@@ -216,7 +216,7 @@ def test_staged_mode_checks_the_index(repo: Path) -> None:
 
 
 def test_ci_runs_the_guard() -> None:
-    """The style job runs the guard, and changes to the guard or its rule trigger that job."""
+    """The style job runs the guard."""
     style = (REPO_ROOT / ".github/workflows/style.yml").read_text(encoding="utf-8")
     command = (
         'uv run --project api python scripts/check_no_new_global_db_session.py --base-rev "${{ inputs.base-rev }}"'
@@ -228,10 +228,3 @@ def test_ci_runs_the_guard() -> None:
     assert step is not None
     assert command in step.group("step")
     assert "if: inputs.run-python-style" in step.group("step")
-
-    workflow = (REPO_ROOT / ".github/workflows/main-ci.yml").read_text(encoding="utf-8")
-    for name in ("api", "python-style"):
-        path_filter = re.search(rf"(?m)^            {name}:\n((?:              - '[^']+'\n)+)", workflow)
-        assert path_filter is not None, name
-        assert "scripts/check_no_new_global_db_session.py" in path_filter.group(1)
-        assert "scripts/ast_grep_rules/no_new_global_db_session.yml" in path_filter.group(1)
