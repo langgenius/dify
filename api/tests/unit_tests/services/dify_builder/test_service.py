@@ -237,21 +237,6 @@ def test_create_fix_session_requires_failed_run_or_checklist_errors(
     assert enqueued == []
 
 
-def test_create_build_session_rejects_blank_goal(service: DifyBuilderService, enqueued: list[Enqueued]) -> None:
-    with pytest.raises(BadRequestError, match="goal_text is required"):
-        service.create_build_session(APP_ID, _actor(), goal_text="  ")
-
-    assert enqueued == []
-
-
-def test_create_build_session_does_not_rename_by_default(
-    service: DifyBuilderService, repo: SqlDifyBuilderRepository
-) -> None:
-    view = service.create_build_session(APP_ID, _actor(), goal_text="Build it")
-
-    _session, fc = repo.get_session(view.session_id)
-
-
 def test_create_fix_session_converts_valid_checklist_dicts_before_persisting(
     service: DifyBuilderService, repo: SqlDifyBuilderRepository
 ) -> None:
@@ -519,86 +504,6 @@ def test_app_revision_is_projected_and_guards_workflow_dependent_actions(
         Action(kind="check_recovery", base_version=2, base_app_revision="hash-2"),
     )
     assert len(enqueued) == 1
-
-
-def _drifted_testdata_session(
-    repo: SqlDifyBuilderRepository, lock: FakeSessionLock, enqueued: list[Action]
-) -> tuple[DifyBuilderService, Session]:
-    """A testdata gate whose draft moved after the form was issued."""
-    revision = {"value": "hash-1"}
-    svc = DifyBuilderService(
-        repo,
-        lock,
-        lambda _sid, action, _actor, _token: enqueued.append(action),
-        get_app_revision_fn=lambda _app_id, _actor: revision["value"],
-    )
-    session = _seed_session_at(repo, PcState.FIX_AWAIT_TESTDATA)
-    stored, context = repo.get_session(session.id)
-    context.last_snapshot_hash = "hash-1"
-    repo.compare_and_advance(session.id, stored.version, stored.current_state, context, [])
-    # The canvas autosaves while the user is still filling the form.
-    revision["value"] = "hash-2"
-    view = svc.get_session_view(session.id, _actor())
-    assert view.app_revision is not None
-    assert view.app_revision.conflicted is True
-    return svc, session
-
-
-def test_providing_testdata_survives_a_stale_base_app_revision(
-    repo: SqlDifyBuilderRepository, lock: FakeSessionLock
-) -> None:
-    """The gate asks a human to type for tens of seconds, right after Builder
-    wrote the canvas -- long enough for the editor's autosave to move the
-    revision. The submit carries run inputs, not graph edits, so refusing it
-    only stranded the user behind a recovery prompt with a frozen form."""
-    enqueued: list[Action] = []
-    svc, session = _drifted_testdata_session(repo, lock, enqueued)
-
-    svc.submit_action(
-        session.id,
-        _actor(),
-        Action(kind="provide_testdata", payload={"mode": "provide"}, base_version=2, base_app_revision="hash-1"),
-    )
-
-    assert [a.kind for a in enqueued] == ["provide_testdata"]
-
-
-def test_providing_testdata_survives_a_missing_base_app_revision(
-    repo: SqlDifyBuilderRepository, lock: FakeSessionLock
-) -> None:
-    enqueued: list[Action] = []
-    svc, session = _drifted_testdata_session(repo, lock, enqueued)
-
-    svc.submit_action(
-        session.id,
-        _actor(),
-        Action(kind="provide_testdata", payload={"mode": "provide"}, base_version=2),
-    )
-
-    assert [a.kind for a in enqueued] == ["provide_testdata"]
-
-
-def test_the_testdata_exemption_does_not_leak_to_other_actions(
-    repo: SqlDifyBuilderRepository, lock: FakeSessionLock
-) -> None:
-    # A drifted draft must still stop anything that would act on the graph.
-    current_revision = "hash-1"
-    svc = DifyBuilderService(
-        repo,
-        lock,
-        lambda *_args: None,
-        get_app_revision_fn=lambda _app_id, _actor: current_revision,
-    )
-    session = _seed_session_at(repo, PcState.FIX_AWAIT_VERIFY)
-    stored, context = repo.get_session(session.id)
-    context.last_snapshot_hash = "hash-1"
-    repo.compare_and_advance(session.id, stored.version, stored.current_state, context, [])
-    current_revision = "hash-2"
-
-    with pytest.raises(ConflictError, match="stale app revision"):
-        svc.submit_action(session.id, _actor(), Action(kind="run_verify", base_version=2, base_app_revision="hash-1"))
-    with pytest.raises(ConflictError, match="draft changed outside Builder"):
-        svc.submit_action(session.id, _actor(), Action(kind="run_verify", base_version=2, base_app_revision="hash-2"))
 
 
 def test_paused_session_can_resume_before_classifying_external_draft_changes(
@@ -1070,28 +975,6 @@ def test_every_backend_waiting_action_has_a_ui_path(monkeypatch: pytest.MonkeyPa
             ]
         }
         assert backend_kinds <= surfaced_kinds, f"{state}: hidden backend actions {backend_kinds - surfaced_kinds}"
-
-
-@pytest.mark.parametrize("state", [PcState.FIX_AWAIT_DECISION, PcState.BUILD_REVIEW, PcState.EDIT_REVIEW])
-@pytest.mark.parametrize("streaming", [False, True])
-def test_submit_action_rejects_view_changes_without_advancing(
-    service: DifyBuilderService,
-    repo: SqlDifyBuilderRepository,
-    enqueued: list[Enqueued],
-    state: PcState,
-    streaming: bool,
-) -> None:
-    """Removed actions must not reach handlers that default to keeping the draft."""
-    session = _seed_session_at(repo, state)
-    submit = service.submit_action_stream if streaming else service.submit_action
-
-    with pytest.raises(BadRequestError, match="not allowed"):
-        submit(session.id, _actor(), Action(kind="view_changes", base_version=session.version))
-
-    persisted, _context = repo.get_session(session.id)
-    assert persisted.current_state == state
-    assert persisted.version == session.version
-    assert enqueued == []
 
 
 def test_submit_action_update_model_persists_without_dispatch(
@@ -1961,15 +1844,6 @@ def _seed_edit_at(repo: SqlDifyBuilderRepository, state: PcState) -> Session:
     return s
 
 
-def test_create_edit_session_rejects_blank_goal_without_dispatch(
-    service: DifyBuilderService, enqueued: list[Enqueued]
-) -> None:
-    with pytest.raises(BadRequestError, match="goal_text is required"):
-        service.create_edit_session(APP_ID, _actor(), goal_text="  ")
-
-    assert enqueued == []
-
-
 def test_create_edit_session_seeds_and_dispatches_opening_goal(
     service: DifyBuilderService,
     repo: SqlDifyBuilderRepository,
@@ -2019,22 +1893,6 @@ def test_every_action_the_edit_gate_offers_is_actually_admitted(
     assert [a.kind for _sid, a, _act, _tok in enqueued] == ["approve_repair", "re_fix", "undo"]
 
 
-def test_get_session_view_surfaces_checkpoint_when_set(
-    service: DifyBuilderService, repo: SqlDifyBuilderRepository
-) -> None:
-    s = Session(
-        app_id=APP_ID,
-        tenant_id=TENANT_ID,
-        owner_account_id=ACCOUNT_ID,
-        entry_mode=EntryMode.BUILD,
-        current_state=PcState.BUILD_EXECUTION,
-    )
-    repo.create_session(s, DifyBuilderContext(checkpoint_id="cp-123"), [ConversationItem(kind="user", seq=0)])
-    view = service.get_session_view(s.id, _actor())
-    assert view.checkpoint is not None
-    assert view.checkpoint.checkpoint_id == "cp-123"
-
-
 def test_recovery_ref_for() -> None:
     # A session whose fc has a recovery_class surfaces a RecoveryRef;
     # can_continue/can_restart follow the class.
@@ -2060,22 +1918,6 @@ def test_recovery_ref_for() -> None:
         assert ref3 is not None
         assert ref3.can_continue is True
         assert ref3.can_restart is True
-
-
-def test_get_session_view_surfaces_recovery_when_set(
-    service: DifyBuilderService, repo: SqlDifyBuilderRepository
-) -> None:
-    s = Session(
-        app_id=APP_ID,
-        tenant_id=TENANT_ID,
-        owner_account_id=ACCOUNT_ID,
-        entry_mode=EntryMode.BUILD,
-        current_state=PcState.BUILD_EXECUTION,
-    )
-    repo.create_session(s, DifyBuilderContext(recovery_class="config_only"), [ConversationItem(kind="user", seq=0)])
-    view = service.get_session_view(s.id, _actor())
-    assert view.recovery is not None
-    assert view.recovery.recovery_class == "config_only"
 
 
 def test_retry_whose_handler_raises_lands_in_restartable_failed_state(

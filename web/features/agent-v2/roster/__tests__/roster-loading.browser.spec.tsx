@@ -115,9 +115,16 @@ it('shows the error after a changed filter fails once', async () => {
   await renderRoster()
   await expect.element(card('Analyst')).toBeVisible()
   const requests = fake.console.agent.get.mock.calls.length
-  fake.console.agent.get.mockRejectedValue(apiError({ status: 500, message: 'Unavailable' }))
+  const filtered = hold(fake.console.agent.get)
+  const error = apiError({ status: 500, message: 'Unavailable' })
+  fake.console.agent.get.mockRejectedValue(error)
 
   await page.getByRole('radio', { name: 'agentRoster.roster.filters.drafts 4' }).click()
+  await expect
+    .element(page.getByRole('region', { name: 'agentRoster.roster.title' }))
+    .toHaveAttribute('aria-busy', 'true')
+  await expect(filtered.arrived).resolves.toMatchObject({ query: { publication_status: 'drafts' } })
+  filtered.reject(error)
 
   await expect
     .element(page.getByRole('alert', { name: 'agentRoster.roster.loadingError' }))

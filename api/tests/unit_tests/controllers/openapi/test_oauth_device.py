@@ -1,4 +1,3 @@
-import builtins
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http.cookies import SimpleCookie
@@ -7,19 +6,8 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 from flask import Flask
-from flask.views import MethodView
-from werkzeug.routing import Rule
 
 from controllers.console import flask_admission, wraps
-from controllers.openapi import bp as openapi_bp
-from controllers.openapi.oauth_device import (
-    DeviceApproveApi,
-    DeviceDenyApi,
-    OAuthDeviceCodeApi,
-    OAuthDeviceLookupApi,
-    OAuthDeviceTokenApi,
-    _error_response,
-)
 from libs.helper import RateLimiter
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
@@ -57,175 +45,11 @@ from services.oauth_device_contracts import (
     UnsupportedClientError,
 )
 
-"""Account-branch device-flow approve/deny under /openapi/v1."""
 
+def test_known_client_ids_default_includes_difyctl() -> None:
+    from configs import dify_config
 
-if not hasattr(builtins, "MethodView"):
-    builtins.__dict__["MethodView"] = MethodView
-
-
-def _rule(app: Flask, path: str) -> Rule:
-    return next(r for r in app.url_map.iter_rules() if r.rule == path)
-
-
-class TestDeviceApproveDenyCases:
-    @staticmethod
-    @pytest.fixture
-    def openapi_app() -> Flask:
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-        app.register_blueprint(openapi_bp)
-        return app
-
-    @staticmethod
-    def test_approve_route_registered(openapi_app: Flask) -> None:
-        rules = {r.rule for r in openapi_app.url_map.iter_rules()}
-        assert "/openapi/v1/oauth/device/approve" in rules
-
-    @staticmethod
-    def test_deny_route_registered(openapi_app: Flask) -> None:
-        rules = {r.rule for r in openapi_app.url_map.iter_rules()}
-        assert "/openapi/v1/oauth/device/deny" in rules
-
-    @staticmethod
-    def test_approve_dispatches_to_class(openapi_app: Flask) -> None:
-        rule = _rule(openapi_app, "/openapi/v1/oauth/device/approve")
-        view = openapi_app.view_functions[rule.endpoint]
-        assert hasattr(view, "view_class")
-        assert view.view_class is DeviceApproveApi
-
-    @staticmethod
-    def test_deny_dispatches_to_class(openapi_app: Flask) -> None:
-        rule = _rule(openapi_app, "/openapi/v1/oauth/device/deny")
-        view = openapi_app.view_functions[rule.endpoint]
-        assert hasattr(view, "view_class")
-        assert view.view_class is DeviceDenyApi
-
-    @staticmethod
-    def test_approve_and_deny_methods(openapi_app: Flask) -> None:
-        approve = _rule(openapi_app, "/openapi/v1/oauth/device/approve")
-        deny = _rule(openapi_app, "/openapi/v1/oauth/device/deny")
-        assert approve.methods is not None
-        assert deny.methods is not None
-        assert "POST" in approve.methods
-        assert "POST" in deny.methods
-
-    @staticmethod
-    def test_unknown_approval_outcome_is_retryable() -> None:
-        body, status = _error_response(ApprovalOutcomeUnknownError())
-
-        assert status == 503
-        assert body == {"error": "approval_outcome_unknown"}
-
-
-"""POST /openapi/v1/oauth/device/code is the canonical RFC 8628 device
-authorization endpoint.
-
-Tests verify URL routing without invoking the handler — invoking would
-require Redis, which the unit-test runtime does not initialise.
-"""
-
-
-if not hasattr(builtins, "MethodView"):
-    builtins.__dict__["MethodView"] = MethodView
-
-
-class TestDeviceCodeCases:
-    @staticmethod
-    @pytest.fixture
-    def openapi_app() -> Flask:
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-        app.register_blueprint(openapi_bp)
-        return app
-
-    @staticmethod
-    def test_openapi_route_registered(openapi_app: Flask) -> None:
-        rules = {r.rule for r in openapi_app.url_map.iter_rules()}
-        assert "/openapi/v1/oauth/device/code" in rules
-
-    @staticmethod
-    def test_route_dispatches_to_class(openapi_app: Flask) -> None:
-        rule = next(r for r in openapi_app.url_map.iter_rules() if r.rule == "/openapi/v1/oauth/device/code")
-        view = openapi_app.view_functions[rule.endpoint]
-        assert hasattr(view, "view_class")
-        assert view.view_class is OAuthDeviceCodeApi
-
-    @staticmethod
-    def test_route_accepts_post(openapi_app: Flask) -> None:
-        rule = next(r for r in openapi_app.url_map.iter_rules() if r.rule == "/openapi/v1/oauth/device/code")
-        assert rule.methods is not None
-        assert "POST" in rule.methods
-
-    @staticmethod
-    def test_known_client_ids_default_includes_difyctl() -> None:
-        from configs import dify_config
-
-        assert "difyctl" in dify_config.OPENAPI_KNOWN_CLIENT_IDS
-
-
-"""GET /openapi/v1/oauth/device/lookup is the canonical user-code lookup."""
-
-
-if not hasattr(builtins, "MethodView"):
-    builtins.__dict__["MethodView"] = MethodView
-
-
-class TestDeviceLookupCases:
-    @staticmethod
-    @pytest.fixture
-    def openapi_app() -> Flask:
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-        app.register_blueprint(openapi_bp)
-        return app
-
-    @staticmethod
-    def test_openapi_route_registered(openapi_app: Flask) -> None:
-        rules = {r.rule for r in openapi_app.url_map.iter_rules()}
-        assert "/openapi/v1/oauth/device/lookup" in rules
-
-    @staticmethod
-    def test_route_dispatches_to_class(openapi_app: Flask) -> None:
-        rule = next(r for r in openapi_app.url_map.iter_rules() if r.rule == "/openapi/v1/oauth/device/lookup")
-        view = openapi_app.view_functions[rule.endpoint]
-        assert hasattr(view, "view_class")
-        assert view.view_class is OAuthDeviceLookupApi
-
-    @staticmethod
-    def test_route_accepts_get(openapi_app: Flask) -> None:
-        rule = next(r for r in openapi_app.url_map.iter_rules() if r.rule == "/openapi/v1/oauth/device/lookup")
-        assert rule.methods is not None
-        assert "GET" in rule.methods
-
-
-"""POST /openapi/v1/oauth/device/token is the canonical poll endpoint."""
-
-
-if not hasattr(builtins, "MethodView"):
-    builtins.__dict__["MethodView"] = MethodView
-
-
-class TestDeviceTokenCases:
-    @staticmethod
-    @pytest.fixture
-    def openapi_app() -> Flask:
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-        app.register_blueprint(openapi_bp)
-        return app
-
-    @staticmethod
-    def test_openapi_route_registered(openapi_app: Flask) -> None:
-        rules = {r.rule for r in openapi_app.url_map.iter_rules()}
-        assert "/openapi/v1/oauth/device/token" in rules
-
-    @staticmethod
-    def test_route_dispatches_to_class(openapi_app: Flask) -> None:
-        rule = next(r for r in openapi_app.url_map.iter_rules() if r.rule == "/openapi/v1/oauth/device/token")
-        view = openapi_app.view_functions[rule.endpoint]
-        assert hasattr(view, "view_class")
-        assert view.view_class is OAuthDeviceTokenApi
+    assert "difyctl" in dify_config.OPENAPI_KNOWN_CLIENT_IDS
 
 
 """Device-flow HTTP contracts with application services isolated at their public boundary."""

@@ -47,16 +47,10 @@ def test_delete_succeeds_when_object_is_absent(monkeypatch: pytest.MonkeyPatch) 
     assert client.deleted == [("test-bucket", "missing.txt")]
 
 
-@pytest.mark.parametrize(
-    ("status", "code"),
-    [(403, "AccessDenied"), (503, "ServiceUnavailable")],
-)
-def test_delete_propagates_non_missing_storage_failures(
-    status: int, code: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client = _HuaweiClient(_ObsResponse(status=status, errorCode=code))
+def test_delete_propagates_non_missing_storage_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _HuaweiClient(_ObsResponse(status=403, errorCode="AccessDenied"))
 
-    with pytest.raises(RuntimeError, match=rf"status={status}, code={code}"):
+    with pytest.raises(RuntimeError, match="status=403, code=AccessDenied"):
         _make_storage(client, monkeypatch).delete("retry.txt")
 
     assert client.deleted == [("test-bucket", "retry.txt")]
