@@ -22,8 +22,9 @@ def test_cast_date_value_accepts_empty_and_iso_dates(value: object, expected: st
     ],
 )
 def test_cast_date_value_rejects_non_canonical_dates(value: object, message: str) -> None:
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError) as exc_info:
         cast_date_value(value)
+    assert str(exc_info.value) == message
 
 
 @pytest.mark.parametrize(
@@ -31,9 +32,12 @@ def test_cast_date_value_rejects_non_canonical_dates(value: object, message: str
     [
         (None, {}),
         ("", {}),
+        ("   ", {}),
         ({"start": "2024-01-01", "end": "2024-01-31"}, {"start": "2024-01-01", "end": "2024-01-31"}),
+        ({"start": "2024-01-15", "end": "2024-01-15"}, {"start": "2024-01-15", "end": "2024-01-15"}),
         ({"end": "2024-01-31"}, {"end": "2024-01-31"}),
         ({"start": None, "end": ""}, {}),
+        ({"start": "2024-01-01", "extra": "ignored"}, {"start": "2024-01-01"}),
         ('{"start": "2024-01-01", "end": "2024-01-31"}', {"start": "2024-01-01", "end": "2024-01-31"}),
         ("2024-01-01", {"start": "2024-01-01"}),
         ("  2024-01-01  ", {"start": "2024-01-01"}),
@@ -51,6 +55,10 @@ def test_cast_date_range_value_accepts_api_date_range_inputs(value: object, expe
             "The date-range start date must not be after the end date.",
         ),
         (
+            '{"start": "2024-01-02", "end": "2024-01-01"}',
+            "The date-range start date must not be after the end date.",
+        ),
+        (
             {"start": "2024-13-01"},
             "The date-range start parameter must be a valid date in YYYY-MM-DD format.",
         ),
@@ -64,5 +72,6 @@ def test_cast_date_range_value_accepts_api_date_range_inputs(value: object, expe
     ],
 )
 def test_cast_date_range_value_rejects_invalid_inputs(value: object, message: str) -> None:
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError) as exc_info:
         cast_date_range_value(value)
+    assert str(exc_info.value) == message

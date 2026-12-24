@@ -361,10 +361,19 @@ def test_core_validation_casts_date_and_date_range_like_api() -> None:
     validate_limited_tool_arguments(
         cast(dict[str, JsonValue], schema), parameters, runtime, arguments, prepared_arguments=prepared
     )
-    with pytest.raises(ValueError, match="date-range start"):
+    with pytest.raises(ValueError) as date_exc:
+        prepare_core_tool_validation_arguments(
+            cast(dict[str, JsonValue], schema),
+            parameters,
+            runtime,
+            {"day": "2024-02-30", "period": {"start": "2024-02-01"}},
+        )
+    assert str(date_exc.value) == "The date parameter must be a valid date in YYYY-MM-DD format."
+    with pytest.raises(ValueError) as range_exc:
         prepare_core_tool_validation_arguments(
             cast(dict[str, JsonValue], schema), parameters, runtime, {"day": "2024-02-29", "period": "2024-02-30"}
         )
+    assert str(range_exc.value) == "The date-range start parameter must be a valid date in YYYY-MM-DD format."
 
 
 def test_failed_execution_marker_only_applies_to_an_admitted_dispatch() -> None:

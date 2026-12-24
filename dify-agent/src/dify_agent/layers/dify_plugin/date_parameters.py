@@ -1,8 +1,15 @@
-"""Date and date-range coercion for Dify tool parameters.
+"""Internal stdlib-only date and date-range coercion for Dify tool parameters.
 
-The API casts these values in ``api/core/plugin/entities/parameters.py`` before
-dispatching to a plugin daemon. Dify Agent mirrors the same conversions so
-model-supplied values reach the daemon in the shape it already expects.
+Mirrors the ``date`` and ``date-range`` casting rules and ``ValueError``
+diagnostics in ``api/core/plugin/entities/parameters.py``. This module stays
+internal to ``dify_agent.layers`` (not re-exported in
+``dify_agent.layers.dify_plugin.__all__``) and is shared by two callers:
+
+- ``dify_agent.layers.dify_plugin.tools_layer`` normalizes model-supplied,
+  hidden ``runtime_parameters``, and default values before plugin-daemon
+  dispatch.
+- ``dify_agent.layers.tool_call_limits`` projects declared core-tool values
+  for pre-quota validation mirroring API ``Tool.invoke``.
 """
 
 from datetime import date
@@ -23,14 +30,28 @@ def validate_date(value: object, name: str = "date") -> str:
 
 
 def cast_date_value(value: object) -> str:
-    """Return the daemon-facing value for a ``date`` parameter."""
+    """Normalize a ``date`` value to ``""`` or a strict ``YYYY-MM-DD`` string.
+
+    ``None`` and ``""`` normalize to ``""``; all other values are validated via
+    :func:`validate_date` and raise ``ValueError`` on invalid type, calendar
+    date, or non-canonical formatting.
+    """
     if value is None or value == "":
         return ""
     return validate_date(value)
 
 
 def cast_date_range_value(value: object) -> dict[str, str]:
-    """Return the daemon-facing value for a ``date-range`` parameter."""
+    """Normalize a ``date-range`` value to a dict of ``start``/``end`` dates.
+
+    ``None``, ``""``, and whitespace-only strings normalize to ``{}``. Dicts
+    retain only non-empty ``"start"`` and ``"end"`` entries (dropping
+    unrecognized keys), validate each endpoint as ``YYYY-MM-DD``, and enforce
+    ``start <= end``. Strings are parsed as JSON and validated as a dict when
+    the decoded value is a JSON object; otherwise non-empty trimmed strings are
+    validated as a single ``"start"`` date. Invalid inputs or reversed ranges
+    raise ``ValueError`` with the API's diagnostics.
+    """
     if value is None or value == "":
         return {}
     if isinstance(value, dict):
