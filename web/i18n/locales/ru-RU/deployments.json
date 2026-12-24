@@ -147,6 +147,8 @@
   "studio.pausedFromDashboard": "Приостановлено в панели администратора · {{time}}",
   "studio.precheck.description": "Она содержит типы узлов, которые пока не поддерживаются:",
   "studio.precheck.from": "Из",
+  "studio.precheck.legacyHumanInputDescription": "Она содержит старые узлы ввода человека, которые необходимо перенести:",
+  "studio.precheck.legacyHumanInputMessage": "Перенесите старые узлы ввода человека на новую версию в редакторе рабочего процесса и опубликуйте снова.",
   "studio.precheck.nodeCount_few": "{{count}} узла",
   "studio.precheck.nodeCount_many": "{{count}} узлов",
   "studio.precheck.nodeCount_one": "{{count}} узел",

@@ -151,6 +151,8 @@
   "studio.pausedFromDashboard": "أُوقف مؤقتًا من لوحة الإدارة · {{time}}",
   "studio.precheck.description": "يحتوي على أنواع عقد غير مدعومة بعد:",
   "studio.precheck.from": "من",
+  "studio.precheck.legacyHumanInputDescription": "يحتوي على عُقد إدخال بشري قديمة تتطلب الترحيل:",
+  "studio.precheck.legacyHumanInputMessage": "يرجى ترحيل عُقد الإدخال البشري القديمة إلى الإصدار الجديد في محرر سير العمل، ثم إعادة النشر.",
   "studio.precheck.nodeCount_few": "{{count}} عقد",
   "studio.precheck.nodeCount_many": "{{count}} عقدةً",
   "studio.precheck.nodeCount_one": "{{count}} عقدة",

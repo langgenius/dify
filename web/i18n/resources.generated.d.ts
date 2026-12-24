@@ -3834,6 +3834,8 @@ export default interface Resources {
     'studio.pausedFromDashboard': 'Paused from Admin Dashboard · {{time}}'
     'studio.precheck.description': 'It contains node types that are not yet supported:'
     'studio.precheck.from': 'From'
+    'studio.precheck.legacyHumanInputDescription': 'It contains legacy Human Input nodes that require migration:'
+    'studio.precheck.legacyHumanInputMessage': 'Migrate legacy Human Input nodes to the new version in the workflow editor, then publish again.'
     'studio.precheck.nodeCount': '{{count}} node' | '{{count}} nodes'
     'studio.precheck.supportMessage': 'Support for these node types is coming in a future release.'
     'studio.precheck.title': "This version can't be deployed to this environment"

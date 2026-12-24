@@ -145,6 +145,8 @@
   "studio.pausedFromDashboard": "Întrerupt din panoul de administrare · {{time}}",
   "studio.precheck.description": "Conține tipuri de noduri care nu sunt încă acceptate:",
   "studio.precheck.from": "Din",
+  "studio.precheck.legacyHumanInputDescription": "Conține noduri vechi de input uman care trebuie migrate:",
+  "studio.precheck.legacyHumanInputMessage": "Migrează nodurile vechi de input uman la noua versiune în editorul fluxului de lucru, apoi publică din nou.",
   "studio.precheck.nodeCount_few": "{{count}} noduri",
   "studio.precheck.nodeCount_one": "{{count}} nod",
   "studio.precheck.nodeCount_other": "{{count}} noduri",

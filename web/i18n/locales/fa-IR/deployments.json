@@ -143,6 +143,8 @@
   "studio.pausedFromDashboard": "از داشبورد مدیریت متوقف شده · {{time}}",
   "studio.precheck.description": "این نسخه شامل انواع گره‌ای است که هنوز پشتیبانی نمی‌شوند:",
   "studio.precheck.from": "از",
+  "studio.precheck.legacyHumanInputDescription": "این نسخه شامل گره‌های قدیمی ورودی انسانی است که باید مهاجرت داده شوند:",
+  "studio.precheck.legacyHumanInputMessage": "گره‌های قدیمی ورودی انسانی را در ویرایشگر گردش کار به نسخه جدید مهاجرت دهید و سپس دوباره منتشر کنید.",
   "studio.precheck.nodeCount_one": "{{count}} گره",
   "studio.precheck.nodeCount_other": "{{count}} گره",
   "studio.precheck.supportMessage": "پشتیبانی از این انواع گره در نسخه‌ای آینده ارائه خواهد شد.",

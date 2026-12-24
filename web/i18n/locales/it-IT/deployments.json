@@ -145,6 +145,8 @@
   "studio.pausedFromDashboard": "Messo in pausa dalla dashboard di amministrazione · {{time}}",
   "studio.precheck.description": "Contiene tipi di nodi non ancora supportati:",
   "studio.precheck.from": "Da",
+  "studio.precheck.legacyHumanInputDescription": "Contiene vecchi nodi di input umano che devono essere migrati:",
+  "studio.precheck.legacyHumanInputMessage": "Migra i vecchi nodi di input umano alla nuova versione nell'editor del flusso di lavoro, quindi pubblica di nuovo.",
   "studio.precheck.nodeCount_many": "{{count}} nodi",
   "studio.precheck.nodeCount_one": "{{count}} nodo",
   "studio.precheck.nodeCount_other": "{{count}} nodi",

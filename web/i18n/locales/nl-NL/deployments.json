@@ -143,6 +143,8 @@
   "studio.pausedFromDashboard": "Gepauzeerd vanuit het beheerdersdashboard · {{time}}",
   "studio.precheck.description": "Deze versie bevat knooppunttypen die nog niet worden ondersteund:",
   "studio.precheck.from": "Van",
+  "studio.precheck.legacyHumanInputDescription": "Deze versie bevat oude Human Input-nodes die moeten worden gemigreerd:",
+  "studio.precheck.legacyHumanInputMessage": "Migreer de oude Human Input-nodes naar de nieuwe versie in de workflow-editor en publiceer opnieuw.",
   "studio.precheck.nodeCount_one": "{{count}} knooppunt",
   "studio.precheck.nodeCount_other": "{{count}} knooppunten",
   "studio.precheck.supportMessage": "Ondersteuning voor deze knooppunttypen komt in een toekomstige release.",

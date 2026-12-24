@@ -143,6 +143,8 @@
   "studio.pausedFromDashboard": "ຢຸດຊົ່ວຄາວຈາກແດຊບອດຜູ້ດູແລ · {{time}}",
   "studio.precheck.description": "ມັນມີປະເພດໂນດທີ່ຍັງບໍ່ຮອງຮັບ:",
   "studio.precheck.from": "ຈາກ",
+  "studio.precheck.legacyHumanInputDescription": "ມັນມີໂນດການປ້ອນຂໍ້ມູນໂດຍມະນຸດລຸ້ນເກົ່າທີ່ຕ້ອງຍ້າຍໄປລຸ້ນໃໝ່:",
+  "studio.precheck.legacyHumanInputMessage": "ກະລຸນາຍ້າຍໂນດການປ້ອນຂໍ້ມູນໂດຍມະນຸດລຸ້ນເກົ່າໄປເປັນລຸ້ນໃໝ່ໃນຕົວແກ້ໄຂ workflow ແລ້ວເຜີຍແຜ່ອີກຄັ້ງ.",
   "studio.precheck.nodeCount_one": "{{count}} ໂນດ",
   "studio.precheck.nodeCount_other": "{{count}} ໂນດ",
   "studio.precheck.supportMessage": "ຈະຮອງຮັບປະເພດໂນດເຫຼົ່ານີ້ໃນລຸ້ນທີ່ຈະມາເຖິງ.",

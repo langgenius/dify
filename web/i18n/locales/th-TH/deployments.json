@@ -143,6 +143,8 @@
   "studio.pausedFromDashboard": "หยุดชั่วคราวจากแดชบอร์ดผู้ดูแลระบบ · {{time}}",
   "studio.precheck.description": "เวอร์ชันนี้มีประเภทโหนดที่ยังไม่รองรับ:",
   "studio.precheck.from": "จาก",
+  "studio.precheck.legacyHumanInputDescription": "เวอร์ชันนี้มีโหนดข้อมูลจากมนุษย์รุ่นเก่าที่ต้องย้ายเวอร์ชัน:",
+  "studio.precheck.legacyHumanInputMessage": "โปรดย้ายโหนดข้อมูลจากมนุษย์รุ่นเก่าไปยังเวอร์ชันใหม่ในตัวแก้ไขเวิร์กโฟลว์ แล้วเผยแพร่อีกครั้ง",
   "studio.precheck.nodeCount_one": "{{count}} โหนด",
   "studio.precheck.nodeCount_other": "{{count}} โหนด",
   "studio.precheck.supportMessage": "การรองรับประเภทโหนดเหล่านี้จะพร้อมใช้งานในรุ่นถัดไป",

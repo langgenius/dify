@@ -147,6 +147,8 @@
   "studio.pausedFromDashboard": "Призупинено на панелі адміністратора · {{time}}",
   "studio.precheck.description": "Вона містить типи вузлів, які ще не підтримуються:",
   "studio.precheck.from": "З",
+  "studio.precheck.legacyHumanInputDescription": "Вона містить старі вузли введення людини, які потрібно перенести:",
+  "studio.precheck.legacyHumanInputMessage": "Перенесіть старі вузли введення людини на нову версію в редакторі робочого процесу та опублікуйте знову.",
   "studio.precheck.nodeCount_few": "{{count}} вузли",
   "studio.precheck.nodeCount_many": "{{count}} вузлів",
   "studio.precheck.nodeCount_one": "{{count}} вузол",

@@ -143,6 +143,8 @@
   "studio.pausedFromDashboard": "管理ダッシュボードで一時停止 · {{time}}",
   "studio.precheck.description": "まだサポートされていないノードタイプが含まれています：",
   "studio.precheck.from": "参照元",
+  "studio.precheck.legacyHumanInputDescription": "移行が必要な旧バージョンの人間の入力ノードが含まれています：",
+  "studio.precheck.legacyHumanInputMessage": "ワークフローエディターで旧バージョンの人間の入力ノードを新バージョンに移行してから、再度公開してください。",
   "studio.precheck.nodeCount_one": "{{count}} ノード",
   "studio.precheck.nodeCount_other": "{{count}} ノード",
   "studio.precheck.supportMessage": "これらのノードタイプは今後のリリースでサポートされる予定です。",

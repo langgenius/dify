@@ -143,6 +143,8 @@
   "studio.pausedFromDashboard": "Im Admin-Dashboard pausiert · {{time}}",
   "studio.precheck.description": "Sie enthält Knotentypen, die noch nicht unterstützt werden:",
   "studio.precheck.from": "Von",
+  "studio.precheck.legacyHumanInputDescription": "Sie enthält ältere Knoten für menschliche Eingaben, die migriert werden müssen:",
+  "studio.precheck.legacyHumanInputMessage": "Migrieren Sie die älteren Knoten für menschliche Eingaben im Workflow-Editor auf die neue Version und veröffentlichen Sie erneut.",
   "studio.precheck.nodeCount_one": "{{count}} Knoten",
   "studio.precheck.nodeCount_other": "{{count}} Knoten",
   "studio.precheck.supportMessage": "Die Unterstützung für diese Knotentypen wird in einer zukünftigen Version verfügbar sein.",

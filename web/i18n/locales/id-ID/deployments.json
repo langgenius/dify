@@ -143,6 +143,8 @@
   "studio.pausedFromDashboard": "Dijeda dari dasbor admin · {{time}}",
   "studio.precheck.description": "Versi ini berisi jenis node yang belum didukung:",
   "studio.precheck.from": "Dari",
+  "studio.precheck.legacyHumanInputDescription": "Versi ini berisi node Input Manusia versi lama yang perlu dimigrasikan:",
+  "studio.precheck.legacyHumanInputMessage": "Migrasikan node Input Manusia versi lama ke versi baru di editor alur kerja, lalu publikasikan ulang.",
   "studio.precheck.nodeCount_one": "{{count}} simpul",
   "studio.precheck.nodeCount_other": "{{count}} simpul",
   "studio.precheck.supportMessage": "Dukungan untuk jenis node ini akan tersedia dalam rilis mendatang.",

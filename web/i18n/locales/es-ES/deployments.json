@@ -145,6 +145,8 @@
   "studio.pausedFromDashboard": "Pausado desde el panel de administración · {{time}}",
   "studio.precheck.description": "Contiene tipos de nodos que aún no son compatibles:",
   "studio.precheck.from": "De",
+  "studio.precheck.legacyHumanInputDescription": "Contiene nodos antiguos de Entrada Humana que deben migrarse:",
+  "studio.precheck.legacyHumanInputMessage": "Migra los nodos antiguos de Entrada Humana a la nueva versión en el editor de flujos de trabajo y vuelve a publicar.",
   "studio.precheck.nodeCount_many": "{{count}} nodos",
   "studio.precheck.nodeCount_one": "{{count}} nodo",
   "studio.precheck.nodeCount_other": "{{count}} nodos",
