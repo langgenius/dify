@@ -40,6 +40,46 @@ export default function TemplateCard({ template, className, partnerText }: Templ
         className,
       )}
     >
+      <div className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-2">
+        <AppIcon
+          size="large"
+          icon={{
+            icon_type: imageUrl ? 'image' : 'emoji',
+            icon: template.icon || '📄',
+            icon_url: imageUrl,
+            icon_background: template.icon_background,
+          }}
+        />
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+          <div className="flex items-center">
+            <span className="truncate text-start system-md-medium text-text-primary">
+              {template.template_name}
+            </span>
+            {template.badges?.includes('partner') && (
+              <Partner className="ms-0.5 size-4 shrink-0" text={partnerText} />
+            )}
+          </div>
+          <div className="flex items-center gap-2 system-xs-regular text-text-tertiary">
+            {publisher && (
+              <span className="truncate" title={publisher}>
+                {publisher}
+              </span>
+            )}
+            {publisher && <span>·</span>}
+            <span>{formatNumberAbbreviated(template.usage_count)}</span>
+          </div>
+        </div>
+      </div>
+      <div className="min-h-8 px-4 pt-1 pb-2 system-xs-regular text-text-secondary">
+        <p className="line-clamp-2" title={template.overview}>
+          {template.overview}
+        </p>
+      </div>
+      <DependencyIcons
+        icons={dependencies.map((id) => ({ id, src: getMarketplacePluginIconUrl(id) }))}
+        total={dependencies.length}
+      />
+      {/* After the content, so that it covers it without a z-index. */}
       {externalHref ? (
         <a
           href={externalHref}
@@ -70,50 +110,6 @@ export default function TemplateCard({ template, className, partnerText }: Templ
           />
         </Dialog>
       )}
-      <div className="pointer-events-none flex shrink-0 items-center gap-3 px-4 pt-4 pb-2">
-        <AppIcon
-          size="large"
-          icon={{
-            icon_type: imageUrl ? 'image' : 'emoji',
-            icon: template.icon || '📄',
-            icon_url: imageUrl,
-            icon_background: template.icon_background,
-          }}
-        />
-        <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-          <div className="flex items-center">
-            <span className="truncate text-start system-md-medium text-text-primary">
-              {template.template_name}
-            </span>
-            {template.badges?.includes('partner') && (
-              <Partner
-                className="pointer-events-auto relative ms-0.5 size-4 shrink-0"
-                text={partnerText}
-              />
-            )}
-          </div>
-          <div className="flex items-center gap-2 system-xs-regular text-text-tertiary">
-            {publisher && (
-              <span className="truncate" title={publisher}>
-                {publisher}
-              </span>
-            )}
-            {publisher && <span>·</span>}
-            <span>{formatNumberAbbreviated(template.usage_count)}</span>
-          </div>
-        </div>
-      </div>
-      <div className="min-h-8 px-4 pt-1 pb-2 system-xs-regular text-text-secondary">
-        <p className="line-clamp-2" title={template.overview}>
-          {template.overview}
-        </p>
-      </div>
-      <div className="pointer-events-none mt-auto">
-        <DependencyIcons
-          icons={dependencies.map((id) => ({ id, src: getMarketplacePluginIconUrl(id) }))}
-          total={dependencies.length}
-        />
-      </div>
     </article>
   )
 }

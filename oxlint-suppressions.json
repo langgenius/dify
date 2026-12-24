@@ -2685,11 +2685,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/detail-dialog/frame.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/marketplace/empty/index.tsx": {
     "react/no-array-index-key": {
       "count": 1

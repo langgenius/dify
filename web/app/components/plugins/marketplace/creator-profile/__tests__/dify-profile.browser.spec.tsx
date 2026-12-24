@@ -207,6 +207,7 @@ it('runs the Cloud header, installed card, close/reopen focus, and search result
   const searchDialog = screen.getByRole('dialog', { name: /Search result/ })
   await expect.element(searchDialog).toBeVisible()
   const searchFrame = screen.getByTitle(/^Search result/)
+  await expect.element(searchFrame).toBeInTheDocument()
   expect(new URL(searchFrame.element().getAttribute('src')!).searchParams.get('installed')).toBe(
     'false',
   )

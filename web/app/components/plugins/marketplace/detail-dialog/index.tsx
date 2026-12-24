@@ -1,11 +1,12 @@
 import type { Plugin } from '@/app/components/plugins/types'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useLocale, useTranslation } from '#i18n'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import { marketplaceLinks } from '@/features/marketplace/links'
 import { useResolvedTheme } from '@/features/theme/hooks'
+import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
 import { MarketplaceDetailDialogSurface, MarketplaceDetailFrame } from './frame'
 import { useSilentMarketplaceInstall } from './use-silent-install'
 
@@ -24,13 +25,30 @@ const isInstallRequest = (data: unknown, pluginUniqueIdentifier: string) => {
   )
 }
 
-function PluginDetail({ isInstalled, plugin }: { isInstalled: boolean; plugin: Plugin }) {
+type PluginDetailProps = {
+  /** Looked up when the dialog opens if the caller does not know it. */
+  isInstalled?: boolean
+  plugin: Plugin
+}
+
+function PluginDetail({ isInstalled, plugin }: PluginDetailProps) {
   const { t } = useTranslation(['plugin'])
   const locale = useLocale()
   const { canInstallPlugin } = useOptionalPluginInstallPermission()
   const theme = useResolvedTheme()
-  // Installing from the dialog must not reload the document that reports the result.
-  const [isInstalledAtOpen] = useState(isInstalled)
+  const { data: installations, failureReason } = useQuery(
+    installedPluginsByIdsQueryOptions({
+      pluginIds: [plugin.plugin_id],
+      enabled: isInstalled === undefined,
+    }),
+  )
+  // Kept from the moment it is known: a later change, such as installing from this dialog, must not
+  // reload the document that reports the result.
+  const [isInstalledAtOpen, setIsInstalledAtOpen] = useState(isInstalled)
+  if (isInstalledAtOpen === undefined && (installations || failureReason))
+    setIsInstalledAtOpen(
+      Boolean(installations?.plugins.some(({ plugin_id }) => plugin_id === plugin.plugin_id)),
+    )
   const { install } = useSilentMarketplaceInstall()
   const timeoutIdsRef = useRefWithInit(() => new Set<number>())
 
@@ -88,40 +106,28 @@ function PluginDetail({ isInstalled, plugin }: { isInstalled: boolean; plugin: P
 
   return (
     <MarketplaceDetailFrame
-      src={marketplaceLinks.plugin(plugin, {
-        canInstall: String(canInstallPlugin),
-        installed: String(isInstalledAtOpen),
-        language: locale,
-        source: globalThis.location?.origin,
-        theme,
-        view: 'modal',
-      })}
+      src={
+        isInstalledAtOpen === undefined
+          ? undefined
+          : marketplaceLinks.plugin(plugin, {
+              canInstall: String(canInstallPlugin),
+              installed: String(isInstalledAtOpen),
+              language: locale,
+              source: globalThis.location?.origin,
+              theme,
+              view: 'modal',
+            })
+      }
       title={`${pluginLabel} · ${detailLabel}`}
       onMessage={handleMessage}
     />
   )
 }
 
-function LookedUpPluginDetail({ plugin }: { plugin: Plugin }) {
-  const { installedInfo } = useCheckInstalled({ pluginIds: [plugin.plugin_id], enabled: true })
-  return <PluginDetail isInstalled={Boolean(installedInfo?.[plugin.plugin_id])} plugin={plugin} />
-}
-
-export function PluginDetailDialogContent({
-  isInstalled,
-  plugin,
-}: {
-  /** Looked up when the dialog opens if the caller does not know it. */
-  isInstalled?: boolean
-  plugin: Plugin
-}) {
+export function PluginDetailDialogContent({ isInstalled, plugin }: PluginDetailProps) {
   return (
     <MarketplaceDetailDialogSurface>
-      {isInstalled === undefined ? (
-        <LookedUpPluginDetail plugin={plugin} />
-      ) : (
-        <PluginDetail isInstalled={isInstalled} plugin={plugin} />
-      )}
+      <PluginDetail key={plugin.plugin_id} isInstalled={isInstalled} plugin={plugin} />
     </MarketplaceDetailDialogSurface>
   )
 }

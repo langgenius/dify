@@ -11,7 +11,9 @@ import pluginMessages from '@/i18n/locales/en-US/plugin.json'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
+import { createPluginEntity } from '@/test/fixtures/plugin'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import EmbeddedMarketplaceSearch from '../embedded-marketplace-search'
@@ -152,6 +154,29 @@ describe('Embedded Marketplace search', () => {
 
     await expect.poll(() => titlesWhileClosing[0]).toMatch(/Google Search/)
     await expect.element(dialog).not.toBeInTheDocument()
+  })
+
+  it('opens a plugin found by search as installed, once the lookup has answered', async () => {
+    const lookup = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
+    fake.use({
+      console: {
+        workspaces: {
+          current: { plugin: { list: { installations: { ids: { post: () => lookup.promise } } } } },
+        },
+      },
+    })
+    const { screen } = await renderSearch()
+    await screen.getByRole('combobox', { name: 'Search plugins or templates' }).fill('search')
+    await screen.getByRole('option', { name: /Google Search/ }).click()
+    const dialog = screen.getByRole('dialog', { name: /Google Search/ })
+    await expect.element(dialog.getByRole('button', { name: 'Close' })).toHaveFocus()
+    await expect.element(screen.getByTitle(/^Google Search/)).not.toBeInTheDocument()
+
+    lookup.resolve({ plugins: [createPluginEntity({ plugin_id: plugin.plugin_id })] })
+
+    await expect
+      .element(screen.getByTitle(/^Google Search/))
+      .toHaveAttribute('src', expect.stringContaining('installed=true'))
   })
 
   it('uses native Enter submission to filter the catalog instead of opening a result', async () => {
