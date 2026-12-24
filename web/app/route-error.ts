@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { usePathname, useSearchParams } from '@/next/navigation'
+import { env } from '@/env'
+import { stripBasePath } from '@/utils/url-path'
 import { isChunkLoadError, reloadIntoNewBuild } from './chunk-load-error'
 import { getQueryClient } from './get-query-client'
 
@@ -14,9 +15,6 @@ export function useRouteErrorRecovery(
   { resetGlobalQueries = false }: { resetGlobalQueries?: boolean } = {},
 ) {
   const { hash, state } = useLocation()
-  // Unlike the router's location, these include query changes that skipped the router.
-  const pathname = usePathname()
-  const search = useSearchParams().toString()
   const navigate = useNavigate()
   const [unrecoverableError, setUnrecoverableError] = useState<unknown>()
   const isRecovering = isChunkLoadError(routeError) && routeError !== unrecoverableError
@@ -43,7 +41,12 @@ export function useRouteErrorRecovery(
         predicate: (query) => query.state.status === 'error',
       })
     }
-    void navigate({ pathname, search, hash }, { replace: true, state })
+    // Unlike the router's location, this includes query changes that skipped the router.
+    const { pathname, search } = window.location
+    void navigate(
+      { pathname: stripBasePath(pathname, env.NEXT_PUBLIC_BASE_PATH), search, hash },
+      { replace: true, state },
+    )
   }
 
   return { error: normalizeRouteError(routeError), isRecovering, retry }

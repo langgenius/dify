@@ -685,9 +685,6 @@
     }
   },
   "web/app/components/apps/index.tsx": {
-    "react/refs": {
-      "count": 3
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },

@@ -4,10 +4,10 @@ import {
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
 import NormalForm from '../normal-form'
 
 const analytics = vi.hoisted(() => ({
@@ -55,16 +55,12 @@ function initializeAmplitude() {
 }
 
 async function renderOAuthReturn(newAccount: boolean) {
-  const originalUrl = window.location.href
-  onTestFinished(() => window.history.replaceState(null, '', originalUrl))
   const query = new URLSearchParams({
     is_end_user: '1',
     redirect_url: destination,
     oauth_new_user: String(newAccount),
   })
-  const url = `/signin?${query}`
-  window.history.replaceState(null, '', url)
-  const { NavigationProvider } = createTestNavigation({ url })
+  const { wrapper: NavigationProvider } = createBrowserRouterWrapper(`/signin?${query}`)
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     accountProfile: null,
     systemFeatures: {

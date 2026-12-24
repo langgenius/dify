@@ -13,12 +13,6 @@ import {
 
 export const OAUTH_NEW_USER_PARAM = 'oauth_new_user'
 
-export const removeOAuthNewUserParam = () => {
-  const url = new URL(window.location.href)
-  url.searchParams.delete(OAUTH_NEW_USER_PARAM)
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-}
-
 type SearchParamReader = {
   get: (name: string) => string | null
 }
