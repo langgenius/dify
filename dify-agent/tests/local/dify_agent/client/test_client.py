@@ -6,7 +6,7 @@ import json
 from collections.abc import AsyncIterator, Callable, Generator, Iterator
 from contextlib import aclosing, closing
 from datetime import UTC, datetime
-from typing import cast, override
+from typing import Any, cast, override
 
 import httpx
 import pytest
@@ -867,9 +867,16 @@ def _redirect_response(_request: httpx.Request) -> httpx.Response:
     return httpx.Response(307, headers={"Location": "/moved"}, stream=httpx.ByteStream(b"redirected"))
 
 
-@pytest.mark.parametrize("operation", ["destroy_binding", "delete_snapshot", "stream_events"])
+@pytest.mark.parametrize("operation", ["destroy_binding", "delete_snapshot", "get_run", "stream_events"])
 def test_sync_client_rejects_unfollowed_redirect(operation: str) -> None:
-    with httpx.Client(transport=httpx.MockTransport(_redirect_response)) as http_client:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _redirect_response(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
         client = Client(base_url="http://testserver", sync_http_client=http_client)
         with pytest.raises(DifyAgentHTTPError) as error:
             if operation == "destroy_binding":
@@ -878,16 +885,29 @@ def test_sync_client_rejects_unfollowed_redirect(operation: str) -> None:
                 )
             elif operation == "delete_snapshot":
                 client.delete_home_snapshot_sync("home-1")
+            elif operation == "get_run":
+                _ = client.get_run_sync("run-1")
+            elif operation == "stream_events":
+                _ = list(client.stream_events_sync("run-1", reconnect_delay_seconds=0))
             else:
-                next(client.stream_events_sync("run-1", max_reconnects=0))
+                raise AssertionError(f"unexpected operation: {operation}")
+        assert type(error.value) is DifyAgentHTTPError
         assert error.value.status_code == 307
         assert error.value.detail == "redirected"
+        assert calls == 1
 
 
-@pytest.mark.parametrize("operation", ["destroy_binding", "delete_snapshot", "stream_events"])
+@pytest.mark.parametrize("operation", ["destroy_binding", "delete_snapshot", "get_run", "stream_events"])
 def test_async_client_rejects_unfollowed_redirect(operation: str) -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _redirect_response(request)
+
     async def scenario() -> None:
-        async with httpx.AsyncClient(transport=httpx.MockTransport(_redirect_response)) as http_client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = Client(base_url="http://testserver", async_http_client=http_client)
             with pytest.raises(DifyAgentHTTPError) as error:
                 if operation == "destroy_binding":
@@ -896,12 +916,143 @@ def test_async_client_rejects_unfollowed_redirect(operation: str) -> None:
                     )
                 elif operation == "delete_snapshot":
                     await client.delete_home_snapshot("home-1")
+                elif operation == "get_run":
+                    _ = await client.get_run("run-1")
+                elif operation == "stream_events":
+                    _ = [event async for event in client.stream_events("run-1", reconnect_delay_seconds=0)]
                 else:
-                    await anext(client.stream_events("run-1", max_reconnects=0))
+                    raise AssertionError(f"unexpected operation: {operation}")
+            assert type(error.value) is DifyAgentHTTPError
             assert error.value.status_code == 307
             assert error.value.detail == "redirected"
+            assert calls == 1
 
     asyncio.run(scenario())
+
+
+def test_raise_for_status_uses_reason_phrase_for_unread_stream_response() -> None:
+    response = httpx.Response(307, headers={"Location": "/moved"}, stream=httpx.ByteStream(b"redirected"))
+
+    with pytest.raises(DifyAgentHTTPError) as error:
+        client_module._raise_for_status(response)
+
+    assert type(error.value) is DifyAgentHTTPError
+    assert error.value.status_code == 307
+    assert error.value.detail == "Temporary Redirect"
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    ("operation", "initial_path", "redirected_path"),
+    [
+        ("destroy_binding", "/execution-bindings/destroy", "/redirected/execution-bindings/destroy"),
+        ("delete_snapshot", "/home-snapshots/delete", "/redirected/home-snapshots/delete"),
+    ],
+)
+def test_client_follows_redirect_when_injected_http_client_enables_it(
+    sync: bool,
+    operation: str,
+    initial_path: str,
+    redirected_path: str,
+) -> None:
+    seen_requests: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append((request.method, request.url.path))
+        if request.url.path == initial_path:
+            return httpx.Response(307, headers={"Location": redirected_path})
+        if request.url.path == redirected_path:
+            return httpx.Response(204)
+        raise AssertionError(f"unexpected request: {request.method} {request.url}")
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True) as http_client:
+            client = Client(base_url="http://testserver", async_http_client=http_client)
+            if operation == "destroy_binding":
+                result = await client.destroy_execution_binding(
+                    DestroyExecutionBindingRequest(binding_ref="binding-1", destroy_workspace=False)
+                )
+            elif operation == "delete_snapshot":
+                result = await client.delete_home_snapshot("home-1")
+            else:
+                raise AssertionError(f"unexpected operation: {operation}")
+            assert result is None
+
+    if sync:
+        with httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True) as http_client:
+            client = Client(base_url="http://testserver", sync_http_client=http_client)
+            if operation == "destroy_binding":
+                result = client.destroy_execution_binding_sync(
+                    DestroyExecutionBindingRequest(binding_ref="binding-1", destroy_workspace=False)
+                )
+            elif operation == "delete_snapshot":
+                result = client.delete_home_snapshot_sync("home-1")
+            else:
+                raise AssertionError(f"unexpected operation: {operation}")
+            assert result is None
+    else:
+        asyncio.run(scenario())
+
+    assert seen_requests == [("POST", initial_path), ("POST", redirected_path)]
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+def test_owned_http_client_defaults_to_not_following_redirects(
+    monkeypatch: pytest.MonkeyPatch,
+    sync: bool,
+) -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if request.url.path == "/home-snapshots/delete":
+            return httpx.Response(307, headers={"Location": "/redirected/home-snapshots/delete"}, text="redirected")
+        raise AssertionError(f"unexpected request: {request.method} {request.url}")
+
+    transport = httpx.MockTransport(handler)
+    created_clients: list[httpx.Client | httpx.AsyncClient] = []
+
+    if sync:
+        original_sync_client = httpx.Client
+
+        def build_sync_client(*args: Any, **kwargs: Any) -> httpx.Client:
+            _ = kwargs.setdefault("transport", transport)
+            http_client = original_sync_client(*args, **kwargs)
+            created_clients.append(http_client)
+            return http_client
+
+        monkeypatch.setattr(client_module.httpx, "Client", build_sync_client)
+
+        with Client(base_url="http://testserver") as client, pytest.raises(DifyAgentHTTPError) as error:
+            client.delete_home_snapshot_sync("home-1")
+        raised = error.value
+    else:
+        original_async_client = httpx.AsyncClient
+
+        def build_async_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+            _ = kwargs.setdefault("transport", transport)
+            http_client = original_async_client(*args, **kwargs)
+            created_clients.append(http_client)
+            return http_client
+
+        monkeypatch.setattr(client_module.httpx, "AsyncClient", build_async_client)
+
+        async def scenario() -> DifyAgentHTTPError:
+            async with Client(base_url="http://testserver") as client:
+                with pytest.raises(DifyAgentHTTPError) as error:
+                    await client.delete_home_snapshot("home-1")
+                return error.value
+
+        raised = asyncio.run(scenario())
+
+    assert type(raised) is DifyAgentHTTPError
+    assert raised.status_code == 307
+    assert raised.detail == "redirected"
+    assert len(created_clients) == 1
+    assert created_clients[0].follow_redirects is False
+    assert created_clients[0].is_closed
+    assert calls == 1
 
 
 def test_error_mapping_and_create_run_input_validation() -> None:

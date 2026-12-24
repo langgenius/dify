@@ -3,10 +3,13 @@
 The client uses the public DTOs from ``dify_agent.protocol`` for request and
 response parsing across run-management and working-environment endpoints. It
 intentionally does not retry non-idempotent ``POST`` requests such as
-``/runs``. SSE streams are the only operation with reconnect logic: transient
-stream, connect, or read failures, stream timeouts, and HTTP 5xx stream
-responses reconnect with the latest observed event id, while HTTP 3xx/4xx
-responses, DTO validation failures, and malformed SSE frames fail immediately.
+``/runs``, and owned HTTPX clients keep ``follow_redirects=False`` so redirects
+are never followed silently unless configured on an injected HTTPX client. SSE
+streams are the only operation with reconnect logic: transient stream, connect,
+or read failures, stream timeouts, and HTTP 5xx stream responses reconnect with
+the latest observed event id, while other non-2xx responses (including
+unfollowed redirects and 4xx errors), DTO validation failures, and malformed
+SSE frames fail immediately.
 """
 
 from __future__ import annotations
@@ -62,7 +65,7 @@ class DifyAgentClientError(RuntimeError):
 
 
 class DifyAgentHTTPError(DifyAgentClientError):
-    """Raised for non-2xx responses not covered by a narrower subclass."""
+    """Raised for non-2xx responses (including unfollowed redirects) not covered by a narrower subclass."""
 
     status_code: int
     detail: object
@@ -249,8 +252,10 @@ class Client:
     headers, timeout settings, optional external HTTPX clients, and lazy-owned
     clients for whichever sync/async side is used. It is the shared transport
     boundary for both run-management endpoints (create/status/events/cancel) and
-    Binding-file endpoints (list/read/download). External clients are never closed
-    by this wrapper. Owned sync clients close via ``close_sync`` or the sync
+    Binding-file endpoints (list/read/download). Owned HTTPX clients keep
+    ``follow_redirects=False``; callers that want redirect following must inject
+    an HTTPX client configured accordingly. External clients are never closed by
+    this wrapper. Owned sync clients close via ``close_sync`` or the sync
     context manager; owned async clients close via ``aclose`` or the async
     context manager.
     """
@@ -643,8 +648,9 @@ class Client:
 
         The initial cursor is ``after`` or ``"0-0"``. After every yielded event
         with an id, reconnects resume from that id using the ``after`` query
-        parameter. HTTP 5xx stream responses are retried, but HTTP 3xx/4xx responses,
-        DTO validation failures, and malformed SSE frames are not retried.
+        parameter. HTTP 5xx stream responses are retried, while other non-2xx
+        responses (including unfollowed redirects and 4xx errors), DTO validation
+        failures, and malformed SSE frames are not retried.
         ``max_reconnects`` limits consecutive reconnects that deliver no event; the
         count resets whenever an event arrives, so a run that keeps progressing is
         not failed by periodic disconnects (for example proxy connection limits). By
@@ -1104,10 +1110,12 @@ def _raise_for_stream_status(response: httpx.Response) -> None:
 
 
 def _extract_error_detail(response: httpx.Response) -> object:
-    """Extract FastAPI's ``detail`` field when present, falling back to text."""
+    """Extract FastAPI's ``detail`` field when present, falling back to text or reason phrase."""
     try:
         payload = cast(object, response.json())
-    except (ValueError, httpx.ResponseNotRead):
+    except httpx.ResponseNotRead:
+        return response.reason_phrase
+    except ValueError:
         return response.text or response.reason_phrase
     if isinstance(payload, dict) and "detail" in payload:
         return cast(object, payload["detail"])
