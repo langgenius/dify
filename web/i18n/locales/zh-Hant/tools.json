@@ -200,7 +200,7 @@
   "toolNameUsageTip": "用於代理推理和提示的工具呼叫名稱",
   "toolRemoved": "工具已被移除",
   "type.builtIn": "內建",
-  "type.custom": "自訂",
+  "type.custom": "自定義",
   "type.workflow": "工作流",
   "workflowToolEmpty.description": "若要將工作流作為工具使用，請先在 Studio 中發布。發布後它會顯示在這裡，並可加入任何應用。",
   "workflowToolEmpty.goToStudio": "前往 Studio",
