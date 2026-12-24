@@ -127,6 +127,7 @@ _PURE_CALLS = frozenset(
         "field",
         "field_serializer",
         "field_validator",
+        "fixture",
         "final",
         "float",
         "frozenset",
@@ -781,8 +782,14 @@ class Selector:
         added = (new.functions.keys() | new.imports.keys()) - old.functions.keys() - old.imports.keys()
 
         def applies_implicitly(name: str) -> bool:
-            definitions = [self._fixture_source(module, name) for module in (old, new)]
-            return name.startswith("pytest_") or any("'autouse'" in source for source in definitions)
+            if name.startswith("pytest_"):
+                return True
+            # Other decorators than `fixture` can register a function that no test names.
+            return any(
+                "'autouse'" in self._fixture_source(module, name)
+                or (name in module.functions and module.functions[name].calls)
+                for module in (old, new)
+            )
 
         # A helper class is reached through its name, not through the names of its methods.
         names |= {owner for name in names if (owner := name.split(".")[0]) in old.defined}

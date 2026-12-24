@@ -546,6 +546,23 @@ def test_method_added_to_an_existing_class_counts_when_defining_it_runs_code(met
     assert _names(selection) == ({"test_child.py", "test_free.py", "test_optional.py"} if registers else set())
 
 
+@pytest.mark.parametrize(
+    ("decorator", "expected"),
+    [
+        ("@APP.teardown_appcontext", {"test_request.py", "test_other.py"}),
+        ("@pytest.fixture(scope='session')", {"test_request.py"}),
+        ("@contextmanager", {"test_request.py"}),
+    ],
+)
+def test_registered_conftest_callback_affects_every_test_below(decorator: str, expected: set[str]) -> None:
+    path = f"{UNIT}/inner/conftest.py"
+    before = f"import pytest\n\n{decorator}\ndef clean():\n    return 1\n"
+    after = before.replace("return 1", "return 2")
+    tests = {f"{UNIT}/inner/test_request.py": "def test_request(clean): ...\n", f"{UNIT}/inner/test_other.py": ""}
+    selection = Selector({path: after, **tests}, None, set(tests)).select([Change(path, before, after)])
+    assert _names(selection) == expected
+
+
 def test_production_change_runs_tests_that_start_python() -> None:
     path = "api/services/uses_max.py"
     direct, indirect = f"{UNIT}/test_child_process.py", f"{UNIT}/test_worker_process.py"
