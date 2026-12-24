@@ -1357,3 +1357,25 @@ it('omits secret values from draft/snapshot metadata and validates added variabl
     ),
   ).toThrow(ApplyError)
 })
+
+// spec: workflow-point-and-talk/edit-and-validate-a-private-draft
+it('sends outputs declared by the workspace catalog for existing tool nodes', () => {
+  const node = createNode({
+    id: 'search',
+    data: {
+      type: BlockEnum.Tool,
+      provider_id: 'plugin/tavily',
+      provider_type: 'builtin',
+      tool_name: 'search',
+    },
+  })
+  const [provider] = context.tools
+  const tools = [
+    {
+      ...provider!,
+      tools: [{ ...provider!.tools[0]!, output_schema: { properties: { answer: {} } } }],
+    },
+  ]
+  const draft = privateDraft({ nodes: [node], edges: [] }, context.defaults, undefined, tools)
+  expect(draft.nodes[0]?.outputs).toEqual(['text', 'json', 'answer'])
+})

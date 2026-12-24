@@ -136,7 +136,7 @@ export function useSession({
               ),
             }),
             available_types: available,
-            draft: privateDraft(original, nodesMap, variableContext),
+            draft: privateDraft(original, nodesMap, variableContext, tools),
             ...snapshotCanvas(original, point, variableContext),
           },
         },
@@ -174,11 +174,18 @@ export function useSession({
           if (hasGraphDelta || hasVarDelta) {
             try {
               checkEditable()
-              const current = graph.getState()
-              const next = hasGraphDelta
-                ? renderChanges(current, baseline, delta, point, nodesMap)
-                : undefined
-              if (hasVarDelta) await commitVariables(appId, delta)
+              const render = () =>
+                hasGraphDelta
+                  ? renderChanges(graph.getState(), baseline, delta, point, nodesMap)
+                  : undefined
+              let next = render()
+              if (hasVarDelta) {
+                await commitVariables(appId, delta)
+                if (request.signal.aborted) return
+                // The canvas can change while variables are saved.
+                checkEditable()
+                next = render()
+              }
               if (next) {
                 commit(next)
                 // Keep the request baseline for unrelated concurrent changes. Adopting them

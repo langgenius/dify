@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from core.entities.parameter_entities import CommonParameterType
 from core.workflow.nodes.human_input.constants import TIMEOUT_HANDLE
-from graphon.enums import BuiltinNodeTypes
+from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.types import SegmentType
 from services.workflow_generation.vocabulary import (
@@ -166,6 +166,24 @@ _PRIMARY_OUTPUTS: dict[str, str] = {
 }
 
 
+_START_OUTPUT_TYPES: dict[str, str] = {
+    VariableEntityType.NUMBER: SegmentType.NUMBER,
+    VariableEntityType.CHECKBOX: SegmentType.BOOLEAN,
+    VariableEntityType.JSON_OBJECT: SegmentType.OBJECT,
+    VariableEntityType.FILE: SegmentType.FILE,
+    VariableEntityType.FILE_LIST: SegmentType.ARRAY_FILE,
+}
+_SCHEMA_TYPES: dict[str, str] = {
+    "string": SegmentType.STRING,
+    "number": SegmentType.NUMBER,
+    "integer": SegmentType.NUMBER,
+    "boolean": SegmentType.BOOLEAN,
+    "object": SegmentType.OBJECT,
+    "file": SegmentType.FILE,
+}
+_ERROR_OUTPUT_STRATEGIES = frozenset(ErrorStrategy)
+
+
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -277,12 +295,53 @@ def _reads(node: DraftNode, nodes: dict[str, DraftNode]) -> Iterator[tuple[list[
         yield path, False
 
 
+def _schema_type(schema: Any) -> str:
+    """Map a JSON Schema property to a workflow variable type, or an empty string when unknown."""
+    if not isinstance(schema, dict):
+        return ""
+    declared = schema.get("type")
+    if isinstance(declared, list):
+        declared = next((item for item in declared if item != "null"), None)
+    if declared == "array":
+        items = schema.get("items")
+        return f"array[{_schema_type(items) or 'any'}]"
+    return _SCHEMA_TYPES.get(str(declared), "")
+
+
+def _schema_properties(schema: Any) -> dict[str, Any]:
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    return properties if isinstance(properties, dict) else {}
+
+
 def outputs(node: DraftNode) -> dict[str, str]:
+    """Read output names and known types, including those available after a handled error."""
+    declared = _declared_outputs(node)
+    if node.data.get("error_strategy") in _ERROR_OUTPUT_STRATEGIES:
+        return {"error_message": SegmentType.STRING, "error_type": SegmentType.STRING, **declared}
+    return declared
+
+
+def selector_type(node: DraftNode, path: list[str]) -> str:
+    """Resolve the type at the end of a selector, or an empty string when it is not declared."""
+    if len(path) == 2:
+        return outputs(node).get(path[1], "")
+    if node.kind == BuiltinNodeTypes.LLM and path[1] == STRUCTURED_OUTPUT:
+        schema: Any = (node.data.get(STRUCTURED_OUTPUT) or {}).get("schema")
+    elif node.kind == BuiltinNodeTypes.TOOL:
+        schema = _schema_properties(node.data.get("output_schema")).get(path[1])
+    else:
+        return ""
+    for part in path[2:]:
+        schema = _schema_properties(schema).get(part)
+    return _schema_type(schema)
+
+
+def _declared_outputs(node: DraftNode) -> dict[str, str]:
     """Read output names and known types from the current node; use catalog names for other nodes."""
     data = node.data
     if node.kind == BuiltinNodeTypes.START:
         return {
-            v["variable"]: v.get("type", SegmentType.STRING)
+            v["variable"]: _START_OUTPUT_TYPES.get(v.get("type", ""), SegmentType.STRING)
             for v in data.get("variables") or []
             if isinstance(v, dict) and v.get("variable")
         }
@@ -290,12 +349,20 @@ def outputs(node: DraftNode) -> dict[str, str]:
         return {k: v.get("type", "") for k, v in (data.get("outputs") or {}).items() if isinstance(v, dict)}
     if node.kind == BuiltinNodeTypes.LLM:
         structured = {STRUCTURED_OUTPUT: SegmentType.OBJECT} if llm_has_structured_output(data) else {}
-        return {DEFAULT_LLM_OUTPUT: SegmentType.STRING, **structured}
-    if node.kind == BuiltinNodeTypes.TOOL:
         return {
+            DEFAULT_LLM_OUTPUT: SegmentType.STRING,
+            "reasoning_content": SegmentType.STRING,
+            "usage": SegmentType.OBJECT,
+            **structured,
+        }
+    if node.kind == BuiltinNodeTypes.TOOL:
+        properties = _schema_properties(data.get("output_schema"))
+        return {
+            **dict.fromkeys(node.outputs, ""),
             DEFAULT_LLM_OUTPUT: SegmentType.STRING,
             "json": SegmentType.ARRAY_OBJECT,
             "files": SegmentType.ARRAY_FILE,
+            **{str(name): _schema_type(schema) for name, schema in properties.items()},
         }
     if node.kind == BuiltinNodeTypes.LOOP:
         return {
@@ -1253,8 +1320,8 @@ class DraftEditor:
                 for name, field in [("iterator_selector", "iterator_input_type"), ("output_selector", "output_type")]:
                     path = node.data.get(name)
                     if path and len(path) >= 2 and path[0] in self.nodes:
-                        kind = outputs(self.nodes[path[0]]).get(path[1])
-                        if kind:
+                        kind = selector_type(self.nodes[path[0]], path)
+                        if kind and not (name == "iterator_selector" and kind == "any"):
                             node.data[field] = (
                                 kind if name == "iterator_selector" or kind.startswith("array") else f"array[{kind}]"
                             )
@@ -1473,13 +1540,10 @@ class DraftEditor:
                             schema = schema.get("properties", {}).get(part, {})
                         if not schema:
                             yield f"{key}: undeclared structured field {'.'.join(path)}."
-                    if (
-                        node.kind == BuiltinNodeTypes.ITERATION
-                        and path == node.data.get("iterator_selector")
-                        and names.get(field)
-                        and not names[field].startswith("array")
-                    ):
-                        yield f"{key}: iterator input must be an array."
+                    if node.kind == BuiltinNodeTypes.ITERATION and path == node.data.get("iterator_selector"):
+                        input_type = selector_type(producer, path)
+                        if input_type and input_type != "any" and not input_type.startswith("array"):
+                            yield f"{key}: iterator input must be an array."
 
     def issues(self) -> list[str]:
         """Report new problems only, so unrelated unfinished work never blocks a local edit."""

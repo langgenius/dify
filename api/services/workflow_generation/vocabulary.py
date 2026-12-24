@@ -340,6 +340,7 @@ REDACTED_CONFIG_KEYS = (
         "plugin_unique_identifier",
         "paramSchemas",
         "parameters_schema",
+        "output_schema",
     }
 )
 
