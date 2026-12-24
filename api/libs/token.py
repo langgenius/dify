@@ -51,9 +51,10 @@ def _cookie_domain() -> str | None:
 
 
 def _real_cookie_name(cookie_name: str) -> str:
+    prefixed_name = dify_config.COOKIE_NAME_PREFIX + cookie_name
     if is_secure() and _cookie_domain() is None:
-        return "__Host-" + cookie_name
-    return cookie_name
+        return "__Host-" + prefixed_name
+    return prefixed_name
 
 
 def _try_extract_from_header(request: Request) -> str | None:

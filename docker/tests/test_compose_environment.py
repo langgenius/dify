@@ -1239,6 +1239,12 @@ class ComposeEnvironmentTests(unittest.TestCase):
             self.assertEqual(services[name]["environment"]["HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS"], "7200", name)
         self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_HITL_IM"], "true")
 
+    def test_cookie_name_prefix_reaches_api_and_web(self):
+        self.override_root({"COOKIE_NAME_PREFIX": "dify-"})
+        services = self.render()
+        self.assertEqual(services["api"]["environment"]["COOKIE_NAME_PREFIX"], "dify-")
+        self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_COOKIE_NAME_PREFIX"], "dify-")
+
     def test_runtime_secrets_stay_in_their_service(self):
         self.copy_template(
             "envs/core-services/api.defaults",

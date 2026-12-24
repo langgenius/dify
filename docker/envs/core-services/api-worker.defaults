@@ -73,6 +73,8 @@ MIGRATION_ENABLED=${MIGRATION_ENABLED-true}
 # WEB_API_CORS_ALLOW_ORIGINS=*
 CONSOLE_CORS_ALLOW_ORIGINS=${CONSOLE_CORS_ALLOW_ORIGINS-*}
 # COOKIE_DOMAIN=
+# Optional prefix for auth cookie names. Set in docker/.env to apply to both API and Web.
+# COOKIE_NAME_PREFIX=
 
 # ------------------------------
 # API and Celery Docker defaults

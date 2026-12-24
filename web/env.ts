@@ -64,6 +64,13 @@ const clientSchema = {
    */
   NEXT_PUBLIC_COOKIE_DOMAIN: z.string().optional(),
   /**
+   * Optional prefix for auth cookie names. Must match the API COOKIE_NAME_PREFIX.
+   */
+  NEXT_PUBLIC_COOKIE_NAME_PREFIX: z
+    .string()
+    .regex(/^[!#$%&'*+\-.^`|~\w]*$/)
+    .optional(),
+  /**
    * CookieYes site keys for the Dify Cloud Console and Web App domains.
    */
   NEXT_PUBLIC_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
@@ -248,6 +255,9 @@ export const env = createEnv({
     NEXT_PUBLIC_COOKIE_DOMAIN: isServer
       ? process.env.NEXT_PUBLIC_COOKIE_DOMAIN
       : getRuntimeEnv('cookieDomain'),
+    NEXT_PUBLIC_COOKIE_NAME_PREFIX: isServer
+      ? process.env.NEXT_PUBLIC_COOKIE_NAME_PREFIX
+      : getRuntimeEnv('cookieNamePrefix'),
     NEXT_PUBLIC_COOKIEYES_SITE_KEY: isServer
       ? process.env.NEXT_PUBLIC_COOKIEYES_SITE_KEY
       : getRuntimeEnv('cookieyesSiteKey'),

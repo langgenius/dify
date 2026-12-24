@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 import configs.feature as feature_config
-from configs.feature import AuthConfig, DataSetConfig, FileUploadConfig, LoggingConfig
+from configs.feature import AuthConfig, DataSetConfig, FileUploadConfig, HttpConfig, LoggingConfig
 from tests.helpers.unit.configs._isolated_settings import InitSettingsOnly
 
 
@@ -61,6 +61,21 @@ class _IsolatedFileUploadConfig(InitSettingsOnly, FileUploadConfig):
 
 class _IsolatedLoggingConfig(InitSettingsOnly, LoggingConfig):
     pass
+
+
+class _IsolatedHttpConfig(InitSettingsOnly, HttpConfig):
+    pass
+
+
+@pytest.mark.parametrize("prefix", ["", "dify-", "app1_", "!#$%&'*+-.^_`|~"])
+def test_cookie_name_prefix_accepts_rfc6265_tokens(prefix: str) -> None:
+    assert prefix == _IsolatedHttpConfig(COOKIE_NAME_PREFIX=prefix).COOKIE_NAME_PREFIX
+
+
+@pytest.mark.parametrize("prefix", ["dify app", "dify;", "dify=", "dify/", "dify-✓"])
+def test_cookie_name_prefix_rejects_invalid_tokens(prefix: str) -> None:
+    with pytest.raises(ValidationError, match="COOKIE_NAME_PREFIX"):
+        _IsolatedHttpConfig(COOKIE_NAME_PREFIX=prefix)
 
 
 @pytest.mark.parametrize(
