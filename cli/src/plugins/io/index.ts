@@ -62,7 +62,8 @@ export function ioService<S extends IOStreams>(
     if (mode[channel] === OutputMode.Text && isView(value))
       return writeChunk(stream, `${value.text(styles[channel])}${NEWLINE}`)
     const json = isView(value) ? value.json : value
-    return writeChunk(stream, `${JSON.stringify(json, null, JSON_INDENT)}${NEWLINE}`)
+    const indent = CHANNEL_TTY[channel](streams) ? JSON_INDENT : undefined
+    return writeChunk(stream, `${JSON.stringify(json, null, indent)}${NEWLINE}`)
   }
   return Object.freeze({
     document: (value) => emit(value, Channel.Out),

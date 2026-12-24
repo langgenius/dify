@@ -50,7 +50,7 @@ it('the map is one tree: leaves carry a summary, groups a count and sub-groups',
   expect(map.get.groups).toEqual(expect.arrayContaining(['workspace']))
   expect(map.call).toBeUndefined()
   expect(map.ops).toBeUndefined()
-  expect(w.io.outBuf()).toMatch(/\n {2}"login"/)
+  expect(w.io.outBuf()).toMatch(/^\{.*"login":.*\}\n$/)
   expect(w.mock.requestCount).toBe(1) // the catalog fetch, nothing else
 })
 
@@ -207,10 +207,10 @@ class Fake extends Command<typeof FAKE_INPUT> {
 
 const fakeTree: CommandTree = { fake: { command: Fake, subcommands: {} } }
 
-it('applies the schema defaults before run and prints the result indented', async () => {
+it('applies the schema defaults before run and prints the result on one line for a program', async () => {
   const w = await world(false, ['fake'])
   expect(await runPipeline(fakeTree, w.ctx)).toBe(0)
-  expect(w.io.outBuf()).toBe('{\n  "dry_run": false\n}\n')
+  expect(w.io.outBuf()).toBe('{"dry_run":false}\n')
 })
 
 it('takes --verbose anywhere and keeps it out of the command input', async () => {
