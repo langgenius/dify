@@ -14,7 +14,7 @@ import time
 from copy import deepcopy
 from decimal import Decimal
 from itertools import pairwise, permutations
-from typing import Any, ClassVar, cast, override
+from typing import Any, ClassVar, Literal, cast, override
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -97,7 +97,7 @@ def _plan(nodes: list[dict[str, Any]], edges: list[dict[str, Any]] | None = None
                 "id": node["id"],
                 "label": node["data"]["title"],
                 "node_type": node["data"]["type"],
-                "purpose": "x",
+                "purpose": node.get("purpose", "x"),
                 **({"parent": node["parentId"]} if "parentId" in node else {}),
                 **({"action": node["action"]} if "action" in node else {}),
             }
@@ -1211,6 +1211,13 @@ class TestPlannerSchemaValidation:
         with pytest.raises(ValueError, match=message):
             WorkflowGenerator._validate_planner_schema({"nodes": nodes, **plan})
 
+    def test_unknown_edge_endpoint_is_named_in_the_error_envelope(self):
+        nodes = [_node("node1", "start", title="Start"), _node("node2", "end", title="End")]
+
+        result = _generate(_graph_model(nodes, [{"source": "node1", "target": "ghost"}]))
+
+        assert "ghost" in result["error"]
+
 
 class TestAssembleParallelGraph:
     """Direct assembly contracts not exercised by the fixture-driven pipeline tests."""
@@ -1892,7 +1899,6 @@ class TestWorkflowGeneratorVariableReferences:
             },
             {"type": "parameter-extractor", "query": ["sys", "query"]},
             {"type": "variable-aggregator", "variables": [["sys.query"]]},
-            {"type": "code", "variables": [{"variable": "query", "value_selector": ["sys,query"]}]},
             {
                 "type": "tool",
                 "tool_parameters": {"query": {"type": "variable", "value": ["sys,query"]}},
@@ -1918,6 +1924,21 @@ class TestWorkflowGeneratorVariableReferences:
         assert start_data["options"] == ["sys", "query"]
         expected_start_variables = [] if mode == "advanced-chat" else ["query"]
         assert [variable["variable"] for variable in start_data["variables"]] == expected_start_variables
+
+    @pytest.mark.parametrize(
+        ("mode", "selector", "start_variables"),
+        [("advanced-chat", ["sys", "query"], []), ("workflow", ["node1", "query"], ["query"])],
+    )
+    def test_normalizes_malformed_sys_query_selector(
+        self, mode: Literal["advanced-chat", "workflow"], selector: list[str], start_variables: list[str]
+    ):
+        start = _node("node1", "start", title="Start", variables=[])
+        code = _node("node2", "code", variables=[{"variable": "query", "value_selector": ["sys,query"]}])
+
+        result = WorkflowGenerator._postprocess_graph(graph=_draft_graph([start, code], []), mode=mode)
+
+        assert _data(result, "node2")["variables"][0]["value_selector"] == selector
+        assert [variable["variable"] for variable in _data(result, "node1")["variables"]] == start_variables
 
     def test_repairs_llm_that_uses_only_one_of_two_incoming_retrieval_results(self):
         selector = ["node1", "query"]
@@ -2367,7 +2388,9 @@ class TestWorkflowGeneratorStream:
     """``generate_workflow_graph_stream`` yields a ``plan`` event then a ``result`` event."""
 
     def test_stream_emits_plan_then_result(self):
-        model = _graph_model(_summary_nodes(), title="URL Summarizer", app_name="Summarizer")
+        start, *others = _summary_nodes()
+        nodes = [{**start, "purpose": "User submits URL."}, *others]
+        model = _graph_model(nodes, title="URL Summarizer", app_name="Summarizer")
 
         (plan_name, plan), (result_name, result) = _stream(model)
 
@@ -2377,13 +2400,21 @@ class TestWorkflowGeneratorStream:
         assert plan["mode"] == "workflow"
         assert [n["node_type"] for n in plan["nodes"]] == ["start", "llm", "end"]
         assert plan["nodes"][0]["label"] == "Start"
-        assert plan["nodes"][0]["purpose"] == "x"
+        assert [n["purpose"] for n in plan["nodes"]] == ["User submits URL.", "x", "x"]
 
         assert result["error"] == ""
         assert result["mode"] == "workflow"
         assert [n["data"]["type"] for n in result["graph"]["nodes"]] == ["start", "llm", "end"]
         # The streaming ``result`` event must equal the blocking return value.
         assert result == _generate(model)
+
+    def test_stream_and_blocking_validation_failures_match(self):
+        model = _graph_model(_summary_nodes())
+
+        result = _stream(model, mode="advanced-chat")[-1][1]
+
+        assert "MISSING_TERMINAL" in [error["code"] for error in result["errors"]]
+        assert result == _generate(model, mode="advanced-chat")
 
     def test_stream_planner_failure_emits_only_result(self, monkeypatch):
         from tests.helpers.unit.core.model_fixtures import make_model_instance
@@ -3077,6 +3108,30 @@ def test_question_classifier_edges_without_a_handle_get_class_ids(
     WorkflowGenerator._repair_branch_edge_handles(
         nodes=[_node("qc", "question-classifier", classes=classes)], edges=edges
     )
+
+    assert [edge["sourceHandle"] for edge in edges] == expected
+
+
+@pytest.mark.parametrize(
+    ("node_type", "handles", "expected"),
+    [
+        ("if-else", ["source", None], ["true", "false"]),
+        ("if-else", ["true", "source"], ["true", "false"]),
+        # Three default edges, only two free handles: guessing could swap the arms.
+        ("if-else", ["source", "source", "source"], ["source", "source", "source"]),
+        ("llm", ["source"], ["source"]),
+    ],
+)
+def test_default_edge_handles_are_repaired_only_when_unambiguous(
+    node_type: str, handles: list[str | None], expected: list[str]
+):
+    branch = _node("branch", node_type, cases=[{"case_id": "true", "conditions": []}])
+    edges: list[dict[str, Any]] = [
+        {"source": "branch", "target": f"n{index}", **({} if handle is None else {"sourceHandle": handle})}
+        for index, handle in enumerate(handles)
+    ]
+
+    WorkflowGenerator._repair_branch_edge_handles(nodes=[branch], edges=edges)
 
     assert [edge["sourceHandle"] for edge in edges] == expected
 
