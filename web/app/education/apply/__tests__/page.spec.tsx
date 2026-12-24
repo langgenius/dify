@@ -7,9 +7,12 @@ import EducationApplyPage from '@/app/education/apply/application-form'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 let mockConsoleState: Record<string, unknown> = {}
 const mockGetSubscription = vi.hoisted(() => vi.fn())
@@ -35,10 +38,6 @@ vi.mock('@/context/workspace-state', async () => {
   const { createWorkspaceStateModuleMock } = await import('@/test/console/state-fixture')
   return createWorkspaceStateModuleMock(() => mockConsoleState)
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}))
 
 vi.mock('@/service/common-queries', () => ({
   logoutMutationOptions: () => ({ mutationFn: vi.fn() }),

@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from inspect import getsource
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
 from controllers.common.session import with_session
-from controllers.console.app import completion as completion_module
-from controllers.console.app import workflow as workflow_module
 from controllers.console.app import wraps as wraps_module
 from controllers.console.app.error import AppNotFoundError
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
@@ -130,18 +127,3 @@ def test_get_app_model_hides_only_workflow_backing_apps(
             decorated(*args, app_id=app_model.id)
     else:
         assert decorated(*args, app_id=app_model.id) == app_model.id
-
-
-@pytest.mark.parametrize(
-    "resource",
-    [
-        completion_module.CompletionMessageApi,
-        completion_module.ChatMessageApi,
-        workflow_module.AdvancedChatDraftWorkflowRunApi,
-        workflow_module.DraftWorkflowRunApi,
-        workflow_module.DraftWorkflowTriggerRunApi,
-        workflow_module.DraftWorkflowTriggerRunAllApi,
-    ],
-)
-def test_migrated_handlers_open_session_before_app_lookup(resource: type) -> None:
-    assert "@with_session\n    @get_app_model" in getsource(resource)

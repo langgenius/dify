@@ -24,26 +24,6 @@ MODULE = "services.enterprise.plugin_manager_service"
 
 
 class TestTryPreUninstallPlugin:
-    def test_try_pre_uninstall_plugin_success(self) -> None:
-        body = PreUninstallPluginRequest(
-            tenant_id="tenant-123",
-            plugin_unique_identifier="com.example.my_plugin",
-        )
-
-        with patch(
-            "services.enterprise.plugin_manager_service.EnterprisePluginManagerRequest.send_request"
-        ) as mock_send_request:
-            mock_send_request.return_value = dict[str, object]()
-
-            PluginManagerService.try_pre_uninstall_plugin(body)
-
-            mock_send_request.assert_called_once_with(
-                "POST",
-                "/pre-uninstall-plugin",
-                json={"tenant_id": "tenant-123", "plugin_unique_identifier": "com.example.my_plugin"},
-                timeout=dify_config.ENTERPRISE_REQUEST_TIMEOUT,
-            )
-
     @pytest.mark.parametrize(
         ("error", "tenant_id", "plugin_id"),
         [

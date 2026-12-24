@@ -6,15 +6,15 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { ChunkingMode, IndexingType } from '@/models/datasets'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import NewSegmentModal from '../new-segment'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({
-    datasetId: 'test-dataset-id',
-    documentId: 'test-document-id',
-  }),
-}))
+const navigation = createTestNavigation({
+  url: '/datasets/test-dataset-id/documents/test-document-id',
+  params: { datasetId: 'test-dataset-id', documentId: 'test-document-id' },
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const toastErrorSpy = vi.spyOn(toast, 'error')
 const toastSuccessSpy = vi.spyOn(toast, 'success')

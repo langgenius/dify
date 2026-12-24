@@ -6,7 +6,14 @@ import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
 import { focusManager } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -18,13 +25,24 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import { prefetchQuery } from '@/service/prefetch-query'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
 import { getStudioRouteQueries } from '../queries'
+
+const testNavigation = createTestNavigation({ url: '/apps' })
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   apps: vi.fn<typeof consoleClient.apps.get>(),
@@ -34,15 +52,7 @@ const api = vi.hoisted(() => ({
   starred: vi.fn<typeof consoleClient.apps.starred.get>(),
   online: vi.fn<typeof consoleClient.apps.workflows.onlineUsers.post>(),
   learn: vi.fn<typeof consoleClient.explore.apps.learnDify.get>(),
-  push: vi.fn(),
-  replace: vi.fn(),
   searchParams: new URLSearchParams(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push, replace: api.replace }),
-  usePathname: () => '/apps',
-  useSearchParams: () => api.searchParams,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -192,8 +202,8 @@ beforeEach(() => {
   api.starred.mockReset().mockResolvedValue(page([]))
   api.online.mockReset().mockResolvedValue({ data: [] })
   api.learn.mockReset().mockResolvedValue({ recommended_apps: [learnApp] })
-  api.push.mockReset()
-  api.replace.mockReset()
+  testNavigation.router.push.mockReset()
+  testNavigation.router.replace.mockReset()
   intersect = mockIntersectionObserver()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -696,7 +706,7 @@ it.each([
     const dialog = await screen.findByRole('dialog', { name: 'app.newApp.startFromBlank' })
     expect(within(dialog).getByRole('heading', { name: appType, level: 4 })).toBeInTheDocument()
     expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('create')).toBe('blank')
-    expect(api.push).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Chat app', hidden: true })).toBeInTheDocument()
   },
 )

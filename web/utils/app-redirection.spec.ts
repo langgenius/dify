@@ -3,7 +3,7 @@
  * Tests navigation path generation based on user permissions and app modes
  */
 
-import { getRedirection, getRedirectionPath } from './app-redirection'
+import { getRedirectionPath } from './app-redirection'
 import { AppACLPermission } from './permission'
 
 describe('app-redirection', () => {
@@ -171,56 +171,6 @@ describe('app-redirection', () => {
       }
 
       expect(getRedirectionPath(app)).toBe('/app/app-123/deploy')
-    })
-  })
-
-  /**
-   * Tests getRedirection which combines path generation with a redirect callback
-   */
-  describe('getRedirection', () => {
-    /**
-     * Tests that the redirection function is called with the correct path
-     */
-    it('calls redirection function with access point path when it is accessible', () => {
-      const app = {
-        id: 'app-123',
-        mode: 'chat' as const,
-        permission_keys: [AppACLPermission.AccessPointView],
-      }
-      const mockRedirect = vi.fn()
-
-      getRedirection(app, mockRedirect)
-
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-123/access-point')
-      expect(mockRedirect).toHaveBeenCalledTimes(1)
-    })
-
-    it('calls redirection function with workflow path when app ACL can access layout', () => {
-      const app = {
-        id: 'app-123',
-        mode: 'workflow' as const,
-        permission_keys: [AppACLPermission.ViewLayout],
-      }
-      const mockRedirect = vi.fn()
-
-      getRedirection(app, mockRedirect)
-
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-123/workflow')
-      expect(mockRedirect).toHaveBeenCalledTimes(1)
-    })
-
-    it('calls redirection function with configuration path for chat mode with layout access', () => {
-      const app = {
-        id: 'app-123',
-        mode: 'chat' as const,
-        permission_keys: [AppACLPermission.ViewLayout],
-      }
-      const mockRedirect = vi.fn()
-
-      getRedirection(app, mockRedirect)
-
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-123/configuration')
-      expect(mockRedirect).toHaveBeenCalledTimes(1)
     })
   })
 })

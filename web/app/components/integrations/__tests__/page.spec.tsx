@@ -1,5 +1,12 @@
 import type { ComponentProps, ReactElement } from 'react'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
@@ -13,11 +20,15 @@ import {
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
-import { renderWithNuqs } from '@/test/nuqs-testing'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWithNuqs as renderWithNuqsWithoutRouter } from '@/test/nuqs-testing'
 import IntegrationsPage from '../index'
 
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
+const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter, testNavigation)
+
 const api = vi.hoisted(() => ({
-  push: vi.fn(),
   manifest:
     vi.fn<typeof import('@/features/marketplace/lookups').fetchMarketplacePluginByIdentifier>(),
   upload: vi.fn<(file: File, isBundle: boolean) => Promise<unknown>>(),
@@ -45,10 +56,6 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.workspaces.current.plugin.debuggingKey.get
     >(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -133,7 +140,7 @@ const defaultUpgrade = {
 }
 
 beforeEach(() => {
-  api.push.mockReset()
+  testNavigation.router.push.mockReset()
   api.manifest.mockReset().mockResolvedValue({
     data: {
       plugin: {
@@ -439,7 +446,7 @@ it('opens the built-in tools route from the parent tools disclosure', async () =
   const user = userEvent.setup()
   renderPage()
   await user.click(screen.getByRole('button', { name: 'navigation.menus.tools' }))
-  expect(api.push).toHaveBeenCalledExactlyOnceWith('/integrations/tools/built-in')
+  expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith('/integrations/tools/built-in')
 })
 
 it.each([

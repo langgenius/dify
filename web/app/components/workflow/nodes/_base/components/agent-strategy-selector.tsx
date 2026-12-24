@@ -12,6 +12,7 @@ import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery } from '@tanstack/react-query'
 import { lazy, memo, Suspense, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
 import { TextLink } from '@/app/components/base/text-link'
@@ -26,7 +27,6 @@ import PluginList from '@/app/components/workflow/block-selector/marketplace-plu
 import { useGetLanguage } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { BlockListSkeleton } from '../../../block-selector/block-list-skeleton'
 import { ViewType } from '../../../block-selector/types'
@@ -57,7 +57,7 @@ const NotFoundWarn = (props: { title: string; description: ReactNode }) => {
           <InfotipTitle className="font-semibold text-text-primary">{title}</InfotipTitle>
           <p>{description}</p>
           <p>
-            <TextLink render={<Link href="/plugins" />}>
+            <TextLink render={<Link to="/plugins" />}>
               {t(($) => $['nodes.agent.linkToPlugin'], { ns: 'workflowAgent' })}
             </TextLink>
           </p>

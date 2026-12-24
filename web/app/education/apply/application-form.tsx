@@ -18,6 +18,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import {
@@ -30,7 +31,6 @@ import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
-import Link from '@/next/link'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
@@ -175,7 +175,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
     }
   }
   const renderBackToDifyButton = () => (
-    <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
+    <Link className={buttonVariants({ variant: 'ghost-accent' })} to="/">
       <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
       {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
     </Link>

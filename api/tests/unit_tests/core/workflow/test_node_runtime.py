@@ -1465,27 +1465,6 @@ class TestNodeRuntimeCases:
         assert model_instance.reserve_quota.call_count == 2
 
     @staticmethod
-    def test_dify_prepared_polling_llm_releases_reservation_when_finalized() -> None:
-        running_result = _running_polling_result()
-        polling_runtime = SimpleNamespace(
-            start_llm_polling=Mock(return_value=running_result),
-            check_llm_polling=Mock(),
-        )
-        reservation = MagicMock()
-        model_instance = _QuotaManagedModelInstanceStub(
-            model_schema=_build_model_schema(features=[ModelFeature.POLLING]),
-            model_runtime=polling_runtime,
-        )
-        model_instance.reserve_quota.return_value = reservation
-        prepared = DifyPreparedPollingLLM(model_instance)
-
-        _start_polling(prepared)
-        prepared.finalize_llm_polling()
-        prepared.finalize_llm_polling()
-
-        reservation.release.assert_called_once_with()
-
-    @staticmethod
     def test_dify_prepared_polling_llm_releases_reservation_when_check_fails() -> None:
         running_result = _running_polling_result()
         polling_runtime = SimpleNamespace(

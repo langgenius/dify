@@ -6,11 +6,11 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
 import { emailRegex, TURNSTILE_SITE_KEY } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isEndUserSignIn } from '../_utils/end-user-login'
 import Turnstile from './turnstile'
@@ -23,8 +23,8 @@ type MailAndCodeAuthProps = {
 
 export default function MailAndCodeAuth({ email, onEmailChange, isInvite }: MailAndCodeAuthProps) {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { isPending: loading, mutateAsync: sendLoginCode } = useMutation(
     consoleQuery.emailCodeLogin.post.mutationOptions(),
@@ -55,7 +55,7 @@ export default function MailAndCodeAuth({ email, onEmailChange, isInvite }: Mail
         const params = new URLSearchParams(searchParams)
         params.set('email', encodeURIComponent(email))
         params.set('token', encodeURIComponent(ret.data))
-        router.push(`/signin/check-code?${params.toString()}`)
+        void navigate(`/signin/check-code?${params.toString()}`)
         shouldResetTurnstile = false
       }
     } catch (error) {

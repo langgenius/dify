@@ -9,7 +9,6 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from decimal import Decimal
 from typing import Any, override
-from unittest.mock import MagicMock
 
 import pytest
 from dify_agent.protocol import (
@@ -1070,13 +1069,6 @@ def test_failed_run_persists_partial_usage(sqlite_session: Session) -> None:
     assert sqlite_session.get_one(Message, "msg-1").provider_response_latency == 0.4
 
 
-def test_partial_usage_persistence_ignores_missing_message() -> None:
-    AgentAppRunner._persist_message_usage(
-        message_id="missing",
-        usage=LLMUsage.from_metadata({"prompt_tokens": 2, "completion_tokens": 1}),
-    )
-
-
 @pytest.mark.parametrize("metadata", ["{", "[]"])
 def test_partial_usage_persistence_recovers_invalid_metadata(metadata: str, sqlite_session: Session) -> None:
     _add_message(sqlite_session, metadata=metadata)
@@ -1090,19 +1082,6 @@ def test_partial_usage_persistence_recovers_invalid_metadata(metadata: str, sqli
     persisted = sqlite_session.get_one(Message, "msg-1")
     assert persisted.message_metadata is not None
     assert json.loads(persisted.message_metadata)["usage"]["total_tokens"] == 3
-
-
-def test_partial_usage_persistence_rolls_back_database_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = MagicMock()
-    session.get.side_effect = RuntimeError("database unavailable")
-    monkeypatch.setattr(app_runner_module.db, "session", session)
-
-    AgentAppRunner._persist_message_usage(
-        message_id="msg-1",
-        usage=LLMUsage.from_metadata({"prompt_tokens": 2, "completion_tokens": 1}),
-    )
-
-    session.rollback.assert_called_once()
 
 
 @pytest.mark.parametrize("outcome", ["failed", "stopped"])

@@ -2,7 +2,7 @@ import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore
 import { zRecommendedAppResponse } from '@dify/contracts/api/console/explore/zod.gen'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -15,13 +15,13 @@ import {
 } from '@/features/app-access-error/state'
 import enCommon from '@/i18n/locales/en-US/common.json'
 import enShare from '@/i18n/locales/en-US/share.json'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import TryApp from '../index'
 
+const navigation = createTestNavigation({ url: '/explore/apps' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
 vi.unmock('react-i18next')
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}))
 vi.mock('../app', () => ({ default: () => null }))
 vi.mock('../preview', () => ({ default: () => null }))
 vi.mock('../app-info', () => ({ default: () => null }))

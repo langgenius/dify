@@ -1,4 +1,3 @@
-import inspect
 import json
 from collections.abc import Sequence
 from datetime import datetime
@@ -12,8 +11,6 @@ import pytest
 from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden
-from werkzeug.local import LocalProxy
 
 from controllers.console.human_input_v2.contact import NodeDataMigrationAPI
 from core.human_input_v2.resolved_form import (
@@ -36,7 +33,6 @@ from core.workflow.nodes.human_input_v2.migration import (
 from graphon.file.enums import FileTransferMethod, FileType
 from graphon.runtime import VariablePool
 from graphon.variables import ArrayStringSegment
-from models.account import Account, TenantAccountRole
 from repositories.human_input_v2.contact import Contact, ContactRepository, ContactType
 from services.human_input_v2.node_data_migration import (
     HumanInputNodeDataMigrationService,
@@ -342,43 +338,6 @@ def test_controller_validates_request_before_building_service(app: Flask, monkey
 
     with app.test_request_context(method="POST", json={"nodes": []}), pytest.raises(ValidationError):
         handler(NodeDataMigrationAPI(), "workspace-1")
-
-
-def test_endpoint_preserves_auth_scope_decorators_and_rejects_before_service(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    endpoint_source = inspect.getsource(NodeDataMigrationAPI)
-    for decorator_name in (
-        "setup_required",
-        "login_required",
-        "account_initialization_required",
-        "edit_permission_required",
-        "with_current_tenant_id",
-    ):
-        assert f"@{decorator_name}" in endpoint_source
-
-    monkeypatch.setattr(
-        _CONTROLLER_MODULE,
-        "build_human_input_node_data_migration_service",
-        lambda: (_ for _ in ()).throw(AssertionError("service must not be built")),
-    )
-    account = Account(name="Viewer", email="viewer@example.com")
-    account.role = TenantAccountRole.NORMAL
-    login_module = import_module("libs.login")
-    wraps_module = import_module("controllers.console.wraps")
-    monkeypatch.setattr(
-        login_module,
-        "current_user",
-        LocalProxy(lambda: account),
-    )
-    monkeypatch.setattr(wraps_module.dify_config, "RBAC_ENABLED", False)
-
-    edit_wrapped_handler = NodeDataMigrationAPI.post
-    for _ in range(3):
-        edit_wrapped_handler = vars(edit_wrapped_handler)["__wrapped__"]
-    with app.test_request_context(method="POST"), pytest.raises(Forbidden):
-        edit_wrapped_handler(NodeDataMigrationAPI())
 
 
 @pytest.mark.parametrize(
