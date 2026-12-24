@@ -6,15 +6,23 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createDataSourceStore, DataSourceContext } from '../../data-source/store'
 import StepOneContent from '../step-one-content'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-}))
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

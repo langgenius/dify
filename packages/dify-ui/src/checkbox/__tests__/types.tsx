@@ -4,6 +4,7 @@ import type {
   CheckboxProps,
   CheckboxSkeletonProps,
 } from '@langgenius/dify-ui/checkbox'
+import type { SkeletonProps } from '@langgenius/dify-ui/skeleton'
 import type * as React from 'react'
 import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { expectTypeOf } from 'vite-plus/test'
@@ -11,13 +12,13 @@ import { expectTypeOf } from 'vite-plus/test'
 export function checkboxTypeContracts(
   rootRef: React.Ref<HTMLElement>,
   inputRef: React.Ref<HTMLInputElement>,
-  divRef: React.Ref<HTMLDivElement>,
+  skeletonRef: React.Ref<HTMLSpanElement>,
 ) {
   expectTypeOf<CheckboxChangeEventReason>().toEqualTypeOf<'none'>()
   expectTypeOf<NonNullable<CheckboxProps['onCheckedChange']>>().toEqualTypeOf<
     (checked: boolean, eventDetails: CheckboxChangeEventDetails) => void
   >()
-  expectTypeOf<CheckboxSkeletonProps>().toEqualTypeOf<React.ComponentProps<'div'>>()
+  expectTypeOf<CheckboxSkeletonProps>().toEqualTypeOf<SkeletonProps>()
 
   const controlled = (
     <Checkbox
@@ -54,7 +55,7 @@ export function checkboxTypeContracts(
   const uncontrolledAndParent = [
     <Checkbox key="default" defaultChecked aria-label="Default checked" />,
     <Checkbox key="parent" parent aria-label="Select all" />,
-    <CheckboxSkeleton key="skeleton" ref={divRef} className="size-4" aria-hidden="true" />,
+    <CheckboxSkeleton key="skeleton" ref={skeletonRef} className="size-4" />,
   ]
 
   // @ts-expect-error Checkbox owns its indicator glyph and forbids children.
@@ -71,7 +72,7 @@ export function checkboxTypeContracts(
     <Checkbox aria-label="Accept" onCheckedChange={(checked: string) => checked} />
   )
 
-  // @ts-expect-error CheckboxSkeleton is a decorative div placeholder without checkbox state props.
+  // @ts-expect-error CheckboxSkeleton is a decorative placeholder without checkbox state props.
   const skeletonWithChecked = <CheckboxSkeleton checked />
 
   return {

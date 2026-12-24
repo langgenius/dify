@@ -1,18 +1,18 @@
 import type { WebAppSiteResponse } from '@dify/contracts/api/web/types.gen'
 import { QueryClient, QueryClientProvider, queryOptions, useQuery } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCESS_TOKEN_LOCAL_STORAGE_NAME } from '@/config'
+import { useWebAppStore } from '@/context/web-app-context'
 import { consoleQuery } from '@/service/console'
 import { webAppInfoQueryOptions } from '@/service/share-queries'
 import { getWebAppAccessToken, setWebAppAccessToken } from '@/service/webapp-auth'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import AuthSessionBoundary from '../auth-session-boundary'
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/chat/app-code',
-  useSearchParams: () => new URLSearchParams(),
-}))
+const navigation = createTestNavigation({ url: '/chat/app-code' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const profileKey = ['webapp', 'active-account'] as const
 const connectionsKey = ['webapp', 'connections', 'configuration', 'app-code'] as const
@@ -103,6 +103,15 @@ describe('Web App account session boundary', () => {
       </QueryClientProvider>,
     )
 
+  it('mounts children immediately on initial load without a blocking loading placeholder', () => {
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}))
+
+    renderApp()
+
+    expect(screen.getByText('Loading account')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
   it('replaces the old account draft and public App data before mounting the next account', async () => {
     const user = userEvent.setup()
     let resolveNextAccount!: (response: Response) => void
@@ -122,14 +131,27 @@ describe('Web App account session boundary', () => {
     queryClient.setQueryData(installedPermissionKey, { result: true })
     queryClient.setQueryData(otherAccessKey, ['Console whitelist'])
     queryClient.setQueryData(consoleKey, { name: 'Studio account' })
+    useWebAppStore.setState({
+      appInfo: {
+        app_id: 'app-id',
+        site: { title: 'Account A App' },
+      } as ReturnType<typeof useWebAppStore.getState>['appInfo'],
+      appParams: {} as ReturnType<typeof useWebAppStore.getState>['appParams'],
+      appMeta: { tool_icons: {} },
+    })
 
     act(() => setWebAppAccessToken('B', 'end_user'))
 
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
     expect(screen.queryByText('Account A')).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Conversation draft' })).not.toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: 'Conversation draft' })).toHaveValue('')
     })
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(useWebAppStore.getState().appInfo).toBeNull()
+    expect(useWebAppStore.getState().appParams).toBeNull()
+    expect(useWebAppStore.getState().appMeta).toBeNull()
     expect(queryClient.getQueryData(connectionsKey)).toBeUndefined()
     expect(queryClient.getQueryData(publicPermissionKey)).toBeUndefined()
     expect(queryClient.getQueryData(profileKey)).toBeUndefined()
@@ -239,5 +261,43 @@ describe('Web App account session boundary', () => {
     }
     expect(readAuthHeader(0)).toBe('Bearer A')
     expect(readAuthHeader(1)).toBe('Bearer B')
+  })
+
+  it('clears stale session queries and store state when remounting after an unmount and cross-tab account change', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('Account A'))
+      .mockResolvedValueOnce(new Response('Account B'))
+
+    const { unmount } = renderApp()
+    await screen.findByText('Account A')
+    queryClient.setQueryData(connectionsKey, { connection: 'Account A connection' })
+    queryClient.setQueryData(consoleKey, { name: 'Studio account' })
+    useWebAppStore.setState({
+      appInfo: {
+        app_id: 'app-id',
+        site: { title: 'Account A App' },
+      } as ReturnType<typeof useWebAppStore.getState>['appInfo'],
+      appParams: {} as ReturnType<typeof useWebAppStore.getState>['appParams'],
+      appMeta: { tool_icons: {} },
+    })
+
+    // Unmount detaches the storage listener; another tab updates credentials while away.
+    unmount()
+    localStorage.setItem(ACCESS_TOKEN_LOCAL_STORAGE_NAME, 'B')
+
+    renderApp()
+
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+    expect(await screen.findByText('Account B')).toBeInTheDocument()
+    expect(queryClient.getQueryData(connectionsKey)).toBeUndefined()
+    expect(queryClient.getQueryData(consoleKey)).toEqual({ name: 'Studio account' })
+    expect(useWebAppStore.getState().appInfo).toBeNull()
+    expect(useWebAppStore.getState().appParams).toBeNull()
+    expect(useWebAppStore.getState().appMeta).toBeNull()
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/auth-session-profile',
+      expect.objectContaining({ headers: { Authorization: 'Bearer B' } }),
+    )
   })
 })

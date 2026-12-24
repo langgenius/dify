@@ -1,5 +1,5 @@
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
-import { submitHumanInputForm } from '../workflow'
+import { submitHumanInputForm } from '@/service/workflow'
 
 const mocks = vi.hoisted(() => ({ legacyPost: vi.fn(), approveV2: vi.fn() }))
 vi.mock('../console', () => ({

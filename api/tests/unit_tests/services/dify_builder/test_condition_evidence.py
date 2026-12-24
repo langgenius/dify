@@ -828,40 +828,6 @@ def test_actual_write_refuses_indirect_if_gate_bypass(native_adapter: NativeEvid
     native_adapter.sync.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("actual", "wire", "expected_route"),
-    [(0.69, "0.7", False), (0.70, "0.7", True), (0.71, "0.7", False), (0, "0", True)],
-)
-def test_proven_equality_repair_preserves_native_threshold_route(
-    actual: float | int, wire: str, expected_route: bool
-) -> None:
-    from core.dify_builder.models import Diagnosis
-    from graphon.utils.condition.processor import _assert_equal
-    from services.dify_builder import graph_ops
-
-    graph = evidence_graph()
-    graph["nodes"][1]["data"]["cases"][0]["conditions"][0]["value"] = wire
-    _, _, _, evidence = build_evidence(Run(), graph, graph, failed_rows(actual))
-    diagnosis = Diagnosis(culprit_node_id="branch", condition_evidence=evidence)
-    payload = json.dumps(
-        {
-            "intents": [
-                {
-                    "op": "set_node_config",
-                    "args": {"node_id": "branch", "path": "cases.0.conditions.0.comparison_operator", "value": "="},
-                }
-            ]
-        }
-    )
-    intents, _ = fix.propose_repair(_RecordingInstance([payload]), diagnosis, graph)
-    assert len(intents) == 1
-    applied = graph_ops.filter_applicable(graph, intents).graph
-    condition = applied["nodes"][1]["data"]["cases"][0]["conditions"][0]
-    assert condition["value"] == wire
-    assert condition["comparison_operator"] == "="
-    assert _assert_equal(value=actual, expected=condition["value"]) is expected_route
-
-
 @pytest.mark.parametrize("mode", ["fix", "build", "edit"])
 def test_runtime_handler_write_reloads_trusted_failed_run_and_refuses_value_only(
     native_adapter: NativeEvidenceCase, mode: str

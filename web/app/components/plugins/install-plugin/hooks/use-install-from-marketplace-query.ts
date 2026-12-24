@@ -1,5 +1,3 @@
-'use client'
-
 import type { Dependency, PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { useEffect, useState } from 'react'
 import { parseMarketplacePluginId } from '@/app/components/plugins/plugin-routes'

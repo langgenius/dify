@@ -73,6 +73,7 @@ describe('Sources: edit-connected', () => {
     expect(connectionResponses.refresh).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-sources/selection-reduced
   it('submits an online document selection in the source PATCH', async () => {
     pluginResponses.data = [notionDatasourcePlugin]
     serveNotionConnection()

@@ -10,8 +10,19 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import { cloneElement, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  cloneElement,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ResizeHandle from '@/app/components/base/resize-handle'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import {
@@ -39,8 +50,10 @@ import {
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import { OldVersionLabel } from '@/app/components/workflow/nodes/human-input/old-version-label'
 import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
+import { AgentInputTruncationCanvasScope } from '@/app/components/workflow/run/agent-input-truncation-canvas-scope'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
 import TracingPanel from '@/app/components/workflow/run/tracing-panel'
@@ -354,7 +367,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
     isPaused,
   })
   const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
-  const externalDocLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const externalBindingEpoch = externalRun
     ? (externalRun.agent_binding?.binding_epoch ?? null)
     : undefined
@@ -539,7 +552,9 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
         >
           <PanelWrap nodeName={data.title} onHide={hideSingleRun}>
             <div className="h-0 grow overflow-y-auto pb-4">
-              <SpecialResultPanel {...passedLogParams} renderTracingPanel={renderTracingPanel} />
+              <AgentInputTruncationCanvasScope enabled={resource.kind === 'app'}>
+                <SpecialResultPanel {...passedLogParams} renderTracingPanel={renderTracingPanel} />
+              </AgentInputTruncationCanvasScope>
             </div>
           </PanelWrap>
         </div>
@@ -738,9 +753,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
                 ))}
               <HelpLink
                 nodeType={nodeMetaType}
-                href={
-                  externalRun ? externalDocLink('/use-dify/nodes/agent#external-agents') : undefined
-                }
+                href={externalRun ? docLink('/use-dify/nodes/agent#external-agents') : undefined}
               />
               <NodeActionsMenu id={id} data={data} showHelpLink={false} />
               <div className="mx-3 h-3.5 w-px bg-divider-regular" />
@@ -796,7 +809,9 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
         </div>
 
         {isStartPlaceholderPanel && (
-          <StartPlaceholderPanelBody>{panelChildren}</StartPlaceholderPanelBody>
+          <StartPlaceholderPanelBody>
+            <Suspense fallback={<LoadingPlaceholder />}>{panelChildren}</Suspense>
+          </StartPlaceholderPanelBody>
         )}
 
         {!isStartPlaceholderPanel && (
@@ -826,44 +841,49 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
                 }}
               />
             )}
-            <div>{panelChildren}</div>
-            <Split />
-            {hasRetryNode(data.type) && <RetryOnPanel id={id} data={data} />}
-            {hasErrorHandleNode(data.type) && <ErrorHandleOnPanel id={id} data={data} />}
-            {!!availableNextBlocks.length && (
-              <div className="border-t-[0.5px] border-divider-regular p-4">
-                <div className="mb-1 flex items-center system-sm-semibold-uppercase text-text-secondary">
-                  {t(($) => $['panel.nextStep'], { ns: 'workflow' }).toLocaleUpperCase()}
+            <Suspense fallback={<LoadingPlaceholder className="min-h-0 flex-1" />}>
+              <div>{panelChildren}</div>
+              <Split />
+              {hasRetryNode(data.type) && <RetryOnPanel id={id} data={data} />}
+              {hasErrorHandleNode(data.type) && <ErrorHandleOnPanel id={id} data={data} />}
+              {!!availableNextBlocks.length && (
+                <div className="border-t-[0.5px] border-divider-regular p-4">
+                  <div className="mb-1 flex items-center system-sm-semibold-uppercase text-text-secondary">
+                    {t(($) => $['panel.nextStep'], { ns: 'workflow' }).toLocaleUpperCase()}
+                  </div>
+                  <div className="mb-2 system-xs-regular text-text-tertiary">
+                    {t(($) => $['panel.addNextStep'], { ns: 'workflow' })}
+                  </div>
+                  <NextStep selectedNode={selectedNode} />
                 </div>
-                <div className="mb-2 system-xs-regular text-text-tertiary">
-                  {t(($) => $['panel.addNextStep'], { ns: 'workflow' })}
-                </div>
-                <NextStep selectedNode={selectedNode} />
-              </div>
-            )}
-            {readmeEntranceComponent}
+              )}
+              {readmeEntranceComponent}
+            </Suspense>
           </TabsPanel>
         )}
 
         {!isStartPlaceholderPanel && (
           <TabsPanel value={TabType.lastRun} className="flex flex-1 flex-col overflow-y-auto">
-            <LastRun
-              key={externalBindingEpoch ?? undefined}
-              nodeId={id}
-              externalAgentId={externalRun?.agent_binding?.agent_id}
-              externalBindingEpoch={externalBindingEpoch}
-              pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
-              canSingleRun={isSupportSingleRun}
-              runningStatus={runningStatus}
-              isRunAfterSingleRun={isRunAfterSingleRun}
-              updateNodeRunningStatus={updateNodeRunningStatus}
-              onSingleRunClicked={handleSingleRun}
-              singleRunDisabledReason={singleRunDisabledReason}
-              nodeInfo={nodeInfo!}
-              singleRunResult={runResult!}
-              isPaused={isPaused}
-              {...passedLogParams}
-            />
+            <AgentInputTruncationCanvasScope enabled={resource.kind === 'app'}>
+              <LastRun
+                key={externalBindingEpoch ?? undefined}
+                nodeId={id}
+                externalAgentId={externalRun?.agent_binding?.agent_id}
+                externalBindingEpoch={externalBindingEpoch}
+                pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
+                canSingleRun={isSupportSingleRun}
+                isNativeAgent={isAgentV2NodeData(data)}
+                runningStatus={runningStatus}
+                isRunAfterSingleRun={isRunAfterSingleRun}
+                updateNodeRunningStatus={updateNodeRunningStatus}
+                onSingleRunClicked={handleSingleRun}
+                singleRunDisabledReason={singleRunDisabledReason}
+                nodeInfo={nodeInfo!}
+                singleRunResult={runResult!}
+                isPaused={isPaused}
+                {...passedLogParams}
+              />
+            </AgentInputTruncationCanvasScope>
           </TabsPanel>
         )}
       </Tabs>

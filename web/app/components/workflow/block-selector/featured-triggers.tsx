@@ -1,5 +1,3 @@
-'use client'
-
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { TFunction } from 'i18next'
 import type { TriggerPluginActionPreviewPayload } from './trigger-plugin/action-item'
@@ -17,21 +15,21 @@ import {
 } from '@langgenius/dify-ui/preview-card'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
-import Action from '@/app/components/workflow/block-selector/marketplace-plugin/action'
-import { useFeaturedTriggersCollapsed } from '@/app/components/workflow/block-selector/storage'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useGetLanguage } from '@/context/i18n'
-import Link from '@/next/link'
 import { formatNumber } from '@/utils/format'
-import { PluginCategoryEnum } from '../../plugins/types'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
+import Action from './marketplace-plugin/action'
 import { BlockSelectorPreviewCardContent } from './preview-card'
+import { useFeaturedTriggersCollapsed } from './storage'
 import { TriggerPluginActionPreviewCard } from './trigger-plugin/action-item'
 import TriggerPluginItem from './trigger-plugin/item'
 
@@ -190,7 +188,7 @@ const FeaturedTriggers = ({
         {!isLoading && totalVisible > 0 && canToggleVisibility && (
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:-outline-offset-2"
             onClick={() => {
               setVisibleCount((count) => {
@@ -279,7 +277,7 @@ function FeaturedTriggerUninstalledItem({
   const detailsLink = (
     <Link
       className="flex h-full w-full min-w-0 items-center rounded-lg px-3 group-hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-      href={marketplace.plugin(plugin)}
+      to={marketplace.plugin(plugin)}
       target="_blank"
       rel="noopener noreferrer"
     >
@@ -330,7 +328,7 @@ function FeaturedTriggerUninstalledItem({
           {canInstallPlugin && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="text-components-button-secondary-accent-text"
               onClick={() => {
                 setActionOpen(false)

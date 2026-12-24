@@ -11,6 +11,7 @@ import {
 } from '@dify/contracts/api/console/datasets/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
@@ -19,13 +20,27 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import { DatasetACLPermission } from '@/utils/permission'
 import DocumentDetail from '../index'
+
+const navigation = createTestNavigation({
+  url: '/datasets/ds-1/documents/doc-1',
+  params: { datasetId: 'ds-1', documentId: 'doc-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const expectDocumentListInvalidated = (queryClient: QueryClient) =>
   expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
     queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({
@@ -45,7 +60,6 @@ const mocks = vi.hoisted(() => {
   }
   return {
     state,
-    push: vi.fn(),
     detailRefetch: vi.fn(),
     deleteDocuments: vi.fn(),
     checkProgress:
@@ -72,14 +86,6 @@ const mocks = vi.hoisted(() => {
   }
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'ds-1', documentId: 'doc-1' }),
-  usePathname: () => '/datasets/ds-1/documents/doc-1',
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => new URLSearchParams(mocks.state.searchParams),
-}))
-
 const render = (ui: ReactElement) => {
   const queryClient = createConsoleQueryClient()
   vi.spyOn(queryClient, 'invalidateQueries')
@@ -99,6 +105,7 @@ const render = (ui: ReactElement) => {
     consoleQuery.files.upload.get.queryKey(),
     createFileUploadConfigFixture(),
   )
+  navigation.navigate(`?${mocks.state.searchParams}`)
   const view = renderWithConsoleQuery(
     <ContextSelectorProvider
       context={DatasetDetailContext}
@@ -108,10 +115,12 @@ const render = (ui: ReactElement) => {
           : undefined,
       }}
     >
-      <EventEmitterContextProvider>
-        {ui}
-        <AppToaster timeout={0} />
-      </EventEmitterContextProvider>
+      <NuqsTestingAdapter searchParams={mocks.state.searchParams}>
+        <EventEmitterContextProvider>
+          {ui}
+          <AppToaster timeout={0} />
+        </EventEmitterContextProvider>
+      </NuqsTestingAdapter>
     </ContextSelectorProvider>,
     { queryClient, workspacePermissionKeys: [] },
   )
@@ -304,7 +313,7 @@ describe('DocumentDetail', () => {
       ).not.toBeInTheDocument()
     })
 
-    it('opens metadata in a drawer on mobile instead of beside the chunks', async () => {
+    it('opens metadata in a named sheet on mobile instead of beside the chunks', async () => {
       const user = userEvent.setup()
       setViewportWidth(390)
       try {
@@ -314,11 +323,15 @@ describe('DocumentDetail', () => {
         ).not.toBeInTheDocument()
 
         await user.click(screen.getByRole('button', { name: /metadata\.title/ }))
+        const dialog = await screen.findByRole('dialog', {
+          name: 'datasetDocuments.metadata.title',
+        })
         expect(
-          within(await screen.findByRole('dialog')).getByText(
-            'dataset.metadata.documentMetadata.documentInformation',
-          ),
+          within(dialog).getByText('dataset.metadata.documentMetadata.documentInformation'),
         ).toBeVisible()
+
+        await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       } finally {
         resetViewportWidth()
       }
@@ -377,15 +390,17 @@ describe('DocumentDetail', () => {
       const user = userEvent.setup()
       render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
       await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
-      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents')
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/ds-1/documents')
     })
 
-    it('should preserve query params when navigating back', async () => {
+    it('returns to the list with its filters but without the state of a dialog opened here', async () => {
       const user = userEvent.setup()
-      mocks.state.searchParams = 'page=2&status=active'
+      mocks.state.searchParams = 'page=2&status=error&settings=members'
       render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
       await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
-      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents?page=2&status=active')
+      expect(navigation.router.push).toHaveBeenCalledWith(
+        '/datasets/ds-1/documents?page=2&status=error',
+      )
     })
   })
 
@@ -406,9 +421,11 @@ describe('DocumentDetail', () => {
           name: 'common.operation.sure',
         }),
       )
-      await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/ds-1/documents'),
+      )
       expectDocumentListInvalidated(queryClient)
-      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents')
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/ds-1/documents')
     })
 
     it('shows the translated error code in the dialog when deletion fails', async () => {
@@ -434,7 +451,7 @@ describe('DocumentDetail', () => {
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'requestErrors.code.archived_document_immutable',
       )
-      expect(mocks.push).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
 
     it('invalidates chunk lists after disabling the document', async () => {
@@ -513,43 +530,70 @@ describe('DocumentDetail', () => {
       expect(mocks.batchImport).not.toHaveBeenCalled()
     })
 
-    it('should poll the import job until it finishes', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      mocks.batchImport.mockResolvedValue({ job_id: 'job-1', job_status: 'waiting' })
-      mocks.checkProgress
-        .mockResolvedValueOnce({ job_id: 'job-1', job_status: 'processing' })
-        .mockResolvedValueOnce({ job_id: 'job-1', job_status: 'completed' })
-      render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-      await user.click(
-        screen.getByRole('button', { name: 'datasetDocuments.list.action.batchAdd' }),
-      )
-      await user.click(
-        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.batchAdd' }),
-      )
+    it.each([
+      { status: 'completed', success: 1, row: 3, reason: 'Content is empty' },
+      { status: 'error', success: 0, row: 2, reason: 'Invalid UTF-8. Save the CSV as UTF-8.' },
+    ])(
+      'shows counts and row errors from a $status import until acknowledged',
+      async ({ status, success, row, reason }) => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        mocks.batchImport.mockResolvedValue({ job_id: 'job-1', job_status: 'waiting' })
+        mocks.checkProgress
+          .mockResolvedValueOnce({ job_id: 'job-1', job_status: 'processing' })
+          .mockResolvedValueOnce({
+            job_id: 'job-1',
+            job_status: status,
+            result: {
+              success_count: success,
+              failed_count: 1,
+              errors: [{ row, message: reason }],
+            },
+          })
+        render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        await user.click(
+          screen.getByRole('button', { name: 'datasetDocuments.list.action.batchAdd' }),
+        )
+        await user.click(
+          screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.batchAdd' }),
+        )
 
-      // The native file-picker input is intentionally hidden.
-      await user.upload(
-        document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(['content\nFirst chunk'], 'chunks.csv', { type: 'text/csv' }),
-      )
-      const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
-      await waitFor(() => expect(run).toBeEnabled())
-      await user.click(run)
-      await act(async () => {
-        vi.advanceTimersByTime(2500)
-      })
-      await act(async () => {
-        vi.advanceTimersByTime(2500)
-      })
+        // The native file-picker input is intentionally hidden.
+        await user.upload(
+          document.querySelector<HTMLInputElement>('input[type="file"]')!,
+          new File(['content\nFirst chunk'], 'chunks.csv', { type: 'text/csv' }),
+        )
+        const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
+        await waitFor(() => expect(run).toBeEnabled())
+        await user.click(run)
+        await act(async () => {
+          vi.advanceTimersByTime(2500)
+        })
+        await act(async () => {
+          vi.advanceTimersByTime(2500)
+        })
 
-      expect(mocks.batchImport).toHaveBeenCalledWith({
-        params: { dataset_id: 'ds-1', document_id: 'doc-1' },
-        body: { upload_file_id: 'file-1' },
-      })
-      expect(mocks.checkProgress).toHaveBeenCalledTimes(2)
-      expect(mocks.checkProgress).toHaveBeenCalledWith({ params: { job_id: 'job-1' } })
-    })
+        expect(mocks.batchImport).toHaveBeenCalledWith({
+          params: { dataset_id: 'ds-1', document_id: 'doc-1' },
+          body: { upload_file_id: 'file-1' },
+        })
+        expect(mocks.checkProgress).toHaveBeenCalledTimes(2)
+        expect(mocks.checkProgress).toHaveBeenCalledWith({ params: { job_id: 'job-1' } })
+        expect(
+          screen.getByText(
+            `datasetDocuments.list.batchModal.summary:{"success":${success},"failed":1}`,
+          ),
+        ).toBeInTheDocument()
+        expect(
+          screen.getByText(`datasetDocuments.list.batchModal.line:{"row":${row}}`),
+        ).toBeInTheDocument()
+        expect(screen.getByText(reason)).toBeInTheDocument()
+        await user.click(
+          screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.ok' }),
+        )
+        expect(screen.queryByText(reason)).not.toBeInTheDocument()
+      },
+    )
 
     it('should stop polling when the job reports an unknown status', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })

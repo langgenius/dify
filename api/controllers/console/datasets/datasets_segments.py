@@ -7,7 +7,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.controller_schemas import ChildChunkCreatePayload, ChildChunkUpdatePayload
 from controllers.common.fields import ErrorMessageResponse, SimpleResultResponse
-from controllers.common.rbac import DatasetId, RBACCheck
+from controllers.common.rbac import DatasetBySegmentImport, DatasetId, RBACCheck
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
@@ -60,7 +60,12 @@ from services.knowledge.segments.application import (
     SegmentStatusUpdateError,
     SegmentUploadFileNotFoundError,
 )
-from services.knowledge.segments.contracts import ChildChunkListFilter, SegmentListFilter, SegmentStatusAction
+from services.knowledge.segments.contracts import (
+    ChildChunkListFilter,
+    SegmentImportResult,
+    SegmentListFilter,
+    SegmentStatusAction,
+)
 
 _DATASET_EDIT_ROLES = frozenset(
     {
@@ -114,6 +119,7 @@ class BatchImportPayload(BaseModel):
 class SegmentBatchImportStatusResponse(ResponseModel):
     job_id: str
     job_status: str
+    result: SegmentImportResult | None = None
 
 
 class ConsoleSegmentListResponse(ResponseModel):
@@ -443,19 +449,21 @@ class DatasetDocumentSegmentBatchImportApi(Resource):
             return {"error": str(error)}, 500
         except Exception as error:
             _raise_segment_error(error)
-        return dump_response(SegmentBatchImportStatusResponse, result), 200
+        return dump_response(SegmentBatchImportStatusResponse, result, exclude_none=True), 200
 
 
 @console_ns.route("/datasets/batch_import_status/<uuid:job_id>")
 class DatasetDocumentSegmentBatchImportStatusApi(Resource):
     @console_ns.response(200, "Batch import status", console_ns.models[SegmentBatchImportStatusResponse.__name__])
-    @console_account_admission()
-    def get(self, _request_context: RequestContext, job_id: UUID):
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.DATASET_READONLY, DatasetBySegmentImport()),))
+    def get(self, request_context: RequestContext, job_id: UUID):
         try:
-            result = application_services().knowledge.segments.get_batch_import_status(str(job_id))
+            result = application_services().knowledge.segments.get_batch_import_status(request_context, str(job_id))
         except SegmentBatchImportNotFoundError as error:
             raise ValueError(str(error)) from error
-        return dump_response(SegmentBatchImportStatusResponse, result), 200
+        except SegmentPermissionDeniedError as error:
+            raise Forbidden(str(error)) from error
+        return dump_response(SegmentBatchImportStatusResponse, result, exclude_none=True), 200
 
 
 @console_ns.route("/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/<uuid:segment_id>/child_chunks")

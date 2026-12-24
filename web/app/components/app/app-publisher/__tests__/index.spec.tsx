@@ -13,13 +13,19 @@ import { toast } from '@/app/notifications'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { AppPublisher } from '../index'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const api = vi.hoisted(() => ({
   // WorkflowPublishApi.get returns null when unpublished; its generated response omits that case.
@@ -40,7 +46,10 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.workflow.create.post
     >(),
-  access: vi.fn<typeof import('@/service/share').getUserCanAccess>(),
+  access:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp
+    >(),
   patch:
     vi.fn<
       typeof import('@/service/console').consoleClient.apps.byAppId.workflows.byWorkflowId.patch
@@ -74,14 +83,11 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.tools.workflow.get': async () => [],
       'workspaces.current.tools.mcp.get': async () => [],
       'rag.pipelines.datasourcePlugins.get': async () => [],
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': api.access,
     }),
     consoleClient,
   }
 })
-vi.mock('@/service/share', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/share')>()),
-  getUserCanAccess: api.access,
-}))
 
 beforeEach(() => {
   api.published
@@ -176,7 +182,7 @@ it('checks web app access only when opened and disables the link when access is 
     'aria-disabled',
     'true',
   )
-  expect(api.access).toHaveBeenCalledWith('app-1', true)
+  expect(api.access).toHaveBeenCalledWith({ query: { appId: 'app-1' } })
 })
 
 it('publishes once per open session and permits another update after reopening', async () => {

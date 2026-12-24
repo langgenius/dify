@@ -19,8 +19,7 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import dynamic from 'next/dynamic'
-import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useStore as useReactFlowStore } from 'reactflow'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
@@ -33,12 +32,8 @@ import FooterTip from './footer-tip'
 import Datasource from './label-right-content/datasource'
 import GlobalInputs from './label-right-content/global-inputs'
 
-const InputFieldEditorPanel = dynamic(() => import('./editor'), {
-  ssr: false,
-})
-const PreviewPanel = dynamic(() => import('./preview'), {
-  ssr: false,
-})
+const InputFieldEditorPanel = lazy(() => import('./editor'))
+const PreviewPanel = lazy(() => import('./preview'))
 
 const OVERLAY_COLLISION_AVOIDANCE = {
   side: 'flip',
@@ -194,7 +189,7 @@ const InputFieldPanel = () => {
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 className={cn(
                   'shrink-0',
                   isPreviewing && 'bg-state-accent-active text-text-accent',
@@ -231,7 +226,9 @@ const InputFieldPanel = () => {
                     }
                   />
                 </div>
-                <PreviewPanel />
+                <Suspense fallback={null}>
+                  <PreviewPanel />
+                </Suspense>
               </PopoverPopup>
             </PopoverPositioner>
           </PopoverPortal>
@@ -276,7 +273,9 @@ const InputFieldPanel = () => {
                       }
                     />
                   </div>
-                  <InputFieldEditorPanel {...shownEditorProps} />
+                  <Suspense fallback={null}>
+                    <InputFieldEditorPanel {...shownEditorProps} />
+                  </Suspense>
                 </>
               ) : null}
             </PopoverPopup>

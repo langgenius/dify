@@ -5,25 +5,24 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { noop } from '@tanstack/react-query'
-import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import GetAutomaticResModal from '@/app/components/app/configuration/config/automatic/get-automatic-res'
+import GetCodeGeneratorResModal from '@/app/components/app/configuration/config/code-generator/get-code-generator-res'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '@/app/components/base/prompt-editor/plugins/update-block'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { VarInInspectType } from '@/types/workflow'
-import GetCodeGeneratorResModal from '../../app/configuration/config/code-generator/get-code-generator-res'
-import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '../../base/prompt-editor/plugins/update-block'
 import useCurrentVars from '../hooks/use-inspect-vars-crud'
+import { useNodeDataUpdate } from '../hooks/use-node-data-update'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import { useToolIconSources } from '../hooks/use-tool-icon'
-import useNodeCrud from '../nodes/_base/hooks/use-node-crud'
 import useNodeInfo from '../nodes/_base/hooks/use-node-info'
 import { CodeLanguage } from '../nodes/code/types'
 import { useStore } from '../store/workflow'
@@ -83,7 +82,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
   const { eventEmitter } = useEventEmitterContextContext()
   const { handleNodeSelect } = useNodesInteractions()
   const { node } = useNodeInfo(nodeId)
-  const { setInputs } = useNodeCrud(nodeId, node?.data)
+  const { handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
   const blockType = node?.data?.type
   const isCodeBlock = blockType === BlockEnum.Code
   const canShowPromptGenerator = [BlockEnum.LLM, BlockEnum.Code].includes(blockType)
@@ -108,21 +107,18 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
 
   const handleUpdatePrompt = useCallback(
     (res: GenRes) => {
-      const newInputs = produce(node?.data, (draft: any) => {
-        switch (blockType) {
-          case BlockEnum.LLM:
-            if (draft?.prompt_template) {
-              if (Array.isArray(draft.prompt_template)) draft.prompt_template[0].text = res.modified
-              else draft.prompt_template.text = res.modified
-            }
-            break
-
-          case BlockEnum.Code:
-            draft.code = res.modified
-            break
+      // Update only the generated field: `node` does not track interaction state such as selection.
+      let data: Record<string, unknown> = {}
+      if (blockType === BlockEnum.Code) data = { code: res.modified }
+      else if (Array.isArray(promptTemplate)) {
+        data = {
+          prompt_template: promptTemplate.map((item, index) =>
+            index === 0 ? { ...item, text: res.modified } : item,
+          ),
         }
-      })
-      setInputs(newInputs)
+      } else if (promptTemplate)
+        data = { prompt_template: { ...promptTemplate, text: res.modified } }
+      handleNodeDataUpdateWithSyncDraft({ id: nodeId, data })
       eventEmitter?.emit({
         type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
         instanceId: `${nodeId}-chat-workflow-llm-prompt-editor`,
@@ -130,7 +126,14 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
       })
       handleHidePromptGenerator()
     },
-    [setInputs, blockType, nodeId, node?.data, eventEmitter, handleHidePromptGenerator],
+    [
+      handleNodeDataUpdateWithSyncDraft,
+      blockType,
+      promptTemplate,
+      nodeId,
+      eventEmitter,
+      handleHidePromptGenerator,
+    ],
   )
 
   const displaySchemaType = currentNodeVar?.var.schemaType

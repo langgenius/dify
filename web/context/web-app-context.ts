@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { AppData, AppMeta } from '@/models/share'
 import { create } from 'zustand'
@@ -16,8 +14,6 @@ type WebAppStore = {
   updateWebAppAccessMode: (accessMode: AccessMode) => void
   appMeta: AppMeta | null
   updateWebAppMeta: (appMeta: AppMeta | null) => void
-  userCanAccessApp: boolean
-  updateUserCanAccessApp: (canAccess: boolean) => void
   embeddedUserId: string | null
   updateEmbeddedUserId: (userId: string | null) => void
   embeddedConversationId: string | null
@@ -35,8 +31,6 @@ export const useWebAppStore = create<WebAppStore>((set) => ({
   updateWebAppAccessMode: (accessMode: AccessMode) => set(() => ({ webAppAccessMode: accessMode })),
   appMeta: null,
   updateWebAppMeta: (appMeta: AppMeta | null) => set(() => ({ appMeta })),
-  userCanAccessApp: false,
-  updateUserCanAccessApp: (canAccess: boolean) => set(() => ({ userCanAccessApp: canAccess })),
   embeddedUserId: null,
   updateEmbeddedUserId: (userId: string | null) => set(() => ({ embeddedUserId: userId })),
   embeddedConversationId: null,

@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DifyBuilderAttachmentPayload,
   DifyBuilderConversationLifecyclePayload,
@@ -18,10 +16,10 @@ function useAbortableMutation<TInput extends object, TOutput, TError, TContext>(
   call: (input: TInput, options: { signal: AbortSignal }) => Promise<TOutput>,
 ) {
   const signalsRef = useRef<WeakMap<object, AbortSignal> | null>(null)
-  const getSignals = () => {
+  const getSignals = useCallback(() => {
     signalsRef.current ??= new WeakMap()
     return signalsRef.current
-  }
+  }, [])
   const mutation = useMutation({
     ...options,
     mutationFn: (input: TInput) => {
@@ -37,7 +35,7 @@ function useAbortableMutation<TInput extends object, TOutput, TError, TContext>(
       getSignals().set(input, signal)
       return mutateAsync(input)
     },
-    [mutateAsync],
+    [getSignals, mutateAsync],
   )
 }
 

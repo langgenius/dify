@@ -159,6 +159,9 @@ export function setupWorkflowPreviewApi(draft: DraftApi) {
               throw apiError({ status: 404, message: 'Draft not found' })
             },
           },
+          difyctlPat: {
+            get: () => ({ enabled: false }),
+          },
         },
       },
       externalAgents: {

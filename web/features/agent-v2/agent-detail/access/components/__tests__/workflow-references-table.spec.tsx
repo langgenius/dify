@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { WorkflowReferencesTable } from '../workflow-references-table'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('@/service/console', async (importOriginal) => {

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ModelAndParameter } from '../types'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { noop } from 'es-toolkit/function'

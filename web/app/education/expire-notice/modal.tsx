@@ -1,5 +1,3 @@
-'use client'
-
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -14,6 +12,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
@@ -22,7 +21,6 @@ import {
 import { useDocLink } from '@/context/i18n'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useTimestamp from '@/hooks/use-timestamp'
-import Link from '@/next/link'
 
 type ExpireNoticeModalPayloadProps = {
   expireAt: number
@@ -123,7 +121,7 @@ const ExpireNoticeModalContent = ({ expireAt, expired, onClose }: Omit<Props, 'o
         )}
         <Link
           className={buttonVariants({ variant: 'primary' })}
-          href="/education/verify"
+          to="/education/verify"
           onClick={onClose}
         >
           {t(($) => $[`${i18nPrefix}.action.reVerify`], { ns: 'education' })}

@@ -13,8 +13,9 @@ import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtu
 import { PluginCategoryEnum as Category, PermissionType } from '../../types'
 import CategoryMarketplacePanel from '../category-marketplace-panel'
 
-const { getInstalledIds, search, declaration } = vi.hoisted(() => ({
+const { getInstalledIds, install, search, declaration } = vi.hoisted(() => ({
   getInstalledIds: vi.fn<typeof consoleClient.workspaces.current.plugin.installedIds.get>(),
+  install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
   search: vi.fn<typeof marketplaceClient.searchAdvanced>(),
   declaration: vi.fn<typeof consoleClient.workspaces.current.plugin.marketplace.pkg.get>(),
 }))
@@ -26,6 +27,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.installedIds.get': getInstalledIds,
+      'workspaces.current.plugin.install.marketplace.post': install,
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.marketplace.pkg.get': declaration,
@@ -167,6 +169,26 @@ it('shows provider information and opens the selected package in the real instal
   expect(
     card.getByRole('button', { name: 'plugin.detailPanel.operation.install Calendar' }),
   ).toBeVisible()
+})
+
+it('keeps reporting the installation of the only result while the search refreshes', async () => {
+  search.mockResolvedValueOnce({ data: { plugins: [calendar], total: 1 } })
+  const { user } = setup()
+  await user.click(
+    await screen.findByRole('button', { name: 'plugin.detailPanel.operation.install Calendar' }),
+  )
+  install.mockResolvedValue({ all_installed: true, task_id: '' })
+  getInstalledIds.mockResolvedValue({ plugin_ids: [installed.plugin_id, calendar.plugin_id] })
+  search.mockReturnValue(new Promise(() => {}))
+  const dialog = await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' })
+
+  await user.click(within(dialog).getByRole('button', { name: 'plugin.installModal.install' }))
+
+  await waitFor(() => expect(search).toHaveBeenCalledTimes(2))
+  expect(
+    screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
+  ).toBeVisible()
+  expect(screen.queryByRole('article', { hidden: true })).not.toBeInTheDocument()
 })
 
 it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(

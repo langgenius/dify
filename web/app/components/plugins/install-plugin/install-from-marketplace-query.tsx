@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginCategoryEnum, PluginManifestInMarket } from '../types'
 import type { UseInstallFromMarketplaceQueryOptions } from './hooks/use-install-from-marketplace-query'
 import { useState } from 'react'

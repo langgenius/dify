@@ -2,13 +2,15 @@ import type { MetadataItemWithValue } from '../../types'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { consumeManageMetadataOpen } from '../../manage-metadata-intent'
 import { DataType } from '../../types'
 import InfoGroup from '../info-group'
 
-const { push } = vi.hoisted(() => ({ push: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push }) }))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -84,5 +86,5 @@ it('opens metadata management on the documents page', async () => {
     await screen.findByRole('button', { name: 'dataset.metadata.selectMetadata.manageAction' }),
   )
   expect(consumeManageMetadataOpen('ds-1')).toBe(true)
-  expect(push).toHaveBeenCalledWith('/datasets/ds-1/documents')
+  expect(navigation.router.push).toHaveBeenCalledWith('/datasets/ds-1/documents')
 })

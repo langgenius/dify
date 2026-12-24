@@ -14,14 +14,14 @@ import {
   findUsedVarNodes,
   updateNodeVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import VariableItem from '@/app/components/workflow/panel/chat-variable-panel/components/variable-item'
-import VariableModalTrigger from '@/app/components/workflow/panel/chat-variable-panel/components/variable-modal-trigger'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { updateConversationVariables } from '@/service/workflow'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
+import VariableItem from './components/variable-item'
+import VariableModalTrigger from './components/variable-modal-trigger'
 
 const ChatVariablePanel = () => {
   const { t } = useTranslation(['common', 'workflow'])
@@ -270,7 +270,7 @@ const ChatVariablePanel = () => {
               </div>
             </div>
           </div>
-          <div className="absolute inset-e-9.5 -top-1 z-10 h-3 w-3 rotate-45 bg-background-section-burn" />
+          <div className="absolute inset-e-9.5 -top-1 h-3 w-3 rotate-45 bg-background-section-burn" />
         </div>
       </CollapsiblePanel>
       <div className="shrink-0 px-4 pt-2 pb-3">

@@ -816,6 +816,61 @@ class TestWorkflowToolContainerCases:
         assert len(persisted) == 1
 
     @staticmethod
+    def test_workflow_tool_handlers_forward_v2_form_presentation_without_hidden_side_effects() -> None:
+        from core.workflow.nodes.human_input_v2.events import (
+            NodeRunHumanInputV2FormFilledEvent,
+            NodeRunHumanInputV2FormTimeoutEvent,
+        )
+
+        _, frame_registry, _, request, repository = _workflow_tool_container_container_handler()
+        persisted: list[_workflow_tool_container_NodeEvent] = []
+        hidden_events: list[_workflow_tool_container_NodeEvent] = []
+        event_listeners: dict[str, Callable[[_workflow_tool_container_NodeEvent], None]] = {}
+        workflow_tool_handler = WorkflowToolContainerHandler(
+            frame_registry,
+            sources=repository,
+            hidden_event_listener=hidden_events.append,
+            event_listener_factory=lambda *_: persisted.append,
+            event_listeners=event_listeners,
+        )
+        workflow_tool_handler.handle_request(invocation_id="invocation", request=request)
+        nested_handler = WorkflowToolNestedContainerHandler(
+            frame_registry,
+            handler_factory=LoopContainerHandler,
+            hidden_event_listener=hidden_events.append,
+            event_listeners=event_listeners,
+        )
+        filled_event = NodeRunHumanInputV2FormFilledEvent(
+            id="child-exec",
+            node_id="child-approval",
+            node_type=BuiltinNodeTypes.HUMAN_INPUT,
+            node_version="2",
+            form_id="form-1",
+            node_title="Child approval",
+            rendered_content="Approved",
+            action_id="approve",
+            action_text="Approve",
+            submitted_data={},
+        )
+        timeout_event = NodeRunHumanInputV2FormTimeoutEvent(
+            id="child-exec-2",
+            node_id="child-approval",
+            node_type=BuiltinNodeTypes.HUMAN_INPUT,
+            node_version="2",
+            form_id="form-2",
+            node_title="Child approval",
+            expiration_time=datetime.now(UTC).replace(tzinfo=None),
+        )
+        frame = frame_registry["invocation:workflow-tool"]
+        for presentation_event in (filled_event, timeout_event):
+            workflow_tool_handler.prepare_frame_event(frame=frame, event=presentation_event)
+            assert workflow_tool_handler.should_emit(event=presentation_event) is True
+            assert nested_handler.should_emit(event=presentation_event) is True
+
+        assert persisted == []
+        assert hidden_events == []
+
+    @staticmethod
     @pytest.mark.parametrize(
         "source_metadata",
         [{}, {WorkflowNodeExecutionMetadataKey.LOOP_ID: "source-loop", WorkflowNodeExecutionMetadataKey.LOOP_INDEX: 1}],

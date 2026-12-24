@@ -1,22 +1,21 @@
-'use client'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { validPassword } from '@/config'
 import { useCountdown } from '@/hooks/use-countdown'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { webAppClient } from '@/service/webapp'
 
 const AUTO_REDIRECT_TIME = 5000
@@ -27,9 +26,9 @@ type PasswordChangedSuccessProps = {
 
 const PasswordChangedSuccess = ({ redirectHref }: PasswordChangedSuccessProps) => {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const countdown = useCountdown(AUTO_REDIRECT_TIME, () => {
-    router.replace(redirectHref)
+    void navigate(redirectHref, { replace: true })
   })
 
   return (
@@ -44,7 +43,7 @@ const PasswordChangedSuccess = ({ redirectHref }: PasswordChangedSuccessProps) =
       </div>
       <div className="mx-auto mt-6 w-full">
         <Link
-          href={redirectHref}
+          to={redirectHref}
           replace
           className={cn(buttonVariants({ variant: 'primary' }), 'w-full')}
         >
@@ -57,7 +56,7 @@ const PasswordChangedSuccess = ({ redirectHref }: PasswordChangedSuccessProps) =
 
 const ChangePasswordForm = () => {
   const { t } = useTranslation(['common', 'login', 'accountSettings'])
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const token = decodeURIComponent(searchParams.get('token') || '')
 
   const [password, setPassword] = useState('')
@@ -130,13 +129,15 @@ const ChangePasswordForm = () => {
                     {t(($) => $['account.newPassword'], { ns: 'accountSettings' })}
                   </FieldLabel>
                   <PasswordField>
-                    <PasswordFieldInput
-                      autoComplete="new-password"
-                      value={password}
-                      onValueChange={setPassword}
-                      placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
-                    />
-                    <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                    <PasswordFieldGroup>
+                      <PasswordFieldInput
+                        autoComplete="new-password"
+                        value={password}
+                        onValueChange={setPassword}
+                        placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
+                      />
+                      <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                    </PasswordFieldGroup>
                   </PasswordField>
                 </div>
                 <FieldDescription className="py-0 body-xs-regular text-text-secondary">
@@ -148,13 +149,15 @@ const ChangePasswordForm = () => {
                   {t(($) => $['account.confirmPassword'], { ns: 'accountSettings' })}
                 </FieldLabel>
                 <PasswordField>
-                  <PasswordFieldInput
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onValueChange={setConfirmPassword}
-                    placeholder={t(($) => $.confirmPasswordPlaceholder, { ns: 'login' })}
-                  />
-                  <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                  <PasswordFieldGroup>
+                    <PasswordFieldInput
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onValueChange={setConfirmPassword}
+                      placeholder={t(($) => $.confirmPasswordPlaceholder, { ns: 'login' })}
+                    />
+                    <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                  </PasswordFieldGroup>
                 </PasswordField>
               </Field>
               <Button type="submit" variant="primary" className="w-full">

@@ -109,6 +109,7 @@ it('waits for the next search instead of showing an empty previous result', () =
 
 it('withholds stale chunk actions while loading', () => {
   render(<SegmentList {...props} isLoading />)
+  expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
   expect(screen.queryByText('Chunk content')).not.toBeInTheDocument()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })

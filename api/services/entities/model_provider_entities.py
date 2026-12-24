@@ -13,11 +13,11 @@ from core.entities.model_entities import (
 from core.entities.provider_entities import (
     CredentialConfiguration,
     CustomModelConfiguration,
-    ProviderQuotaType,
     QuotaConfiguration,
     UnaddedModelConfiguration,
 )
 from core.plugin.entities.plugin import PluginInstallationSource
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
     FetchFrom,

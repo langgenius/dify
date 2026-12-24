@@ -6,25 +6,10 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createTestNavigation } from '@/test/navigation'
 import { createOverviewData } from '@/test/new-rag-overview'
-import { createTestNavigation } from '@/test/next-navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeOverviewPage } from '../page'
-
-vi.mock('@/next/link', () => ({
-  default: ({ onClick, href, children, ...props }: import('react').ComponentProps<'a'>) => (
-    <a
-      {...props}
-      href={href}
-      onClick={(event) => {
-        onClick?.(event)
-        event.preventDefault()
-      }}
-    >
-      {children}
-    </a>
-  ),
-}))
 
 type OverviewResource =
   | 'activity'
@@ -209,6 +194,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
     vi.restoreAllMocks()
   })
 
+  // spec: knowledge-spaces/time-range
   it('refreshes the metrics queries when a user switches the overview range', async () => {
     const { onUrlUpdate } = await renderOverview()
     const sevenDayRadio = page.getByRole('radio', {
@@ -251,6 +237,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
     ).toHaveBeenLastCalledWith(thirtyDays)
   })
 
+  // spec: knowledge-spaces/figures-and-chart
   it('renders ratio fields from the API contract as percentages', async () => {
     await renderOverview()
     await expect.element(page.getByText('84%')).toBeInTheDocument()
@@ -331,6 +318,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/more-findings-than-one-page
   it('renders specific attention findings and clamps the page when polling removes issues', async () => {
     queryData.attention.data = Array.from({ length: 6 }, (_, index) => ({
       action: {
@@ -367,6 +355,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       .toBeDisabled()
   })
 
+  // spec: knowledge-spaces/models-are-not-configured
   it('explains model blockers and ignores retired permission-readiness responses', async () => {
     queryData.attention.data = [
       {
@@ -430,6 +419,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/a-section-fails-to-load
   it('shows explicit section errors instead of healthy or zero-value fallbacks', async () => {
     server.failing.add('attention')
     server.failing.add('inventory')

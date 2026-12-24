@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType } from '@/service/share'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from '../chat-with-history/context'
 import HistoryInputsForm from '../chat-with-history/inputs-form'
 import { useChat } from '../chat/hooks'
@@ -15,7 +16,8 @@ import { getProcessedInputs } from '../chat/utils'
 import { EmbeddedChatbotContext, useEmbeddedChatbotContext } from '../embedded-chatbot/context'
 import EmbeddedInputsForm from '../embedded-chatbot/inputs-form'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({}), usePathname: () => '/' }))
+const render = createRouterTestRenderer(renderWithoutRouter)
+
 vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
   default: () => null,
 }))
@@ -104,6 +106,7 @@ function Conversation({
   const actions = (
     <>
       <button
+        type="button"
         onClick={() => {
           if (appSourceType !== AppSourceType.tryApp) {
             inputsRef.current = defaultInputs
@@ -115,6 +118,7 @@ function Conversation({
         Reset chat
       </button>
       <button
+        type="button"
         onClick={() =>
           onSubmit(JSON.parse(JSON.stringify({ inputs: getProcessedInputs(inputs, forms) })))
         }

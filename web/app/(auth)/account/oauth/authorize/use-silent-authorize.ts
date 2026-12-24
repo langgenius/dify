@@ -1,11 +1,10 @@
-import Cookies from 'js-cookie'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { flushRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { flushEvents } from '@/app/components/base/amplitude/utils'
-import { reportOAuthRegistrationIfNewUser } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
+import { getErrorMessage } from '@/utils/error-message'
 
 const ANALYTICS_FLUSH_TIMEOUT_MS = 500
 
@@ -37,7 +36,8 @@ async function flushAnalyticsBestEffort() {
   }
 }
 
-export function buildReturnUrl(pathname: string, search: string) {
+export function buildReturnUrl(pathname: string, searchParams: URLSearchParams) {
+  const search = `?${searchParams.toString()}`
   try {
     return `${globalThis.location.origin}${pathname}${search}`
   } catch {
@@ -60,7 +60,7 @@ type SilentAuthorizeOptions = {
   isLoggedIn: boolean
   isProfileLoading: boolean
   redirectUri: string
-  searchParams: { toString: () => string }
+  searchParams: URLSearchParams
   state: string | null
 }
 
@@ -83,7 +83,7 @@ export function useSilentAuthorize({
   state,
 }: SilentAuthorizeOptions) {
   const { t } = useTranslation(['oauth'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const startedRef = useRef(false)
   const [autoAuthorizationFailed, setAutoAuthorizationFailed] = useState(false)
   const shouldAutoAuthorize = hasOAuthParams && Boolean(authAppInfo?.auto_authorize)
@@ -93,16 +93,12 @@ export function useSilentAuthorize({
 
     if (!isLoggedIn) {
       startedRef.current = true
-      const returnUrl = buildReturnUrl('/account/oauth/authorize', `?${searchParams.toString()}`)
-      router.replace(`/signin?redirect_url=${encodeURIComponent(returnUrl)}`)
+      const returnUrl = buildReturnUrl('/account/oauth/authorize', searchParams)
+      void navigate(`/signin?redirect_url=${encodeURIComponent(returnUrl)}`, { replace: true })
       return
     }
 
     startedRef.current = true
-    const authorizeSearchParams = new URLSearchParams(searchParams.toString())
-    const persistedNewUser = reportOAuthRegistrationIfNewUser(authorizeSearchParams)
-    if (persistedNewUser) Cookies.remove('utm_info')
-
     void authorize({ body: { client_id: clientId } })
       .then(async ({ code }) => {
         await flushAnalyticsBestEffort()
@@ -110,7 +106,7 @@ export function useSilentAuthorize({
       })
       .catch((error: unknown) => {
         setAutoAuthorizationFailed(true)
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error) ?? String(error)
         toast.error(`${t(($) => $['error.authorizeFailed'], { ns: 'oauth' })}: ${message}`)
       })
   }, [
@@ -119,7 +115,7 @@ export function useSilentAuthorize({
     isLoggedIn,
     isProfileLoading,
     redirectUri,
-    router,
+    navigate,
     searchParams,
     shouldAutoAuthorize,
     state,

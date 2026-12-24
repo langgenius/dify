@@ -1,7 +1,7 @@
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -9,28 +9,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useRef } from 'react'
-import { useTranslation } from 'react-i18next'
 
 export function LogSelectField<T extends string>({
   label,
   value,
-  clearedValue,
   items,
   onChange,
   disabled = false,
 }: {
   label: string
   value: T
-  clearedValue: T
-  items: { value: T; label: string }[]
+  items: { value: T; label: string; menuLabel?: string }[]
   onChange: (value: T) => void
   disabled?: boolean
 }) {
-  const { t } = useTranslation(['appLog'])
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const canClear = value !== clearedValue
-
   return (
     <Select<T>
       value={value}
@@ -40,31 +32,15 @@ export function LogSelectField<T extends string>({
     >
       <div className="flex flex-col gap-1">
         <SelectLabel>{label}</SelectLabel>
-        <div className="relative">
-          <SelectTrigger ref={triggerRef} className={canClear ? 'gap-6' : undefined}>
-            <SelectValue />
-          </SelectTrigger>
-          {canClear && (
-            <IconButton
-              type="button"
-              size="sm"
-              aria-label={t(($) => $['export.clearFilter'], { label })}
-              className="absolute inset-e-6 top-1/2 -translate-y-1/2"
-              disabled={disabled}
-              onClick={() => {
-                triggerRef.current?.focus()
-                onChange(clearedValue)
-              }}
-            >
-              <span className="i-ri-close-circle-fill size-3.5" aria-hidden />
-            </IconButton>
-          )}
-        </div>
+        <SelectTrigger>
+          <SelectValue />
+          <SelectIcon />
+        </SelectTrigger>
       </div>
       <SelectContent>
         {items.map((option) => (
           <SelectItem key={option.value} value={option.value}>
-            <SelectItemText>{option.label}</SelectItemText>
+            <SelectItemText>{option.menuLabel ?? option.label}</SelectItemText>
             <SelectItemIndicator />
           </SelectItem>
         ))}

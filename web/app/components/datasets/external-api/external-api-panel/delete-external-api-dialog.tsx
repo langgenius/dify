@@ -78,7 +78,7 @@ function DeleteExternalApiConfirmation({
             </p>
           )}
           {usage.isError && (
-            <Button size="small" loading={usage.isFetching} onClick={() => void usage.refetch()}>
+            <Button size="sm" loading={usage.isFetching} onClick={() => void usage.refetch()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           )}

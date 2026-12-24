@@ -1,11 +1,11 @@
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import Cookies from 'js-cookie'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { emulateTimezone } from '@/test/browser-media-emulation'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import ChangePasswordForm from '../page'
 
 const tracking = vi.hoisted(() => ({
@@ -132,6 +132,7 @@ it('records successful registration and returns to the console home', async () =
   expect(tracking.rememberCreateAppExternalAttribution).toHaveBeenCalledWith({ utmInfo: null })
   expect(tracking.sendGAEvent).toHaveBeenCalledWith('user_registration_success', {
     method: 'email',
+    entry_mode: 'console',
   })
   expect(navigation.router.replace).toHaveBeenCalledWith('/')
 })
@@ -174,6 +175,7 @@ it('records UTM attribution and clears its browser cookie after registration', a
   })
   expect(tracking.sendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
     method: 'email',
+    entry_mode: 'console',
     utm_source: 'community',
     slug: 'partner-launch',
   })

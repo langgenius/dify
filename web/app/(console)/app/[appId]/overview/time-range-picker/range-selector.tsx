@@ -1,8 +1,8 @@
-'use client'
 import type { PeriodParamsWithTimeRange, TimeRange } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -80,6 +80,7 @@ const RangeSelector = ({ isCustomRange, ranges, onSelect }: Props) => {
             ? t(($) => $['filter.period.custom'], { ns: 'appLog' })
             : selectedItem?.name}
         </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectPortal>
         <SelectPositioner>

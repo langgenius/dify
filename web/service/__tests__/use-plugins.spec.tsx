@@ -23,14 +23,14 @@ import {
 } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
-import { renderHook } from '@/test/console/render'
-import { createDeferred } from '@/test/deferred'
 import {
   normalizeInstalledPluginDetail,
   useInstalledPluginList,
   usePluginTaskList,
   useRemoveFilteredInstalledPluginPageOnUnmount,
-} from '../use-plugins'
+} from '@/service/use-plugins'
+import { renderHook } from '@/test/console/render'
+import { createDeferred } from '@/test/deferred'
 
 const { mockGet, mockPost, mockRequest } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -741,6 +741,33 @@ describe('useInstalledPluginList', () => {
         'notion',
       ])
     })
+  })
+
+  it('keeps the previous result for new filters but never for another category', async () => {
+    const queryClient = createQueryClient()
+    mockGet
+      .mockResolvedValueOnce({
+        plugins: [createInstalledPlugin('slack', PluginCategoryEnum.tool)],
+        has_more: false,
+      })
+      .mockReturnValue(new Promise(() => {}))
+    const { result, rerender } = renderHook(
+      ({ category, query }: { category: PluginCategoryEnum; query: string }) =>
+        useInstalledPluginList({ category, filters: { query } }),
+      {
+        wrapper: createWrapper(queryClient),
+        initialProps: { category: PluginCategoryEnum.tool as PluginCategoryEnum, query: 'slack' },
+      },
+    )
+    await waitFor(() => expect(result.current.data?.plugins).toHaveLength(1))
+
+    rerender({ category: PluginCategoryEnum.tool, query: 'notion' })
+    expect(result.current.data?.plugins).toMatchObject([{ plugin_id: 'slack' }])
+    expect(result.current.isPlaceholderData).toBe(true)
+
+    rerender({ category: PluginCategoryEnum.trigger, query: 'notion' })
+    expect(result.current.data?.plugins).toEqual([])
+    expect(result.current.isLoading).toBe(true)
   })
 
   it('uses has_more to load the next scoped plugin category page', async () => {

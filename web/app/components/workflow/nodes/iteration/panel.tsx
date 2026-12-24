@@ -13,11 +13,13 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import {
   Slider,
@@ -153,7 +155,7 @@ const Panel = ({ id, data }: NodePanelProps<IterationNodeType>) => {
                 }}
               >
                 <NumberFieldGroup>
-                  <NumberFieldInput aria-label={maxParallelismLabel} className="px-2" />
+                  <NumberFieldInput aria-label={maxParallelismLabel} />
                   <NumberFieldControls>
                     <NumberFieldIncrement />
                     <NumberFieldDecrement />
@@ -193,8 +195,12 @@ const Panel = ({ id, data }: NodePanelProps<IterationNodeType>) => {
             }}
           >
             <SelectLabel className="sr-only">{errorResponseMethodLabel}</SelectLabel>
-            <SelectTrigger className="w-full">
-              {selectedResponseMethod?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+            <SelectTrigger>
+              <SelectValue>
+                {selectedResponseMethod?.name ??
+                  t(($) => $['placeholder.select'], { ns: 'common' })}
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {responseMethod.map((item) => (

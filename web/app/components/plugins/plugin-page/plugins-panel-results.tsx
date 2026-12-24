@@ -14,6 +14,7 @@ import { BuiltinMarketplacePanel } from '@/app/components/tools/marketplace/buil
 import CategoryEmptyState from './category-empty-state'
 import CategoryMarketplacePanel from './category-marketplace-panel'
 import List from './list'
+import PluginListSkeleton from './plugin-list-skeleton'
 
 type PluginsPanelResultsProps = {
   autoLoadNextPage: boolean
@@ -36,6 +37,8 @@ type PluginsPanelResultsProps = {
   hasEmbeddedMarketplace: boolean
   isFetching: boolean
   isLastPage: boolean
+  isListPending: boolean
+  isPlaceholderData: boolean
   keywords: string
   loadNextPage: () => void
   onDeletePlugin?: (plugin: PluginDetail, item: HTMLDivElement | null) => void
@@ -66,6 +69,8 @@ const PluginsPanelResults = ({
   hasEmbeddedMarketplace,
   isFetching,
   isLastPage,
+  isListPending,
+  isPlaceholderData,
   keywords,
   loadNextPage,
   onDeletePlugin,
@@ -115,7 +120,7 @@ const PluginsPanelResults = ({
   return (
     <>
       <div role="status" aria-atomic="true" className="sr-only">
-        {isFetching
+        {isFetching || isListPending || isPlaceholderData
           ? t(($) => $.loading, { ns: 'common' })
           : t(($) => $['marketplace.pluginsResult'], {
               ns: 'plugin',
@@ -128,6 +133,7 @@ const PluginsPanelResults = ({
         ref={containerRef}
         tabIndex={-1}
         aria-label={scrollAreaLabel}
+        aria-busy={isListPending || isPlaceholderData}
         className={cn(
           'flex min-h-0 grow flex-col self-stretch overflow-y-auto overscroll-contain bg-components-panel-bg outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           hasEmbeddedMarketplace && 'pt-1',
@@ -135,39 +141,45 @@ const PluginsPanelResults = ({
         )}
         role={scrollAreaLabel ? 'region' : undefined}
       >
-        {showCategoryEmptyState && categoryEmptyState && (
-          <CategoryEmptyState
-            category={categoryEmptyState}
-            showMarketplaceLink={!!categoryMarketplace}
-          />
-        )}
-        {(hasVisiblePlugins || hasVisibleBuiltinTools) && (
-          <List
-            pluginList={filteredList}
-            canDeletePlugin={canDeletePlugin}
-            canUpdatePlugin={canUpdatePlugin}
-            firstPluginTarget={firstPluginTarget}
-            onDeletePlugin={onDeletePlugin}
-          >
-            {filteredBuiltinTools.map((collection, index) => (
-              <button
-                key={collection.id}
-                type="button"
-                aria-current={currentBuiltinToolID === collection.id ? 'true' : undefined}
-                className="min-w-0 appearance-none border-0 bg-transparent p-0 text-start"
-                data-step-by-step-tour-target={
-                  filteredList.length === 0 && index === 0 ? firstBuiltinToolTarget : undefined
-                }
-                onClick={() => onSelectBuiltinTool(collection.id)}
+        {isListPending ? (
+          <PluginListSkeleton />
+        ) : (
+          <>
+            {showCategoryEmptyState && categoryEmptyState && (
+              <CategoryEmptyState
+                category={categoryEmptyState}
+                showMarketplaceLink={!!categoryMarketplace}
+              />
+            )}
+            {(hasVisiblePlugins || hasVisibleBuiltinTools) && (
+              <List
+                pluginList={filteredList}
+                canDeletePlugin={canDeletePlugin}
+                canUpdatePlugin={canUpdatePlugin}
+                firstPluginTarget={firstPluginTarget}
+                onDeletePlugin={onDeletePlugin}
               >
-                <IntegrationsToolProviderCard
-                  collection={collection}
-                  current={currentBuiltinToolID === collection.id}
-                  showBuiltInBadge
-                />
-              </button>
-            ))}
-          </List>
+                {filteredBuiltinTools.map((collection, index) => (
+                  <button
+                    key={collection.id}
+                    type="button"
+                    aria-current={currentBuiltinToolID === collection.id ? 'true' : undefined}
+                    className="min-w-0 appearance-none border-0 bg-transparent p-0 text-start"
+                    data-step-by-step-tour-target={
+                      filteredList.length === 0 && index === 0 ? firstBuiltinToolTarget : undefined
+                    }
+                    onClick={() => onSelectBuiltinTool(collection.id)}
+                  >
+                    <IntegrationsToolProviderCard
+                      collection={collection}
+                      current={currentBuiltinToolID === collection.id}
+                      showBuiltInBadge
+                    />
+                  </button>
+                ))}
+              </List>
+            )}
+          </>
         )}
         {!isLastPage && (
           <div className="flex w-full justify-center py-4">

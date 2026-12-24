@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentConfigSnapshotSummaryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode } from 'react'
 import type { AgentConfigurePublishResult } from '../use-agent-configure-sync'
@@ -20,6 +18,7 @@ import { AgentAdvancedSettings } from './advanced'
 import { AgentOrchestrateBottomActions } from './bottom-actions'
 import { AgentBuildDraftChangedKeysProvider } from './build-draft-changes-context'
 import { AgentConfigApiContextProvider } from './config-context'
+import { AgentDifyctlPatCard } from './difyctl-pat'
 import { AgentFiles, AgentTemplateFiles } from './files'
 import { AgentOrchestrateHeader } from './header'
 import { AgentKnowledgeRetrieval } from './knowledge'
@@ -181,6 +180,7 @@ export function AgentConfigurationPanel({
                           </>
                         )}
                         <AgentKnowledgeRetrieval />
+                        {!isTemplatePreview && <AgentDifyctlPatCard />}
                         {!isTemplatePreview && <AgentAdvancedSettings />}
                       </AgentBuildDraftChangedKeysProvider>
                     </AgentOrchestrateAddActionsProvider>

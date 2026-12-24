@@ -5,7 +5,7 @@ import { render } from 'vitest-browser-react'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createAppInfoDialogHandles } from '../app-info-dialog-handles'
 import { AppInfoDialogs } from '../app-info-dialogs'
 

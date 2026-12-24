@@ -13,24 +13,26 @@ import { TEST_DATASET_ID } from '@/test/console/ids'
 import {
   createConsoleQueryClient,
   createConsoleQueryWrapper,
-  renderWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
 } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import List from '../index'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   datasets: vi.fn<typeof consoleClient.datasets.get>(),
   knowledgeFsFeatures: vi.fn<typeof consoleClient.knowledgeFs.features.get>(),
   knowledgeSpaces: vi.fn<typeof consoleClient.knowledgeFs.spaces.get>(),
   members: vi.fn<typeof consoleClient.workspaces.current.members.get>(),
-  push: vi.fn(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -111,7 +113,7 @@ beforeEach(() => {
   api.knowledgeSpaces
     .mockReset()
     .mockResolvedValue({ data: [], has_more: false, limit: 50, page: 1 })
-  api.push.mockReset()
+  testNavigation.router.push.mockReset()
   intersect = mockIntersectionObserver()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -305,7 +307,7 @@ it.each([
   const { user } = setup()
   await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
   await user.click(screen.getByRole('menuitem', { name: label }))
-  expect(api.push).toHaveBeenCalledExactlyOnceWith(path)
+  expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(path)
 })
 
 it('offers only external connection when the workspace cannot create internal datasets', async () => {
@@ -321,7 +323,7 @@ it('offers only external connection when the workspace cannot create internal da
   await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
   expect(screen.getAllByRole('menuitem')).toHaveLength(1)
   await user.click(screen.getByRole('menuitem', { name: 'dataset.connectDataset' }))
-  expect(api.push).toHaveBeenCalledExactlyOnceWith('/datasets/connect')
+  expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith('/datasets/connect')
 })
 
 it('opens the creation walkthrough menu', async () => {
@@ -486,14 +488,16 @@ describe('KnowledgeFS view', () => {
     store.set(queryClientAtom, queryClient)
     const { wrapper: Nuqs } = createNuqsTestWrapper()
     const app = (
-      <QueryWrapper>
-        <Nuqs>
-          <JotaiProvider store={store}>
-            <List />
-            <GuideDismissedProbe />
-          </JotaiProvider>
-        </Nuqs>
-      </QueryWrapper>
+      <testNavigation.NavigationProvider>
+        <QueryWrapper>
+          <Nuqs>
+            <JotaiProvider store={store}>
+              <List />
+              <GuideDismissedProbe />
+            </JotaiProvider>
+          </Nuqs>
+        </QueryWrapper>
+      </testNavigation.NavigationProvider>
     )
     const container = document.createElement('div')
     document.body.append(container)

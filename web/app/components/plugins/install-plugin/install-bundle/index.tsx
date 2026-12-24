@@ -1,4 +1,3 @@
-'use client'
 import type { Dependency, InstallStatus, Plugin, VersionProps } from '../../types'
 import {
   Dialog,
@@ -54,11 +53,7 @@ const InstallBundle = ({
         if (!nextOpen) foldAnimInto()
       }}
     >
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        ref={popupRef}
-        className="max-h-[calc(100dvh-3rem)] w-140"
-      >
+      <DialogContent ref={popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
         {fromDSLPayload.length > 0 && (
           <InstallBundleContent
             installType={installType}

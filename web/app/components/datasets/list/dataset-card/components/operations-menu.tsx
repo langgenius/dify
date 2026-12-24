@@ -5,7 +5,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { KnowledgeCardActions } from '@/app/components/base/knowledge-card'
+import { ResourceCardActions } from '@/app/components/base/resource-card'
 import {
   getStepByStepTourMenuContentProps,
   useStepByStepTourControlledMenu,
@@ -82,7 +82,7 @@ const OperationsMenu = ({
   if (!canShowOperations) return null
 
   return (
-    <KnowledgeCardActions open={open}>
+    <ResourceCardActions open={open}>
       <Menu modal={false} open={open} onOpenChange={setOpen}>
         <MenuTrigger
           ref={triggerRef}
@@ -145,7 +145,7 @@ const OperationsMenu = ({
           )}
         </MenuContent>
       </Menu>
-    </KnowledgeCardActions>
+    </ResourceCardActions>
   )
 }
 

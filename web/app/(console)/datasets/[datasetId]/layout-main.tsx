@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,6 +5,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import DatasetDetailContext from '@/context/dataset-detail'
 import {
@@ -18,7 +17,6 @@ import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -83,8 +81,8 @@ const getDatasetRedirectionPath = (
 const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const { children, datasetId } = props
   const { t } = useTranslation(['common', 'datasetPipeline', 'navigation'])
-  const router = useRouter()
-  const pathname = usePathname()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
   const { data: isRbacEnabled } = useSuspenseQuery({
@@ -145,14 +143,14 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const documentTitle = `${pageTitle} · ${datasetRes?.name || t(($) => $['menus.datasets'], { ns: 'navigation' })}`
 
   useEffect(() => {
-    if (shouldRedirect) router.replace('/datasets')
-  }, [router, shouldRedirect])
+    if (shouldRedirect) void navigate('/datasets', { replace: true })
+  }, [navigate, shouldRedirect])
 
   useEffect(() => {
     if (!datasetRes || !shouldRedirectUnauthorizedRoute) return
 
-    router.replace(getDatasetRedirectionPath(datasetRes, datasetACLCapabilities))
-  }, [datasetACLCapabilities, datasetRes, router, shouldRedirectUnauthorizedRoute])
+    void navigate(getDatasetRedirectionPath(datasetRes, datasetACLCapabilities), { replace: true })
+  }, [datasetACLCapabilities, datasetRes, navigate, shouldRedirectUnauthorizedRoute])
 
   const isPipelinePage =
     pathname.endsWith('/pipeline') || pathname.includes('/create-from-pipeline')
@@ -163,11 +161,18 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
     shouldRedirectUnauthorizedRoute
   const documentTitleOwnedByChild = isDocumentDetailPath(pathname) && !shouldShowLoading
   const content = shouldShowLoading ? (
-    <LoadingPlaceholder className="h-full" />
+    <LoadingPlaceholder
+      className={cn(
+        'grow',
+        !isPipelinePage &&
+          !isHitTestingPath &&
+          'my-1 me-1 h-auto w-auto rounded-lg bg-components-panel-bg',
+      )}
+    />
   ) : (
     <div
       className={cn(
-        'relative flex h-0 min-h-0 min-w-0 grow overflow-hidden',
+        'relative flex h-0 min-h-0 min-w-0 grow overflow-clip',
         !isPipelinePage && 'pe-1 pt-1 pb-1',
       )}
     >
@@ -181,7 +186,7 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
       >
         <div
           className={cn(
-            'min-w-0 grow overflow-hidden bg-components-panel-bg',
+            'min-w-0 grow overflow-clip bg-components-panel-bg',
             !isPipelinePage && 'rounded-lg shadow-xs shadow-shadow-shadow-3',
           )}
         >
@@ -192,7 +197,7 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   )
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background-body">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-background-body">
       {!documentTitleOwnedByChild && <DatasetDetailPageTitle title={documentTitle} />}
       {content}
     </div>

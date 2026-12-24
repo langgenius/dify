@@ -2,15 +2,16 @@ import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.g
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import appMessages from '@/i18n/locales/en-US/app.json'
+import common from '@/i18n/locales/en-US/common.json'
 import explore from '@/i18n/locales/en-US/explore.json'
 import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { render } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AppACLPermission } from '@/utils/permission'
 import { ContinueWorkItem } from '../item'
@@ -37,7 +38,7 @@ async function renderItem(app: RecentAppResponse, rbacEnabled = true) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { app: appMessages, explore } },
+    resources: { 'en-US': { app: appMessages, common, explore } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
@@ -118,7 +119,7 @@ it('prefetches app detail on sustained hover or focus and skips preview-only rec
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { app: appMessages, explore } },
+    resources: { 'en-US': { app: appMessages, common, explore } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })

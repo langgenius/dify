@@ -5,17 +5,17 @@ import MainNavLayout from '@/app/components/main-nav/server'
 import { ConsoleGlobalMounts } from './global-mounts'
 import { ConsoleContextProviders, ConsoleRuntimeProviders } from './providers'
 
-export default async function Layout({
+export default function Layout({
   children,
   detailSidebar,
 }: {
   children: ReactNode
-  detailSidebar: ReactNode
+  detailSidebar?: ReactNode
 }) {
   return (
     <Fragment>
       <ConsoleRuntimeProviders>
-        <div className="flex h-dvh flex-col overflow-hidden">
+        <div className="flex h-dvh flex-col overflow-clip">
           <ConsoleContextProviders>
             <MainNavLayout detailSidebar={detailSidebar}>{children}</MainNavLayout>
             <ConsoleGlobalMounts />

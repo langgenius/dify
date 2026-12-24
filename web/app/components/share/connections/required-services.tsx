@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   ConnectionPreflightStatus,
   ProviderConfig,
@@ -55,6 +53,7 @@ type Props = ConnectionActions & {
 function ServiceItem({
   service,
   onConnect,
+  onConnectClick,
   onConnectionChange,
   disabled,
   onReconnect,
@@ -68,6 +67,7 @@ function ServiceItem({
 } & Pick<
   Props,
   | 'onConnect'
+  | 'onConnectClick'
   | 'onConnectionChange'
   | 'disabled'
   | 'onReconnect'
@@ -134,6 +134,7 @@ function ServiceItem({
                 describedBy={describedBy}
                 disabled={disabled}
                 onConnect={onConnect}
+                onConnectClick={onConnectClick}
                 onConnectionChange={onConnectionChange}
                 onReconnect={onReconnect}
                 onReplace={onReplace}
@@ -158,6 +159,7 @@ function ServiceItem({
                     variant="secondary-accent"
                     aria-describedby={`${labelledBy} ${describedBy}`}
                     onClick={async () => {
+                      onConnectClick?.()
                       try {
                         await onConnect(service.id, 'oauth')
                       } catch (error) {
@@ -182,6 +184,7 @@ function ServiceItem({
                     aria-describedby={`${labelledBy} ${describedBy}`}
                     onClick={() => {
                       if (disabled) return
+                      onConnectClick?.()
                       if (onRequestAddApiKey) onRequestAddApiKey(service.id)
                       else setAddApiKeyOpen(true)
                     }}
@@ -225,6 +228,7 @@ function ServiceItem({
 export default function RequiredServices({
   services,
   onConnect,
+  onConnectClick,
   onConnectionChange,
   disabled = false,
   onReconnect,
@@ -247,6 +251,7 @@ export default function RequiredServices({
           service={service}
           showMissingConnectionWarning={showMissingConnectionWarning}
           onConnect={onConnect}
+          onConnectClick={onConnectClick}
           onConnectionChange={onConnectionChange}
           disabled={actionsDisabled}
           onReconnect={onReconnect}
