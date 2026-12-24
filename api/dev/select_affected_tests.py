@@ -37,6 +37,8 @@ _INTEGRATION_ROOTS = (
 _RECORDED_TESTS = re.compile(
     r"api/(?:tests/(?:unit_tests|e2e_tests/contracts)|providers/(?:vdb|trace)/[^/]+/tests/unit_tests)/"
 )
+# How tests start a child interpreter.
+_CHILD_PROCESS = re.compile(r"\bsys\.executable\b|\bmultiprocessing\b|\bProcessPoolExecutor\b|\bos\.fork\b")
 # The first matching pattern decides. Targets are test files or directories, production modules
 # (every test that executes them), or `text:` (every test file that contains the text).
 # `None` runs everything. An empty tuple means that no test reads the file.
@@ -95,6 +97,7 @@ class Definition:
     fixture: str | None = None
     # What callers and importers of a function can observe without running it.
     decorators: str = ""
+    defaults: str = ""
     signature: str = ""
 
 
@@ -305,6 +308,7 @@ def parse_module(source: str, package: str = "") -> Module:
                     calls=_decorated(node) or _calls(default for default in defaults if default is not None),
                     fixture=_fixture_name(node),
                     decorators=str([ast.dump(decorator) for decorator in node.decorator_list]),
+                    defaults=str([ast.dump(default) for default in defaults if default is not None]),
                     signature=f"{type(node).__name__} {ast.dump(node.args)} {node.returns and ast.dump(node.returns)}",
                 )
             elif isinstance(node, ast.ClassDef):
@@ -624,7 +628,7 @@ class Selector:
         result: set[str] = set()
         for path, source in self.sources.items():
             # The command tests run repository scripts, which have their own rule.
-            if _is_support(path) and "sys.executable" in source and not path.startswith(f"{_CONTRACTS}commands/"):
+            if _is_support(path) and _CHILD_PROCESS.search(source) and not path.startswith(f"{_CONTRACTS}commands/"):
                 result |= self._test_closure(path)
         return result
 
@@ -905,10 +909,16 @@ class Selector:
         if change.new is None:
             # Whatever still imports the module fails, even if it uses nothing from it.
             result |= self._reaching_module(path)
+        eager = False
         for name, definition in old.functions.items():
             current = new.functions.get(name)
             if current == definition:
                 continue
+            if current and (current.decorators, current.defaults) != (definition.decorators, definition.defaults):
+                eager = True
+                if current.calls or definition.calls:
+                    # Tests of anything else in the module now see another registration.
+                    result |= self._reaching_module(path)
             result |= self._executing(path, name)
             method = name.rsplit(".", 1)[-1].rstrip("'")
             if name in during_import or (current and current.decorators != definition.decorators):
@@ -960,7 +970,7 @@ class Selector:
             result |= self._tracing(path, name)
         # Literals and plain definitions cannot fail. Anything else can stop the module from loading,
         # which only a test that loads it shows.
-        eager = loads or any(statement.names - statement.defines for statement in statements)
+        eager = eager or bool(loads) or any(statement.names - statement.defines for statement in statements)
         if eager and result.isdisjoint(loading := self._loading(path)):
             result |= loading
         return result

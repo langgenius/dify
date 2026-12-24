@@ -581,6 +581,25 @@ def test_deleted_module_selects_the_tests_of_its_importers(functions: dict[str, 
     assert selector.select([Change(path, old, None)]).tests == {direct, through}
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "expected"),
+    [
+        ("def idle(value=None): ...\n", "def idle(value=initialize()): ...\n", True),
+        ("def idle(value=None): ...\n", "def idle(value=MISSING): ...\n", True),
+        ("def idle(): ...\n", "@signal.connect\ndef idle(): ...\n", True),
+        ("@signal.connect\ndef idle(): ...\n", "def idle(): ...\n", True),
+        # The body does not run on import.
+        ("def idle(value=None): ...\n", "def idle(value=None):\n    return 1\n", False),
+    ],
+)
+def test_changed_definition_counts_when_defining_it_runs_code(before: str, after: str, expected: bool) -> None:
+    path, test = "api/libs/plugins.py", f"{UNIT}/test_plugins.py"
+    used = "def load(): ...\n"
+    record = CoverageMap({test}, {path: {"load": {test}, "idle": set()}}, {}, _digests({path: "", test: ""}))
+    selector = Selector({path: after + used, test: ""}, record, {test})
+    assert selector.select([Change(path, before + used, after + used)]).tests == ({test} if expected else set())
+
+
 def test_changed_registration_reaches_the_module_even_if_its_name_is_unused() -> None:
     path, test = "api/libs/plugins.py", f"{UNIT}/test_plugins.py"
     before = "ENTRY = registry.register('a')\n\ndef load(): ...\n"
@@ -593,6 +612,7 @@ def test_changed_registration_reaches_the_module_even_if_its_name_is_unused() ->
 def test_production_change_runs_tests_that_start_python() -> None:
     path = "api/services/uses_max.py"
     direct, indirect = f"{UNIT}/test_child_process.py", f"{UNIT}/test_worker_process.py"
+    forked = f"{UNIT}/test_forked_process.py"
     script = "api/tests/e2e_tests/contracts/commands/test_guard.py"
     sources = {
         **SOURCES,
@@ -600,14 +620,15 @@ def test_production_change_runs_tests_that_start_python() -> None:
         direct: "subprocess.run([sys.executable, '-c', 'import app'])\n",
         "api/tests/helpers/process.py": "def start():\n    return subprocess.run([sys.executable])\n",
         indirect: "from tests.helpers.process import start\n",
+        forked: "from multiprocessing import get_context\n",
         script: "subprocess.run([sys.executable, 'scripts/guard.py'])\n",
     }
     record = _map()
-    record.tests.update({direct, indirect, script})
+    record.tests.update({direct, indirect, forked, script})
     record.sources.update(_digests(sources))
     selector = Selector(sources, record, record.tests)
     production = selector.select([Change(path, SOURCES[path], sources[path])])
-    assert production.tests == {f"{UNIT}/test_free.py", direct, indirect}
+    assert production.tests == {f"{UNIT}/test_free.py", direct, indirect, forked}
     helper = "api/tests/helpers/clock.py"
     assert selector.select([Change(helper, "", SOURCES[helper])]).tests == {f"{UNIT}/test_wait.py"}
 
