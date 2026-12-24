@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationResourceProps } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'

@@ -56,7 +56,7 @@
   "connections.setup.required_two": "Potrebni sta obe povezavi ({{count}}).",
   "connections.setup.selectConnection": "Izberite povezavo",
   "connections.setup.startUsingApp": "Začni uporabljati aplikacijo",
-  "connections.setup.title": "Povežite storitve za začetek klepeta",
+  "connections.setup.title": "Povežite storitve, da začnete uporabljati to aplikacijo",
   "generation.batchFailed.info": "{{num}} neuspelih izvedb",
   "generation.batchFailed.outputPlaceholder": "Brez izhodne vsebine",
   "generation.batchFailed.retry": "Poskusite znova",

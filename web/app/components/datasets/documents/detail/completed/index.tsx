@@ -1,4 +1,3 @@
-'use client'
 import type { SegmentListContextValue } from './segment-list-context'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -67,6 +66,7 @@ const Completed = ({
 
   // Modal state
   const modalState = useModalState({
+    showNewSegmentModal,
     onNewSegmentModalChange,
   })
 
@@ -164,7 +164,9 @@ const Completed = ({
           isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
           isLoadingChildSegmentList={childSegmentDataHook.isLoadingChildSegmentList}
           isPlaceholderChildSegmentList={childSegmentDataHook.isPlaceholderChildSegmentList}
-          currSegmentId={modalState.currSegment?.segInfo?.id}
+          currSegmentId={
+            modalState.currSegment.showModal ? modalState.currSegment.segInfo?.id : undefined
+          }
           onClickCard={modalState.onClickCard}
           onDeleteChildChunk={childSegmentDataHook.onDeleteChildChunk}
           handleInputChange={searchFilter.handleInputChange}
@@ -238,6 +240,7 @@ const Completed = ({
         <DrawerGroup
           currSegment={modalState.currSegment}
           onCloseSegmentDetail={modalState.onCloseSegmentDetail}
+          onSegmentDetailOpenChangeComplete={modalState.onSegmentDetailOpenChangeComplete}
           onUpdateSegment={segmentListDataHook.handleUpdateSegment}
           showNewSegmentModal={showNewSegmentModal}
           onCloseNewSegmentModal={modalState.onCloseNewSegmentModal}
@@ -246,6 +249,8 @@ const Completed = ({
           currChildChunk={modalState.currChildChunk}
           currChunkId={modalState.currChunkId}
           onCloseChildSegmentDetail={modalState.onCloseChildSegmentDetail}
+          onChildSegmentDetailOpenChangeComplete={modalState.onChildSegmentDetailOpenChangeComplete}
+          onNewChunkOpenChangeComplete={modalState.onNewChunkOpenChangeComplete}
           onUpdateChildChunk={childSegmentDataHook.handleUpdateChildChunk}
           showNewChildSegmentModal={modalState.showNewChildSegmentModal}
           onCloseNewChildChunkModal={modalState.onCloseNewChildChunkModal}

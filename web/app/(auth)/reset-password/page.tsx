@@ -1,23 +1,21 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel, FieldValidity } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
 import { toast } from '@/app/notifications'
 import { emailRegex } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 
 export default function CheckCode() {
   const { t } = useTranslation(['login'])
-  const searchParams = useSearchParams()
-  const router = useRouter()
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const sendResetCode = useMutation(consoleQuery.forgotPassword.post.mutationOptions())
   const loading = sendResetCode.isPending
   const locale = useLocale()
@@ -34,7 +32,7 @@ export default function CheckCode() {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(res.data ?? ''))
         params.set('email', encodeURIComponent(email))
-        router.push(`/reset-password/check-code?${params.toString()}`)
+        void navigate(`/reset-password/check-code?${params.toString()}`)
       } else {
         toast.error(res.data)
       }
@@ -99,7 +97,7 @@ export default function CheckCode() {
         <div className="h-px bg-linear-to-r from-background-gradient-mask-transparent via-divider-regular to-background-gradient-mask-transparent"></div>
       </div>
       <Link
-        href={`/signin?${searchParams.toString()}`}
+        to={`/signin?${searchParams.toString()}`}
         className="flex h-9 items-center justify-center text-text-tertiary hover:text-text-primary"
       >
         <div className="inline-block rounded-full bg-background-default-dimmed p-1">

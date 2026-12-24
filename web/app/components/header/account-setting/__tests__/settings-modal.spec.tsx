@@ -2,12 +2,15 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ACCOUNT_SETTING_TAB as TAB } from '../constants'
 import { settingsQueryParamName, settingsQueryParser } from '../query-params'
 import { SettingsModal } from '../settings-modal'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const featureFlags = vi.hoisted(() => ({ NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: true }))
 const imPlatformChunkGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
@@ -29,10 +32,6 @@ vi.mock('@/env', async (importOriginal) => {
     },
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: vi.fn() }),
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -63,6 +62,10 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.rbac.workspace.apps.accessPolicy.get': emptyPolicies,
       'workspaces.current.rbac.workspace.datasets.accessPolicy.get': emptyPolicies,
       'workspaces.current.rbac.workspace.agents.accessPolicy.get': emptyPolicies,
+      'workspaces.current.rbac.rolePermissions.catalog.get': async () => ({ groups: [] }),
+      'workspaces.current.rbac.rolePermissions.catalog.app.get': async () => ({ groups: [] }),
+      'workspaces.current.rbac.rolePermissions.catalog.dataset.get': async () => ({ groups: [] }),
+      'workspaces.current.rbac.rolePermissions.catalog.agent.get': async () => ({ groups: [] }),
       'resourceAccessTokens.get': async () => ({ data: [], total: 0, page: 1, limit: 20 }),
       'workspaces.current.tools.api.get': async () => [],
       'workspaces.current.tools.workflow.get': async () => [],
@@ -124,8 +127,10 @@ function renderSettings(
 }
 
 const findSettings = () => screen.findByRole('dialog', { name: 'navigation.settings.settings' })
-const expectMembers = () =>
-  screen.findByRole('columnheader', { name: 'workspaceMembers.members.name' })
+const expectMembers = async () =>
+  within(
+    await screen.findByRole('region', { name: 'navigation.settings.members', busy: false }),
+  ).getByRole('columnheader', { name: 'workspaceMembers.members.name' })
 
 beforeAll(async () => {
   // Load the real dialogs before the tests so cold module transforms run during suite setup.
@@ -171,12 +176,7 @@ it('opens preferences from the URL control, switches real pages, and closes with
     {
       name: 'navigation.settings.rolesAndPermissions',
       tab: TAB.ROLES_AND_PERMISSIONS,
-      content: 'permission.role.workspaceRoles.title',
-    },
-    {
-      name: 'navigation.settings.permissionSet',
-      tab: TAB.PERMISSION_SET,
-      content: 'permission.accessRule.appTitle',
+      content: 'permission.role.workspaceRoles.description',
     },
     {
       name: 'navigation.settings.accessToken',
@@ -197,7 +197,7 @@ it('opens preferences from the URL control, switches real pages, and closes with
   ]
   for (const { name, tab, content } of destinations) {
     await user.click(within(dialog).getByRole('button', { name }))
-    expect(await within(dialog).findByText(content)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByText(content)).toBeInTheDocument())
     expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(name)
     await waitFor(() =>
       expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(tab),
@@ -217,6 +217,24 @@ it('opens preferences from the URL control, switches real pages, and closes with
   expect(update?.options).toMatchObject({ history: 'replace', shallow: true })
 })
 
+it('opens a permission set link on its tab of the roles page and links the roles tab back', async () => {
+  const user = userEvent.setup()
+  const { onUrlUpdate } = renderSettings(TAB.PERMISSION_SET)
+  const dialog = await findSettings()
+  expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
+    'navigation.settings.rolesAndPermissions',
+  )
+  expect(
+    await within(dialog).findByRole('tab', { name: 'navigation.settings.permissionSet' }),
+  ).toHaveAttribute('aria-selected', 'true')
+  await user.click(within(dialog).getByRole('tab', { name: 'permission.role.tab' }))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(
+      TAB.ROLES_AND_PERMISSIONS,
+    ),
+  )
+})
+
 it.each([
   {
     reason: 'RBAC is disabled',
@@ -234,11 +252,9 @@ it.each([
     renderSettings(tab, options)
     const dialog = await findSettings()
     expect(await expectMembers()).toBeInTheDocument()
-    for (const name of [
-      'navigation.settings.rolesAndPermissions',
-      'navigation.settings.permissionSet',
-    ])
-      expect(within(dialog).queryByRole('button', { name })).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('button', { name: 'navigation.settings.rolesAndPermissions' }),
+    ).not.toBeInTheDocument()
     expect(
       within(dialog).getByRole('button', { name: 'navigation.settings.accessToken' }),
     ).toBeInTheDocument()
@@ -431,7 +447,9 @@ it('keeps the active settings panel mounted without flashing fallback while swit
   const chunkDeferred = createDeferred()
   imPlatformChunkGate.wait = chunkDeferred.promise
 
-  const { onUrlUpdate } = renderSettings(TAB.PREFERENCES)
+  const { onUrlUpdate } = renderSettings(TAB.PREFERENCES, {
+    workspacePermissionKeys: ['channel.manage'],
+  })
   const dialog = await findSettings()
   expect(within(dialog).getByText('common.theme.label')).toBeInTheDocument()
 

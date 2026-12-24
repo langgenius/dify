@@ -178,6 +178,12 @@ The CLI SHALL provide exactly the local commands for version, config, cache and 
 - **WHEN** the user runs `difyctl refresh cache`, `difyctl delete cache` or `difyctl install skills <dir>`
 - **THEN** refresh refetches the catalog, replaces the cache and prints `{ops, fingerprint, path}`; delete removes the cache file and prints `{cleared: true}`; install writes the built-in `difyctl` skill into the named skills root — replacing any existing `difyctl` folder whole, working offline with no sign-in needed — and prints `{wrote: [...]}` listing the written paths, with `--from <folder>` installing a local skill folder instead — and a set `DIFY_CACHE_DIR` produces only a notice that the cache follows `DIFY_CONFIG_DIR`
 
+#### Scenario: Reject a symlinked skill entry file
+
+- **GIVEN** an existing `difyctl` skill and a local source folder whose root `SKILL.md` is a symlink to a readable file
+- **WHEN** the user runs `difyctl install skills <dir> --from <folder>`
+- **THEN** the CLI requires `SKILL.md` to be a regular file, exits with code 2 and `usage_invalid_flag`, and leaves the installed skill unchanged
+
 #### Scenario: End-to-end replay
 
 - **GIVEN** a fresh config directory and a synthetic server publishing `describe.workspace` and `get.widget_record`, where the workspace-describe reply carries `{id, name}`

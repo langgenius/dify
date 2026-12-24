@@ -1,12 +1,13 @@
-'use client'
+import type { RagPipelineImportResponse } from '@dify/contracts/api/console/rag/types.gen'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { prepareNewPipeline } from '@/app/components/rag-pipeline/utils/imported-draft'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 
@@ -33,7 +34,7 @@ export const useDSLImport = ({
   onSuccess,
   onClose,
 }: UseDSLImportOptions) => {
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const { t } = useTranslation(['app', 'datasetPipeline'])
   const [currentFile, setCurrentFile] = useState<File>()
   const [fileContent, setFileContent] = useState<string>()
@@ -78,6 +79,15 @@ export const useDSLImport = ({
     },
     [readFile],
   )
+  const openImportedPipeline = useCallback(
+    async ({ pipeline_id, dataset_id }: RagPipelineImportResponse) => {
+      if (pipeline_id) {
+        await prepareNewPipeline(pipeline_id, handleCheckPluginDependencies)
+      }
+      void navigate(`/datasets/${dataset_id}/pipeline`)
+    },
+    [handleCheckPluginDependencies, navigate],
+  )
   const onCreate = useCallback(async () => {
     if (currentTab === CreateFromDSLModalTab.FROM_FILE && !currentFile) return
     if (currentTab === CreateFromDSLModalTab.FROM_URL && !dslUrlValue) return
@@ -99,8 +109,7 @@ export const useDSLImport = ({
         notifyError()
         return
       }
-      const { id, status, pipeline_id, dataset_id, imported_dsl_version, current_dsl_version } =
-        response
+      const { id, status, imported_dsl_version, current_dsl_version } = response
       if (
         status === DSLImportStatus.COMPLETED ||
         status === DSLImportStatus.COMPLETED_WITH_WARNINGS
@@ -120,8 +129,7 @@ export const useDSLImport = ({
               t(($) => $['newApp.appCreateDSLWarning'], { ns: 'app' }),
           },
         )
-        if (pipeline_id) await handleCheckPluginDependencies(pipeline_id, true)
-        push(`/datasets/${dataset_id}/pipeline`)
+        await openImportedPipeline(response)
       } else if (status === DSLImportStatus.PENDING) {
         setVersions({
           importedVersion: imported_dsl_version ?? '',
@@ -151,8 +159,7 @@ export const useDSLImport = ({
     onSuccess,
     onClose,
     confirmModalTimeout,
-    handleCheckPluginDependencies,
-    push,
+    openImportedPipeline,
   ])
   const onCreateRef = useRef(onCreate)
   useEffect(() => {
@@ -173,12 +180,14 @@ export const useDSLImport = ({
         notifyError()
         return
       }
-      const { status, pipeline_id, dataset_id, error } = response
-      if (status === DSLImportStatus.COMPLETED) {
+      const { status, error } = response
+      if (
+        status === DSLImportStatus.COMPLETED ||
+        status === DSLImportStatus.COMPLETED_WITH_WARNINGS
+      ) {
         onSuccess?.()
         setShowConfirmModal(false)
-        if (pipeline_id) await handleCheckPluginDependencies(pipeline_id, true)
-        push(`/datasets/${dataset_id}/pipeline`)
+        await openImportedPipeline(response)
       } else if (status === DSLImportStatus.FAILED) {
         notifyError(error)
       }
@@ -187,7 +196,7 @@ export const useDSLImport = ({
     } finally {
       setIsConfirming(false)
     }
-  }, [importId, importDSLConfirm, notifyError, onSuccess, handleCheckPluginDependencies, push])
+  }, [importId, importDSLConfirm, notifyError, onSuccess, openImportedPipeline])
   const handleCancelConfirm = useCallback(() => {
     setShowConfirmModal(false)
   }, [])

@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "Obdelava dokumenta ni uspela, preden je bila ustvarjena uporabna različica. Ponovite opravilo; če znova ne uspe, se obrnite na skrbnika.",
   "taskFailure.documentSourceMissing": "Izvirna datoteka ni več na voljo. Znova naložite dokument.",
   "taskFailure.embeddingDimension": "Velikost vektorja modela za vdelave se ne ujema več z indeksom te zbirke znanja Agent. Obnovite prejšnji model za vdelave ali ponovno zgradite indeks za novi model.",
+  "taskFailure.embeddingModelChanged": "Model za vdelave se je med obdelavo dokumenta spremenil. Poskusite znova, da vektorje ponovno ustvarite s trenutnim modelom.",
   "taskFailure.failedAtStage": "Neuspešno v fazi: {{stage}}",
   "taskFailure.internal": "Notranja napaka zbirke znanja Agent je ustavila to opravilo. Poskusite znova; če še vedno ne uspe, se obrnite na skrbnika.",
   "taskFailure.invalid": "Vhoda opravila ni bilo mogoče obdelati. Preveri datoteko ali nastavitve in poskusi znova.",

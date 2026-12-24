@@ -16,7 +16,6 @@ from core.entities.provider_entities import (
     CustomProviderConfiguration,
     ModelLoadBalancingConfiguration,
     ModelSettings,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
@@ -39,6 +38,7 @@ from core.model_manager import (
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_model_runtime
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage

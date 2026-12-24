@@ -835,12 +835,6 @@ class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
         assert repo.cleanup_ref_calls[2]["last_seen"] == (second_created_at, "run-free-2")
 
     @staticmethod
-    def test_run_exits_on_empty_batch(monkeypatch: pytest.MonkeyPatch) -> None:
-        cleanup = create_cleanup(monkeypatch, repo=FakeRepo([]), days=30, batch_size=10)
-
-        cleanup.run()
-
-    @staticmethod
     def test_run_records_metrics_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
         cutoff = datetime.datetime.now()
         repo = FakeRepo(

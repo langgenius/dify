@@ -1,9 +1,12 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { PlanComp } from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const getSubscription = vi.hoisted(() => vi.fn())
 

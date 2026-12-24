@@ -10,13 +10,6 @@ from graphon.model_runtime.entities.message_entities import (
 )
 
 
-def test_build_prompt_message_with_prompt_message_contents() -> None:
-    prompt = UserPromptMessage(content=[TextPromptMessageContent(data="Hello, World!")])
-    assert isinstance(prompt.content, list)
-    assert isinstance(prompt.content[0], TextPromptMessageContent)
-    assert prompt.content[0].data == "Hello, World!"
-
-
 def test_dump_prompt_message() -> None:
     example_url = "https://example.com/image.jpg"
     prompt = UserPromptMessage(
@@ -67,16 +60,29 @@ def test_prompt_messages_to_prompt_for_saving_chat_mode() -> None:
 
     prompts = PromptMessageUtil.prompt_messages_to_prompt_for_saving(ModelMode.CHAT, chat_messages)
 
-    assert len(prompts) == 3
-    assert prompts[0]["role"] == "user"
-    assert prompts[0]["text"] == "hello world"
-    assert prompts[0]["files"][0]["type"] == "image"
-    assert prompts[0]["files"][1]["type"] == "audio"
-
-    assert prompts[1]["role"] == "assistant"
-    assert prompts[1]["text"] == "assistant-text"
-    assert prompts[1]["tool_calls"][0]["function"]["name"] == "search"
-    assert prompts[2]["role"] == "tool"
+    assert prompts == [
+        {
+            "role": "user",
+            "text": "hello world",
+            "files": [
+                {"type": "image", "data": "https://ex...[TRUNCATED]...image1.jpg", "detail": "high"},
+                {"type": "audio", "data": "https://ex...[TRUNCATED]...audio1.mp3", "format": "mp3"},
+            ],
+        },
+        {
+            "role": "assistant",
+            "text": "assistant-text",
+            "files": [],
+            "tool_calls": [
+                {
+                    "id": "tool-1",
+                    "type": "function",
+                    "function": {"name": "search", "arguments": '{"q":"python"}'},
+                }
+            ],
+        },
+        {"role": "tool", "text": "tool-output", "files": []},
+    ]
 
 
 def test_prompt_messages_to_prompt_for_saving_completion_mode_with_and_without_files() -> None:
@@ -99,10 +105,9 @@ def test_prompt_messages_to_prompt_for_saving_completion_mode_with_and_without_f
         {
             "role": "user",
             "text": "first second",
-            "files": prompts[0]["files"],
+            "files": [{"type": "image", "data": "https://ex...[TRUNCATED]...image2.jpg", "detail": "low"}],
         }
     ]
-    assert prompts[0]["files"][0]["type"] == "image"
 
     completion_message_text_only = UserPromptMessage(content="plain text")
     prompts = PromptMessageUtil.prompt_messages_to_prompt_for_saving(

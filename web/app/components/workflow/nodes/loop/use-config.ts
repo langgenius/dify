@@ -16,7 +16,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
-import { useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
+import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
 import { toNodeOutputVars } from '../_base/components/variable/utils'
 import useNodeCrud from '../_base/hooks/use-node-crud'
 import {
@@ -58,7 +58,7 @@ const useConfig = (id: string, payload: LoopNodeType) => {
   const filterInputVar = useCallback((varPayload: Var) => canUseAsLoopInput(varPayload), [])
 
   // output
-  const { getLoopNodeChildren } = useWorkflow()
+  const { getLoopNodeChildren } = useWorkflowGraph()
   const loopChildrenNodes = [{ id, data: payload } as any, ...getLoopNodeChildren(id)]
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({

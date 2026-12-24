@@ -1,4 +1,3 @@
-'use client'
 import type { ComponentProps } from 'react'
 import type { GitHubItemAndMarketPlaceDependency, Plugin, VersionProps } from '../../../types'
 import { useQuery } from '@tanstack/react-query'

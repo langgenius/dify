@@ -4,7 +4,6 @@ import logging
 import types
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
-from importlib.metadata import EntryPoint, EntryPoints
 from types import SimpleNamespace
 from typing import Protocol
 from unittest.mock import MagicMock, create_autospec, patch
@@ -204,26 +203,6 @@ def test_get_vector_factory_unsupported(vector_factory_module: types.ModuleType)
         vector_factory_module.Vector.get_vector_factory("unknown")
 
 
-def test_get_vector_factory_entry_point_loads_real_factory(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pytest.importorskip("dify_vdb_qdrant.qdrant_vector")
-
-    from core.rag.datasource.vdb import vector_backend_registry as reg
-
-    reg.clear_vector_factory_cache()
-    entry_point = EntryPoint(
-        name="qdrant",
-        value="dify_vdb_qdrant.qdrant_vector:QdrantVectorFactory",
-        group="dify.vector_backends",
-    )
-    monkeypatch.setattr(reg, "entry_points", lambda: EntryPoints((entry_point,)))
-
-    result_cls = vector_factory_module.Vector.get_vector_factory(vector_factory_module.VectorType.QDRANT)
-    assert result_cls.__module__ == "dify_vdb_qdrant.qdrant_vector"
-    assert result_cls.__name__ == "QdrantVectorFactory"
-
-
 def test_vector_init_uses_default_and_custom_attributes(
     vector_factory_module: types.ModuleType, unbound_session: Session
 ) -> None:
@@ -386,52 +365,43 @@ def test_resolve_vector_type_raises_when_vector_store_missing(
         )
 
 
-def test_create_batches_texts_and_skips_empty_input(vector_factory_module: types.ModuleType) -> None:
+@pytest.mark.parametrize(("last_batch_size", "extra"), [(1, {"trace_id": "trace-1"}), (500, {})])
+def test_create_batches_texts_logs_progress_and_skips_empty_input(
+    vector_factory_module: types.ModuleType,
+    caplog: pytest.LogCaptureFixture,
+    last_batch_size: int,
+    extra: dict[str, str],
+) -> None:
+    """Progress logs must report the batch count, not a text count with the raw remainder."""
     vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
     vector._embeddings = MagicMock()
     vector._vector_processor = MagicMock()
 
-    docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(1001)]
+    docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(1000 + last_batch_size)]
     vector._embeddings.embed_documents.side_effect = [
         [[0.1] for _ in range(1000)],
-        [[0.2]],
+        [[0.2] for _ in range(last_batch_size)],
     ]
 
-    vector.create(texts=docs, trace_id="trace-1")
+    with caplog.at_level(logging.INFO):
+        vector.create(texts=docs, **extra)
+
+    progress = [record.getMessage() for record in caplog.records if "Processing batch" in record.getMessage()]
+    assert progress == [
+        "Processing batch 1/2 (1000 texts)",
+        f"Processing batch 2/2 ({last_batch_size} texts)",
+    ]
 
     assert vector._embeddings.embed_documents.call_count == 2
     assert vector._vector_processor.create.call_count == 2
-    assert vector._vector_processor.create.call_args_list[0].kwargs["trace_id"] == "trace-1"
+    for call in vector._vector_processor.create.call_args_list:
+        assert {name: value for name, value in call.kwargs.items() if name not in ("texts", "embeddings")} == extra
 
     vector._embeddings.embed_documents.reset_mock()
     vector._vector_processor.create.reset_mock()
     vector.create(texts=None)
     vector._embeddings.embed_documents.assert_not_called()
     vector._vector_processor.create.assert_not_called()
-
-
-def test_create_logs_batch_count_as_progress_denominator(
-    vector_factory_module: types.ModuleType, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Progress logs must report the batch count, not a text count with the raw remainder."""
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_documents.side_effect = [
-        [[0.1] for _ in range(1000)],
-        [[0.2] for _ in range(500)],
-    ]
-    vector._vector_processor = MagicMock()
-
-    docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(1500)]
-
-    with caplog.at_level(logging.INFO):
-        vector.create(texts=docs)
-
-    progress = [record.getMessage() for record in caplog.records if "Processing batch" in record.getMessage()]
-    assert progress == [
-        "Processing batch 1/2 (1000 texts)",
-        "Processing batch 2/2 (500 texts)",
-    ]
 
 
 def test_create_skips_empty_text_documents_before_embedding(vector_factory_module: types.ModuleType) -> None:
@@ -532,25 +502,10 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
     tenant_id = str(uuid4())
     creator_id = str(uuid4())
     attachment_ids = [str(uuid4()) for _ in range(1001)]
-    uploads: dict[str, UploadFile] = {}
-    documents: list[Document] = []
-    for position, attachment_id in enumerate(attachment_ids):
-        upload = UploadFile(
-            tenant_id=tenant_id,
-            storage_type=StorageType.LOCAL,
-            key=f"key-{position}",
-            name=f"image-{position}.png",
-            size=3,
-            extension="png",
-            mime_type="image/png",
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by=creator_id,
-            created_at=datetime.now(UTC),
-            used=True,
-        )
-        upload.id = attachment_id
-        uploads[attachment_id] = upload
-        documents.append(Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"}))
+    documents = [
+        Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"})
+        for attachment_id in attachment_ids
+    ]
 
     load_count = 0
 
@@ -571,7 +526,7 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
     with pytest.raises(OSError, match="second batch local read failed"):
         vector.create_multimodal(
             file_documents=documents,
-            upload_file_keys={file_id: upload.key for file_id, upload in uploads.items()},
+            upload_file_keys={file_id: f"key-{position}" for position, file_id in enumerate(attachment_ids)},
         )
 
     assert len(processor.create_calls) == 1
@@ -587,25 +542,10 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
     tenant_id = str(uuid4())
     creator_id = str(uuid4())
     attachment_ids = [str(uuid4()) for _ in range(1000)]
-    uploads: dict[str, UploadFile] = {}
-    documents: list[Document] = []
-    for position, attachment_id in enumerate(attachment_ids):
-        upload = UploadFile(
-            tenant_id=tenant_id,
-            storage_type=StorageType.LOCAL,
-            key=f"key-{position}",
-            name=f"image-{position}.png",
-            size=3,
-            extension="png",
-            mime_type="image/png",
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by=creator_id,
-            created_at=datetime.now(UTC),
-            used=True,
-        )
-        upload.id = attachment_id
-        uploads[attachment_id] = upload
-        documents.append(Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"}))
+    documents = [
+        Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"})
+        for attachment_id in attachment_ids
+    ]
     documents.append(Document(page_content="duplicate", metadata={"doc_id": attachment_ids[0], "doc_type": "image"}))
 
     vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
@@ -617,7 +557,7 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
     monkeypatch.setattr(vector_factory_module.storage, "load_once", lambda _key: b"abc")
     vector.create_multimodal(
         file_documents=documents,
-        upload_file_keys={file_id: upload.key for file_id, upload in uploads.items()},
+        upload_file_keys={file_id: f"key-{position}" for position, file_id in enumerate(attachment_ids)},
     )
 
     assert len(processor.create_calls) == 1

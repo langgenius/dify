@@ -6,7 +6,7 @@ import {
   customModel,
   renderCredentialComponent,
 } from '../../__tests__/credential-test-env'
-import { ConfigurationMethodEnum } from '../../declarations'
+import { ConfigurationMethodEnum, FormTypeEnum } from '../../declarations'
 import AddCredentialInLoadBalancing from '../add-credential-in-load-balancing'
 
 const requests = vi.hoisted(() => ({ read: vi.fn() }))
@@ -27,11 +27,15 @@ beforeEach(() => {
   })
 })
 
-function renderMenu(permissions: string[], credentials = [credential]) {
+function renderMenu(
+  permissions: string[],
+  credentials = [credential],
+  provider = createCredentialProvider(),
+) {
   const onSelect = vi.fn()
   renderCredentialComponent(
     <AddCredentialInLoadBalancing
-      provider={createCredentialProvider()}
+      provider={provider}
       model={customModel}
       configurationMethod={ConfigurationMethodEnum.customizableModel}
       modelCredential={{
@@ -53,7 +57,7 @@ it('lets use-only users choose an existing credential without creation or manage
   expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.delete' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Key 1' }))
-  expect(onSelect).toHaveBeenCalledExactlyOnceWith(credential, customModel)
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(credential)
 })
 it('lets manage-only users edit an existing credential without selecting or creating one', async () => {
   const user = userEvent.setup()
@@ -80,4 +84,26 @@ it('opens a new credential form directly when there are no existing credentials'
   await user.click(screen.getByRole('button', { name: /auth.addCredential/ }))
   expect(await screen.findByLabelText(/API key/)).toHaveValue('')
   expect(screen.getByRole('textbox', { name: /authorizationName/ })).toHaveValue('')
+})
+it('shows the fields that depend on the model type in a new credential form', async () => {
+  const user = userEvent.setup()
+  const provider = createCredentialProvider()
+  renderMenu(['credential.create'], [], {
+    ...provider,
+    model_credential_schema: {
+      ...provider.model_credential_schema!,
+      credential_form_schemas: [
+        {
+          name: 'context_size',
+          variable: 'context_size',
+          label: { en_US: 'Context size', zh_Hans: 'Context size' },
+          type: FormTypeEnum.textInput,
+          required: false,
+          show_on: [{ variable: '__model_type', value: customModel.model_type }],
+        },
+      ],
+    },
+  })
+  await user.click(screen.getByRole('button', { name: /auth.addCredential/ }))
+  expect(await screen.findByRole('textbox', { name: 'Context size' })).toBeInTheDocument()
 })

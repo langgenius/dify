@@ -3,14 +3,15 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AccessMode } from '@/models/access-control'
 import { webAppLogout } from '@/service/webapp-auth'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import WebSSOForm from '../page'
 
-const navigationMocks = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-  searchParams: new URLSearchParams(),
-}))
+const navigation = createTestNavigation({ url: '/webapp-signin' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const serviceMocks = vi.hoisted(() => ({
   fetchWebOAuth2SSOUrl: vi.fn(),
@@ -27,12 +28,6 @@ vi.mock('@/context/web-app-context', () => ({
   useWebAppStore: (selector: (state: typeof webAppState) => unknown) => selector(webAppState),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/webapp-signin',
-  useRouter: () => ({ push: navigationMocks.push, replace: navigationMocks.replace }),
-  useSearchParams: () => navigationMocks.searchParams,
-}))
-
 vi.mock('@/service/share', () => serviceMocks)
 
 vi.mock('@/service/webapp-auth', async (importOriginal) => ({
@@ -47,10 +42,13 @@ afterEach(() => {
 
 describe('WebSSOForm redirect security', () => {
   beforeEach(() => {
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     vi.clearAllMocks()
-    navigationMocks.searchParams = new URLSearchParams({
-      redirect_url: 'https://evil.example/chatbot/evil-app',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        redirect_url: 'https://evil.example/chatbot/evil-app',
+      })}`,
+    )
   })
 
   it('should use the login fallback when the redirect target is external', async () => {
@@ -59,15 +57,17 @@ describe('WebSSOForm redirect security', () => {
     })
 
     await waitFor(() => {
-      expect(navigationMocks.replace).toHaveBeenCalledWith('/')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/')
     })
   })
 
   it('should expose the unavailable-state fallback as a button', async () => {
     const user = userEvent.setup()
-    navigationMocks.searchParams = new URLSearchParams({
-      redirect_url: encodeURIComponent('/chatbot/share-app'),
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        redirect_url: encodeURIComponent('/chatbot/share-app'),
+      })}`,
+    )
     window.history.replaceState({}, '', '/webapp-signin?redirect_url=%2Fchatbot%2Fshare-app')
 
     renderWithConsoleQuery(<WebSSOForm />, {
@@ -77,7 +77,7 @@ describe('WebSSOForm redirect security', () => {
     await user.click(await screen.findByRole('button', { name: 'share.login.backToHome' }))
 
     expect(webAppLogout).toHaveBeenCalledWith({ kind: 'default', code: 'share-app' })
-    expect(navigationMocks.replace).toHaveBeenCalledWith(
+    expect(navigation.router.replace).toHaveBeenCalledWith(
       '/webapp-signin?redirect_url=%2Fchatbot%2Fshare-app',
     )
   })
@@ -85,10 +85,13 @@ describe('WebSSOForm redirect security', () => {
 
 describe('WebSSOForm environment access modes', () => {
   beforeEach(() => {
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     vi.clearAllMocks()
-    navigationMocks.searchParams = new URLSearchParams({
-      redirect_url: '/environment/workflow/workflow-app',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        redirect_url: '/environment/workflow/workflow-app',
+      })}`,
+    )
   })
 
   afterEach(() => {
@@ -111,6 +114,6 @@ describe('WebSSOForm environment access modes', () => {
         '/environment/workflow/workflow-app',
       )
     })
-    expect(navigationMocks.push).toHaveBeenCalledWith('https://idp.example/authorize')
+    expect(window.location.assign).toHaveBeenCalledWith('https://idp.example/authorize')
   })
 })

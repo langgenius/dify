@@ -7,8 +7,7 @@ import type { ListRef } from './marketplace-plugin/list'
 import type { DataSourceDefaultValue } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import dynamic from 'next/dynamic'
-import { useCallback, useMemo, useRef } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useRef } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
@@ -16,14 +15,12 @@ import { useGetLanguage } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { BlockEnum } from '../types'
+import { BlockListSkeleton } from './block-list-skeleton'
 import { DEFAULT_FILE_EXTENSIONS_IN_LOCAL_FILE_DATA_SOURCE } from './constants'
 import PluginList from './marketplace-plugin/list'
 
-const DatasourceList = dynamic(
-  () => import('./datasource-list').then((module) => module.DatasourceList),
-  {
-    loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" />,
-  },
+const DatasourceList = lazy(() =>
+  import('./datasource-list').then((module) => ({ default: module.DatasourceList })),
 )
 
 type DataSourcesProps = {
@@ -120,12 +117,18 @@ function DataSources({
         className="max-h-116 overflow-x-hidden overflow-y-auto"
         onScroll={() => pluginRef.current?.handleScroll()}
       >
-        <DatasourceList
-          className={toolContentClassName}
-          providers={filteredDatasources}
-          onSelect={handleSelect}
-          hasSearchText={!!searchText}
-        />
+        <Suspense
+          fallback={
+            <BlockListSkeleton className={toolContentClassName} rows={filteredDatasources.length} />
+          }
+        >
+          <DatasourceList
+            className={toolContentClassName}
+            providers={filteredDatasources}
+            onSelect={handleSelect}
+            hasSearchText={!!searchText}
+          />
+        </Suspense>
         {marketplace && (
           <PluginList
             marketplace={marketplace}

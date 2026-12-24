@@ -1,10 +1,33 @@
 """Framework-neutral data contracts for web passport issuance."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from enums import WebAppAccessMode
 from services.entities.account_login_entities import LoginMode
+
+
+@dataclass(frozen=True, slots=True)
+class WebAppGrant:
+    """Verified passport claims needed to check current Enterprise access."""
+
+    access_mode: WebAppAccessMode
+    user_id: str | None
+    granted_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class WebPassportIdentity[T]:
+    """Fields used to verify the passport, paired with the caller's opaque identity."""
+
+    app_id: str
+    app_code: str
+    session_id: str
+    account_id: str | None
+    value: T = field(repr=False)
+    grant: WebAppGrant | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)

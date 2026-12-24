@@ -1,5 +1,3 @@
-'use client'
-
 import type { Hotkey } from '@tanstack/react-hotkeys'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -10,6 +8,7 @@ import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RetrievalModeSegmentedControl } from '../components/retrieval-mode-segmented-control'
+import { RetrievalMetadataFilter } from './metadata-filter'
 import { QueryImageThumbnail } from './query-image-thumbnail'
 import {
   retrievalComposerFactsAtom,
@@ -27,9 +26,8 @@ const queryImageTypes = new Set(['image/gif', 'image/jpeg', 'image/png', 'image/
 
 export function RetrievalComposer() {
   const { t } = useTranslation(['knowledgeRetrieval', 'knowledgeSpace', 'common', 'custom'])
-  const { disabled, images, mode, query, runnable, uploads } = useAtomValueRawSync(
-    retrievalComposerFactsAtom,
-  )
+  const { customMetadata, disabled, images, mode, query, runnable, selectionKey, uploads } =
+    useAtomValueRawSync(retrievalComposerFactsAtom)
   const updateQuery = useSetAtom(updateRetrievalComposerQueryAtom)
   const updateMode = useSetAtom(updateRetrievalComposerModeAtom)
   const updateImages = useSetAtom(updateRetrievalComposerImagesAtom)
@@ -181,15 +179,23 @@ export function RetrievalComposer() {
             {t(($) => $['retrievalTest.imageUploadFailed'], { ns: 'knowledgeRetrieval' })}
           </p>
         )}
-        <div className="flex min-h-13 items-center justify-between gap-3 p-2.5">
+        <div className="flex min-h-13 flex-wrap items-center justify-between gap-2 p-2.5">
           <RetrievalModeSegmentedControl
             aria-label={t(($) => $['settings.retrievalModeLabel'], { ns: 'knowledgeSpace' })}
             appearance="composer"
+            disableResearch={Boolean(customMetadata)}
             disabled={disabled}
             value={mode}
             onChange={updateMode}
           />
-          <div className="flex items-center gap-2">
+          <div className="ms-auto flex items-center gap-2">
+            {mode !== 'research' && (
+              <RetrievalMetadataFilter
+                key={selectionKey}
+                disabled={disabled}
+                value={customMetadata}
+              />
+            )}
             <input
               ref={fileInputRef}
               aria-label={t(($) => $['retrievalTest.addImages'], { ns: 'knowledgeRetrieval' })}

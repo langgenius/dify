@@ -743,6 +743,33 @@ describe('useInstalledPluginList', () => {
     })
   })
 
+  it('keeps the previous result for new filters but never for another category', async () => {
+    const queryClient = createQueryClient()
+    mockGet
+      .mockResolvedValueOnce({
+        plugins: [createInstalledPlugin('slack', PluginCategoryEnum.tool)],
+        has_more: false,
+      })
+      .mockReturnValue(new Promise(() => {}))
+    const { result, rerender } = renderHook(
+      ({ category, query }: { category: PluginCategoryEnum; query: string }) =>
+        useInstalledPluginList({ category, filters: { query } }),
+      {
+        wrapper: createWrapper(queryClient),
+        initialProps: { category: PluginCategoryEnum.tool as PluginCategoryEnum, query: 'slack' },
+      },
+    )
+    await waitFor(() => expect(result.current.data?.plugins).toHaveLength(1))
+
+    rerender({ category: PluginCategoryEnum.tool, query: 'notion' })
+    expect(result.current.data?.plugins).toMatchObject([{ plugin_id: 'slack' }])
+    expect(result.current.isPlaceholderData).toBe(true)
+
+    rerender({ category: PluginCategoryEnum.trigger, query: 'notion' })
+    expect(result.current.data?.plugins).toEqual([])
+    expect(result.current.isLoading).toBe(true)
+  })
+
   it('uses has_more to load the next scoped plugin category page', async () => {
     const queryClient = createQueryClient()
     mockGet

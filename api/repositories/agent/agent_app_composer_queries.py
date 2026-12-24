@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from libs.helper import to_timestamp
-from libs.uuid_utils import filter_uuid_strings
+from libs.uuid_utils import canonical_uuid_strings
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
@@ -32,7 +32,7 @@ def read_composer_dataset_labels(
     session: Session, *, tenant_id: str, dataset_ids: list[str]
 ) -> dict[str, AgentComposerDatasetLabel]:
     """Read labels for valid dataset IDs in the admitted tenant without loading ORM entities."""
-    ids = filter_uuid_strings(dataset_ids)
+    ids = canonical_uuid_strings(dataset_ids)
     if not ids:
         return {}
     rows = session.execute(
