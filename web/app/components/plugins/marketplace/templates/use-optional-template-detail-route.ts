@@ -3,7 +3,6 @@ import { createContext, use } from 'react'
 
 export type TemplateDetailRouteValue = {
   close: () => void
-  isOpen: (templateId: string) => boolean
   open: (template: MarketplaceTemplate) => void
 }
 
