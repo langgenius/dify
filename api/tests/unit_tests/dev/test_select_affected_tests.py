@@ -16,6 +16,7 @@ from dev.select_affected_tests import (
     Selection,
     Selector,
     _is_test_file,
+    digest,
     main,
 )
 
@@ -108,7 +109,12 @@ def _map() -> CoverageMap:
         path: {name: {f"{UNIT}/{test}" for test in tests} for name, tests in executed.items()}
         for path, executed in EXECUTED.items()
     }
-    return CoverageMap({path for path in SOURCES if _is_test_file(path)}, functions, {"api/libs/build.py": {"make"}})
+    tests = {path for path in SOURCES if _is_test_file(path)}
+    return CoverageMap(tests, functions, {"api/libs/build.py": {"make"}}, _digests(SOURCES))
+
+
+def _digests(sources: dict[str, str]) -> dict[str, str]:
+    return {path: digest(source) for path, source in sources.items()}
 
 
 def _select(path: str, old: str | None, new: str | None, *, coverage_map: CoverageMap | None = None) -> Selection:
@@ -355,8 +361,8 @@ def test_helper_class_method_affects_the_fixtures_that_use_it(through: str) -> N
 )
 def test_changed_block_header_selects_the_tests_of_its_module(before: str, after: str) -> None:
     path = "api/libs/picked.py"
-    record = CoverageMap({f"{UNIT}/test_free.py"}, {path: {"pick": {f"{UNIT}/test_free.py"}}}, {})
     sources = {path: after, f"{UNIT}/test_free.py": ""}
+    record = CoverageMap({f"{UNIT}/test_free.py"}, {path: {"pick": {f"{UNIT}/test_free.py"}}}, {}, _digests(sources))
     selection = Selector(sources, record, {f"{UNIT}/test_free.py"}).select([Change(path, before, after)])
     assert selection.tests == {f"{UNIT}/test_free.py"}
 
@@ -376,22 +382,52 @@ def test_setting_reaches_tests_through_constants_and_direct_use() -> None:
     record = _map()
     record.functions["api/services/limit.py"] = {"cap": {constant}}
     record.tests.update({named, constant})
+    record.sources.update(_digests(sources))
     selection = Selector(sources, record, record.tests).select([Change(path, SOURCES[path], sources[path])])
     assert {named, constant, f"{UNIT}/test_wait.py"} <= selection.tests
     assert f"{UNIT}/test_free.py" not in selection.tests
 
 
-def test_new_fixture_matters_only_when_it_overrides_an_outer_one() -> None:
+@pytest.mark.parametrize("name", ["account", "tmp_path"])
+def test_new_fixture_can_override_one_from_anywhere(name: str) -> None:
     path = f"{UNIT}/inner/conftest.py"
-    request = f"{UNIT}/inner/test_request.py"
+    request, other = f"{UNIT}/inner/test_request.py", f"{UNIT}/inner/test_other.py"
+    after = f"import pytest\n\n@pytest.fixture\ndef {name}():\n    return 2\n"
+    sources = {**SOURCES, path: after, request: f"def test_request({name}): ...\n", other: ""}
+    selected = Selector(sources, None, {request, other}).select([Change(path, "import pytest\n", after)]).tests
+    assert request in selected
+    # Outer fixtures that use `account` get the override too, so every test below them counts.
+    assert (other in selected) == (name == "account")
 
-    def select(name: str) -> set[str]:
-        after = f"import pytest\n\n@pytest.fixture\ndef {name}():\n    return 2\n"
-        sources = {**SOURCES, path: after, request: f"def test_request({name}): ...\n"}
-        return Selector(sources, None, {request}).select([Change(path, "import pytest\n", after)]).tests
 
-    assert select("account") == {request}
-    assert select("unrelated") == set()
+@pytest.mark.parametrize(
+    ("newer", "source", "expected"),
+    [
+        # The test may have gained any call since it was recorded.
+        (f"{UNIT}/test_mail.py", "def test_mail():\n    helper()\n", {"test_free.py", "test_mail.py"}),
+        # Production code counts only if it imports the edited file and names what changed.
+        (
+            "api/libs/email_i18n.py",
+            "from libs import limits\n\ndef render():\n    limits.clamp(1)\n",
+            {"test_free.py", "test_mail.py"},
+        ),
+        (
+            "api/libs/email_i18n.py",
+            "from libs.limits import clamp\nSIZE = clamp(1)\n\ndef render(): ...\n",
+            {"test_free.py", "test_mail.py"},
+        ),
+        ("api/libs/email_i18n.py", "from libs import limits\n\ndef render(): ...\n", {"test_free.py"}),
+        ("api/libs/email_i18n.py", "def render(tool):\n    tool.clamp(1)\n", {"test_free.py"}),
+        ("api/tests/helpers/clock.py", "from libs.limits import clamp as tick\n", {"test_free.py", "test_wait.py"}),
+        ("api/tests/helpers/clock.py", "def tick():\n    return 1\n", {"test_free.py"}),
+    ],
+)
+def test_code_newer_than_the_record_adds_its_tests(newer: str, source: str, expected: set[str]) -> None:
+    path = "api/libs/limits.py"
+    after = SOURCES[path].replace("return x", "return x + 1")
+    sources = {**SOURCES, path: after, newer: source}
+    tests = {name for name in sources if _is_test_file(name)}
+    assert _names(Selector(sources, _map(), tests).select([Change(path, SOURCES[path], after)])) == expected
 
 
 def test_new_conftest_import_can_stop_every_test_below_from_loading() -> None:
@@ -410,8 +446,13 @@ def test_deleted_module_without_a_record_runs_everything() -> None:
 
 def _write_part(directory: Path, suite: str, shard: int, shards: int) -> Path:
     path = directory / f"{suite}-{shard}.json"
-    part: dict[str, object] = {"schema": 1, "suite": suite, "shard": shard, "shards": shards}
-    part |= {"tests": list[str](), "functions": dict[str, object](), "imported": dict[str, object]()}
+    part: dict[str, object] = {"schema": 2, "suite": suite, "shard": shard, "shards": shards}
+    part |= {
+        "tests": list[str](),
+        "functions": dict[str, object](),
+        "imported": dict[str, object](),
+        "sources": dict[str, object](),
+    }
     path.write_text(json.dumps(part))
     return path
 
@@ -427,7 +468,7 @@ def test_record_from_another_layout_is_rejected(tmp_path: Path) -> None:
     mixed = [_write_part(tmp_path, "unit", 1, 2), _write_part(tmp_path, "unit", 2, 3)]
     with pytest.raises(RunEverythingError, match="mixes shard layouts"):
         CoverageMap.load(mixed)
-    mixed[0].write_text(mixed[0].read_text().replace('"schema": 1', '"schema": 0'))
+    mixed[0].write_text(mixed[0].read_text().replace('"schema": 2', '"schema": 0'))
     with pytest.raises(RunEverythingError, match="another format"):
         CoverageMap.load(mixed)
 
@@ -493,6 +534,7 @@ def test_record_reduces_coverage_to_functions(repository: Path) -> None:
         "api/never_imported.py": {"idle": []},
     }
     assert part["imported"] == {"api/app.py": ["setup"]}
+    assert part["sources"]["api/app.py"] == digest((repository / "api/app.py").read_text())
 
 
 def test_record_rejects_coverage_without_test_files(repository: Path) -> None:

@@ -23,6 +23,10 @@ A pull request downloads them from the latest successful merge queue run that ha
 | Test support file or test module, also when deleted | Test files that import it |
 | Data, scripts, `docker/` | `_PATH_RULES`, then code that names the file |
 
+The record also holds a digest of every source file. Test files that changed on main after it was
+made always run with a production change. Other code that changed since then adds the tests that
+executed it if it imports an edited file and names something edited there.
+
 Integration tests have no record. They are skipped only when the change touches neither
 production code nor their own files.
 
@@ -37,6 +41,8 @@ Codecov and the timing baseline would read them as complete.
   to the first test file that triggers it.
 - Tests that scan the repository, such as generated-document checks, are not linked to the
   source files they read.
+- Code that changed on main after the record was made counts only if it imports the edited file. A new
+  path to the edited function through other code is not seen.
 - A new file that is discovered by scanning a package selects no test by itself.
 
 When the merge queue fails on a test that the pull request skipped, extend `_PATH_RULES` or the

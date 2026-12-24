@@ -11,6 +11,7 @@ See `api/dev/select_affected_tests.md` for the rules and their known gaps.
 
 import argparse
 import ast
+import hashlib
 import json
 import re
 import subprocess
@@ -22,7 +23,7 @@ from fnmatch import fnmatchcase
 from functools import cached_property
 from pathlib import Path
 
-SCHEMA = 1
+SCHEMA = 2
 _IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 _CONTRACTS = "api/tests/e2e_tests/contracts/"
 # Test roots of the integration job. It has no record, so it runs in full or not at all.
@@ -295,11 +296,13 @@ class CoverageMap:
     functions: dict[str, dict[str, set[str]]]
     # Functions that ran while tests were being imported, when no test file owned the execution.
     imported: dict[str, set[str]]
+    # Digest of every source file, which shows what changed after the record was made.
+    sources: dict[str, str]
 
     @classmethod
     def load(cls, paths: Sequence[Path]) -> "CoverageMap":
         """Combine the parts of one run. A part that is missing would hide affected tests."""
-        merged = cls(set(), {}, {})
+        merged = cls(set(), {}, {}, {})
         found: dict[str, set[int]] = defaultdict(set)
         totals: dict[str, int] = {}
         for path in paths:
@@ -316,6 +319,7 @@ class CoverageMap:
                 known = merged.functions.setdefault(filename, {})
                 for name, indexes in functions.items():
                     known.setdefault(name, set()).update(tests[i] for i in indexes)
+            merged.sources.update(part["sources"])
             for filename, names in part["imported"].items():
                 merged.imported.setdefault(filename, set()).update(names)
         if set(totals) != {"unit", "controllers"} or any(
@@ -323,6 +327,10 @@ class CoverageMap:
         ):
             raise RunEverythingError("no complete coverage map is available")
         return merged
+
+
+def digest(source: str) -> str:
+    return hashlib.sha256(source.encode()).hexdigest()[:12]
 
 
 def record(data_file: Path, output: Path, *, suite: str, shard: int, shards: int, root: Path) -> None:
@@ -339,7 +347,8 @@ def record(data_file: Path, output: Path, *, suite: str, shard: int, shards: int
     assert isinstance(omitted, list)
     functions: dict[str, dict[str, list[int]]] = {}
     imported: dict[str, list[str]] = {}
-    for filename, source in read_sources(root).items():
+    sources = read_sources(root)
+    for filename, source in sources.items():
         if "/tests/" in filename or any(fnmatchcase(filename, pattern) for pattern in omitted):
             continue
         # A file without coverage data was never even imported, so no test depends on it.
@@ -364,6 +373,7 @@ def record(data_file: Path, output: Path, *, suite: str, shard: int, shards: int
                 "tests": tests,
                 "functions": functions,
                 "imported": imported,
+                "sources": {name: digest(source) for name, source in sources.items()},
             },
             separators=(",", ":"),
         ),
@@ -458,8 +468,51 @@ class Selector:
         if self.map is not None and any(self._is_production(change.path) for change in changes):
             # Main gained these after the record was made, so nothing is known about them.
             selected |= self.tests - self.map.tests
+            selected |= self._outdated(self.map, changes)
         recorded = {path for path in selected & self.tests if _RECORDED_TESTS.match(path)}
         return Selection(recorded, integration)
+
+    def _outdated(self, record: CoverageMap, changes: Sequence[Change]) -> set[str]:
+        """Tests that may reach the change only through code that is newer than the record."""
+        edited = {change.path for change in changes}
+        newer = {
+            path
+            for path, source in self.sources.items()
+            if path not in edited and record.sources.get(path) != digest(source)
+        }
+        result = {path for path in newer if _is_test_file(path)}
+        for change in changes:
+            if not self._is_production(change.path) or not change.path.endswith(".py"):
+                continue
+            symbols = self._changed_symbols(change)
+            # Requiring an import keeps common names, such as `get`, from matching everywhere.
+            for path in newer & {importer for importer, _, _ in self.importers.get(change.path, ())}:
+                if "/tests/" in path:
+                    result |= self._test_closure(path)
+                    continue
+                module = self.module(path)
+                for name, definition in module.functions.items():
+                    if definition.names & symbols:
+                        result |= self._executing(path, name)
+                if any(statement.names & symbols for statement in module.statements.values()):
+                    result |= self._executing_module(path)
+        return result
+
+    def _changed_symbols(self, change: Change) -> set[str]:
+        """The names by which other code reaches what a change edits."""
+        package = self._package(change.path)
+        old, new = (
+            parse_module(source, package) if source is not None else Module() for source in (change.old, change.new)
+        )
+        symbols: set[str] = set()
+        for name in old.functions.keys() | new.functions.keys():
+            if old.functions.get(name) != new.functions.get(name):
+                owner, _, method = name.rstrip("'").rpartition(".")
+                symbols.add(owner.split(".")[0] if owner and method.startswith("__") else method)
+        for key in old.statements.keys() ^ new.statements.keys():
+            statement = old.statements.get(key) or new.statements[key]
+            symbols |= {statement.attribute} if statement.attribute else statement.defines
+        return symbols
 
     @staticmethod
     def _is_production(path: str) -> bool:
@@ -581,16 +634,8 @@ class Selector:
         names |= {owner for name in names if (owner := name.split(".")[0]) in old.defined}
         names |= {owner for name in added if "." in name and (owner := name.split(".")[0]) in old.defined}
 
-        # A new fixture matters without an edit elsewhere only if it overrides one or is implicit.
-        names |= {
-            name
-            for name in added
-            if applies_implicitly(name)
-            or any(
-                name in self.module(other).functions or name in self.module(other).imports
-                for other in self._outer_conftests(path)
-            )
-        }
+        # A new fixture can override one from an outer conftest, a plugin, or pytest itself.
+        names |= {name for name in added if "." not in name}
         while True:
             if any(applies_implicitly(name) for name in names):
                 return consumers
@@ -607,14 +652,13 @@ class Selector:
             if not users:
                 break
             names |= users
-        if not names:
-            # A new import can stop the file from loading.
-            return consumers if old.loads != new.loads else set()
         result: set[str] = set()
         for source, text in self.sources.items():
             if source != path and "/tests/" in source and _mentions(text, names):
                 result |= self._test_closure(source)
-        return result & consumers
+        result &= consumers
+        # A new import can stop the file from loading, which any test below it shows.
+        return result or (consumers if old.loads != new.loads else set())
 
     def _fixture_source(self, module: Module, name: str) -> str:
         """The definition of a fixture that a conftest defines or imports."""
@@ -626,10 +670,6 @@ class Selector:
             return ""
         function = self.module(path).functions.get(original)
         return function.source if function else ""
-
-    def _outer_conftests(self, path: str) -> list[str]:
-        parents = Path(path).parent.parents
-        return [name for parent in parents if (name := f"{parent.as_posix()}/conftest.py") in self.sources]
 
     # Production code. The record decides for function bodies; names decide for the rest.
 
