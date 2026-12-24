@@ -76,7 +76,10 @@ function ScrollPanel({ value, children }: { value: RolesAndPermissionsTab; child
       render={<ScrollArea />}
       className="min-h-0 flex-1"
     >
-      <ScrollAreaViewport style={{ overflowX: 'hidden' }} className="overscroll-contain">
+      <ScrollAreaViewport
+        style={{ overflowX: 'hidden' }}
+        className="scroll-pt-5 scroll-pb-4 overscroll-contain"
+      >
         <ScrollAreaContent style={{ minWidth: 0 }} className="px-4 pt-5 pb-4 sm:px-8">
           {children}
         </ScrollAreaContent>

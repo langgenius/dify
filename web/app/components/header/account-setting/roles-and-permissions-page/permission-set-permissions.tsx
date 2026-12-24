@@ -47,7 +47,6 @@ export function SetPermissions({
       </div>
       <PermissionChecklist
         permissions={permissions}
-        grantableKeys={new Set(permissions.map(({ key }) => key))}
         resourceType={resourceType}
         levels={getAccessLevels(resourceType, matrix)}
         keys={keys}

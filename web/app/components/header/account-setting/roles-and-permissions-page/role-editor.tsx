@@ -1,6 +1,12 @@
 import type { RbacRole } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { EditorRefs } from './editor-sheet'
-import { useMutation, useQuery, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useSuspenseQueries,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -10,10 +16,12 @@ import { getDefaultSetPermissions, RESOURCE_TYPES } from './access-levels'
 import { EditorForm } from './editor-form'
 import { FillPermissionsMenu } from './fill-permissions-menu'
 import { PermissionEditor } from './permission-editor'
+import { findMissingRequirement } from './permission-requirements'
 import {
   getRoleMembers,
   memberListOptions,
   permissionSetListOptions,
+  roleCatalogOptions,
   roleListOptions,
 } from './queries'
 import { RoleDetails } from './role-details'
@@ -29,16 +37,21 @@ export function RoleEditor({
 }: RoleEditorTarget & EditorRefs & { onSaved: (id: string) => void }) {
   const { t } = useTranslation(['permission'])
   const roles = consoleQuery.workspaces.current.rbac.roles
-  const createRole = useMutation(
-    roles.post.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
+  const createRole = useMutation(roles.post.mutationOptions({ meta: { errorToast: false } }))
   const updateRole = useMutation(
     roles.byRoleId.put.mutationOptions({ meta: { errorToast: false } }),
   )
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data: members } = useQuery(memberListOptions(language))
+  const { data: catalog } = useQuery(roleCatalogOptions())
+  const setLists = useQueries({
+    queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
+  })
+  const defaultKeys = role
+    ? setLists.flatMap(({ data }) => [
+        ...getDefaultSetPermissions(role.id, data?.items ?? []).keys(),
+      ])
+    : []
 
   return (
     <EditorForm
@@ -57,6 +70,16 @@ export function RoleEditor({
         role &&
         members &&
         t(($) => $['changes.affectedMembers'], { count: getRoleMembers(members, role.id).length })
+      }
+      findRequirement={(keys) =>
+        findMissingRequirement(keys, {
+          grantableKeys:
+            catalog?.groups?.flatMap(
+              ({ permissions }) => permissions?.map(({ key }) => key) ?? [],
+            ) ?? [],
+          defaultKeys,
+          needsPreview: true,
+        })
       }
       error={createRole.error ?? updateRole.error}
       isSaving={createRole.isPending || updateRole.isPending}

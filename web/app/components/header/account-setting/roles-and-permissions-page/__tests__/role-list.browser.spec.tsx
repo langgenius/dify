@@ -46,6 +46,37 @@ it('names what a role can do beyond its access level, starting with deleting', a
     .toMatchTextContent('permission.level.edit')
 })
 
+it('names the only permission beyond an access level', async () => {
+  data.roles = [
+    { ...customRole, permission_keys: ['app.acl.preview', 'app.acl.edit', 'app.acl.delete'] },
+  ]
+  data.sets.app[0]!.policy.permission_keys = [
+    'app.acl.preview',
+    'app.acl.edit',
+    'app.acl.delete',
+    'app.acl.deploy',
+  ]
+  const { screen } = await renderPage()
+  await expect
+    .element(support(screen).getByRole('cell').nth(0))
+    .toMatchTextContent(/level\.extra:.*app\.acl\.delete/)
+})
+
+it('shows the same level in the sheet when a set grants more than the catalog lists', async () => {
+  data.sets.app[0]!.policy.permission_keys!.push('app.acl.deploy')
+  data.sets.app[0]!.roles = [
+    { binding_id: customRole.id, role_id: customRole.id, role_name: customRole.name },
+  ]
+  const { screen } = await renderPage()
+  await expect
+    .element(support(screen).getByRole('cell').nth(0))
+    .toMatchTextContent('permission.level.full')
+  await screen.getByRole('button', { name: 'Support', exact: true }).click()
+  await expect
+    .element(screen.getByRole('dialog').getByRole('button', { name: /^permission.group.app/ }))
+    .toMatchTextContent('permission.level.full')
+})
+
 it('says who can manage members and roles, and leaves other areas to the sheet', async () => {
   data.roles = [
     { ...customRole, permission_keys: ['workspace.role.manage', 'workspace.member.manage'] },

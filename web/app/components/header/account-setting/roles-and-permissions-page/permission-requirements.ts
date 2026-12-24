@@ -1,5 +1,7 @@
+import { RESOURCE_TYPES } from './access-levels'
+
 /** Permissions that open only part of what they name until another one is granted. */
-export const PERMISSION_REQUIREMENTS: Readonly<Record<string, string>> = {
+const PERMISSION_REQUIREMENTS: Readonly<Record<string, string>> = {
   'agent.acl.edit': 'agent.acl.test_and_run',
   'app.acl.log_and_annotation': 'app.create_and_management',
   'billing.manage': 'billing.view',
@@ -12,4 +14,43 @@ export const PERMISSION_REQUIREMENTS: Readonly<Record<string, string>> = {
   'skill.edit': 'skill.view',
   'skill.publish': 'skill.view',
   'workspace.member.manage': 'workspace.role.manage',
+}
+
+/** What a role can do with a resource needs the resource to be in the member's list. */
+const getPreviewKey = (key: string) =>
+  RESOURCE_TYPES.filter((type) => key.startsWith(`${type}.acl.`)).map(
+    (type) => `${type}.acl.preview`,
+  )[0]
+
+export type MissingRequirement = {
+  /** The permission that is held. */
+  key: string
+  /** The permission it still needs. */
+  requiredKey: string
+}
+
+/** Finds a permission that is still needed, starting from the one selected last. */
+export function findMissingRequirement(
+  keys: ReadonlySet<string>,
+  {
+    grantableKeys,
+    defaultKeys = [],
+    needsPreview = false,
+  }: {
+    /** Permissions that can be held. A permission set holds no workspace ones. */
+    grantableKeys: readonly string[]
+    /** Permissions held through assigned permission sets. */
+    defaultKeys?: readonly string[]
+    needsPreview?: boolean
+  },
+): MissingRequirement | undefined {
+  const held = [...defaultKeys, ...keys]
+  for (const key of [...held].reverse()) {
+    const requiredKey = [
+      PERMISSION_REQUIREMENTS[key],
+      needsPreview ? getPreviewKey(key) : undefined,
+    ].find((required) => required && grantableKeys.includes(required) && !held.includes(required))
+    if (requiredKey) return { key, requiredKey }
+  }
+  return undefined
 }

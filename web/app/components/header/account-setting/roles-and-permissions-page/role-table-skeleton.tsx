@@ -22,7 +22,10 @@ export function RoleTableSkeleton() {
           <tr key={index} className="border-b border-divider-subtle">
             <td className="py-3 ps-3 pe-4">
               <SkeletonText className="w-20 system-sm-semibold" />
+              {/* The owner and the admin say that they manage members and roles. */}
+              {index < 2 && <SkeletonText className="mt-0.5 w-28 system-xs-medium" />}
               <SkeletonText className="mt-0.5 w-44 system-xs-regular" />
+              <SkeletonText className="w-24 system-xs-regular" />
             </td>
             {Array.from({ length: 3 }, (_, column) => (
               <td key={column} className="pe-3">
