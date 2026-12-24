@@ -26,7 +26,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -63,6 +63,14 @@ export default function ModelLoadBalancingSession({
   onClose,
 }: ModelLoadBalancingSessionProps) {
   const { t } = useTranslation(['common'])
+  // The dialog may already show another model when a request of this session settles.
+  const isMountedRef = useRef(false)
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
   const providersQuery = useQuery({
     ...modelProviderDetailsQueryOptions(),
     meta: { errorToast: false },
@@ -96,22 +104,26 @@ export default function ModelLoadBalancingSession({
           return data?.available_credentials ?? []
         }}
         onSaved={onSaved}
-        onClose={onClose}
+        onClose={() => {
+          if (isMountedRef.current) onClose()
+        }}
       />
     )
 
-  const isProviderMissing = providersQuery.isSuccess && !providerDetail
-  if (providersQuery.isError || credentialsQuery.isError || isProviderMissing)
+  // A query can succeed without the provider, so what is missing decides, not the query's status.
+  const missingQueries = [
+    ...(providerDetail ? [] : [providersQuery]),
+    ...(credentialsQuery.data ? [] : [credentialsQuery]),
+  ]
+  const settledQueries = missingQueries.filter((query) => query.fetchStatus === 'idle')
+  if (settledQueries.length)
     return (
       <>
         <ModelLoadBalancingHeader provider={provider} model={model} />
         <DialogBody>
           <CredentialLoadError
-            error={providersQuery.error ?? credentialsQuery.error}
-            onRetry={() => {
-              if (!providerDetail) void providersQuery.refetch()
-              if (credentialsQuery.isError) void credentialsQuery.refetch()
-            }}
+            error={settledQueries.find((query) => query.error)?.error ?? null}
+            onRetry={() => settledQueries.forEach((query) => void query.refetch())}
           />
         </DialogBody>
         <DialogFooter>
