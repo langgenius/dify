@@ -1,5 +1,5 @@
+import { useParams } from 'react-router'
 import { DocumentDetailPage } from '@/features/new-rag/documents/detail/page'
-import { useParams } from '@/next/navigation'
 
 export default function Page() {
   const { documentId = '', knowledgeSpaceId = '' } = useParams<{

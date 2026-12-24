@@ -26,11 +26,11 @@ import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import { newKnowledgeDocumentDetailPath } from '../routes'
 import { DocumentActionsMenu } from './actions-menu'
 import { DocumentBulkActionsToolbar } from './bulk/toolbar'
@@ -237,7 +237,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
         <Link
           id={`new-document-${document.id}`}
           className="truncate rounded text-[13px] leading-4.25 font-medium text-text-primary hover:text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          href={documentHref}
+          to={documentHref}
         >
           {document.title}
         </Link>

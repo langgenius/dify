@@ -17,11 +17,13 @@ vi.mock('@/i18n/load-resource', () => ({
     default: namespace === 'share' ? enShare : enCommon,
   }),
 }))
-vi.mock('@/next/navigation', () => ({
-  useServerInsertedHTML: () => {},
-  usePathname: () => window.location.pathname,
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => window.location.pathname,
+    searchParams: () => new URLSearchParams(window.location.search),
+  })
+})
 
 const i18n = createInstance()
 

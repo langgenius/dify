@@ -39,6 +39,7 @@ import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
@@ -49,7 +50,6 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -82,7 +82,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
       meta: { errorToast: false },
     }),
   )
-  const router = useRouter()
+  const navigate = useNavigate()
   const [listQuery] = useQueryStates(documentListParsers)
   const { t } = useTranslation(['common', 'datasetDocuments', 'navigation'])
   const describeRequestError = useRequestErrorDescriber()
@@ -209,8 +209,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   )
 
   const backToPrev = useCallback(() => {
-    router.push(serializeDocumentListQuery(`/datasets/${datasetId}/documents`, listQuery))
-  }, [listQuery, datasetId, router])
+    void navigate(serializeDocumentListQuery(`/datasets/${datasetId}/documents`, listQuery))
+  }, [listQuery, datasetId, navigate])
 
   const isDetailLoading = !documentDetail && !error
 

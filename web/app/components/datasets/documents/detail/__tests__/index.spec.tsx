@@ -73,13 +73,15 @@ const mocks = vi.hoisted(() => {
   }
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'ds-1', documentId: 'doc-1' }),
-  usePathname: () => '/datasets/ds-1/documents/doc-1',
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => new URLSearchParams(mocks.state.searchParams),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ datasetId: 'ds-1', documentId: 'doc-1' }),
+    pathname: () => '/datasets/ds-1/documents/doc-1',
+    navigation: () => ({ push: mocks.push }),
+    searchParams: () => new URLSearchParams(mocks.state.searchParams),
+  })
+})
 
 const render = (ui: ReactElement) => {
   const queryClient = createConsoleQueryClient()

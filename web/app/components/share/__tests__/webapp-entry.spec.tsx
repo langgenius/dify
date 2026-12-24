@@ -34,11 +34,13 @@ afterEach(() => {
   window.history.replaceState({}, '', '/')
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => '/chat/app-code',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/chat/app-code',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 const requirement: WebAppConnectionRequirement = {
   icon: '/provider-icon.svg',

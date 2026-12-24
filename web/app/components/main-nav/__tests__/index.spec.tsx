@@ -5,7 +5,6 @@ import type {
   TenantListItemResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
-import type { Mock } from 'vite-plus/test'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import type { ConsoleStateFixture } from '@/test/console/state-fixture'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -25,7 +24,6 @@ import {
 } from '@/app/components/step-by-step-tour/state'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import {
@@ -68,14 +66,18 @@ vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: mockTrackEvent,
 }))
 
-vi.mock('@/next/navigation', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/next/navigation')>()
-  return {
-    ...actual,
-    usePathname: vi.fn(),
-    useRouter: vi.fn(),
-    useParams: () => ({}),
-  }
+const mockRouter = vi.hoisted(() => ({
+  navigation: vi.fn(),
+  pathname: vi.fn(),
+}))
+
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: mockRouter.navigation,
+    pathname: mockRouter.pathname,
+    params: () => ({}),
+  })
 })
 
 vi.mock('react-i18next', async () => {
@@ -331,8 +333,8 @@ describe('MainNav', () => {
     mockStepByStepTour.reset()
     mockIsAgentV2Enabled.mockReturnValue(true)
 
-    ;(usePathname as Mock).mockImplementation(() => mockPathname)
-    ;(useRouter as Mock).mockReturnValue({
+    mockRouter.pathname.mockImplementation(() => mockPathname)
+    mockRouter.navigation.mockReturnValue({
       push: mockPush,
       replace: vi.fn(),
       prefetch: vi.fn(),

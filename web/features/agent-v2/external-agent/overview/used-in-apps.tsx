@@ -3,8 +3,8 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getReferencedAppPath } from '../routes'
 
@@ -67,7 +67,7 @@ export function ExternalAgentUsedInApps({ agentId }: { agentId: string }) {
           {apps.map((app) => (
             <li key={app.app_id}>
               <Link
-                href={getReferencedAppPath(app.app_id)}
+                to={getReferencedAppPath(app.app_id)}
                 className="flex items-center gap-2.5 px-4 py-3 hover:bg-background-default-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 <AppIcon

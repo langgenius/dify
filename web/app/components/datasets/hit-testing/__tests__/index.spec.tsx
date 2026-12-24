@@ -26,13 +26,15 @@ vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   return createReactI18nextMock({ 'datasetHitTesting.hit.title': '{{num}} Retrieved Chunks' })
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useParams: () => ({}),
-  usePathname: () => '/datasets/dataset-1/hit-testing',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
+    params: () => ({}),
+    pathname: () => '/datasets/dataset-1/hit-testing',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 const { getRecords, mockHitTestingMutateAsync, mockExternalHitTestingMutateAsync } = vi.hoisted(
   () => ({
     getRecords: vi.fn<typeof consoleClient.datasets.byDatasetId.queries.get>(),

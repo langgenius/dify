@@ -1,46 +1,31 @@
-import type { ReactNode } from 'react'
 import type { MockedFunction } from 'vite-plus/test'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocale } from '#i18n'
-import { useSearchParams } from '@/next/navigation'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import SignupEmailForm from './input-mail'
 
 const mockSubmitMail = vi.fn()
 const mockOnSuccess = vi.fn()
 
-vi.mock('@/next/link', () => ({
-  default: ({
-    children,
-    href,
-    className,
-    target,
-    rel,
-  }: {
-    children: ReactNode
-    href: string
-    className?: string
-    target?: string
-    rel?: string
-  }) => (
-    <a href={href} className={className} target={target} rel={rel}>
-      {children}
-    </a>
-  ),
-}))
-
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: vi.fn(),
+const mockRouter = vi.hoisted(() => ({
+  searchParams: vi.fn(),
 }))
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    searchParams: mockRouter.searchParams,
+  })
+})
+
 const mockUseLocale = useLocale as MockedFunction<typeof useLocale>
-const mockUseSearchParams = useSearchParams as MockedFunction<typeof useSearchParams>
+const mockUseSearchParams = mockRouter.searchParams
 
 const renderForm = ({
   brandingEnabled = false,
@@ -56,7 +41,7 @@ const renderForm = ({
 describe('InputMail Form', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockUseSearchParams.mockReturnValue(new URLSearchParams() as ReturnType<typeof useSearchParams>)
+    mockUseSearchParams.mockReturnValue(new URLSearchParams())
     mockSubmitMail.mockResolvedValue({ result: 'success', data: 'token' })
   })
 
@@ -106,9 +91,7 @@ describe('InputMail Form', () => {
   describe('Registration Navigation', () => {
     it('should preserve the current query when navigating to sign in', () => {
       mockUseSearchParams.mockReturnValue(
-        new URLSearchParams('redirect_url=%2Fapps%3Ftag%3Dworkflow&source=pricing') as ReturnType<
-          typeof useSearchParams
-        >,
+        new URLSearchParams('redirect_url=%2Fapps%3Ftag%3Dworkflow&source=pricing'),
       )
 
       renderForm()

@@ -8,11 +8,13 @@ import RequiredConnections from '../required-connections'
 
 const navigation = vi.hoisted(() => ({ pathname: '/preview', query: '' }))
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => navigation.pathname,
-  useSearchParams: () => new URLSearchParams(navigation.query),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => navigation.pathname,
+    searchParams: () => new URLSearchParams(navigation.query),
+  })
+})
 
 const gmail: RequiredConnection = {
   id: 'gmail',

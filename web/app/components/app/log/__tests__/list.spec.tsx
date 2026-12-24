@@ -41,11 +41,13 @@ const api = vi.hoisted(() => ({
   tracing: vi.fn<typeof import('@/service/log').fetchTracingList>(),
 }))
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/logs',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-1' }),
+    pathname: () => '/app/app-1/logs',
+  })
+})
 vi.mock('@/service/log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/log')>()),
   fetchRunDetail: api.run,

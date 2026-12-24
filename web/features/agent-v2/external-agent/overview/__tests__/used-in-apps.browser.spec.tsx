@@ -2,7 +2,6 @@ import type { ExternalAgentAppReferenceResponse } from '@dify/contracts/api/cons
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -11,6 +10,7 @@ import { createExternalAgentReferences } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createGifFile } from '@/test/fixtures/image-files'
+import { render } from '@/test/render-with-router'
 import { ExternalAgentUsedInApps } from '../used-in-apps'
 
 vi.unmock('react-i18next')

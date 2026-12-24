@@ -1,6 +1,5 @@
-import { Navigate } from 'react-router'
+import { Navigate, useParams } from 'react-router'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
-import { useParams } from '@/next/navigation'
 
 function InstalledApp() {
   const { appId = '' } = useParams<{ appId: string }>()

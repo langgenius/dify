@@ -67,11 +67,13 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'test-app-id' }),
-  usePathname: () => '/app/test-app-id/configuration',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'test-app-id' }),
+    pathname: () => '/app/test-app-id/configuration',
+  })
+})
 
 const onOpenFeatures = vi.fn()
 const onOpenLog = vi.fn()

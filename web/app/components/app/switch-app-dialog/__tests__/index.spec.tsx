@@ -10,13 +10,16 @@ import { useSwitchAppMutation } from '../use-switch-app-mutation'
 
 const mockPush = vi.fn()
 const mockReplace = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-    replace: mockReplace,
-  }),
-  useParams: () => ({}),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: mockPush,
+      replace: mockReplace,
+    }),
+    params: () => ({}),
+  })
+})
 
 // Use real store - global zustand mock will auto-reset between tests
 

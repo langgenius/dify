@@ -13,10 +13,13 @@ import { difyBuilderSessionBusyAtom, difyBuilderSessionViewAtom } from '../../se
 import { difyBuilderDraftAtom, difyBuilderRuntimeAtom } from '../../state'
 import { DifyBuilderAttachmentScope } from '../attachment-scope'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/app/app-1/workflow',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+    pathname: () => '/app/app-1/workflow',
+  })
+})
 vi.mock('../../model/selector', () => ({
   default: () => <button type="button">Model selector</button>,
 }))

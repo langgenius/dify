@@ -7,13 +7,13 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { CollectionSkeleton } from '@/app/components/plugins/marketplace/list/list-with-collection'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
 
@@ -38,7 +38,7 @@ const Marketplace = ({
   const locale = useLocale()
   const { t } = useTranslation(['common', 'plugin'])
   const theme = useResolvedTheme()
-  const router = useRouter()
+  const navigate = useNavigate()
   const { canInstallPlugin } = usePluginSettingsAccess()
   const { isLoading, marketplaceCollections, marketplaceCollectionPluginsMap, plugins, page } =
     marketplaceContext
@@ -59,7 +59,7 @@ const Marketplace = ({
     if (searchParams?.sort_by) params.set('sort_by', searchParams.sort_by)
     if (searchParams?.sort_order) params.set('sort_order', searchParams.sort_order)
 
-    router.push(`/marketplace?${params.toString()}`)
+    void navigate(`/marketplace?${params.toString()}`)
   }
 
   return (

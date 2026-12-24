@@ -6,6 +6,7 @@ import RootLayout from './layout'
 import { setPreloadableRoutes } from './route-code'
 import {
   AppRouteErrorBoundary,
+  CanonicalPathOutlet,
   ExploreAppsRedirect,
   RootErrorBoundary,
   RootHydrateFallback,
@@ -809,6 +810,7 @@ export const appRoutes: RouteObject[] = withRouteDefaults([
     HydrateFallback: RootHydrateFallback,
     children: [
       {
+        Component: CanonicalPathOutlet,
         ErrorBoundary: AppRouteErrorBoundary,
         children: rootChildren,
       },

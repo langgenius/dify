@@ -3,8 +3,8 @@ import type { MarketplaceSearchSelection } from './marketplace-search-autocomple
 import type { Plugin } from '@/app/components/plugins/types'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useLocale, useTranslation } from '#i18n'
-import { useRouter } from '@/next/navigation'
 import { useSearchPluginText } from '../atoms'
 import { PluginDetailDialogContent } from '../detail-dialog'
 import { toPluginCard } from '../plugin-card-adapter'
@@ -26,7 +26,7 @@ const normalizePlugin = (plugin: Plugin): Plugin => ({
 export default function EmbeddedMarketplaceSearch() {
   const { t } = useTranslation(['plugin'])
   const locale = useLocale()
-  const router = useRouter()
+  const navigate = useNavigate()
   const navigation = useMarketplaceDetailNavigation()
   const [query, setQuery] = useSearchPluginText()
   const [value, setValue] = useState(query ?? '')
@@ -88,7 +88,7 @@ export default function EmbeddedMarketplaceSearch() {
               template={template}
               onInstall={() => {
                 templateHandle.close()
-                router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
+                void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
               }}
             />
           )

@@ -11,9 +11,12 @@ const navigationMock = vi.hoisted(() => ({
   push: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => navigationMock,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => navigationMock,
+  })
+})
 
 const resolveDocumentReference = vi.hoisted(() => vi.fn())
 

@@ -22,9 +22,12 @@ import { getBrowserLocale } from '../locale'
 import AppNotAccessible from '../view'
 
 vi.unmock('react-i18next')
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => window.location.pathname,
+  })
+})
 
 const render = (ui: ReactElement) => renderWithoutRouter(ui, { wrapper: MemoryRouter })
 

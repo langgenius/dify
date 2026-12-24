@@ -167,25 +167,20 @@ vi.mock('@/features/tag-management/tag-management-dialog', async () => {
   }
 })
 
-vi.mock('@/next/link', () => ({
-  default: ({ children, href, ...props }: { children: ReactNode; href: string }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}))
-
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: mocks.request,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ skillId: mocks.routeSkillId }),
-  useRouter: () => ({
-    push: mocks.routerPush,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ skillId: mocks.routeSkillId }),
+    navigation: () => ({
+      push: mocks.routerPush,
+    }),
+  })
+})
 
 vi.mock('@/utils/download', () => ({
   downloadBlob: mocks.downloadBlob,

@@ -1,5 +1,5 @@
+import { useParams } from 'react-router'
 import Configuration from '@/app/components/app/configuration'
-import { useParams } from '@/next/navigation'
 
 const IConfiguration = () => {
   const { appId = '' } = useParams<{ appId: string }>()

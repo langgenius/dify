@@ -1,12 +1,11 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { Navigate } from 'react-router'
+import { Navigate, useParams, useSearchParams } from 'react-router'
 import {
   buildIntegrationPath,
   getIntegrationRouteTargetBySlug,
 } from '@/app/components/integrations/routes'
-import { useParams, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { searchParamsToRecord } from '@/utils/url-path'
+import { searchParamsToRecord, splitSplat } from '@/utils/url-path'
 import ConsoleNotFound from '../../not-found'
 
 /** The malware scanners section only exists in workspaces that have the feature turned on. */
@@ -19,9 +18,12 @@ function FileScanSectionGuard() {
 }
 
 export default function IntegrationsRoutePage() {
-  const { slug } = useParams<{ slug?: string[] }>()
-  const searchParams = useSearchParams()
-  const target = getIntegrationRouteTargetBySlug(slug, searchParamsToRecord(searchParams))
+  const { '*': splat } = useParams()
+  const [searchParams] = useSearchParams()
+  const target = getIntegrationRouteTargetBySlug(
+    splitSplat(splat),
+    searchParamsToRecord(searchParams),
+  )
 
   if (target.type === 'redirect') return <Navigate to={target.destination} replace />
 

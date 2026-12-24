@@ -72,11 +72,14 @@ vi.mock('react-i18next', async () => {
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mocks.push,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: mocks.push,
+    }),
+  })
+})
 
 vi.mock('../client', () => ({
   fetchSkillArchiveBlob: mocks.exportSkillArchiveBlob,

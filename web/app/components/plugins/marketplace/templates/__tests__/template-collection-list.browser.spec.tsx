@@ -5,7 +5,7 @@ import type {
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import TemplateCollectionList from '../template-collection-list'
 import { TemplateDetailRouteContext } from '../template-detail-route-context'

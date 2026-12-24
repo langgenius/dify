@@ -19,6 +19,11 @@ import {
 import { AppACLPermission } from '@/utils/permission'
 import EmptyElement from '../empty-element'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 vi.mock('@/utils/var', () => ({
   basePath: '/base',
 }))

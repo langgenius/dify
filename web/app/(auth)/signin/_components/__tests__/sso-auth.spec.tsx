@@ -4,15 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import SSOAuth from '../sso-auth'
 
 const mocks = vi.hoisted(() => ({
-  push: vi.fn(),
+  assign: vi.fn(),
   searchParams: new URLSearchParams(),
   toastError: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => mocks.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    searchParams: () => mocks.searchParams,
+  })
+})
 
 vi.mock('@/app/notifications', () => ({
   toast: { error: mocks.toastError },
@@ -41,6 +43,7 @@ describe('SSOAuth', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.clearAllMocks()
+    vi.spyOn(window.location, 'assign').mockImplementation(mocks.assign)
     mocks.searchParams = new URLSearchParams()
   })
 
@@ -52,7 +55,7 @@ describe('SSOAuth', () => {
 
     await clickSSOButton()
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('https://idp.example.com/login'))
+    await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith('https://idp.example.com/login'))
     const requestUrl = new URL((fetchSpy.mock.calls[0]![0] as Request).url)
     expect(requestUrl.pathname).toContain(`/enterprise/sso/${protocol}/login`)
     expect(requestUrl.search).toBe('')
@@ -85,7 +88,9 @@ describe('SSOAuth', () => {
 
       await clickSSOButton()
 
-      await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('https://idp.example.com/login'))
+      await waitFor(() =>
+        expect(mocks.assign).toHaveBeenCalledWith('https://idp.example.com/login'),
+      )
       const requestUrl = new URL((fetchSpy.mock.calls[0]![0] as Request).url)
       expect(requestUrl.pathname).toContain(`/enterprise/sso/${protocol}/login`)
       expect(requestUrl.searchParams.get('invite_token')).toBe('a+b/c=d&next=/apps')
@@ -103,7 +108,7 @@ describe('SSOAuth', () => {
       await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('login.error.ssoFailed'))
       expect(mocks.toastError).toHaveBeenCalledTimes(1)
       expect(button).toBeEnabled()
-      expect(mocks.push).not.toHaveBeenCalled()
+      expect(mocks.assign).not.toHaveBeenCalled()
     },
   )
 

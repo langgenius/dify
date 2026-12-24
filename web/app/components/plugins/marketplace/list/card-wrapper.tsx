@@ -3,6 +3,7 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { memo, useMemo } from 'react'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
@@ -11,7 +12,6 @@ import { useOptionalPluginInstallPermission } from '@/app/components/plugins/ins
 import { useGetLanguage } from '@/context/i18n'
 import { getPluginDetailPath } from '@/features/marketplace/links'
 import { renderI18nObject } from '@/i18n/metadata'
-import Link from '@/next/link'
 import { trackMarketplaceSiteCardClick } from '@/utils/marketplace-site-track'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 
@@ -59,7 +59,7 @@ const CardWrapperContent = ({
 
     return (
       <Link
-        href={getPluginDetailPath(plugin)}
+        to={getPluginDetailPath(plugin)}
         className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => {
           trackMarketplaceSiteCardClick({

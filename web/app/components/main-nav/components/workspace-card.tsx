@@ -14,6 +14,7 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import {
   pricingQueryParamName,
@@ -28,7 +29,6 @@ import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
@@ -135,7 +135,7 @@ function WorkspaceCardTrigger({
         <div className="flex items-center justify-center gap-1.5 border-t border-divider-subtle py-2 ps-2 pe-2.5">
           {credits !== null && (
             <Link
-              href={creditsHref}
+              to={creditsHref}
               className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary -outline-offset-2 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
             >
               <span className="i-custom-vender-main-nav-credits size-3 shrink-0" aria-hidden />

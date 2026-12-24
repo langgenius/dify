@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
-import type { Navigator, To } from 'react-router'
+import type { NavigateOptions, Navigator, To } from 'react-router'
 import type { Mock } from 'vite-plus/test'
-import type { NavigateOptions } from '@/next/navigation-context'
 import { useSyncExternalStore } from 'react'
 import { createPath, Route, Router, Routes } from 'react-router'
 import { vi } from 'vite-plus/test'
@@ -18,12 +17,12 @@ type TestNavigationOptions = {
   params?: RouteParams
 }
 
-type Navigate = (href: string, options?: NavigateOptions) => void
+type Navigate = (href: string, options?: Pick<NavigateOptions, 'preventScrollReset'>) => void
 type NavigateSpy = Mock<Navigate>
 
 export type TestNavigation = {
   /**
-   * Records every navigation from `useRouter`, `<Link>` and `<Navigate>` with its resolved URL. A
+   * Records every navigation from `useNavigate`, `<Link>` and `<Navigate>` with its resolved URL. A
    * navigation within the current pathname updates the URL, as the mounted page stays active; one to
    * another pathname does not replace the isolated test component.
    */
@@ -33,7 +32,7 @@ export type TestNavigation = {
     back: Mock<() => void>
     forward: Mock<() => void>
   }
-  /** Runs the real `@/next/navigation` hooks and `<Link>` on React Router. */
+  /** Runs the real React Router hooks and `<Link>`. */
   NavigationProvider: (props: { children: ReactNode }) => ReactNode
   /** The current URL, as `pathname + search`. */
   url: () => string
@@ -64,7 +63,7 @@ function getRoutePath(pathname: string, params: RouteParams) {
 }
 
 /**
- * Real `useRouter`, `usePathname`, `useSearchParams` and `useParams` for component tests.
+ * Real React Router hooks and links for component tests.
  * Each call returns an isolated router; render the component inside its `NavigationProvider`.
  */
 export function createTestNavigation({
@@ -105,7 +104,7 @@ export function createTestNavigation({
   const record =
     (spy: NavigateSpy): Navigator['push'] =>
     (to, _state, options) => {
-      if (options?.preventScrollReset) spy(toHref(to), { scroll: false })
+      if (options?.preventScrollReset) spy(toHref(to), { preventScrollReset: true })
       else spy(toHref(to))
     }
   const navigator: Navigator = {

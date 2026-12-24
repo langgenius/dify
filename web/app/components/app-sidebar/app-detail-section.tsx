@@ -6,6 +6,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { useLocale } from '#i18n'
 import { getAppIdFromPathname } from '@/app/components/app/app-detail-route'
 import {
@@ -24,7 +25,6 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -72,7 +72,7 @@ type AppDetailSectionProps = {
 }
 
 const AppDetailSection = ({ expand = true }: AppDetailSectionProps) => {
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const appId = getAppIdFromPathname(pathname)
   if (!appId) return null
   return <AppDetailContent key={appId} appId={appId} expand={expand} />
@@ -112,7 +112,7 @@ function AppDetailNavLink({
 function AppDetailContent({ appId, expand }: { appId: string; expand: boolean }) {
   const { t } = useTranslation(['app', 'common', 'navigation', 'evaluation'])
   const locale = useLocale()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const queryClient = useQueryClient()
   const [detailQuery, featuresQuery, profileQuery] = useQueries({
     queries: [

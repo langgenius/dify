@@ -72,12 +72,14 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useRouter: () => ({ push: vi.fn(), replace: api.replace, back: vi.fn() }),
-  usePathname: () => '/datasets/dataset-1/documents/create-from-pipeline',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ datasetId: 'dataset-1' }),
+    navigation: () => ({ push: vi.fn(), replace: api.replace, back: vi.fn() }),
+    pathname: () => '/datasets/dataset-1/documents/create-from-pipeline',
+  })
+})
 
 beforeEach(() => {
   api.replace.mockReset()

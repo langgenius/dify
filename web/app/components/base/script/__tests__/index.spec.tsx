@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import Script from '../script'
+import { Script } from '..'
 
 type HappyDomWindow = Window & {
   happyDOM?: {
@@ -10,7 +10,7 @@ type HappyDomWindow = Window & {
   }
 }
 
-describe('Script compatibility shim', () => {
+describe('Script', () => {
   let previousFileLoading = false
 
   beforeEach(() => {
@@ -32,33 +32,23 @@ describe('Script compatibility shim', () => {
   })
 
   it('appends inline scripts imperatively in order, preserves nonce, and deduplicates by id', () => {
-    const onLoadFirst = vi.fn()
     const onReadyFirst = vi.fn()
 
     const { rerender } = render(
       <>
-        <Script
-          id="inline-first"
-          nonce="csp-nonce-123"
-          onLoad={onLoadFirst}
-          onReady={onReadyFirst}
-        >
+        <Script id="inline-first" nonce="csp-nonce-123" onReady={onReadyFirst}>
           {'window.__first = 1;'}
         </Script>
-        <Script
-          id="inline-second"
-          dangerouslySetInnerHTML={{
-            __html: 'window.__second = 2;',
-          }}
-        />
+        <Script id="inline-second">{'window.__second = 2;'}</Script>
       </>,
     )
 
-    expect(onLoadFirst).toHaveBeenCalledTimes(1)
     expect(onReadyFirst).toHaveBeenCalledTimes(1)
 
     const scripts = Array.from(
-      document.head.querySelectorAll<HTMLScriptElement>('script#inline-first, script#inline-second'),
+      document.head.querySelectorAll<HTMLScriptElement>(
+        'script#inline-first, script#inline-second',
+      ),
     )
     expect(scripts.map((node) => node.id)).toEqual(['inline-first', 'inline-second'])
     expect(scripts[0]?.nonce).toBe('csp-nonce-123')
@@ -92,7 +82,6 @@ describe('Script compatibility shim', () => {
           src="https://example.com/widget.js"
           nonce="nonce-ext"
           crossOrigin="anonymous"
-          data-domain="dify.ai"
         />,
       )
 
@@ -102,14 +91,15 @@ describe('Script compatibility shim', () => {
       expect(extScript?.src).toBe('https://example.com/widget.js')
       expect(extScript?.nonce).toBe('nonce-ext')
       expect(extScript?.crossOrigin).toBe('anonymous')
-      expect(extScript?.getAttribute('data-domain')).toBe('dify.ai')
     } finally {
       appendSpy.mockRestore()
     }
   })
 
   it('loads a failed script again on the next mount', () => {
-    const first = render(<Script id="ext-test" type="text/plain" src="https://cdn.test/a.js" onError={vi.fn()} />)
+    const first = render(
+      <Script id="ext-test" type="text/plain" src="https://cdn.test/a.js" onError={vi.fn()} />,
+    )
     const failed = document.querySelector('script#ext-test')!
     failed.dispatchEvent(new Event('error'))
     first.unmount()

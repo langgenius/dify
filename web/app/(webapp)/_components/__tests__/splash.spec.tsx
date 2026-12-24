@@ -46,11 +46,14 @@ afterEach(() => {
   window.history.replaceState({}, '', originalUrl)
 })
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => navigationMocks.pathname,
-  useRouter: () => routerMock,
-  useSearchParams: () => navigationMocks.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => navigationMocks.pathname,
+    navigation: () => routerMock,
+    searchParams: () => navigationMocks.searchParams,
+  })
+})
 
 vi.mock('@/features/app-access-error/state', () => ({
   captureAppAccessScope: () => ipAccessState.scope,

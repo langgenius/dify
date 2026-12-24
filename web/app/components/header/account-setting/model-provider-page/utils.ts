@@ -17,7 +17,6 @@ import type {
   ModelProvider,
   TypeWithI18N,
 } from './declarations'
-import type { StaticImageData } from '@/next'
 import { skipToken } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
@@ -43,16 +42,16 @@ export const MODEL_PROVIDER_QUOTA_GET_PAID = [
 
 export const providerLogoMap: Record<
   ModelProviderQuotaGetPaid,
-  { iconClassName: string } | { image: StaticImageData }
+  { iconClassName: string } | { imageUrl: string }
 > = {
-  [ModelProviderQuotaGetPaid.OPENAI]: { image: openaiLogo },
+  [ModelProviderQuotaGetPaid.OPENAI]: { imageUrl: openaiLogo },
   [ModelProviderQuotaGetPaid.ANTHROPIC]: {
     iconClassName: 'i-custom-public-llm-anthropic-short-light',
   },
   [ModelProviderQuotaGetPaid.GEMINI]: { iconClassName: 'i-custom-public-llm-gemini' },
   [ModelProviderQuotaGetPaid.X]: { iconClassName: 'i-custom-public-llm-grok' },
   [ModelProviderQuotaGetPaid.DEEPSEEK]: { iconClassName: 'i-custom-public-llm-deepseek' },
-  [ModelProviderQuotaGetPaid.TONGYI]: { image: tongyiLogo },
+  [ModelProviderQuotaGetPaid.TONGYI]: { imageUrl: tongyiLogo },
 }
 
 export const providerKeyToPluginId: Record<ModelProviderQuotaGetPaid, string> = {
