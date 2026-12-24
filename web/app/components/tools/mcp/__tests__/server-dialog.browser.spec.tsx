@@ -152,12 +152,13 @@ it('edits the second server when it is opened while the dialog of the first one 
   const dialog = page.getByRole('dialog', { name: 'tools.mcp.modal.editTitle' })
   const name = dialog.getByRole('textbox', { name: 'tools.mcp.modal.name' })
   await expect.element(name).toHaveValue('Weather MCP')
-  await expect.poll(() => dialog.element().getAnimations().length).toBe(0)
+  // Only a fully shown dialog has an exit transition to hold.
+  await expect.element(dialog).toHaveStyle({ opacity: '1' })
 
   const closing = dialog.element()
   // Holds the exit transition so the first dialog is still on screen.
   closing.addEventListener('transitionrun', (event) => {
-    if (event.target !== closing) return
+    if (event.target !== closing || !closing.hasAttribute('data-ending-style')) return
     for (const animation of closing.getAnimations()) animation.pause()
   })
   await dialog.getByRole('button', { name: 'tools.mcp.modal.cancel' }).click()

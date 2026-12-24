@@ -216,12 +216,13 @@ it('edits the second credential when it is opened while the dialog of the first 
   await openEditor(0)
   await expect.element(nameInput()).toHaveValue('First key')
   await nameInput().fill('Edited first key')
-  await expect.poll(() => dialog().element().getAnimations().length).toBe(0)
+  // Only a fully shown dialog has an exit transition to hold.
+  await expect.element(dialog()).toHaveStyle({ opacity: '1' })
 
   const closing = dialog().element()
   // Holds the exit transition so the first dialog is still on screen.
   closing.addEventListener('transitionrun', (event) => {
-    if (event.target !== closing) return
+    if (event.target !== closing || !closing.hasAttribute('data-ending-style')) return
     for (const animation of closing.getAnimations()) animation.pause()
   })
   await cancel().click()
