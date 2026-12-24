@@ -1,6 +1,4 @@
-import type { ComponentProps } from 'react'
 import type { MockInstance } from 'vite-plus/test'
-import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
@@ -8,7 +6,7 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { apiError, hold, networkError, route, setupFakeApi } from '@/test/fake-api'
 import { createImageFile, readImagePixels } from '@/test/fixtures/image-files'
 import fixtureUrl from '@/test/fixtures/media/preview.svg?url&no-inline'
-import ImagePreview from '../image-preview'
+import { Lightbox, LightboxContent, LightboxTrigger } from '..'
 
 let png: File
 let dataImage: string
@@ -42,50 +40,18 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function setup(props: Partial<ComponentProps<typeof ImagePreview>> = {}) {
-  function PreviewCaller() {
-    const [open, setOpen] = useState(false)
-    return (
-      <>
-        <button type="button" onClick={() => setOpen(true)}>
-          Open preview
-        </button>
-        {open && (
-          <ImagePreview
-            url={dataImage}
-            title="Preview Image"
-            {...props}
-            onCancel={() => setOpen(false)}
-          />
-        )}
-        <AppToaster timeout={0} />
-      </>
-    )
-  }
-  await render(<PreviewCaller />)
+async function setup({ src = dataImage, name = 'Preview Image' } = {}) {
+  await render(
+    <>
+      <Lightbox items={[{ value: 'image', src, name }]}>
+        <LightboxTrigger value="image">Open preview</LightboxTrigger>
+        <LightboxContent />
+      </Lightbox>
+      <AppToaster timeout={0} />
+    </>,
+  )
   await page.getByRole('button', { name: 'Open preview' }).click()
 }
-
-it.each(['data URL', 'raw base64'])('decodes a preview supplied as %s', async (source) => {
-  await page.viewport(640, 480)
-  await setup({ url: source === 'data URL' ? dataImage : dataImage.split(',')[1] })
-  const image = page.getByRole('img', { name: 'Preview Image' })
-  await expect.element(page.getByRole('dialog', { name: 'Preview Image' })).toBeVisible()
-  await expect.element(image).toHaveAttribute('src', dataImage)
-  await expect.poll(() => (image.element() as HTMLImageElement).naturalWidth).toBe(120)
-})
-
-it('names an untitled preview and keeps it open until Close is activated', async () => {
-  await page.viewport(640, 480)
-  await setup({ title: '   ' })
-  const dialog = page.getByRole('dialog', { name: 'workflow.common.preview' })
-  await expect.element(dialog).toBeVisible()
-  await page.getByTestId('image-preview-image').click()
-  await expect.element(dialog).toBeVisible()
-  await button('cancel').click()
-  await expect.element(dialog).not.toBeInTheDocument()
-  await expect.element(page.getByRole('button', { name: 'Open preview' })).toHaveFocus()
-})
 
 it.each(['absolute', 'relative'])(
   'opens a served image with an %s URL in a new tab',
@@ -94,45 +60,31 @@ it.each(['absolute', 'relative'])(
     const url = kind === 'absolute' ? fullUrl() : fixtureUrl
     // boundary: popup navigation is a browser-owned external effect.
     const windowOpen = vi.spyOn(window, 'open').mockReturnValue(null)
-    await setup({ url })
+    await setup({ src: url })
     await button('openInNewTab').click()
-    expect(windowOpen).toHaveBeenCalledExactlyOnceWith(url, '_blank')
+    expect(windowOpen).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener')
     await expect.element(page.getByRole('dialog', { name: 'Preview Image' })).toBeVisible()
   },
 )
 
-it.each(['data URL', 'raw base64'])(
-  'opens an inline %s with its title treated as text',
-  async (source) => {
-    await page.viewport(640, 480)
-    await render(<iframe title="Image tab" sandbox="allow-same-origin" />)
-    const frame = page.getByTitle('Image tab')
-    await expect.element(frame).toBeInTheDocument()
-    const popup = (frame.element() as HTMLIFrameElement).contentWindow!
-    // boundary: route the popup into a real same-origin iframe browsing context for inspection.
-    const windowOpen = vi.spyOn(window, 'open').mockReturnValue(popup)
-    const title = '"><script>window.injected = true</script>'
-    await setup({ url: source === 'data URL' ? dataImage : dataImage.split(',')[1], title })
-    await button('openInNewTab').click()
-    expect(windowOpen).toHaveBeenCalledOnce()
-    // This is the public document emitted to the new browsing context.
-    const image = popup.document.querySelector('img')!
-    await image.decode()
-    expect(image.src).toBe(dataImage)
-    expect(image.alt).toBe(title)
-    expect(image.naturalWidth).toBe(120)
-    expect(popup.document.querySelector('script')).toBeNull()
-  },
-)
-
-it('reports an unsupported URL without opening a tab', async () => {
+it('opens an inline image in a new tab with its name treated as text', async () => {
   await page.viewport(640, 480)
-  // boundary: popup navigation is a browser-owned external effect.
-  const windowOpen = vi.spyOn(window, 'open').mockReturnValue(null)
-  await setup({ url: 'file:///tmp/image.png' })
+  await render(<iframe title="Image tab" sandbox="allow-same-origin" />)
+  const frame = page.getByTitle('Image tab')
+  await expect.element(frame).toBeInTheDocument()
+  const popup = (frame.element() as HTMLIFrameElement).contentWindow!
+  // boundary: route the popup into a real same-origin iframe browsing context for inspection.
+  const windowOpen = vi.spyOn(window, 'open').mockReturnValue(popup)
+  const name = '"><script>window.injected = true</script>'
+  await setup({ name })
   await button('openInNewTab').click()
-  await expect.element(page.getByText('Unable to open image: file:///tmp/image.png')).toBeVisible()
-  expect(windowOpen).not.toHaveBeenCalled()
+  expect(windowOpen).toHaveBeenCalledOnce()
+  // This is the public document emitted to the new browsing context.
+  const image = popup.document.querySelector('img')!
+  await image.decode()
+  expect(image.src).toBe(dataImage)
+  expect(image.alt).toBe(name)
+  expect(popup.document.querySelector('script')).toBeNull()
 })
 
 it.each(['permission', 'fetch'] as const)(
@@ -144,7 +96,7 @@ it.each(['permission', 'fetch'] as const)(
     if (failure === 'permission')
       clipboardWrite.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'))
     else servedImage().mockRejectedValueOnce(networkError())
-    await setup(failure === 'fetch' ? { url: fullUrl() } : {})
+    await setup(failure === 'fetch' ? { src: fullUrl() } : {})
     await button('copyImage').click()
     await expect.element(page.getByText('common.operation.imageCopyFailed')).toBeVisible()
     await expect.element(page.getByRole('dialog', { name: 'Preview Image' })).toBeVisible()
@@ -160,7 +112,7 @@ it('starts clipboard writing during the native click before the PNG request sett
     activeGesture = navigator.userActivation.isActive
     copied = await items[0]!.getType('image/png')
   })
-  await setup({ url: fullUrl() })
+  await setup({ src: fullUrl() })
   await button('copyImage').click()
   expect(clipboardWrite).toHaveBeenCalledOnce()
   expect(activeGesture).toBe(true)
@@ -181,7 +133,7 @@ it('converts real JPEG pixels into a decodable PNG for the clipboard', async () 
   await page.viewport(640, 480)
   const jpeg = await createImageFile({ name: 'photo.jpg', type: 'image/jpeg' })
   servedImage().mockResolvedValueOnce(new Response(jpeg))
-  await setup({ url: fullUrl() })
+  await setup({ src: fullUrl() })
   await button('copyImage').click()
   await expect.element(page.getByText('common.operation.imageCopied')).toBeVisible()
   expect(copied!.type).toBe('image/png')
@@ -207,8 +159,8 @@ it.each(['absolute', 'relative', 'inline'])(
   'downloads the %s image bytes with their filename',
   async (source) => {
     await page.viewport(640, 480)
-    const title = source === 'relative' ? '' : 'Screenshot.png'
-    const url = source === 'inline' ? dataImage : source === 'absolute' ? fullUrl() : fixtureUrl
+    const name = source === 'relative' ? '' : 'Screenshot.png'
+    const src = source === 'inline' ? dataImage : source === 'absolute' ? fullUrl() : fixtureUrl
     // boundary: object URL allocation and release are browser-owned download resource effects.
     const createObjectURL = vi.spyOn(URL, 'createObjectURL')
     const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL')
@@ -219,12 +171,12 @@ it.each(['absolute', 'relative', 'inline'])(
     ) {
       downloads.push({ href: this.href, name: this.download, target: this.target })
     })
-    await setup({ url, title })
+    await setup({ src, name })
     await button('download').click()
     await expect.poll(() => downloads.length).toBe(1)
     expect(downloads[0]).toEqual({
       href: expect.stringMatching(/^blob:/),
-      name: title || 'image.png',
+      name: name || 'image.png',
       target: '',
     })
     const blob = createObjectURL.mock.calls[0]![0] as Blob
@@ -244,7 +196,7 @@ it.each(['network', 'http'])(
     else servedImage().mockRejectedValueOnce(apiError({ status: 403, message: 'Forbidden' }))
     // boundary: the browser download handoff must not activate after transport failure.
     const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    await setup({ url: fullUrl() })
+    await setup({ src: fullUrl() })
     await button('download').click()
     await expect.element(page.getByText('common.operation.downloadFailed')).toBeVisible()
     await expect.element(page.getByRole('dialog', { name: 'Preview Image' })).toBeVisible()
