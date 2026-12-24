@@ -81,22 +81,12 @@ const renderQuotaPanel = (ui: ReactElement) => {
       credits,
     )
   return renderWithConsoleQuery(ui, {
+    workspacePermissionKeys: ['plugin.install'],
     queryClient,
     trialModels: mockTrialModels ?? [],
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
 }
-
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({
-      canInstallPlugin: true,
-      canUpdatePlugin: true,
-      currentDifyVersion: '1.0.0',
-    }),
-  }),
-)
 
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({

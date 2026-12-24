@@ -549,6 +549,9 @@ describe('resource search', () => {
     const input = await openSearch()
     expect(screen.getByRole('option', { name: 'app.gotoAnything.groups.apps' })).toBeInTheDocument()
     expect(
+      screen.getByRole('option', { name: 'app.gotoAnything.groups.plugins' }),
+    ).toBeInTheDocument()
+    expect(
       screen.queryByRole('option', { name: 'agentRoster.roster.title' }),
     ).not.toBeInTheDocument()
     await user.type(input, 'research')
@@ -798,14 +801,20 @@ describe('marketplace installation', () => {
     )
   })
 
-  it('does not open installation without workspace permission', async () => {
+  it('does not search for plugins the member may not install', async () => {
     api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
     const { user } = setup({ canInstall: false })
-    await user.type(await openSearch(), '@plugin research')
-    await user.click(await screen.findByRole('option', { name: /Research plugin/ }))
+    const input = await openSearch()
+    await user.type(input, 'research')
+    await waitFor(() => expect(api.apps).toHaveBeenCalled())
+    expect(api.marketplace).not.toHaveBeenCalled()
+    await user.clear(input)
+    await user.type(input, '@')
     expect(
-      screen.queryByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
+      await screen.findByRole('option', { name: 'app.gotoAnything.groups.apps' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('option', { name: 'app.gotoAnything.groups.plugins' }),
     ).not.toBeInTheDocument()
-    expect(api.install).not.toHaveBeenCalled()
   })
 })

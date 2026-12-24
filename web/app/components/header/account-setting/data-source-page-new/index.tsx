@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { usePluginsWithLatestVersion } from '@/app/components/plugins/hooks'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useMarketplace } from '@/features/marketplace/client'
@@ -38,7 +38,7 @@ function DataSourceToolbar({
   searchText: string
 }) {
   const { t } = useTranslation(['common'])
-  const { canSetPluginPreferences } = usePluginSettingsAccess()
+  const { canSetPreferences } = usePluginAccess()
 
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -48,7 +48,7 @@ function DataSourceToolbar({
         value={searchText}
         onValueChange={onSearchTextChange}
       />
-      {canSetPluginPreferences && <UpdateSettingDialog category={PluginCategoryEnum.datasource} />}
+      {canSetPreferences && <UpdateSettingDialog category={PluginCategoryEnum.datasource} />}
     </div>
   )
 }

@@ -28,6 +28,7 @@ import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { selectWorkflowNode } from '@/app/components/workflow/utils/node-navigation'
 import { useGetLanguage } from '@/context/i18n'
 import { permissionContextAtom } from '@/context/permission-state'
@@ -195,7 +196,10 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
   )
   const agentsAvailable = isAgentV2Enabled()
   const skillsAvailable = enableSkill === true && !isCurrentWorkspaceDatasetOperator
-  const pluginsAvailable = useMarketplace() !== null
+  const { canInstall } = usePluginAccess()
+  const marketplace = useMarketplace()
+  // Choosing a plugin installs it.
+  const pluginsAvailable = marketplace !== null && canInstall
   const isWorkflowPage =
     appWorkflowPathPattern.test(pathname) || sharedWorkflowPathPattern.test(pathname)
   const isRagPipelinePage = ragPipelinePathPattern.test(pathname)

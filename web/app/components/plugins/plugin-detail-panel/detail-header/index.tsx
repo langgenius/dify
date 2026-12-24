@@ -41,7 +41,6 @@ import Description from '../../card/base/description'
 import OrgInfo from '../../card/base/org-info'
 import Title from '../../card/base/title'
 import { PluginUpgradeBadge } from '../../plugin-page/plugin-upgrade-badge'
-import useReferenceSetting from '../../plugin-page/use-reference-setting'
 import {
   convertUTCDaySecondsToLocalSeconds,
   timeOfDayToDayjs,
@@ -82,8 +81,6 @@ const DetailHeader = ({
   const locale = useGetLanguage()
   const currentLocale = useLocale()
   const marketplace = useMarketplace()
-  const detailCategory = detail.declaration?.category ?? PluginCategoryEnum.tool
-  const { referenceSetting } = useReferenceSetting(detailCategory)
 
   const {
     source,
@@ -149,14 +146,13 @@ const DetailHeader = ({
 
   const canViewReadme =
     !!detail.plugin_unique_identifier && !BUILTIN_TOOLS_ARRAY.includes(detail.id)
-  const { auto_upgrade: autoUpgradeInfo } = referenceSetting || {}
   const nextUpdateLabel =
     isAutoUpgradeEnabled && !isReadmeView
       ? t(($) => $['autoUpdate.nextUpdateTime'], {
           ns: 'plugin',
           time: timeOfDayToDayjs(
             convertUTCDaySecondsToLocalSeconds(
-              autoUpgradeInfo?.upgrade_time_of_day || 0,
+              autoUpgradeSettings.data?.auto_upgrade.upgrade_time_of_day || 0,
               timezone!,
             ),
           ).format('hh:mm A'),

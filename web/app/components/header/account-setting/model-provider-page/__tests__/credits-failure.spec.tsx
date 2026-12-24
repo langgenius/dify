@@ -15,13 +15,6 @@ const fake = setupFakeApi(() => ({
   console: {
     workspaces: {
       current: {
-        plugin: {
-          permission: {
-            fetch: {
-              get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
-            },
-          },
-        },
         modelProviders: {
           credits: {
             get: () => {

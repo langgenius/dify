@@ -3,10 +3,6 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { useEffect, useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import {
-  createPluginInstallPermissionStore,
-  PluginInstallPermissionContext,
-} from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import ProviderCard from '@/app/components/plugins/provider-card'
 import { marketplaceLinks } from '@/features/marketplace/links'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
@@ -122,14 +118,12 @@ async function renderList({
   )
   const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
+    workspacePermissionKeys: ['plugin.install'],
   })
   seedModelProviderQueries(queryClient)
-  const permissions = createPluginInstallPermissionStore({ canInstallPlugin: true })
   const screen = await render(
     <ConsoleProvider>
-      <PluginInstallPermissionContext value={permissions}>
-        <RefreshableList cardRender={cardRender} refreshed={[pluginB]} />
-      </PluginInstallPermissionContext>
+      <RefreshableList cardRender={cardRender} refreshed={[pluginB]} />
     </ConsoleProvider>,
   )
   const card = (name: string) => screen.getByRole('button', { name, exact: true })

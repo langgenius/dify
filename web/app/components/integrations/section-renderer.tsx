@@ -16,10 +16,6 @@ import { IntegrationSectionLayout } from './section-layout'
 import ToolProviderList from './tool-provider-list'
 
 type IntegrationSectionRendererProps = {
-  canInstallPlugin?: boolean
-  canDeletePlugin?: boolean
-  isInstallPermissionLoading?: boolean
-  canUpdatePlugin?: boolean
   description?: ReactNode
   onProviderSearchTextChange: (value: string) => void
   pluginCategoryToolbarAction?: ReactNode
@@ -30,10 +26,6 @@ type IntegrationSectionRendererProps = {
 }
 
 const IntegrationSectionRenderer = ({
-  canInstallPlugin = true,
-  canDeletePlugin = true,
-  isInstallPermissionLoading = false,
-  canUpdatePlugin = true,
   description,
   onProviderSearchTextChange,
   pluginCategoryToolbarAction,
@@ -75,21 +67,13 @@ const IntegrationSectionRenderer = ({
   )
   const renderPluginCategoryPage = (category: PluginCategoryEnum) => (
     <PluginCategoryPage
-      canInstall={canInstallPlugin}
-      canDeletePlugin={canDeletePlugin}
-      isInstallPermissionLoading={isInstallPermissionLoading}
-      canUpdatePlugin={canUpdatePlugin}
       category={category}
       layout={renderDirectLayout}
       toolbarAction={pluginCategoryToolbarAction}
     />
   )
   const renderMarketplaceInstallQuery = (category: PluginCategoryEnum) => (
-    <InstallFromMarketplaceQuery
-      canInstallPlugin={canInstallPlugin}
-      isPermissionLoading={isInstallPermissionLoading}
-      installContextCategory={category}
-    />
+    <InstallFromMarketplaceQuery installContextCategory={category} />
   )
 
   switch (section) {

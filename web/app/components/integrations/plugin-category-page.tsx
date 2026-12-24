@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { PageFileDrop } from '@/app/components/base/page-file-drop'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginPageContextProvider } from '@/app/components/plugins/plugin-page/context-provider'
 import { usePluginInstallAccess } from '@/app/components/plugins/plugin-page/install-sources'
 import PluginsPanel from '@/app/components/plugins/plugin-page/plugins-panel'
@@ -13,20 +14,12 @@ import { toast } from '@/app/notifications'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
 
 type PluginCategoryPageProps = {
-  canInstall?: boolean
-  canDeletePlugin?: boolean
-  isInstallPermissionLoading?: boolean
-  canUpdatePlugin?: boolean
   category: PluginCategoryEnum
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
   toolbarAction?: ReactNode
 }
 
 const PluginCategoryPageContent = ({
-  canInstall = true,
-  canDeletePlugin = true,
-  isInstallPermissionLoading = false,
-  canUpdatePlugin = true,
   category,
   layout,
   toolbarAction,
@@ -35,6 +28,7 @@ const PluginCategoryPageContent = ({
   const [currentFile, setCurrentFile] = useState<File | null>(null)
   const [retainedFile, setRetainedFile] = useState<File | null>(null)
   if (currentFile && currentFile !== retainedFile) setRetainedFile(currentFile)
+  const { canDelete, canInstall } = usePluginAccess()
   const { local: canInstallLocal } = usePluginInstallAccess()
   const canDropLocalPackage = canInstall && category === PluginCategoryEnum.tool && canInstallLocal
 
@@ -54,8 +48,8 @@ const PluginCategoryPageContent = ({
     >
       <PluginsPanel
         canInstall={canInstall}
-        canDeletePlugin={canDeletePlugin}
-        canUpdatePlugin={canUpdatePlugin}
+        canDeletePlugin={canDelete}
+        canUpdatePlugin={canInstall}
         contentInset="compact"
         fixedCategory={category}
         layout={layout}
@@ -70,24 +64,12 @@ const PluginCategoryPageContent = ({
           onSuccess={noop}
         />
       )}
-      <InstallFromMarketplaceQuery
-        canInstallPlugin={canInstall}
-        isPermissionLoading={isInstallPermissionLoading}
-        installContextCategory={category}
-      />
+      <InstallFromMarketplaceQuery installContextCategory={category} />
     </PageFileDrop>
   )
 }
 
-const PluginCategoryPage = ({
-  canInstall = true,
-  canDeletePlugin = true,
-  isInstallPermissionLoading = false,
-  canUpdatePlugin = true,
-  category,
-  layout,
-  toolbarAction,
-}: PluginCategoryPageProps) => {
+const PluginCategoryPage = ({ category, layout, toolbarAction }: PluginCategoryPageProps) => {
   const initialFilters = useMemo(
     () => ({
       categories: [category],
@@ -100,10 +82,6 @@ const PluginCategoryPage = ({
   return (
     <PluginPageContextProvider key={category} initialFilters={initialFilters}>
       <PluginCategoryPageContent
-        canInstall={canInstall}
-        canDeletePlugin={canDeletePlugin}
-        isInstallPermissionLoading={isInstallPermissionLoading}
-        canUpdatePlugin={canUpdatePlugin}
         category={category}
         layout={layout}
         toolbarAction={toolbarAction}

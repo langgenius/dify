@@ -11,9 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { reportRequestError } from '@/app/query-error-toast'
 import {
   fetchMarketplacePluginByIdentifier,
@@ -141,8 +140,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   const hideInstallFromMarketplace = useCallback(() => {
     setInstallingPluginId(null)
   }, [])
-  const { canInstallPlugin, canUpdatePlugin, currentDifyVersion } =
-    useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
 
   const isInstallingPluginInstalled =
     installingPluginId !== null && providers.some((p) => p.provider.startsWith(installingPluginId))
@@ -320,19 +318,13 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
         </div>
       </QuotaPanelFrame>
       {selectedPlugin && canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          canUpdatePlugin={canUpdatePlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            open={isShowInstallModal}
-            manifest={selectedPlugin.manifest}
-            uniqueIdentifier={selectedPlugin.uniqueIdentifier}
-            onClose={hideInstallFromMarketplace}
-            onSuccess={hideInstallFromMarketplace}
-          />
-        </PluginInstallPermissionProvider>
+        <InstallFromMarketplace
+          open={isShowInstallModal}
+          manifest={selectedPlugin.manifest}
+          uniqueIdentifier={selectedPlugin.uniqueIdentifier}
+          onClose={hideInstallFromMarketplace}
+          onSuccess={hideInstallFromMarketplace}
+        />
       )}
     </>
   )

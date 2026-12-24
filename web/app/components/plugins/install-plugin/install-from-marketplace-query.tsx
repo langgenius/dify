@@ -1,24 +1,27 @@
 import type { PluginCategoryEnum, PluginManifestInMarket } from '../types'
-import type { UseInstallFromMarketplaceQueryOptions } from './hooks/use-install-from-marketplace-query'
+import { Button } from '@langgenius/dify-ui/button'
 import { useState } from 'react'
-import { useInstallFromMarketplaceQuery as useInstallFromMarketplaceQueryHook } from './hooks/use-install-from-marketplace-query'
+import { useTranslation } from 'react-i18next'
+import { useInstallFromMarketplaceQuery } from './hooks/use-install-from-marketplace-query'
 import InstallFromMarketplace from './install-from-marketplace'
 
-type InstallFromMarketplaceQueryProps = UseInstallFromMarketplaceQueryOptions & {
+type InstallFromMarketplaceQueryProps = {
   installContextCategory?: PluginCategoryEnum
 }
 
 const InstallFromMarketplaceQuery = ({
   installContextCategory,
-  ...options
 }: InstallFromMarketplaceQueryProps) => {
+  const { t } = useTranslation(['common'])
   const {
+    accessFailed,
     bundleInfo,
     dependencies,
     hideInstallFromMarketplace,
     isShowInstallFromMarketplace,
     marketplaceInstall,
-  } = useInstallFromMarketplaceQueryHook(options)
+    retryAccess,
+  } = useInstallFromMarketplaceQuery()
   const isOpen = isShowInstallFromMarketplace && Boolean(marketplaceInstall || bundleInfo)
   const [retainedTarget, setRetainedTarget] = useState(() =>
     isOpen ? { marketplaceInstall, bundleInfo, dependencies } : null,
@@ -32,6 +35,17 @@ const InstallFromMarketplaceQuery = ({
       dependencies !== retainedTarget?.dependencies)
   ) {
     setRetainedTarget({ marketplaceInstall, bundleInfo, dependencies })
+  }
+
+  if (accessFailed) {
+    return (
+      <div className="flex shrink-0 flex-col items-center gap-2 py-4">
+        <span className="system-sm-regular text-text-tertiary" role="alert">
+          {t(($) => $['errorBoundary.title'], { ns: 'common' })}
+        </span>
+        <Button onClick={retryAccess}>{t(($) => $['operation.retry'], { ns: 'common' })}</Button>
+      </div>
+    )
   }
 
   if (!retainedTarget) return null

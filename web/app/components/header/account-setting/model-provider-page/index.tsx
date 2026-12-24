@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { UpdateSettingDialog } from '../update-setting-dialog'
 import { canConfigureModelsAtom } from './atoms'
@@ -17,7 +17,7 @@ type Props = {
 
 export default function ModelProviderPage({ layout, onSearchTextChange, searchText }: Props) {
   const { t } = useTranslation(['modelProvider'])
-  const { canSetPluginPreferences } = usePluginSettingsAccess()
+  const { canSetPreferences } = usePluginAccess()
   const canConfigureModels = useAtomValue(canConfigureModelsAtom)
 
   return (
@@ -33,9 +33,7 @@ export default function ModelProviderPage({ layout, onSearchTextChange, searchTe
             />
             <div className="flex shrink-0 items-center justify-end gap-2">
               {canConfigureModels && <SystemModelTrigger />}
-              {canSetPluginPreferences && (
-                <UpdateSettingDialog category={PluginCategoryEnum.model} />
-              )}
+              {canSetPreferences && <UpdateSettingDialog category={PluginCategoryEnum.model} />}
             </div>
           </div>
         ),

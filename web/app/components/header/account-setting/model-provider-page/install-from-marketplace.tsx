@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import ProviderCard, { ProviderCardListSkeleton } from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -29,7 +29,7 @@ const InstallFromMarketplace = ({
 }: InstallFromMarketplaceProps) => {
   const { t } = useTranslation(['plugin', 'modelProvider', 'common'])
   const theme = useResolvedTheme()
-  const { canInstallPlugin } = usePluginSettingsAccess()
+  const { canInstall } = usePluginAccess()
   const [collapse, setCollapse] = useState(false)
   const [hasEnteredViewport, setHasEnteredViewport] = useState(
     () => !globalThis.IntersectionObserver,
@@ -144,7 +144,7 @@ const InstallFromMarketplace = ({
             marketplaceCollections={[]}
             marketplaceCollectionPluginsMap={{}}
             plugins={plugins}
-            showInstallButton={canInstallPlugin}
+            showInstallButton={canInstall}
             cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
             cardRender={(plugin) => (
               <ProviderCard

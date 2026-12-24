@@ -205,6 +205,7 @@ function renderPage({
 } = {}) {
   const { wrapper: QueryProvider, queryClient } = createConsoleQueryWrapper({
     workspacePermissionKeys,
+    pluginPolicy: null,
     features: {
       enable_file_scan: fileScanEnabled,
       plugin_local_package_install_enabled: localPackageEnabled,
@@ -677,6 +678,29 @@ it('waits for permission and clears a marketplace URL without installing when di
     expect(view.onUrlUpdate.mock.lastCall?.[0].searchParams.has('package-ids')).toBe(false),
   )
 })
+
+it.each(['trigger', 'provider'] as const)(
+  'keeps a marketplace URL in the %s section when the permission request fails and opens it after a retry',
+  async (section) => {
+    const user = userEvent.setup()
+    api.permission.mockRejectedValueOnce(new Error('Unavailable'))
+    const view = renderPage({
+      props: { section },
+      rbacEnabled: false,
+      searchParams: { 'package-ids': JSON.stringify(['test/trigger:1.0.0@package']) },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    expect(api.manifest).not.toHaveBeenCalled()
+    expect(view.onUrlUpdate).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(
+      await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(view.onUrlUpdate).not.toHaveBeenCalled()
+  },
+)
 
 it('opens the real local installer for a dropped tool package and clears it when cancelled', async () => {
   const user = userEvent.setup()

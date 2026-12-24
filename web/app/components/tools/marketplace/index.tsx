@@ -12,7 +12,7 @@ import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { CollectionSkeleton } from '@/app/components/plugins/marketplace/list/list-with-collection'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
@@ -39,7 +39,7 @@ const Marketplace = ({
   const { t } = useTranslation(['common', 'plugin'])
   const theme = useResolvedTheme()
   const navigate = useNavigate()
-  const { canInstallPlugin } = usePluginSettingsAccess()
+  const { canInstall } = usePluginAccess()
   const { isLoading, marketplaceCollections, marketplaceCollectionPluginsMap, plugins, page } =
     marketplaceContext
   // The panel requests these once it is in view; here only a failure matters.
@@ -155,7 +155,7 @@ const Marketplace = ({
               marketplaceCollections={marketplaceCollections || []}
               marketplaceCollectionPluginsMap={marketplaceCollectionPluginsMap || {}}
               plugins={plugins}
-              showInstallButton={canInstallPlugin}
+              showInstallButton={canInstall}
               cardContainerClassName={cardContainerClassName}
               onCollectionMoreClick={handleCollectionMoreClick}
             />

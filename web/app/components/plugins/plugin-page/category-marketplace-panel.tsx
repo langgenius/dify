@@ -14,8 +14,8 @@ import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/quer
 import ProviderCard, { ProviderCardListSkeleton } from '@/app/components/plugins/provider-card'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
+import { usePluginAccess } from '../plugin-access'
 import { getCategoryMarketplaceId } from './category-marketplace'
-import { usePluginSettingsAccess } from './use-reference-setting'
 
 const MARKETPLACE_PAGE_SIZE = 30
 const CARD_CLASS_NAME = 'h-36.5'
@@ -34,7 +34,7 @@ const CategoryMarketplacePanel = ({
 }) => {
   const { t } = useTranslation(['common', 'plugin', 'workflow', 'modelProvider'])
   const theme = useResolvedTheme()
-  const { canInstallPlugin } = usePluginSettingsAccess()
+  const { canInstall } = usePluginAccess()
   const [collapsed, setCollapsed] = useState(false)
   const {
     data: installedPluginIds,
@@ -163,7 +163,7 @@ const CategoryMarketplacePanel = ({
                 marketplaceCollections={[]}
                 marketplaceCollectionPluginsMap={{}}
                 plugins={plugins ?? []}
-                showInstallButton={canInstallPlugin}
+                showInstallButton={canInstall}
                 cardRender={cardRender}
               />
             </div>
