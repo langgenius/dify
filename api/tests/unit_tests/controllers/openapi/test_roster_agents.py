@@ -8,17 +8,36 @@ import pytest
 
 from controllers.openapi import roster_agents
 from controllers.openapi._models import (
+    CreatedRosterAgentResponse,
+    CreateRosterAgentPayload,
+    PublishRosterAgentPayload,
+    PublishRosterAgentResponse,
     RosterAgentDescribeResponse,
+    RosterAgentListQuery,
+    RosterAgentListResponse,
 )
-from controllers.openapi.roster_agents import RosterAgentDescribeApi
+from controllers.openapi.roster_agents import RosterAgentDescribeApi, RosterAgentPublishApi, RosterAgentsApi
 from core.app.app_config.common.parameters_mapping import AppParametersDict, get_parameters_from_feature_dict
 from enums import DeploymentEdition
 from libs.pagination import PaginatedResult
 from machinery.context import RequestContext
-from services.agent.agent_app_contracts import AgentAppNotFoundError
+from services.agent.agent_app_contracts import AgentAppNameConflictError, AgentAppNotFoundError
 from services.agent.app_composer_store import (
+    AgentComposerAgentMissingError,
     AgentComposerSnapshot,
+    AgentComposerSnapshotMissingError,
+    AgentPublicationChangedError,
+    AgentPublicationHomeUnavailableError,
     AgentPublicationKind,
+    AgentPublicationModelMissingError,
+)
+from services.agent.errors import (
+    AgentModelNotConfiguredError,
+    AgentNameConflictError,
+    AgentNotFoundError,
+    AgentVersionConflictError,
+    AgentVersionNotFoundError,
+    InvalidComposerConfigError,
 )
 from services.agent.roster_directory import RosterAgentQuery, RosterAgentSummary
 from services.entities.app_entities import CreateAppParams
@@ -177,3 +196,82 @@ def test_describe_names_the_step_that_gets_the_agent_running(
 
     assert response.hints[0].op == next_step
     assert (response.input_schema is None) is not published
+
+
+@pytest.mark.usefixtures("agents")
+def test_an_unknown_agent_is_not_found() -> None:
+    with pytest.raises(AgentNotFoundError):
+        _describe("app-2")
+
+
+def test_the_list_passes_every_filter_on_and_keeps_the_page(agents: _AgentApps) -> None:
+    query = RosterAgentListQuery(page=2, limit=1, name="market", published=True)
+
+    response = _call(RosterAgentsApi.get, RosterAgentsApi(), workspace_id="workspace-1", query=query)
+
+    assert isinstance(response, RosterAgentListResponse)
+    assert agents.directory.queries == [RosterAgentQuery(page=2, limit=1, name="market", published=True)]
+    assert (response.page, response.total, response.has_more) == (2, 3, True)
+    assert [row.app_id for row in response.data] == ["app-1"]
+
+
+def _create(body: CreateRosterAgentPayload) -> object:
+    return _call(RosterAgentsApi.post, RosterAgentsApi(), workspace_id="workspace-1", body=body)
+
+
+def test_create_makes_an_agent_and_points_at_its_folder(agents: _AgentApps) -> None:
+    answer = _create(CreateRosterAgentPayload(name="Market watch", role=" Analyst "))
+
+    assert isinstance(answer, tuple)
+    response, status = answer
+    assert isinstance(response, CreatedRosterAgentResponse)
+    assert (response.app_id, status) == ("app-1", 201)
+    assert [hint.op for hint in response.hints or []] == ["export.roster_agent.package"]
+    (params,) = agents.collection.created
+    assert (params.mode, params.name, params.agent_role) == ("agent", "Market watch", "Analyst")
+
+
+def test_create_says_when_the_name_is_taken(agents: _AgentApps) -> None:
+    agents.collection.error = AgentAppNameConflictError()
+
+    with pytest.raises(AgentNameConflictError):
+        _create(CreateRosterAgentPayload(name="Market watch"))
+
+
+def _publish() -> object:
+    body = PublishRosterAgentPayload(version_note="Shorter")
+    return _call(RosterAgentPublishApi.post, RosterAgentPublishApi(), app_id="app-1", body=body)
+
+
+@pytest.mark.parametrize("kind", AgentPublicationKind)
+def test_publish_says_whether_it_was_the_first(agents: _AgentApps, kind: AgentPublicationKind) -> None:
+    agents.composer.kind = kind
+
+    response = _publish()
+
+    assert isinstance(response, PublishRosterAgentResponse)
+    assert (response.version_id, response.version, response.first_publication) == (
+        "version-1",
+        1,
+        kind is AgentPublicationKind.FIRST,
+    )
+    assert agents.composer.published == [("agent-1", "Shorter")]
+
+
+@pytest.mark.parametrize(
+    ("error", "answer"),
+    [
+        (AgentComposerAgentMissingError(), AgentNotFoundError),
+        (AgentComposerSnapshotMissingError(), AgentVersionNotFoundError),
+        (AgentPublicationModelMissingError(), AgentModelNotConfiguredError),
+        (AgentPublicationChangedError(), AgentVersionConflictError),
+        (AgentPublicationHomeUnavailableError(), InvalidComposerConfigError),
+    ],
+)
+def test_each_refused_publication_has_its_own_answer(
+    agents: _AgentApps, error: Exception, answer: type[Exception]
+) -> None:
+    agents.composer.error = error
+
+    with pytest.raises(answer):
+        _publish()
