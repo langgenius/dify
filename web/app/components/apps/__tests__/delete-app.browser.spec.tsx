@@ -15,7 +15,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
 

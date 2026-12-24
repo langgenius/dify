@@ -1,5 +1,3 @@
-'use client'
-
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { canCreateAgentsAtom, canImportAgentsAtom } from '@/context/permission-state'

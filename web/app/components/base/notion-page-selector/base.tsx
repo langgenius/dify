@@ -132,7 +132,8 @@ const NotionPageSelector = ({
   const {
     data: notionsPages,
     isFetching: isFetchingNotionPages,
-    isError: isFetchingNotionPagesError,
+    isLoadingError: isLoadingNotionPagesError,
+    isPending: isLoadingNotionPages,
     refetch: refetchNotionPages,
   } = useQuery(
     consoleQuery.notion.preImport.pages.get.queryOptions({
@@ -197,8 +198,9 @@ const NotionPageSelector = ({
 
   const handleSelectPages = useCallback(
     (newSelectedPagesId: Set<string>) => {
-      const selectedPages = Array.from(newSelectedPagesId).map(
-        (pageId) => pagesMapAndSelectedPagesId[0][pageId]!,
+      // A refresh may have removed a page that is still selected.
+      const selectedPages = Array.from(newSelectedPagesId).flatMap(
+        (pageId) => pagesMapAndSelectedPagesId[0][pageId] ?? [],
       )
 
       onSelect(selectedPages)
@@ -242,7 +244,7 @@ const NotionPageSelector = ({
           <SearchInput value={searchValue} onChange={handleSearchValueChange} />
         </div>
         <div className="overflow-hidden rounded-b-xl">
-          {isFetchingNotionPagesError ? (
+          {isLoadingNotionPagesError ? (
             <div className="flex h-74 flex-col items-center justify-center gap-3">
               <p role="alert" className="text-text-secondary">
                 {t(($) => $['api.actionFailed'], { ns: 'common' })}
@@ -255,7 +257,7 @@ const NotionPageSelector = ({
                 {t(($) => $['operation.retry'], { ns: 'common' })}
               </Button>
             </div>
-          ) : isFetchingNotionPages ? (
+          ) : isLoadingNotionPages ? (
             <div
               className="flex h-74 items-center justify-center"
               data-testid="notion-page-selector-loading"

@@ -29,6 +29,12 @@ describe('Builder request errors', () => {
     expect(await requestErrorMessage(new Error('Connection lost'))).toBe('Connection lost')
   })
 
+  it('translates a failed connection instead of showing the text of the transport', async () => {
+    expect(await requestErrorMessage(new TypeError('Failed to fetch'), 'Request failed')).toBe(
+      'requestErrors.generic.network',
+    )
+  })
+
   it('preserves the model availability code independently of the error wording', async () => {
     const body = {
       code: 'model_unavailable',

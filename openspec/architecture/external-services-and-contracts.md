@@ -2,11 +2,14 @@
 
 Scope: every boundary where this repository talks to something it does not own or that is
 consumed by something else — other services (billing, the plugin daemon, enterprise, knowledge
-and agent backends, model providers, MCP servers), the HTTP APIs the backend publishes, and the
-generated clients and schemas that describe them.
+and agent backends, model providers, MCP servers), the HTTP APIs the backend publishes (including
+app-invocation entry points proxied by SaaS components), and the generated clients and schemas
+that describe them.
 
-Read with `api/controllers/API_SCHEMA_GUIDE.md` and the "Billing And SaaS Calls" section of
-`api/AGENTS.md`. Security of outbound requests is DIFY-SEC-08.
+See [API schemas](../../api/controllers/API_SCHEMA_GUIDE.md),
+[API contracts](../../api/README.md#api-contracts) and
+[billing and SaaS calls](../../api/AGENTS.md#billing-and-saas-calls).
+DIFY-SEC-08 covers outbound request security.
 
 ## Rules
 
@@ -25,18 +28,6 @@ credential is issued or I/O happens.
 credential minted for them; a hand-written call has no permission mapping, no size limit, no
 contract check and breaks silently when the upstream changes.
 
-**Evidence.**
-
-- `api/AGENTS.md` › Billing And SaaS Calls — "Call billing and saas only through the generated
-  functions" in `api/services/billing_client`; `api/.ruff.toml` bans reading
-  `configs.dify_config.BILLING_API_URL` outside that package (TID251).
-- `43d725a1ce1` feat(dataset): proxy KnowledgeFS Console requests (#39158) — the first version was
-  a generic proxy controller; `6a08c082a7d` chore: remove KnowledgeFS and New Knowledge from main
-  (#44163) removed it and `fd2db631842` feat: KnowledgeFS and New Knowledge (#44165) came back
-  with a typed operation manifest (`api/services/knowledge_fs/product_operations.py`: "Declared
-  operations without an executable transport remain explicit gaps and fail before token issuance
-  or external I/O").
-
 **Test case.** `uv run --project api --dev python api/dev/generate_billing_client.py --check`
 (CI "Check Billing Client Is Generated From Snapshot"); ruff TID251 in `make lint`;
 `api/tests/unit_tests/services/knowledge_fs/test_product_operations.py` ›
@@ -53,15 +44,6 @@ then registered (DIFY-EXT-01) and pinned (DIFY-EXT-05).
 
 **Why.** A composition on the calling side has no transaction with the owner, sees only what the
 public API exposes, and silently works for a subset of cases.
-
-**Evidence.**
-
-- `2127e0f308a` feat(tidy): resolve a conflict by adopting one side and rewriting the other
-  document — implemented in the API as read source, substitute text, upload a new revision; it
-  only worked for Markdown and plain-text sources.
-- `6e049b1ad51` feat(tidy): adopt one side of a conflict by patching the other document's indexed
-  passage — one day later the module, its endpoint and their tests were deleted and the action
-  became one upstream operation that works for every source type.
 
 **Test case.** `api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py` ›
 `test_an_action_is_applied_to_the_finding_in_the_path`. Gap: no structural check; a reviewer
@@ -81,14 +63,6 @@ the endpoint declares that outcome.
 reason the user could have fixed; with raw upstream text, internal details leak across the API
 boundary and free text cannot be translated or reliably tested.
 
-**Evidence.**
-
-- `03fe4879a43` fix(knowledge-fs): preserve model settings failure details (#44971) — the failure
-  was not part of the documented error shape; the fix declares a details model and writes it.
-- `3f72db6c4be` fix(knowledge): show precise document failure reasons and stages (#45128).
-- `7cfaaa7da79` fix(rag): surface Notion database HTTP errors (#44893) — an upstream failure that
-  was swallowed.
-
 **Test case.** `api/tests/unit_tests/services/knowledge_fs/test_product_remote_http.py` ›
 `test_json_remote_replaces_registered_failure_messages_with_safe_bff_copy`;
 `api/tests/unit_tests/controllers/console/knowledge_fs/test_resources.py` ›
@@ -107,18 +81,6 @@ routes of a controller so a new route cannot ship undescribed or uncovered.
 **Why.** Two descriptions of the same arguments drift: the advertised schema promises names and
 ranges that validation does not enforce, clients send calls that fail, and a second accepted
 spelling goes unnoticed (DIFY-SEC-02). An undocumented operation is used by guessing.
-
-**Evidence.**
-
-- `api/controllers/API_SCHEMA_GUIDE.md` › Principles ("Keep runtime validation and Swagger
-  documentation wired to the same Pydantic model").
-- `aeb882288dd` — eleven hand-written tool schema blocks removed; "Tool input schemas are
-  generated from the argument models."
-- `134eb1a2155` fix(api): document multipart upload bodies and binary download responses (#47067).
-- `baabe8e1310` fix(apps): allow unset model selections in list and detail responses (#46593) —
-  a response model stricter than the data it serialises.
-- `56b627899eb` — a generated operation description changed from a generic sentence to what the
-  operation does, because the handler gained a docstring.
 
 **Test case.** `uv run --project api --dev python api/dev/lint_response_contracts.py
 --fail-on-mismatch` (CI "Run Response Contract Linter");
@@ -144,18 +106,6 @@ that no longer exists and fails at runtime, and the drift check fails the pull r
 review is done. CI does not clone the other service, so the pin is the only description of the
 boundary it can verify.
 
-**Evidence.**
-
-- `cec42af64f3` fix(knowledge-fs): repair Tidy CI contract checks — a feature commit left the
-  contract comparison out of date and CI failed.
-- `aeb882288dd`, `e7e8dde32fb`, `1e3f770acea` chore(knowledge-fs): pin the KnowledgeFS contract to
-  e4a4b36 — three re-pins in one day of review fixes; the last commit exists only to bring the pin
-  back in step.
-- `1c1c4d0d158` fix(api): sync the lockfile with dify-agent server dependencies (#47535).
-- `api/README.md` › API contracts ("Update the backend schema owner and regenerate contracts
-  instead of converting types manually or editing generated files"); `api/AGENTS.md` ("Never edit
-  the generated modules or snapshots by hand"); `4471b285c35` ci: enable Ruff N815 (#44118).
-
 **Test case.** `uv lock --project api --check` (CI "Check UV lockfile");
 `api/dev/generate_billing_client.py --check`; `api/dev/generate_knowledge_fs_contract.py --check`
 (`.github/workflows/knowledge-fs-ci.yml`); `.github/workflows/autofix.yml` regenerates the OpenAPI
@@ -175,13 +125,6 @@ confirmation.
 credentials stop working because a metering service is down, or unrelated endpoints fail because
 one usage check failed to load.
 
-**Evidence.**
-
-- `3193f958dde` fix(api): keep custom model providers usable during billing outages (#47226) —
-  "never persist an outage as a negative entitlement".
-- `e11a20ace4a` fix: handle missing optional tracing dependencies (#42724) — a missing optional
-  package becomes a typed "provider unavailable" error instead of an import failure.
-
 **Test case.** `api/tests/unit_tests/core/test_provider_manager.py` ›
 `test_billing_outage_preserves_custom_credentials_and_disables_hosting`;
 `api/tests/unit_tests/services/test_credit_pool_service.py` ›
@@ -199,19 +142,60 @@ error, cancellation and before switching to a fallback transport.
 body or a half-open stream leaks a connection until the pool is empty; a loop without a deadline
 keeps a worker busy forever.
 
-**Evidence.**
-
-- `0ac99ea9f2c` perf(api): reuse one HTTP client per enterprise request class (#46246);
-  `9ee668c94b5` perf(api): build the Celery Redis result backend once per worker process (#46274).
-- `d79bb35e385` perf(api): parallelize hosted moderation within a shared deadline (#47591);
-  `81357116e2d` fix(agent-sdk): stop polling when the wait deadline expires (#46515).
-- `a2d46e0f12f` fix(storage): close archive download response bodies (#42908);
-  `5df8a4c89cc` fix(api): close failed SSE connection before MCP fallback (#42761);
-  `04241bee90b` fix(agent): close LLM gateway streams on context exit (#43967);
-  `db530adfa9d` fix(rag): close downloaded temp file before reopening it in WordExtractor (#39894).
-
 **Test case.** `api/tests/unit_tests/services/enterprise/test_base.py` ›
 `test_concurrent_calls_share_one_client`, `test_error_response_does_not_close_shared_client`;
 `api/tests/unit_tests/libs/test_archive_storage.py` ›
 `test_get_object_stream_closes_body_when_cancelled`,
 `test_download_closes_body_after_incomplete_read`.
+
+### DIFY-EXT-08 — Coordinate backend app-invocation entry-point changes with the SaaS proxy
+
+**Rule.** In SaaS deployments, App Runs and RPM enforcement is implemented by proxying Dify's
+backend app-invocation entry points before execution reaches `api/`. Those entry points and the
+request/attribution contracts the proxy inspects are a shared cross-service boundary:
+
+| Surface            | Proxied invocation entry points                                                                                                                                                                          | Target-app / workspace attribution contract                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service API        | `POST /v1/completion-messages`, `POST /v1/chat-messages`, `POST /v1/workflows/run`, `POST /v1/workflows/<workflow_id>/run`                                                                               | `Authorization: Bearer` legacy app API key (`api_tokens` with `type = 'app'`) or Resource Access Token / AT (`sk-` via `resource_access_tokens` + `resource_access_tokens_relation` with optional `X-Dify-App-ID` selector or unique app binding, requiring active tenant/app and `enable_api`)                                                                                                                                                      |
+| WebApp             | `POST /api/completion-messages`, `POST /api/chat-messages`, `POST /api/workflows/run`, `GET /api/messages/<message_id>/more-like-this`                                                                   | Signed WebApp passport (`<cookie_prefix>passport-<app_code>` via `X-App-Code`, falling back to `X-App-Passport`; HS256 JWT signed with `SECRET_KEY`, `sub = "Web API Passport"`, `app_id` claim)                                                                                                                                                                                                                                                     |
+| Console            | `POST /console/api/apps/<app_id>/completion-messages`, `/chat-messages`, `/workflows/draft/run`, `/advanced-chat/workflows/draft/run`                                                                    | Path `<app_id>` (`apps.tenant_id`)                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Installed App      | `POST /console/api/installed-apps/<installed_app_id>/completion-messages`, `/chat-messages`, `/workflows/run`, `GET /console/api/installed-apps/<installed_app_id>/messages/<message_id>/more-like-this` | Path `<installed_app_id>` (`installed_apps.app_id` → `apps.tenant_id`)                                                                                                                                                                                                                                                                                                                                                                               |
+| Agent Console      | `POST /console/api/agent/<agent_id>/chat-messages`, `/build-chat/finalize`                                                                                                                               | Path `<agent_id>` (`COALESCE(agents.backing_app_id, agents.app_id)` → `apps.tenant_id`)                                                                                                                                                                                                                                                                                                                                                              |
+| OpenAPI            | `POST /openapi/v1/apps/<app_id>/workflow:run`, `/chat:run`, `/advanced-chat:run`, `/completion:run`, `/draft/workflow:run`, `/draft/advanced-chat:run`                                                   | Path `<app_id>` and OpenAPI `Authorization: Bearer` credential: OAuth Access Token (`dfoa_` / `dfoe_` via SHA-256 hash in `oauth_access_tokens`), Personal Access Token / PAT (`dpat_` via `dify.pat.v1` HMAC with `SECRET_KEY` against `personal_access_tokens` + active `accounts`), or Resource Access Token / AT (`sk-` via `resource_access_tokens` + `resource_access_tokens_relation`, selecting the app by path rather than `X-Dify-App-ID`) |
+| OpenAPI MCP bridge | `POST /openapi/v1/mcp` JSON-RPC 2.0 `tools/call` on `dify_write` for `run.console_app.workflow`, `run.console_app.advanced_chat`, `test.console_app.workflow`, `test.console_app.advanced_chat`          | `params.arguments.op`, `params.arguments.input.app_id`, JSON-RPC `id`, the same OpenAPI bearer credentials (OAuth AT `dfoa_`/`dfoe_`, PAT `dpat_`, Resource AT `sk-`), and `MCP_MAX_BODY_BYTES` size limit                                                                                                                                                                                                                                           |
+| App MCP server     | `POST /mcp/server/<server_code>/mcp` JSON-RPC 2.0 `tools/call`                                                                                                                                           | Path `<server_code>` (`app_mcp_servers.server_code` → `apps.tenant_id`) and top-level JSON-RPC `method` / `id`; handler MUST read and validate the complete HTTP body before dispatching execution                                                                                                                                                                                                                                                   |
+| Plugin inner API   | `POST /inner/api/invoke/app`                                                                                                                                                                             | Top-level JSON body `app_id` (within bounded JSON inspection)                                                                                                                                                                                                                                                                                                                                                                                        |
+
+Non-invocation endpoints (management, task stop and event reconnect, file uploads, node-only
+debugging, human-input submission, and non-`tools/call` MCP metadata methods) are outside App Runs
+and RPM proxy interception; trigger webhooks, plugin trigger callbacks, and schedules are governed
+separately.
+
+Any change in `api/` that adds a new app-invocation route or multiplexed execution operation
+(including enabling MCP exposure on additional `run.console_app.*` / `test.console_app.*`
+operations), removes or alters a listed route's method or path, changes credential prefixes,
+bearer header parsing, token/passport verification contracts (`SECRET_KEY`, HS256 `Web API
+Passport` claims, `dify.pat.v1` HMAC, OAuth SHA-256 token hashes, `X-Dify-App-ID` selector,
+cookie naming), body/JSON-RPC envelopes, `MCP_MAX_BODY_BYTES`, or the backing tables/columns
+(`apps`, `tenants`, `accounts`, `api_tokens`, `resource_access_tokens`,
+`resource_access_tokens_relation`, `personal_access_tokens`, `oauth_access_tokens`,
+`installed_apps`, `agents`, `app_mcp_servers`), starts executing an App MCP request before reading
+the complete HTTP body, or alters per-channel CORS, OpenAPI frame-protection headers, or client
+handling of proxy-returned HTTP 429/403 and MCP JSON-RPC limit errors MUST be coordinated and
+updated together with the corresponding SaaS proxy component(s) before rollout.
+
+**Why.** Because App Runs and RPM checks sit at the proxy boundary rather than inside `api/`, an
+uncoordinated new or renamed invocation entry point (or newly MCP-exposed run operation) silently
+bypasses or fails enforcement; a changed credential prefix, PAT/AT/OAuth verification format,
+passport contract, payload shape, or schema relation breaks workspace attribution; dispatching an
+MCP call before full body receipt defeats pre-execution gating; and mismatched CORS or error
+handling breaks clients when the proxy rejects a request.
+
+**Test case.** `api/tests/unit_tests/controllers/test_proxied_app_invocation_contracts.py` ›
+`test_all_proxied_app_invocation_routes_are_registered`,
+`test_no_unreviewed_app_invocation_route_is_added_on_proxied_surfaces`,
+`test_openapi_mcp_app_execution_operations_and_envelope_stay_pinned`,
+`test_credential_prefixes_and_attribution_contracts_stay_pinned`,
+`test_service_api_resource_token_uses_x_dify_app_id_selector_header`,
+`test_attribution_schema_tables_and_columns_exist`,
+`test_app_mcp_server_rejects_truncated_body_before_dispatch`.

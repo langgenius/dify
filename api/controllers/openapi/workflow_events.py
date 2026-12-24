@@ -117,7 +117,7 @@ class OpenApiWorkflowEventsApi(Resource):
                 workflow_run=workflow_run_entity,
                 creator_user=caller,
             )
-            payload = response.model_dump(mode="json")
+            payload = response.to_ignore_detail_dict()
             payload["event"] = response.event.value
 
             def _generate_finished_events() -> Generator[str]:

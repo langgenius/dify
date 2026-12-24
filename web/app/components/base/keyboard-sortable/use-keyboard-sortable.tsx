@@ -1,5 +1,3 @@
-'use client'
-
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'

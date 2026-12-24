@@ -10,6 +10,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { AppMetadataForm } from '@/app/components/app/app-metadata'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { ExportSecretsSession } from '@/app/components/app/export-secrets-dialog'
@@ -19,9 +20,9 @@ import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import UpdateDSLModal from '@/app/components/workflow/update-dsl-modal'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
+import { getErrorMessage } from '@/utils/error-message'
 import { ExportAppWarning } from './export-app-warning'
 
 type AppInfoDialogsProps = {
@@ -35,7 +36,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
   const editPreparingRef = useRef(false)
   const duplicatePreparingRef = useRef(false)
   const { t } = useTranslation(['app'])
-  const { replace } = useRouter()
+  const navigate = useNavigate()
   const { data: isRbacEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (data) => data.rbac_enabled,
@@ -61,7 +62,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
   const exportSession =
     (dialog: AlertDialogHandle<ExportPayload>) =>
     ({ payload }: { payload: ExportPayload | undefined }) => (
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
+      <AlertDialogContent>
         {payload ? (
           <ExportSecretsSession
             envList={payload}
@@ -116,7 +117,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             onPreparingChange={(preparing) => {
               editPreparingRef.current = preparing
             }}
-            error={edit.error?.message}
+            error={getErrorMessage(edit.error)}
             onSubmit={(body) => {
               if (edit.isPending) return
               edit.mutate(
@@ -163,7 +164,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             onPreparingChange={(preparing) => {
               duplicatePreparingRef.current = preparing
             }}
-            error={copy.error?.message}
+            error={getErrorMessage(copy.error)}
             onSubmit={({ name, icon_type, icon, icon_background }) => {
               if (copy.isPending) return
               copy.mutate(
@@ -178,7 +179,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
                       return
                     }
                     handles.duplicate.close()
-                    getRedirection(app, replace, { isRbacEnabled })
+                    void navigate(getRedirectionPath(app, { isRbacEnabled }), { replace: true })
                   },
                 },
               )
@@ -225,7 +226,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             isPending={deletion.isPending}
             error={
               deletion.isError
-                ? `${t(($) => $.appDeleteFailed)}: ${deletion.error.message}`
+                ? `${t(($) => $.appDeleteFailed)}: ${getErrorMessage(deletion.error) ?? ''}`
                 : undefined
             }
             onSubmit={() => {
@@ -236,7 +237,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
                   onSuccess: () => {
                     handles.delete.close()
                     toast.success(t(($) => $.appDeleted))
-                    replace('/apps')
+                    void navigate('/apps', { replace: true })
                   },
                 },
               )

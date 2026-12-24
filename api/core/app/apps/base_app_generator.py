@@ -23,7 +23,7 @@ from factories import file_factory
 from graphon.enums import NodeType
 from graphon.file import File, FileUploadConfig
 from graphon.variables.input_entities import VariableEntityType
-from libs.orjson import orjson_dumps
+from libs.sse import encode_sse_data
 from models import Account, EndUser, Workflow, WorkflowRun
 from services.app.file_input_defaults import apply_file_input_defaults
 from services.file_adapters import build_file_service
@@ -341,7 +341,7 @@ class BaseAppGenerator:
             def gen():
                 for message in generator:
                     if isinstance(message, Mapping | dict):
-                        yield f"data: {orjson_dumps(message)}\n\n"
+                        yield encode_sse_data(message)
                     else:
                         yield f"event: {message}\n\n"
 

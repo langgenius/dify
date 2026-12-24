@@ -157,38 +157,51 @@ def _conversation(app: App, user: EndUser) -> Conversation:
     )
 
 
+@pytest.fixture(autouse=True)
+def history_signing_key() -> Iterator[None]:
+    """Use the same key when composing the token gateway and signing history requests."""
+    with config_overrides_context(SECRET_KEY="agent-end-user-contract-secret-at-least-32-bytes"):
+        yield
+
+
+@pytest.fixture(scope="module")
+def _history_app() -> Flask:
+    application = Flask(__name__)
+    application.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", RESTX_ERROR_404_HELP=False)
+    db.init_app(application)
+    DifyLoginManager().init_app(application)
+    for name, prefix, resource in [
+        ("agent_web_history", "/api", WebMessageListApi),
+        ("agent_service_history", "/v1", ServiceMessageListApi),
+    ]:
+        blueprint = Blueprint(name, __name__, url_prefix=prefix)
+        ExternalApi(blueprint).add_resource(resource, "/messages")
+        application.register_blueprint(blueprint)
+    return application
+
+
 @pytest.fixture(params=["web", "service"])
 def history(
+    _history_app: Flask,
     request: pytest.FixtureRequest,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[EndUserHistory]:
     """Persist a published Agent and two actors; yield real authenticated GET routes.
 
     Both app databases share the unit fixture's isolated SQLite file. Teardown
-    removes only this Flask app's session/engine; no shared service is contacted.
+    removes only this Flask app's session; no shared service is contacted.
     """
     assert request.param in {"web", "service"}
     with config_overrides_context(
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
-        SECRET_KEY="agent-end-user-contract-secret-at-least-32-bytes",
         RBAC_ENABLED=False,
     ):
-        application = Flask(__name__)
-        application.config.update(
-            TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url), RESTX_ERROR_404_HELP=False
-        )
-        db.init_app(application)
-        application.extensions["application_services"] = account_application_services
-        DifyLoginManager().init_app(application)
-        for name, prefix, resource in [
-            ("agent_web_history", "/api", WebMessageListApi),
-            ("agent_service_history", "/v1", ServiceMessageListApi),
-        ]:
-            blueprint = Blueprint(name, __name__, url_prefix=prefix)
-            ExternalApi(blueprint).add_resource(resource, "/messages")
-            application.register_blueprint(blueprint)
+        application = _history_app
+        monkeypatch.setitem(db._app_engines, application, {None: sqlite_engine})
+        monkeypatch.setitem(application.extensions, "application_services", account_application_services)
         with sqlite_session_factory.begin() as session:
             tenant = Tenant(name="Agent workspace")
             account = Account(name="Owner", email=f"agent-{uuid4()}@example.test")
@@ -305,7 +318,6 @@ def history(
                 )
             finally:
                 db.session.remove()
-                db.engine.dispose()
 
 
 def _deliver(recorder: _AgentProcessRecorder, event: RunEvent) -> None:

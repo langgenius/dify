@@ -126,6 +126,18 @@ describe('KnowledgeFS task error presentation', () => {
     ).toBeUndefined()
   })
 
+  it('offers a retry instead of settings when the embedding model changed during processing', () => {
+    const changed = failure({
+      action: 'retry',
+      category: 'configuration',
+      code: 'DOCUMENT_COMPILATION_PROFILE_CHANGED',
+      retryPolicy: 'manual',
+    })
+
+    expect(knowledgeFsTaskFailureMessageKey(changed)).toBe('taskFailure.embeddingModelChanged')
+    expect(knowledgeFsTaskRecoveryPath(changed, 'space-1')).toBeUndefined()
+  })
+
   it('uses localized model-service guidance instead of provider messages', () => {
     expect(
       knowledgeFsTaskFailureMessageKey(

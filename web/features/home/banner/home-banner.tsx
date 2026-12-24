@@ -1,5 +1,3 @@
-'use client'
-
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useLocale } from '#i18n'
 import { homeExploreBannersQueryOptions } from '../queries'

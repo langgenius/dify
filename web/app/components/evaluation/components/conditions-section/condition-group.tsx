@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   ComparisonOperator,
   ConditionMetricOption,
@@ -192,7 +190,7 @@ const ConditionOperatorSelect = ({
         </SelectValue>
         <SelectIcon />
       </SelectTrigger>
-      <SelectContent className="z-1002 w-[160px] bg-components-panel-bg-blur backdrop-blur-[10px]">
+      <SelectContent className="w-[160px] bg-components-panel-bg-blur backdrop-blur-[10px]">
         {operators.map((nextOperator) => (
           <SelectItem key={nextOperator} value={nextOperator}>
             {getComparisonOperatorLabel(nextOperator, t)}

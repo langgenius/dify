@@ -4,19 +4,22 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
 import { useFileStore } from '@/app/components/base/file-uploader/store'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDifyBuilderRuntime } from '@/test/fixtures/dify-builder'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import DifyBuilderComposer from '..'
 import { createSessionView } from '../../session/__tests__/fixtures'
 import { difyBuilderSessionBusyAtom, difyBuilderSessionViewAtom } from '../../session/state'
 import { difyBuilderDraftAtom, difyBuilderRuntimeAtom } from '../../state'
 import { DifyBuilderAttachmentScope } from '../attachment-scope'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/app/app-1/workflow',
-}))
+const navigation = createTestNavigation({ url: '/app/app-1/workflow' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 vi.mock('../../model/selector', () => ({
   default: () => <button type="button">Model selector</button>,
 }))

@@ -1,14 +1,6 @@
-import { getLocaleOnServer } from '@/i18n/server'
-import { headers } from '@/next/headers'
-import { I18nClientProvider } from './i18n'
+import { getRootI18n } from '@/i18n/instance'
+import { I18nInstanceProvider } from './i18n'
 
-export async function I18nServerProvider({ children }: { children: React.ReactNode }) {
-  const nonce = (await headers()).get('x-nonce') ?? undefined
-  const locale = await getLocaleOnServer()
-
-  return (
-    <I18nClientProvider locale={locale} resource={{}} nonce={nonce}>
-      {children}
-    </I18nClientProvider>
-  )
+export function I18nServerProvider({ children }: { children: React.ReactNode }) {
+  return <I18nInstanceProvider i18n={getRootI18n()}>{children}</I18nInstanceProvider>
 }

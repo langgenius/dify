@@ -1,13 +1,13 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { toast } from '@/app/notifications'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
+import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import SignInPage from '../sign-in-page'
 
 const navigationMocks = vi.hoisted(() => ({
-  searchParams: new URLSearchParams(),
   request: vi.fn(),
   basePath: '',
 }))
@@ -25,10 +25,6 @@ vi.mock('@/utils/var', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: () => navigationMocks.searchParams,
-}))
-
 vi.mock('../normal-form', () => ({
   default: () => <div>Sign-in form</div>,
 }))
@@ -37,12 +33,26 @@ vi.mock('../one-more-step', () => ({
   default: () => <div>One more step</div>,
 }))
 
+function renderSignIn(
+  searchParams = new URLSearchParams(),
+  options?: Parameters<typeof renderWithConsoleQuery>[1],
+) {
+  const { router, wrapper: Router } = createBrowserRouterWrapper(`/signin?${searchParams}`)
+  const view = renderWithConsoleQuery(
+    <StrictMode>
+      <Router>
+        <SignInPage />
+      </Router>
+    </StrictMode>,
+    options,
+  )
+  return { ...view, router }
+}
+
 describe('SignIn', () => {
   beforeEach(() => {
-    navigationMocks.searchParams = new URLSearchParams()
     navigationMocks.basePath = ''
     navigationMocks.request.mockReset()
-    window.history.replaceState({}, '', '/signin')
     vi.restoreAllMocks()
   })
 
@@ -50,27 +60,25 @@ describe('SignIn', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows account deletion feedback once after the document replacement', () => {
+  it('shows account deletion feedback once and drops only its URL parameter', async () => {
     const info = vi.spyOn(toast, 'info').mockReturnValue('toast-id')
-    window.history.replaceState({}, '', '/signin?account_deleted=true&other=value')
-    const view = render(<SignInPage />)
+    const { router } = renderSignIn(
+      new URLSearchParams({ account_deleted: 'true', other: 'value' }),
+    )
+
+    await waitFor(() => expect(window.location.search).toBe('?other=value'))
+    expect(router.state.location.search).toBe('?other=value')
     expect(info).toHaveBeenCalledExactlyOnceWith('accountSettings.account.deleteSuccessTip')
-    expect(window.location.search).toBe('?other=value')
-    view.unmount()
-    render(<SignInPage />)
-    expect(info).toHaveBeenCalledOnce()
   })
 
   it('renders the sign-in form by default', () => {
-    render(<SignInPage />)
+    renderSignIn()
 
     expect(screen.getByText('Sign-in form')).toBeInTheDocument()
   })
 
   it('renders the additional setup step when requested', () => {
-    navigationMocks.searchParams = new URLSearchParams({ step: 'next' })
-
-    render(<SignInPage />)
+    renderSignIn(new URLSearchParams({ step: 'next' }))
 
     expect(screen.getByText('One more step')).toBeInTheDocument()
   })
@@ -84,21 +92,16 @@ describe('SignIn', () => {
     const logout = createDeferred<Response>()
     navigationMocks.request.mockReturnValueOnce(logout.promise)
     navigationMocks.basePath = '/console'
-    navigationMocks.searchParams = new URLSearchParams({
+    const searchParams = new URLSearchParams({
       is_end_user: '1',
       redirect_url: destination,
       code_challenge: 'a'.repeat(43),
       code_challenge_method: 'S256',
       switch_account: '1',
     })
-    if (appCode) navigationMocks.searchParams.set('app_code', appCode)
+    if (appCode) searchParams.set('app_code', appCode)
     const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
-    render(
-      <StrictMode>
-        <SignInPage />
-      </StrictMode>,
-      { systemFeatures: { webapp_url: 'https://apps.example/web' } },
-    )
+    renderSignIn(searchParams, { systemFeatures: { webapp_url: 'https://apps.example/web' } })
 
     const switchAccount = await screen.findByRole('button', { name: 'oauth.switchAccount' })
     expect(navigationMocks.request).not.toHaveBeenCalled()
@@ -108,7 +111,7 @@ describe('SignIn', () => {
     expect(replace).not.toHaveBeenCalled()
 
     logout.resolve(Response.json({ result: 'success' }))
-    const expectedParams = new URLSearchParams(navigationMocks.searchParams)
+    const expectedParams = new URLSearchParams(searchParams)
     expectedParams.delete('switch_account')
     await vi.waitFor(() =>
       expect(replace).toHaveBeenCalledExactlyOnceWith(
@@ -119,8 +122,7 @@ describe('SignIn', () => {
   })
 
   it('does not end the Console session without a valid end-user login context', () => {
-    navigationMocks.searchParams = new URLSearchParams({ switch_account: '1' })
-    render(<SignInPage />)
+    renderSignIn(new URLSearchParams({ switch_account: '1' }))
 
     expect(screen.getByText('Sign-in form')).toBeInTheDocument()
     expect(navigationMocks.request).not.toHaveBeenCalled()

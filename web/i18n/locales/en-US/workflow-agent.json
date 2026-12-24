@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Inline setup",
   "nodes.agent.roster.inlineSetup.type": "Only in this node",
   "nodes.agent.roster.makeCopy": "Make a copy",
-  "nodes.agent.roster.more": "More agent actions",
   "nodes.agent.roster.openPanel": "Open {{name}} details",
   "nodes.agent.roster.panelLabel": "{{name}} details",
   "nodes.agent.sessionContinuity.description": "When on, the agent retains its history within this chat. When off, it starts a new session for each user message.",

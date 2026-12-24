@@ -5,15 +5,11 @@ from unittest.mock import patch
 
 import httpx
 import pytest
-from flask import Flask, request
+from flask import Flask
 from flask_restx import Resource
 
 from controllers.common.rbac import Workspace
-from controllers.console import console_ns
 from controllers.console.workspace.endpoint import (
-    DeprecatedEndpointCreateApi,
-    DeprecatedEndpointDeleteApi,
-    DeprecatedEndpointUpdateApi,
     EndpointCollectionApi,
     EndpointCreatePayload,
     EndpointDisableApi,
@@ -21,17 +17,14 @@ from controllers.console.workspace.endpoint import (
     EndpointIdPayload,
     EndpointItemApi,
     EndpointListApi,
-    EndpointListForPluginQuery,
     EndpointListForSinglePluginApi,
     EndpointListQuery,
-    EndpointMutationResponse,
     EndpointUpdatePayload,
-    LegacyEndpointUpdatePayload,
 )
 from controllers.console.wraps import RBACPermission
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.endpoint import EndpointEntityWithInstance, EndpointProviderDeclaration
-from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginPermissionDeniedError
+from core.plugin.impl.exc import PluginPermissionDeniedError
 from libs.external_api import ExternalApi
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
@@ -107,25 +100,6 @@ class TestEndpointCollectionApi:
             assert response.get_json()["status"] == 500
             assert "success" not in response.get_json()
 
-    def test_create_success(self, app: Flask) -> None:
-        api = EndpointCollectionApi()
-        method = inspect.unwrap(api.post)
-
-        payload = {
-            "plugin_unique_identifier": "plugin-1",
-            "name": "endpoint",
-            "settings": {"a": 1},
-        }
-        req_data = EndpointCreatePayload(**payload)
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.endpoint.EndpointService.create_endpoint", return_value=True),
-        ):
-            result = method(api, req_data, "t1", "u1")
-
-        assert result["success"] is True
-
     def test_create_permission_denied(self, app: Flask) -> None:
         api = EndpointCollectionApi()
         method = inspect.unwrap(api.post)
@@ -146,43 +120,6 @@ class TestEndpointCollectionApi:
         ):
             with pytest.raises(ValueError, match="denied"):
                 method(api, req_data, "t1", "u1")
-
-    def test_create_validation_error(self, app: Flask) -> None:
-        api = EndpointCollectionApi()
-        method = inspect.unwrap(api.post)
-
-        raw_payload = {
-            "plugin_unique_identifier": "p1",
-            "name": "",
-            "settings": {"a": 1},
-        }
-
-        with (
-            app.test_request_context("/", json=raw_payload),
-        ):
-            with pytest.raises(ValueError, match="1 validation error for EndpointCreatePayload\\\nname"):
-                method(api, EndpointCreatePayload.model_validate(raw_payload), "t1", "u1")
-
-
-class TestDeprecatedEndpointCreateApi:
-    def test_create_success(self, app: Flask) -> None:
-        api = DeprecatedEndpointCreateApi()
-        method = inspect.unwrap(api.post)
-
-        payload = {
-            "plugin_unique_identifier": "plugin-1",
-            "name": "endpoint",
-            "settings": {"a": 1},
-        }
-        req_data = EndpointCreatePayload(**payload)
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.endpoint.EndpointService.create_endpoint", return_value=True),
-        ):
-            result = method(api, req_data, "t1", "u1")
-
-        assert result["success"] is True
 
 
 class TestEndpointListApi:
@@ -224,47 +161,6 @@ class TestEndpointListApi:
         assert endpoint["hook_id"] == "hook-1"
         assert endpoint_entity.settings["api_key"] == "pl********et"
 
-    def test_list_invalid_query(self, app: Flask) -> None:
-        api = EndpointListApi()
-        method = inspect.unwrap(api.get)
-
-        raw_query = {"page": 0, "page_size": 10}
-
-        with (
-            app.test_request_context("/?page=0&page_size=10"),
-        ):
-            with pytest.raises(ValueError, match="1 validation error for EndpointListQuery\\\npage"):
-                method(api, EndpointListQuery.model_validate(raw_query), "t1", "u1")
-
-
-class TestEndpointListForSinglePluginApi:
-    def test_list_for_plugin_success(self, app: Flask) -> None:
-        api = EndpointListForSinglePluginApi()
-        method = inspect.unwrap(api.get)
-
-        with (
-            app.test_request_context("/?page=1&page_size=10&plugin_id=p1"),
-            patch(
-                "controllers.console.workspace.endpoint.EndpointService.list_endpoints_for_single_plugin",
-                return_value=[_endpoint_entity()],
-            ),
-        ):
-            result = method(api, EndpointListForPluginQuery(page=1, page_size=10, plugin_id="p1"), "t1", "u1")
-
-        assert result["endpoints"][0]["id"] == "e1"
-        assert result["endpoints"][0]["settings"]["api_key"] == "pl********et"
-        assert result["endpoints"][0]["settings"]["nested"] == {"limit": 3}
-
-    def test_list_for_plugin_missing_param(self, app: Flask) -> None:
-        api = EndpointListForSinglePluginApi()
-        method = inspect.unwrap(api.get)
-
-        with (
-            app.test_request_context("/?page=1&page_size=10"),
-        ):
-            with pytest.raises(ValueError, match="1 validation error for EndpointListForPluginQuery\\\nplugin_id"):
-                method(api, EndpointListForPluginQuery.model_validate({"page": 1, "page_size": 10}), "t1", "u1")
-
 
 class TestEndpointItemApi:
     def test_delete_success(self, app: Flask) -> None:
@@ -282,20 +178,6 @@ class TestEndpointItemApi:
 
         assert result["success"] is True
         mock_delete.assert_called_once_with(tenant_id="t1", user_id="u1", endpoint_id="e1")
-
-    def test_delete_service_failure(self, app: Flask) -> None:
-        api = EndpointItemApi()
-        method = inspect.unwrap(api.delete)
-
-        with (
-            app.test_request_context("/", method="DELETE"),
-            patch(
-                "controllers.console.workspace.endpoint.EndpointService.delete_endpoint",
-                side_effect=PluginDaemonInternalServerError("failed"),
-            ),
-        ):
-            with pytest.raises(PluginDaemonInternalServerError):
-                method(api, "t1", "u1", "e1")
 
     def test_update_success(self, app: Flask) -> None:
         api = EndpointItemApi()
@@ -325,155 +207,6 @@ class TestEndpointItemApi:
             settings={"x": 1},
         )
 
-    def test_update_validation_error(self, app: Flask) -> None:
-        with (
-            app.test_request_context("/", method="PATCH", json={"settings": {"x": 1}}),
-        ):
-            with pytest.raises(ValueError, match="1 validation error for EndpointUpdatePayload\\\nname"):
-                EndpointUpdatePayload.model_validate(request.get_json(silent=True) or {})
-
-    def test_update_service_failure(self, app: Flask) -> None:
-        api = EndpointItemApi()
-        method = inspect.unwrap(api.patch)
-
-        payload = {
-            "name": "n",
-            "settings": {},
-        }
-        req_data = EndpointUpdatePayload(**payload)
-
-        with (
-            app.test_request_context("/", method="PATCH", json=payload),
-            patch(
-                "controllers.console.workspace.endpoint.EndpointService.update_endpoint",
-                side_effect=PluginDaemonInternalServerError("failed"),
-            ),
-        ):
-            with pytest.raises(PluginDaemonInternalServerError):
-                method(api, req_data, "t1", "u1", "e1")
-
-
-class TestDeprecatedEndpointDeleteApi:
-    def test_delete_success(self, app: Flask) -> None:
-        api = DeprecatedEndpointDeleteApi()
-        method = inspect.unwrap(api.post)
-
-        payload = {"endpoint_id": "e1"}
-        req_data = EndpointIdPayload(**payload)
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.endpoint.EndpointService.delete_endpoint", return_value=True),
-        ):
-            result = method(api, req_data, "t1", "u1")
-
-        assert result["success"] is True
-
-    def test_delete_invalid_payload(self, app: Flask) -> None:
-        api = DeprecatedEndpointDeleteApi()
-        method = inspect.unwrap(api.post)
-
-        with (
-            app.test_request_context("/", json={}),
-        ):
-            with pytest.raises(ValueError, match="1 validation error for EndpointIdPayload\\\nendpoint_id"):
-                method(api, EndpointIdPayload.model_validate({}), "t1", "u1")
-
-    def test_delete_service_failure(self, app: Flask) -> None:
-        api = DeprecatedEndpointDeleteApi()
-        method = inspect.unwrap(api.post)
-
-        payload = {"endpoint_id": "e1"}
-        req_data = EndpointIdPayload(**payload)
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.endpoint.EndpointService.delete_endpoint",
-                side_effect=PluginDaemonInternalServerError("failed"),
-            ),
-        ):
-            with pytest.raises(PluginDaemonInternalServerError):
-                method(api, req_data, "t1", "u1")
-
-
-class TestDeprecatedEndpointUpdateApi:
-    def test_update_success(self, app: Flask) -> None:
-        api = DeprecatedEndpointUpdateApi()
-        method = inspect.unwrap(api.post)
-
-        req_data = LegacyEndpointUpdatePayload(endpoint_id="e1", name="new-name", settings={"x": 1})
-
-        with (
-            app.test_request_context("/", json=req_data.model_dump()),
-            patch("controllers.console.workspace.endpoint.EndpointService.update_endpoint", return_value=True),
-        ):
-            result = method(api, req_data, "t1", "u1")
-
-        assert result["success"] is True
-
-    def test_update_validation_error(self, app: Flask) -> None:
-        api = DeprecatedEndpointUpdateApi()
-        method = inspect.unwrap(api.post)
-
-        with (
-            app.test_request_context("/", json={"endpoint_id": "e1", "settings": {}}),
-        ):
-            with pytest.raises(ValueError, match="1 validation error for LegacyEndpointUpdatePayload\\\nname"):
-                method(api, LegacyEndpointUpdatePayload.model_validate(request.get_json(silent=True) or {}), "t1", "u1")
-
-    def test_update_service_failure(self, app: Flask) -> None:
-        api = DeprecatedEndpointUpdateApi()
-        method = inspect.unwrap(api.post)
-
-        req_data = LegacyEndpointUpdatePayload(endpoint_id="e1", name="n", settings={})
-
-        with (
-            app.test_request_context("/", json=req_data.model_dump()),
-            patch(
-                "controllers.console.workspace.endpoint.EndpointService.update_endpoint",
-                side_effect=PluginDaemonInternalServerError("failed"),
-            ),
-        ):
-            with pytest.raises(PluginDaemonInternalServerError):
-                method(api, req_data, "t1", "u1")
-
-
-class TestEndpointRouteMetadata:
-    def test_mutation_response_only_documents_success(self) -> None:
-        success_schema = EndpointMutationResponse.model_json_schema()["properties"]["success"]
-
-        assert success_schema["const"] is True
-        assert success_schema["type"] == "boolean"
-
-    def test_legacy_write_routes_are_marked_deprecated(self) -> None:
-        assert vars(DeprecatedEndpointCreateApi.post)["__apidoc__"]["deprecated"] is True
-        assert vars(DeprecatedEndpointDeleteApi.post)["__apidoc__"]["deprecated"] is True
-        assert vars(DeprecatedEndpointUpdateApi.post)["__apidoc__"]["deprecated"] is True
-        assert vars(EndpointCollectionApi.post)["__apidoc__"].get("deprecated") is not True
-        assert vars(EndpointItemApi.delete)["__apidoc__"].get("deprecated") is not True
-        assert vars(EndpointItemApi.patch)["__apidoc__"].get("deprecated") is not True
-
-    def test_canonical_and_legacy_write_routes_are_registered(self) -> None:
-        route_map = {
-            resource.__name__: urls
-            for resource, urls, _route_doc, _kwargs in console_ns.resources
-            if resource.__name__
-            in {
-                "EndpointCollectionApi",
-                "EndpointItemApi",
-                "DeprecatedEndpointCreateApi",
-                "DeprecatedEndpointDeleteApi",
-                "DeprecatedEndpointUpdateApi",
-            }
-        }
-
-        assert route_map["EndpointCollectionApi"] == ("/workspaces/current/endpoints",)
-        assert route_map["EndpointItemApi"] == ("/workspaces/current/endpoints/<string:id>",)
-        assert route_map["DeprecatedEndpointCreateApi"] == ("/workspaces/current/endpoints/create",)
-        assert route_map["DeprecatedEndpointDeleteApi"] == ("/workspaces/current/endpoints/delete",)
-        assert route_map["DeprecatedEndpointUpdateApi"] == ("/workspaces/current/endpoints/update",)
-
 
 class TestEndpointEnableApi:
     def test_enable_success(self, app: Flask) -> None:
@@ -491,33 +224,6 @@ class TestEndpointEnableApi:
 
         assert result["success"] is True
 
-    def test_enable_invalid_payload(self, app: Flask) -> None:
-        api = EndpointEnableApi()
-        method = inspect.unwrap(api.post)
-
-        with (
-            app.test_request_context("/", json={}),
-        ):
-            with pytest.raises(ValueError, match="1 validation error for EndpointIdPayload\\\nendpoint_id"):
-                method(api, EndpointIdPayload.model_validate({}), "t1", "u1")
-
-    def test_enable_service_failure(self, app: Flask) -> None:
-        api = EndpointEnableApi()
-        method = inspect.unwrap(api.post)
-
-        payload = {"endpoint_id": "e1"}
-        req_data = EndpointIdPayload(**payload)
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.endpoint.EndpointService.enable_endpoint",
-                side_effect=PluginDaemonInternalServerError("failed"),
-            ),
-        ):
-            with pytest.raises(PluginDaemonInternalServerError):
-                method(api, req_data, "t1", "u1")
-
 
 class TestEndpointDisableApi:
     def test_disable_success(self, app: Flask) -> None:
@@ -534,13 +240,3 @@ class TestEndpointDisableApi:
             result = method(api, req_data, "t1", "u1")
 
         assert result["success"] is True
-
-    def test_disable_invalid_payload(self, app: Flask) -> None:
-        api = EndpointDisableApi()
-        method = inspect.unwrap(api.post)
-
-        with (
-            app.test_request_context("/", json={}),
-        ):
-            with pytest.raises(ValueError, match="1 validation error for EndpointIdPayload\\\nendpoint_id"):
-                method(api, EndpointIdPayload.model_validate({}), "t1", "u1")

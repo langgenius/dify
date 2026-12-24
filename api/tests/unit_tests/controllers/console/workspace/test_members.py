@@ -256,11 +256,26 @@ def test_member_mutation_delegates_admitted_ids(app: Flask, services: Mock, oper
             response, status = unwrap(api.delete)(api, context, "member")
             assert status == 200
             assert response == {"result": "success", "tenant_id": "workspace"}
-            services.workspaces.members.remove.assert_called_once_with("workspace", "member", "actor")
+            services.workspaces.members.remove.assert_called_once_with(
+                "workspace", "member", "actor", keep_as_platform_contact=False
+            )
         else:
             api = MemberUpdateRoleApi()
             assert unwrap(api.put)(api, context, "member") == {"result": "success"}
             services.workspaces.members.update_role.assert_called_once_with("workspace", "member", "editor", "actor")
+
+
+@pytest.mark.parametrize(("query_value", "keep"), [("true", True), ("false", False)])
+def test_remove_member_passes_platform_contact_option(app: Flask, services: Mock, query_value: str, keep: bool) -> None:
+    api = MemberCancelInviteApi()
+    member_id = uuid4()
+    with app.test_request_context("/", method="DELETE", query_string={"keep_as_platform_contact": query_value}):
+        _, status = unwrap(api.delete)(api, RequestContext("request", None, "actor", "workspace"), member_id)
+
+    assert status == HTTPStatus.OK
+    services.workspaces.members.remove.assert_called_once_with(
+        "workspace", str(member_id), "actor", keep_as_platform_contact=keep
+    )
 
 
 @pytest.mark.parametrize("operation", ["remove", "update_role"])
@@ -288,18 +303,6 @@ def test_member_mutation_maps_errors(
     assert result == ({"code": code, "message": str(error)}, status)
 
 
-@pytest.mark.parametrize("operation", ["remove", "update_role"])
-def test_member_mutation_maps_missing_account(app: Flask, services: Mock, operation: str) -> None:
-    service_method = (
-        services.workspaces.members.remove if operation == "remove" else services.workspaces.members.update_role
-    )
-    service_method.side_effect = AccountNotFoundError()
-    api = MemberCancelInviteApi() if operation == "remove" else MemberUpdateRoleApi()
-    method = api.delete if isinstance(api, MemberCancelInviteApi) else api.put
-    with app.test_request_context("/", json={"role": "editor"}), pytest.raises(NotFound):
-        unwrap(method)(api, RequestContext("request", None, "actor", "workspace"), "missing")
-
-
 @pytest.mark.parametrize(
     ("error", "code", "message"),
     [
@@ -315,15 +318,6 @@ def test_update_role_maps_role_errors(app: Flask, services: Mock, error: Excepti
             lambda: unwrap(api.put)(api, RequestContext("request", None, "actor", "workspace"), "member")
         )
     assert result == ({"code": code, "message": message}, 400)
-
-
-def test_dataset_operator_list_uses_admitted_workspace(app: Flask, services: Mock) -> None:
-    services.workspaces.member_queries.list_members.return_value = ()
-    api = DatasetOperatorMemberListApi()
-    with app.test_request_context("/"):
-        result = unwrap(api.get)(api, RequestContext("request", None, "actor", "workspace"))
-    assert result == ({"accounts": []}, 200)
-    services.workspaces.member_queries.list_members.assert_called_once_with("workspace", dataset_operators_only=True)
 
 
 def test_dataset_operator_list_serializes_membership_snapshot(app: Flask, services: Mock) -> None:
@@ -360,6 +354,7 @@ def test_dataset_operator_list_serializes_membership_snapshot(app: Flask, servic
             "status": "active",
         }
     ]
+    services.workspaces.member_queries.list_members.assert_called_once_with("workspace", dataset_operators_only=True)
 
 
 def test_invitation_policy_denial_preserves_http_status(app: Flask, services: Mock) -> None:

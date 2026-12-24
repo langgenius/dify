@@ -1,11 +1,19 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import AppDetailSection from '@/app/components/app-sidebar/app-detail-section'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 function deferredResponse() {
   let resolve!: (response: Response) => void
@@ -15,9 +23,7 @@ function deferredResponse() {
   return { promise, resolve }
 }
 
-let pathname = '/app/app-1/overview'
 const request = vi.fn<(url: string) => Promise<Response>>()
-vi.mock('@/next/navigation', () => ({ usePathname: () => pathname }))
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: (url: string) => request(url),
@@ -46,7 +52,7 @@ const app = (id: string, name: string) =>
 
 describe('App sidebar route loading', () => {
   beforeEach(() => {
-    pathname = '/app/app-1/overview'
+    testNavigation.navigate('/app/app-1/overview')
     request.mockReset()
   })
 
@@ -86,7 +92,7 @@ describe('App sidebar route loading', () => {
     request.mockImplementation((url) => (url.endsWith('/app-1') ? a.promise : b.promise))
     const view = renderWithConsoleQuery(<Route />, { features: {} })
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
-    pathname = '/app/app-2/logs'
+    act(() => testNavigation.navigate('/app/app-2/logs'))
     view.rerender(<Route />)
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
     await act(async () => b.resolve(Response.json(app('app-2', 'Second app'))))
@@ -97,7 +103,7 @@ describe('App sidebar route loading', () => {
       'href',
       '/app/app-2/overview',
     )
-    pathname = '/apps'
+    act(() => testNavigation.navigate('/apps'))
     view.rerender(<Route />)
     expect(screen.queryByText('Second app')).not.toBeInTheDocument()
     expect(request).toHaveBeenCalledTimes(2)
@@ -107,7 +113,7 @@ describe('App sidebar route loading', () => {
     request.mockResolvedValue(Response.json(app('app-1', 'First app')))
     const view = renderWithConsoleQuery(<Route />, { features: {} })
     await screen.findByText('First app')
-    pathname = '/app/app-1/logs'
+    act(() => testNavigation.navigate('/app/app-1/logs'))
     view.rerender(<Route />)
     expect(screen.getByText('First app')).toBeVisible()
     expect(request).toHaveBeenCalledTimes(1)
@@ -132,8 +138,13 @@ describe('App sidebar route loading', () => {
     '/app/',
     '/app//workflow',
   ])('does not request App Detail at %s', (path) => {
-    pathname = path
-    renderWithConsoleQuery(<Route />, { features: {} })
+    renderWithConsoleQueryWithoutRouter(
+      <MemoryRouter initialEntries={[path]}>
+        <Route />
+      </MemoryRouter>,
+      { features: {} },
+    )
+    expect(screen.getByRole('link', { name: 'Back to Apps' })).toBeVisible()
     expect(request).not.toHaveBeenCalled()
   })
 })

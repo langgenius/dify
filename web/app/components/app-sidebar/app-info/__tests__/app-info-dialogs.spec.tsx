@@ -5,23 +5,28 @@ import { useState } from 'react'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { mockEmojiData } from '@/test/emoji-picker'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createAppInfoDialogHandles } from '../app-info-dialog-handles'
 import { AppInfoDialogs } from '../app-info-dialogs'
 
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const service = vi.hoisted(() => ({
   request: vi.fn(),
-  replace: vi.fn(),
-  push: vi.fn(),
   emit: vi.fn(),
   exportWorkflow: vi.fn(),
   exportApp: vi.fn(),
   notify: vi.fn(),
-}))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: service.replace, push: service.push }),
 }))
 vi.mock('@/app/notifications', () => ({
   toast: { error: service.notify, success: service.notify },
@@ -79,8 +84,8 @@ const render = (ui: React.ReactElement) =>
 
 beforeEach(() => {
   service.notify.mockReset()
-  service.replace.mockReset()
-  service.push.mockReset()
+  navigation.router.replace.mockReset()
+  navigation.router.push.mockReset()
   service.emit.mockReset()
   service.request.mockReset()
   service.exportApp.mockReset()
@@ -190,7 +195,7 @@ it('retains deletion confirmation after failure and prevents repeated submission
     expect(screen.getByRole('button', { name: 'common.operation.cancel' })).not.toBeDisabled(),
   )
   expect(screen.getByRole('textbox')).toHaveValue(app.name)
-  expect(service.replace).not.toHaveBeenCalled()
+  expect(navigation.router.replace).not.toHaveBeenCalled()
 })
 
 it('submits the secret choice and keeps the export confirmation open after a failed download', async () => {
@@ -341,7 +346,7 @@ it.each(['duplicate', 'delete'] as const)(
       }),
     )
     await waitFor(() =>
-      expect(service.replace).toHaveBeenCalledWith(
+      expect(navigation.router.replace).toHaveBeenCalledWith(
         operation === 'delete' ? '/apps' : `/app/${app.id}/workflow`,
       ),
     )
@@ -424,5 +429,5 @@ it('closes the switch dialog and opens the converted app after a successful swit
   await user.click(await screen.findByRole('button', { name: 'app.switchStart' }))
 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(service.push).toHaveBeenCalledWith('/app/converted-app/workflow')
+  expect(navigation.router.push).toHaveBeenCalledWith('/app/converted-app/workflow')
 })
