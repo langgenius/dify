@@ -1,3 +1,5 @@
+import type { BuiltInSuspension } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import type { QueryClient } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { addCreatedKeyToLists } from './shared'
@@ -22,12 +24,23 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
     consoleQuery.enterprise.appDeploy.accessService.getEnvironmentMcpServer.queryOptions({
       input: { params: { app_id, environment_id } },
     }).queryKey
-  const builtInSuspensionKeys = ({ app_id }: { app_id: string }) => {
+  const syncBuiltInSuspension = async (
+    client: QueryClient,
+    app_id: string,
+    suspension: BuiltInSuspension,
+  ) => {
     const deployments = consoleQuery.enterprise.appDeploy.deploymentService
-    return [
-      deployments.listAppEnvironments.queryKey({ input: { params: { app_id } } }),
-      deployments.getBuiltInSuspension.queryKey({ input: { params: { app_id } } }),
-    ]
+    const input = { params: { app_id } }
+    const listKey = deployments.listAppEnvironments.queryOptions({ input }).queryKey
+    const detailKey = deployments.getBuiltInSuspension.queryOptions({ input }).queryKey
+    await Promise.all(
+      [listKey, detailKey].map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
+    )
+    client.setQueryData(
+      listKey,
+      (current) => current && { ...current, built_in_suspension: suspension },
+    )
+    client.setQueryData(detailKey, { suspension })
   }
   const deploymentSuspensionKeys = ({
     app_id,
@@ -286,14 +299,14 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
         },
         suspendBuiltInApp: {
           mutationOptions: {
-            onSuccess: (_data, { params }, _result, { client }) =>
-              invalidateQueryKeys(client, builtInSuspensionKeys(params)),
+            onSuccess: ({ suspension }, { params }, _result, { client }) =>
+              syncBuiltInSuspension(client, params.app_id, suspension),
           },
         },
         resumeBuiltInApp: {
           mutationOptions: {
-            onSuccess: (_data, { params }, _result, { client }) =>
-              invalidateQueryKeys(client, builtInSuspensionKeys(params)),
+            onSuccess: ({ suspension }, { params }, _result, { client }) =>
+              syncBuiltInSuspension(client, params.app_id, suspension),
           },
         },
         suspendDeployment: {

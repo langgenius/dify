@@ -12,13 +12,14 @@ import workflow from '@/i18n/locales/en-US/workflow.json'
 import commonZh from '@/i18n/locales/zh-Hans/common.json'
 import deploymentsZh from '@/i18n/locales/zh-Hans/deployments.json'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import {
   createConsoleQueryClient,
   createConsoleQueryWrapper,
   seedAppDetail,
 } from '@/test/console/query-data'
-import { apiError, hold, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { createTestNavigation } from '@/test/navigation'
@@ -89,7 +90,7 @@ const fake = setupFakeApi({
   },
 })
 
-async function renderSuspension(locale = 'en-US') {
+async function renderSuspension(locale = 'en-US', client = createConsoleQueryClient()) {
   await page.viewport(1440, 900)
   const i18n = createInstance()
   await i18n.init({
@@ -100,7 +101,6 @@ async function renderSuspension(locale = 'en-US') {
       'zh-Hans': { common: commonZh, deployments: deploymentsZh, workflow, workflowHistory },
     },
   })
-  const client = createConsoleQueryClient()
   seedAppDetail(client, createAppDetailFixture({ id: 'app', name: 'Finance app' }))
   client.setQueryData(
     appWorkflowQueryOptions('app').queryKey,
@@ -145,6 +145,28 @@ async function renderSuspension(locale = 'en-US') {
     .toBeVisible()
   return { ...screen, queryClient: client }
 }
+
+it('keeps built-in pause and resume in sync when the environment list cannot refresh', async () => {
+  const client = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
+  await renderSuspension('en-US', client)
+  const service = fake.console.enterprise.appDeploy.deploymentService
+  const pause = page.getByRole('button', { name: 'Pause', exact: true })
+  await pause.click()
+  const dialog = page.getByRole('alertdialog', { name: 'Pause service' })
+  service.listAppEnvironments.mockClear().mockImplementation(() => {
+    throw networkError()
+  })
+  await dialog.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  await vi.waitFor(() => expect(client.isFetching()).toBe(0))
+
+  const resume = page.getByRole('button', { name: 'Resume', exact: true })
+  await expect.element(resume).toBeEnabled()
+  expect(service.listAppEnvironments).toHaveBeenCalled()
+  await resume.click()
+  await expect.element(pause).toBeEnabled()
+  expect(service.resumeBuiltInApp).toHaveBeenCalledExactlyOnceWith({ params: { app_id: 'app' } })
+})
 
 for (const builtIn of [true, false]) {
   it(`${builtIn ? 'built-in' : 'environment'} pause requires confirmation, survives pending Escape and failure, then resumes directly`, async () => {
