@@ -39,11 +39,6 @@ def test_only_accepted_account_browser_webapp_executions_record_usage(
         for actor in ("browser", "guest", "account"):
             with base.sessions.begin() as session:
                 session.execute(sa.delete(AccountWebApp))
-                session.execute(
-                    sa.update(EndUser)
-                    .where(EndUser.id == base.context.end_user_id)
-                    .values(account_id=None if actor == "guest" else harness.identity.account_id)
-                )
             with base.sessions() as session:
                 app = session.get(App, base.context.app_id)
                 assert app is not None
@@ -51,6 +46,9 @@ def test_only_accepted_account_browser_webapp_executions_record_usage(
                     user = session.get(Account, harness.identity.account_id)
                 else:
                     user = session.get(EndUser, base.context.end_user_id)
+                    if actor == "guest":
+                        assert user is not None
+                        user.account_id = None
                 assert user is not None
                 assert (
                     AppGenerateService(knowledge_retrieval=retriever).generate(app, user, {}, source, session=session)
