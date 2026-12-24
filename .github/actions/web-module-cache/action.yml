@@ -1,0 +1,61 @@
+name: Web Module Cache
+description: Restore or build Vitest's transformed modules, which `vp test list --changed` reads imports from
+
+inputs:
+  save:
+    description: Build the cache from scratch and save it instead of restoring it
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # Vitest keys entries by file content and config. These files change how imports resolve or
+    # invalidate every entry, so an older cache must not be restored across them.
+    - name: Resolve cache key
+      id: key
+      shell: bash
+      env:
+        PREFIX: web-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/**', 'package.json', 'web/package.json', 'packages/*/package.json', 'web/tsconfig.json', 'packages/*/tsconfig.json', 'packages/tsconfig/*.json', 'web/vite.config.ts', 'web/plugins/vite/*.ts', 'web/plugins/vite/i18n-analysis/*.ts', 'web/i18n/languages.ts', 'web/i18n/partial-namespaces.ts', 'web/server/load-env.ts', 'web/utils/document-markers.ts', 'web/utils/url-path.ts') }}-
+      run: echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+
+    - name: Restore module cache
+      if: ${{ inputs.save != 'true' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules/.vitest-cache
+        key: ${{ steps.key.outputs.prefix }}${{ github.sha }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+    - name: Drop module cache with outdated imports
+      if: ${{ inputs.save != 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        cache=node_modules/.vitest-cache
+        [[ -d "$cache" ]] || exit 0
+        git ls-files web packages > "$RUNNER_TEMP/source-files.txt"
+        shadowing=$(awk -f "$GITHUB_ACTION_PATH/shadowing-files.awk" "$cache/source-files.txt" "$RUNNER_TEMP/source-files.txt") || shadowing='unknown'
+        if [[ -n "$shadowing" ]]; then
+          printf 'Ignoring the module cache; new files may change how imports resolve:\n%s\n' "$shadowing"
+          rm -rf "$cache"
+        fi
+
+    # Vitest never prunes entries, so every save starts from an empty directory.
+    - name: Build module cache
+      if: ${{ inputs.save == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        cache=node_modules/.vitest-cache
+        rm -rf "$cache"
+        # With one unrelated uncommitted file, `--changed` walks the imports of every test.
+        touch web/module-cache-probe
+        (cd web && vp test list --filesOnly --changed --passWithNoTests)
+        rm web/module-cache-probe
+        git ls-files web packages > "$cache/source-files.txt"
+        du -sh "$cache"
+    - name: Save module cache
+      if: ${{ inputs.save == 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules/.vitest-cache
+        key: ${{ steps.key.outputs.prefix }}${{ github.sha }}

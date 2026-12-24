@@ -46,6 +46,10 @@ jobs:
         with:
           cache-save: 'false'
 
+      - name: Restore module cache
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: ./.github/actions/web-module-cache
+
       - name: Plan shards from selected test files
         id: plan
         shell: bash

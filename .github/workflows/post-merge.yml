@@ -18,12 +18,23 @@ jobs:
     runs-on: depot-ubuntu-24.04
     outputs:
       external-e2e-changed: ${{ steps.changes.outputs.external_e2e }}
+      web-modules-changed: ${{ steps.changes.outputs.web_modules }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
         with:
           filters: |
+            web_modules:
+              - 'web/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.github/workflows/post-merge.yml'
+              - '.github/actions/setup-web/**'
+              - '.github/actions/web-module-cache/**'
             external_e2e:
               - 'e2e/features/agent-v2/**'
               - 'e2e/features/step-definitions/agent-v2/**'
@@ -131,3 +142,27 @@ jobs:
     with:
       run-external-runtime: true
     secrets: inherit
+
+  # Pull requests restore this cache to select affected Web tests.
+  web-module-cache:
+    name: Web Module Cache
+    needs: check-changes
+    # A manual run can target any branch, but only main may write the shared cache.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.check-changes.outputs.web-modules-changed == 'true')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-web
+        with:
+          cache-save: 'false'
+
+      - name: Build and save module cache
+        uses: ./.github/actions/web-module-cache
+        with:
+          save: 'true'

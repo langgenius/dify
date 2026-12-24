@@ -113,6 +113,7 @@ jobs:
               - '.github/workflows/main-ci.yml'
               - '.github/workflows/web-tests.yml'
               - '.github/actions/setup-web/**'
+              - '.github/actions/web-module-cache/**'
               - '!web/**/*.md'
               - '!packages/**/*.md'
               - '!packages/dify-ui-docs/**'
