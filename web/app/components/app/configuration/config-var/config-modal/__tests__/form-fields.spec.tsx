@@ -7,10 +7,13 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { withSelectorKey } from '@/test/i18n-mock'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import ConfigModalFormFields from '../form-fields'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('react-i18next', async () => {
   const { withSelectorKey, withSelectorKeyProps } = await import('@/test/i18n-mock')
@@ -36,14 +39,6 @@ vi.mock('react-i18next', async () => {
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path?: string) => `https://docs.example.com${path || ''}`,
 }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({}),
-    pathname: () => '/',
-  })
-})
 
 const remoteUpload = vi.hoisted(() =>
   vi.fn<

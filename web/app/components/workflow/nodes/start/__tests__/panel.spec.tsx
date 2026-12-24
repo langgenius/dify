@@ -3,18 +3,18 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useNodes } from 'reactflow'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Panel from '../panel'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-1' }),
-  })
-})
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWorkflowFlowComponent = createRouterTestRenderer(
+  renderWorkflowFlowComponentWithoutRouter,
+  navigation,
+)
 
 const panelProps = {
   getInputVars: () => [],

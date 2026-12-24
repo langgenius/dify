@@ -3,7 +3,7 @@ import type {
   WebAppSiteResponse,
 } from '@dify/contracts/api/web/types.gen'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vite-plus/test'
 import { AUTHENTICATED_PASSPORT_LOCAL_STORAGE_NAME, PASSPORT_LOCAL_STORAGE_NAME } from '@/config'
@@ -12,16 +12,20 @@ import { resolveWebAppAddress } from '@/service/webapp-address'
 import { webAppLogout } from '@/service/webapp-auth'
 import { beginWebAppAccountLogin } from '@/service/webapp/login'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import MigrateConversationsContent from '../content'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ token: 'current-app' }),
-    searchParams: () => new URLSearchParams(window.location.search),
-  })
+const navigation = createTestNavigation({
+  url: '/chat/current-app/migrate-conversations',
+  params: { token: 'current-app' },
 })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
+function visit(url: string) {
+  window.history.replaceState({}, '', url)
+  navigation.navigate(url)
+}
 
 vi.mock('@/service/webapp-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/webapp-auth')>()),
@@ -140,7 +144,7 @@ beforeEach(() => {
     ],
   })
   localStorage.setItem(PASSPORT_LOCAL_STORAGE_NAME('current-app'), 'anonymous-current')
-  window.history.replaceState({}, '', '/chat/current-app/migrate-conversations')
+  visit('/chat/current-app/migrate-conversations')
 })
 
 afterEach(() => {
@@ -209,11 +213,7 @@ it('skips migration when the response contains no connections or conversations',
       },
     ],
   })
-  window.history.replaceState(
-    {},
-    '',
-    '/chat/current-app/migrate-conversations?redirect_url=%2Fworkflow%2Fcurrent-app',
-  )
+  visit('/chat/current-app/migrate-conversations?redirect_url=%2Fworkflow%2Fcurrent-app')
 
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -242,7 +242,7 @@ it.each([
     vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
     vi.mocked(webAppClient.migration.claimablePassports.post).mockResolvedValueOnce({ data: [] })
     const query = new URLSearchParams({ redirect_url: redirect, conversationId: 'existing-chat' })
-    window.history.replaceState({}, '', `/chat/current-app/migrate-conversations?${query}`)
+    visit(`/chat/current-app/migrate-conversations?${query}`)
 
     render(
       <QueryClientProvider client={createTestQueryClient()}>
@@ -266,7 +266,7 @@ it('sanitizes the deferred link and explicit continue action for unsafe return t
   onTestFinished(() => replace.mockRestore())
   vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
   const query = new URLSearchParams({ redirect_url: 'javascript:alert(1)' })
-  window.history.replaceState({}, '', `/chat/current-app/migrate-conversations?${query}`)
+  visit(`/chat/current-app/migrate-conversations?${query}`)
 
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -292,11 +292,7 @@ it('keeps anonymous passports when deferring to the original chat', async () => 
     [AUTHENTICATED_PASSPORT_LOCAL_STORAGE_NAME('current-app'), 'signed-in-current'],
   ] as const
   for (const [key, value] of passports) localStorage.setItem(key, value)
-  window.history.replaceState(
-    {},
-    '',
-    '/chat/current-app/migrate-conversations?conversationId=existing-chat',
-  )
+  visit('/chat/current-app/migrate-conversations?conversationId=existing-chat')
   vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
 
   try {
@@ -323,9 +319,7 @@ it('keeps anonymous passports when deferring to the original chat', async () => 
 it('claims all eligible anonymous data, retains the account Passport, and returns to the original App', async () => {
   const user = userEvent.setup()
   const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
-  window.history.replaceState(
-    {},
-    '',
+  visit(
     '/chat/current-app/migrate-conversations?redirect_url=%2Fchat%2Fcurrent-app%3FconversationId%3Dexisting-chat',
   )
   vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
@@ -462,9 +456,7 @@ it('requests Console account switching only after WebApp logout succeeds, preser
   onTestFinished(() => assign.mockRestore())
   vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
   vi.mocked(webAppLogout).mockReturnValueOnce(logout.promise)
-  window.history.replaceState(
-    {},
-    '',
+  visit(
     '/chat/current-app/migrate-conversations?redirect_url=%2Fchat%2Fcurrent-app%3FconversationId%3Dexisting-chat',
   )
   render(

@@ -1,12 +1,10 @@
 import { fireEvent, screen } from '@testing-library/react'
 import { DEFAULT_HOVER_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import MainNavLink from '../nav-link'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const fetchCurrentWorkspace = vi.hoisted(() => vi.fn(() => new Promise(() => {})))
 const fetchSkills = vi.hoisted(() => vi.fn().mockResolvedValue({ data: [], has_more: false }))

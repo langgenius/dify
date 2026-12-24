@@ -3,10 +3,20 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import EmptyDatasetCreationContent from '../index'
+
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const { mockNotify, mockToast } = vi.hoisted(() => {
   const mockNotify = vi.fn()
@@ -25,17 +35,6 @@ const { mockNotify, mockToast } = vi.hoisted(() => {
 vi.mock('@/app/notifications', () => ({
   toast: mockToast,
 }))
-
-// Mock router
-const mockPush = vi.fn()
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({
-      push: mockPush,
-    }),
-  })
-})
 
 const mockCreate = vi.hoisted(() =>
   vi.fn<typeof import('@/service/console').consoleClient.datasets.post>(),
@@ -90,7 +89,7 @@ it.each(['', 'A'.repeat(41)])('rejects invalid name length %s before submitting'
   })
   expect(mockCreate).not.toHaveBeenCalled()
   expect(onHide).not.toHaveBeenCalled()
-  expect(mockPush).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
 })
 
@@ -103,7 +102,9 @@ it('creates a name at the length limit, invalidates the list and opens its docum
   await waitFor(() => expect(onHide).toHaveBeenCalledOnce())
   expect(mockCreate).toHaveBeenCalledExactlyOnceWith({ body: { name } })
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
-  expect(mockPush).toHaveBeenCalledExactlyOnceWith('/datasets/created-dataset/documents')
+  expect(navigation.router.push).toHaveBeenCalledExactlyOnceWith(
+    '/datasets/created-dataset/documents',
+  )
 })
 
 it('submits with Enter and prevents duplicate requests until creation completes', async () => {
@@ -134,7 +135,7 @@ it('keeps a failed draft available for retry without navigating or invalidating 
   )
   expect(field()).toHaveValue('Retry me')
   expect(onHide).not.toHaveBeenCalled()
-  expect(mockPush).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
   await user.click(confirm())
   await waitFor(() => expect(onHide).toHaveBeenCalledOnce())

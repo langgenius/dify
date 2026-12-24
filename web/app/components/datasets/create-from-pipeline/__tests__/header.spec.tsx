@@ -1,11 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import { createRef } from 'react'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Header from '../header'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('Header', () => {
   it('links back to the dataset list', () => {

@@ -5,19 +5,23 @@ import { ConnectionsContext } from '@/app/components/share/connections/use-conne
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { AppSourceType, submitHumanInputForm } from '@/service/share'
 import { submitHumanInputForm as submitInstalledForm } from '@/service/workflow'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import GenerationItem from '..'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ token: 'current-app' }),
-  })
+const navigation = createTestNavigation({
+  url: '/chat/current-app',
+  params: { token: 'current-app' },
 })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 vi.mock('@/service/share', async (original) => ({
   ...(await original<typeof import('@/service/share')>()),
   submitHumanInputForm: vi.fn().mockResolvedValue({}),

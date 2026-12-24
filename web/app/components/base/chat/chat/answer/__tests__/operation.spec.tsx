@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { ChatItem } from '../../../types'
 import type { ChatContextValue } from '../../context'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
@@ -11,8 +11,12 @@ import {
   createChatThoughtFixture,
   createChatConfigFixture as makeChatConfig,
 } from '@/test/fixtures/chat'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ChatContextProvider } from '../../context-provider'
 import Operation from '../operation'
+
+const navigation = createTestNavigation({ url: '/apps/test-app', params: { appId: 'test-app' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const {
   mockAddAnnotation,
@@ -60,14 +64,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
   AudioPlayerManager: { getInstance: () => ({ getAudioPlayer: mockGetAudioPlayer }) },
 }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: vi.fn(() => ({ appId: 'test-app' })),
-    pathname: vi.fn(() => '/apps/test-app'),
-  })
-})
 
 const mockContextValue: ChatContextValue = {
   chatList: [],
