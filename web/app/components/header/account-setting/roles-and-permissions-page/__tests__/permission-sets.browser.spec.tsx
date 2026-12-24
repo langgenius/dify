@@ -1,6 +1,5 @@
 import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
-import { page } from 'vite-plus/test/browser'
-import { apiError, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { ACCOUNT_SETTING_TAB } from '../../constants'
 import { createWorkspaceData, permissionSet, renderPage, workspaceApi } from './page-fixture'
 
@@ -65,11 +64,8 @@ const renderSets = async () =>
 
 it.each(resourceTypes)('creates a permission set for the chosen %s resource', async (type) => {
   const screen = await renderSets()
-  await screen.getByRole('radio', { name: new RegExp(`^permission.group.${type}`) }).click()
-  await expect
-    .element(screen.getByRole('button', { name: `${type} full`, exact: true }))
-    .toBeVisible()
   await screen.getByRole('button', { name: 'permission.accessRule.newPermissionSet' }).click()
+  await screen.getByRole('menuitem', { name: `permission.group.${type}` }).click()
   const sheet = screen.getByRole('dialog')
   await sheet
     .getByRole('textbox', { name: 'permission.permissionSet.nameLabel' })
@@ -80,8 +76,15 @@ it.each(resourceTypes)('creates a permission set for the chosen %s resource', as
   await sheet.getByRole('button', { name: 'common.operation.create' }).click()
   await expect.element(sheet).not.toBeInTheDocument()
   await expect
-    .element(screen.getByRole('button', { name: 'Contractors', exact: true }))
+    .element(
+      screen
+        .getByRole('region', { name: `permission.group.${type}` })
+        .getByRole('button', { name: 'Contractors', exact: true }),
+    )
     .toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'permission.accessRule.newPermissionSet' }))
+    .toHaveFocus()
   expect(accessPolicies().post).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       body: {
@@ -167,29 +170,21 @@ it('does not offer a workspace permission that a permission set cannot hold', as
     .not.toBeInTheDocument()
 })
 
-it('shows another resource type after one failed to load', async () => {
+it('keeps the other resource types when one fails to load', async () => {
   fake.console.workspaces.current.rbac.workspace.apps.accessPolicy.get.mockRejectedValue(
     apiError({ status: 500, message: 'Unavailable' }),
   )
   const screen = await renderSets()
-  await expect.element(screen.getByRole('button', { name: 'common.operation.retry' })).toBeVisible()
-  await screen.getByRole('radio', { name: /^permission.group.dataset/ }).click()
+  await expect
+    .element(
+      screen
+        .getByRole('region', { name: 'permission.group.app' })
+        .getByRole('button', { name: 'common.operation.retry' }),
+    )
+    .toBeVisible()
   await expect
     .element(screen.getByRole('button', { name: 'dataset full', exact: true }))
     .toBeVisible()
-})
-
-it('closes a system permission set when its list is replaced', async () => {
-  await page.viewport(1440, 900)
-  onTestFinished(() => page.viewport(414, 896))
-  const screen = await renderSets()
-  await screen.getByRole('button', { name: 'app full', exact: true }).click()
-  const sheet = screen.getByRole('dialog', { name: 'app full' })
-  await expect.element(sheet).toBeVisible()
-  await screen
-    .getByRole('radio', { name: /^permission.group.dataset/ })
-    .click({ position: { x: 5, y: 5 } })
-  await expect.element(sheet).not.toBeInTheDocument()
 })
 
 it('lists permission sets when the roles that use them fail to load', async () => {
@@ -198,4 +193,18 @@ it('lists permission sets when the roles that use them fail to load', async () =
   )
   const screen = await renderSets()
   await expect.element(screen.getByRole('button', { name: 'Testers', exact: true })).toBeVisible()
+})
+
+it('shows the resource types together once all of them have loaded', async () => {
+  const pending = hold(fake.console.workspaces.current.rbac.workspace.agents.accessPolicy.get)
+  const screen = await renderSets()
+  await pending.arrived
+  const appSet = screen.getByRole('button', { name: 'app full', exact: true })
+  await expect.element(screen.getByRole('region', { name: 'permission.group.app' })).toBeVisible()
+  await expect.element(appSet).not.toBeInTheDocument()
+  pending.release()
+  await expect.element(appSet).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'agent full', exact: true }))
+    .toBeVisible()
 })

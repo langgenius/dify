@@ -9,7 +9,7 @@ export function PageHarness({
 }) {
   const [tab, setTab] = useState(initialTab)
   return (
-    <div style={{ height: 700, overflowY: 'auto' }}>
+    <div style={{ height: 700, display: 'flex', flexDirection: 'column' }}>
       <RolesAndPermissionsPage tab={tab} onTabChange={setTab} />
     </div>
   )

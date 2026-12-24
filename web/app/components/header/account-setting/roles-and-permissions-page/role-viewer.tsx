@@ -26,7 +26,10 @@ export function RoleViewer({
     <>
       <SheetHeader>
         <SheetTitle>{role.name}</SheetTitle>
-        <SheetDescription>{role.description}</SheetDescription>
+        <SheetDescription>
+          {role.description}
+          {role.role_tag === 'owner' && ` ${t(($) => $['role.ownerOnly'], { ns: 'permission' })}`}
+        </SheetDescription>
         <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </SheetHeader>
       <SheetBody>

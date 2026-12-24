@@ -3,11 +3,14 @@ import type { ComponentProps } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { getAvatarInitial } from '@/utils/avatar'
+import { ACCOUNT_SETTING_TAB } from '../constants'
+import { settingsQueryParamName } from '../query-params'
 import { PermissionEditor } from './permission-editor'
 import { memberListOptions } from './queries'
 import { SettingsBoundary } from './settings-boundary'
@@ -60,7 +63,21 @@ function RoleMembers({ role }: { role: RbacRole }) {
 
   return (
     <>
-      <p className="system-xs-regular text-text-tertiary">{t(($) => $['role.membersHint'])}</p>
+      <p className="system-xs-regular text-text-tertiary">
+        <Trans
+          i18nKey={($) => $['role.membersHint']}
+          ns="permission"
+          components={{
+            // A new tab keeps the draft of the role that is being edited.
+            membersLink: (
+              <TextLink
+                href={`?${settingsQueryParamName}=${ACCOUNT_SETTING_TAB.MEMBERS}`}
+                target="_blank"
+              />
+            ),
+          }}
+        />
+      </p>
       {members.length === 0 && (
         <p className="py-10 text-center system-sm-regular text-text-tertiary">
           {t(($) => $['role.noMembers'])}

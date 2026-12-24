@@ -1,19 +1,23 @@
-import type {
-  AccessPolicy,
-  RbacResourceType,
-  RbacRole,
-} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { AccessPolicy, RbacRole } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ReactNode } from 'react'
 import type { AccountSettingTab } from '../constants'
 import type { PermissionSetEditorTarget } from './permission-set-editor'
 import type { PermissionSetViewerTarget } from './permission-set-viewer'
 import type { RoleEditorTarget } from './role-editor'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from '@langgenius/dify-ui/scroll-area'
 import { createSheetHandle } from '@langgenius/dify-ui/sheet'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { useMutation, usePrefetchQuery, useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useMutation, usePrefetchQuery, useQueries, useQuery } from '@tanstack/react-query'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
@@ -24,6 +28,7 @@ import { ACCOUNT_SETTING_TAB } from '../constants'
 import { RESOURCE_TYPES } from './access-levels'
 import { DuplicateRoleDialog } from './duplicate-role-dialog'
 import { EditorSheet } from './editor-sheet'
+import { GroupIcon } from './group-icon'
 import { PermissionSetEditor } from './permission-set-editor'
 import { PermissionSetList, PermissionSetListSkeleton } from './permission-set-list'
 import { PermissionSetViewer } from './permission-set-viewer'
@@ -32,7 +37,7 @@ import { RoleEditor } from './role-editor'
 import { RoleList } from './role-list'
 import { RoleTableSkeleton } from './role-table-skeleton'
 import { RoleViewer } from './role-viewer'
-import { SettingsBoundary } from './settings-boundary'
+import { LoadError, SettingsBoundary } from './settings-boundary'
 import { ViewerSheet } from './viewer-sheet'
 
 type RolesAndPermissionsTab = Extract<AccountSettingTab, 'permission-set' | 'roles-and-permissions'>
@@ -57,8 +62,12 @@ export function RolesAndPermissionsPage({
   )
 
   return (
-    <Tabs value={tab} onValueChange={(nextTab: RolesAndPermissionsTab) => onTabChange(nextTab)}>
-      <TabsList className="border-b border-divider-subtle">
+    <Tabs
+      value={tab}
+      onValueChange={(nextTab: RolesAndPermissionsTab) => onTabChange(nextTab)}
+      className="flex min-h-0 flex-1 flex-col pt-6"
+    >
+      <TabsList className="mx-4 shrink-0 border-b border-divider-subtle sm:mx-8">
         <TabsTab value={ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS}>
           {t(($) => $['role.tab'], { ns: 'permission' })}
         </TabsTab>
@@ -67,13 +76,35 @@ export function RolesAndPermissionsPage({
         </TabsTab>
         <TabsIndicator />
       </TabsList>
-      <TabsPanel value={ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS} className="pt-5">
+      <ScrollPanel value={ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS}>
         <RolesPanel />
-      </TabsPanel>
-      <TabsPanel value={ACCOUNT_SETTING_TAB.PERMISSION_SET} className="pt-5">
+      </ScrollPanel>
+      <ScrollPanel value={ACCOUNT_SETTING_TAB.PERMISSION_SET}>
         <PermissionSetsPanel />
-      </TabsPanel>
+      </ScrollPanel>
     </Tabs>
+  )
+}
+
+/** Scrolls on its own, so the tabs stay in reach and each panel starts at its top. */
+function ScrollPanel({ value, children }: { value: RolesAndPermissionsTab; children: ReactNode }) {
+  return (
+    <TabsPanel
+      value={value}
+      // The viewport takes focus while it can scroll.
+      tabIndex={-1}
+      render={<ScrollArea />}
+      className="min-h-0 flex-1"
+    >
+      <ScrollAreaViewport style={{ overflowX: 'hidden' }} className="overscroll-contain">
+        <ScrollAreaContent style={{ minWidth: 0 }} className="px-4 pt-5 pb-4 sm:px-8">
+          {children}
+        </ScrollAreaContent>
+      </ScrollAreaViewport>
+      <ScrollAreaScrollbar>
+        <ScrollAreaThumb />
+      </ScrollAreaScrollbar>
+    </TabsPanel>
   )
 }
 
@@ -157,7 +188,6 @@ function RolesPanel() {
 
 function PermissionSetsPanel() {
   const { t } = useTranslation(['permission'])
-  const [resourceType, setResourceType] = useState<RbacResourceType>('app')
   const language = getAccessControlTemplateLanguage(useLocale())
   const [editorHandle] = useState(() => createSheetHandle<PermissionSetEditorTarget>())
   const [viewerHandle] = useState(() => createSheetHandle<PermissionSetViewerTarget>())
@@ -168,49 +198,63 @@ function PermissionSetsPanel() {
     if (duplication.isPending && duplication.variables.params.policy_id === policy.id) return
     duplication.mutate({ params: { policy_id: policy.id }, query: { language } })
   }
+  const lists = useQueries({
+    queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
+  })
+  // The groups appear together instead of pushing each other down as each one loads.
+  const isPending = lists.some((list) => list.isPending)
   const addSetRef = useRef<HTMLButtonElement>(null)
+  const id = useId()
 
   return (
     <>
-      <div className="mb-4 flex items-start justify-between gap-4">
+      <div className="flex items-start justify-between gap-4">
         <p className="min-w-0 py-1.5 system-sm-regular text-text-tertiary">
           {t(($) => $['permissionSet.description'])}
         </p>
-        <Button
-          ref={addSetRef}
-          variant="primary"
-          className="shrink-0"
-          onClick={() => editorHandle.openWithPayload({ resourceType })}
-        >
-          <span aria-hidden className="i-ri-add-line size-4" />
-          {t(($) => $['accessRule.newPermissionSet'])}
-        </Button>
+        <Menu>
+          <MenuTrigger render={<Button ref={addSetRef} variant="primary" className="shrink-0" />}>
+            <span aria-hidden className="i-ri-add-line size-4" />
+            {t(($) => $['accessRule.newPermissionSet'])}
+          </MenuTrigger>
+          <MenuContent align="end" className="min-w-(--anchor-width)">
+            {RESOURCE_TYPES.map((resourceType) => (
+              <MenuItem
+                key={resourceType}
+                onClick={() => editorHandle.openWithPayload({ resourceType })}
+              >
+                <GroupIcon groupKey={resourceType} />
+                {t(($) => $[`group.${resourceType}`])}
+              </MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
       </div>
-      <div className="mb-1">
-        <SegmentedControl<RbacResourceType>
-          aria-label={t(($) => $['permissionSet.resourceType'])}
-          value={resourceType}
-          onValueChange={(nextType) => {
-            viewerHandle.close()
-            setResourceType(nextType)
-          }}
-        >
-          {RESOURCE_TYPES.map((type) => (
-            <SegmentedControlItem<RbacResourceType> key={type} value={type}>
-              {t(($) => $[`group.${type}`])}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
-      </div>
-      <SettingsBoundary key={resourceType} fallback={<PermissionSetListSkeleton />}>
-        <PermissionSetList
-          resourceType={resourceType}
-          editorHandle={editorHandle}
-          viewerHandle={viewerHandle}
-          addSetRef={addSetRef}
-          onDuplicate={duplicateSet}
-        />
-      </SettingsBoundary>
+      {RESOURCE_TYPES.map((resourceType, index) => (
+        <section key={resourceType} aria-labelledby={`${id}-${resourceType}`}>
+          <h3
+            id={`${id}-${resourceType}`}
+            className="flex items-center gap-1.5 px-3 pt-5 pb-1 system-xs-semibold text-text-tertiary"
+          >
+            <GroupIcon groupKey={resourceType} />
+            {t(($) => $[`group.${resourceType}`])}
+          </h3>
+          {isPending ? (
+            <PermissionSetListSkeleton />
+          ) : lists[index]?.data ? (
+            <PermissionSetList
+              matrix={lists[index].data.items ?? []}
+              resourceType={resourceType}
+              editorHandle={editorHandle}
+              viewerHandle={viewerHandle}
+              addSetRef={addSetRef}
+              onDuplicate={duplicateSet}
+            />
+          ) : (
+            <LoadError onRetry={() => void lists[index]?.refetch()} />
+          )}
+        </section>
+      ))}
       <ViewerSheet handle={viewerHandle}>
         {(target) => (
           <PermissionSetViewer

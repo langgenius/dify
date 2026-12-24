@@ -11,22 +11,24 @@ export function SettingsBoundary({
   children: ReactNode
   fallback: ReactNode
 }) {
+  return (
+    <ErrorBoundary fallback={(_error, retry) => <LoadError onRetry={retry} />}>
+      <Suspense fallback={fallback}>{children}</Suspense>
+    </ErrorBoundary>
+  )
+}
+
+export function LoadError({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation(['common'])
 
   return (
-    <ErrorBoundary
-      fallback={(_error, retry) => (
-        <div role="alert" className="flex items-center justify-center gap-3 py-10">
-          <span className="system-sm-regular text-text-tertiary">
-            {t(($) => $['api.actionFailed'])}
-          </span>
-          <Button size="sm" onClick={retry}>
-            {t(($) => $['operation.retry'])}
-          </Button>
-        </div>
-      )}
-    >
-      <Suspense fallback={fallback}>{children}</Suspense>
-    </ErrorBoundary>
+    <div role="alert" className="flex items-center justify-center gap-3 py-10">
+      <span className="system-sm-regular text-text-tertiary">
+        {t(($) => $['api.actionFailed'])}
+      </span>
+      <Button size="sm" onClick={onRetry}>
+        {t(($) => $['operation.retry'])}
+      </Button>
+    </div>
   )
 }
