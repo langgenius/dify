@@ -407,6 +407,28 @@ def test_added_definition_counts_when_defining_it_runs_code(added: str, register
     assert _names(selection) == ({"test_child.py"} if registers else set())
 
 
+@pytest.mark.parametrize(
+    ("added", "expected"),
+    [("register()\n", {"test_inside.py"}), ("import handlers\n", {"test_inside.py"}), ("LIMIT = 1\n", set())],
+)
+def test_package_initializer_affects_the_modules_below_it(added: str, expected: set[str]) -> None:
+    path, inside, outside = "api/libs/pack/__init__.py", f"{UNIT}/test_inside.py", f"{UNIT}/test_outside.py"
+    sources = {
+        path: added,
+        "api/libs/pack/deep/module.py": "def run(): ...\n",
+        "api/libs/packed.py": "def run(): ...\n",
+        inside: "",
+        outside: "",
+    }
+    functions = {
+        path: dict[str, set[str]](),
+        "api/libs/pack/deep/module.py": {"run": {inside}},
+        "api/libs/packed.py": {"run": {outside}},
+    }
+    record = CoverageMap({inside, outside}, functions, {}, _digests(sources))
+    assert _names(Selector(sources, record, {inside, outside}).select([Change(path, "", added)])) == expected
+
+
 def test_newer_caller_is_found_through_an_import_alias() -> None:
     path, newer = "api/libs/limits.py", "api/libs/email_i18n.py"
     after = SOURCES[path].replace("return x", "return x + 1")

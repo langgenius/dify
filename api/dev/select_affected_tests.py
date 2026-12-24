@@ -871,7 +871,7 @@ class Selector:
                 result |= self._reaching_module(path)
         for name in traced:
             result |= self._tracing(path, name)
-        if loads and result.isdisjoint(loading := self._executing_module(path)):
+        if loads and result.isdisjoint(loading := self._loading(path)):
             # A new import can stop the module from loading, which only a test that loads it shows.
             result |= loading
         return result
@@ -945,9 +945,19 @@ class Selector:
                 pending.append((source, original))
         return inherited & self._tracing(path, owner) if inherited else inherited
 
+    def _loading(self, path: str) -> set[str]:
+        """Tests that execute a module, or anything in its package if it is the initializer."""
+        result = set(self._executing_module(path))
+        if path.endswith("/__init__.py"):
+            directory = path.removesuffix("__init__.py")
+            for source in self.sources:
+                if source.startswith(directory) and not _is_support(source):
+                    result |= self._executing_module(source)
+        return result
+
     def _reaching_module(self, path: str) -> set[str]:
         """Tests that execute a module or one of its direct importers."""
-        result = set(self._executing_module(path))
+        result = self._loading(path)
         for importer, _, _ in self.importers.get(path, ()):
             if _is_support(importer):
                 result |= self._test_closure(importer)
