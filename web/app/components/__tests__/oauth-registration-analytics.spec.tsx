@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { act, render as renderWithoutRouter, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
-import { useQueryState } from 'nuqs'
 import { StrictMode } from 'react'
+import { Navigate, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
@@ -100,32 +100,22 @@ describe('OAuthRegistrationAnalytics', () => {
     expect(Cookies.get('utm_info')).toBeUndefined()
   })
 
-  it('keeps a filter chosen while consent was still unknown', async () => {
-    mockConsent.value = 'unknown'
-    mockRememberRegistrationSuccess.mockReturnValue(false)
-    setSearchParams('oauth_new_user=true&source=signin')
-    let chooseFilter!: (value: string) => Promise<URLSearchParams>
-    function Filter() {
-      const [filter, setFilter] = useQueryState('filter')
-      chooseFilter = setFilter
-      return <output>{filter}</output>
+  it('cleans the URL without stopping a landing page that redirects', async () => {
+    setSearchParams('oauth_new_user=true')
+    function LandingPage() {
+      return useLocation().pathname === '/signin' ? <Navigate to="/apps" replace /> : null
     }
-    const content = () => (
+
+    render(
       <>
         <OAuthRegistrationAnalytics />
-        <Filter />
-      </>
-    )
-    const { rerender } = render(content())
-    await act(() => chooseFilter('failed'))
-    await waitFor(() =>
-      expect(window.location.search).toBe('?oauth_new_user=true&source=signin&filter=failed'),
+        <LandingPage />
+      </>,
     )
 
-    mockConsent.value = 'denied'
-    rerender(content())
-
-    await waitFor(() => expect(window.location.search).toBe('?source=signin&filter=failed'))
+    await waitFor(() => expect(window.location.pathname).toBe('/apps'))
+    expect(window.location.search).toBe('')
+    expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
   })
 
   it('queues immediately with pre-granted consent and keeps only allowlisted UTM fields', async () => {
