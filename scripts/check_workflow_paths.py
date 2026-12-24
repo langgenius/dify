@@ -12,7 +12,8 @@ Preconditions: Run from a Git checkout. `uv run --script` installs PyYAML.
 
 Postconditions: `**/*.ext` patterns may match nothing, because they select a
 file type wherever it appears. `**` spans directories only as a whole path
-segment, as in picomatch: `**Dockerfile` does not match `api/Dockerfile`.
+segment, as in picomatch: `**Dockerfile` does not match `api/Dockerfile`. A character set is negated
+with `[^.]`; picomatch reads the `!` in `[!.]` literally.
 Exit codes are 0 for success and 1 for violations.
 """
 
@@ -31,7 +32,7 @@ WORKFLOWS_DIR = Path(".github/workflows")
 
 _FILE_TYPE = re.compile(r"^!?\*\*/\*\.(?:\w|\[\w+\])+$")
 _TOKEN = re.compile(
-    r"(?P<dirs>(?:^|(?<=/))\*\*/)|(?P<rest>(?:^|(?<=/))\*\*$)|(?P<star>\*+)|(?P<set>\[[\w-]+\])|\\(?P<escaped>.)|(?P<char>.)"
+    r"(?P<dirs>(?:^|(?<=/))\*\*/)|(?P<rest>(?:^|(?<=/))\*\*$)|(?P<star>\*+)|(?P<set>\[\^?[\w.!-]+\])|\\(?P<escaped>.)|(?P<char>.)"
 )
 
 

@@ -85,7 +85,8 @@ jobs:
               - 'docker/generate_docker_compose'
               - 'docker/ssrf_proxy/**'
               - 'docker/volumes/sandbox/conf/**'
-              - '!api/**/*.md'
+              # Tests read the generated `api/openapi/markdown/*.md`; guides have upper-case names.
+              - '!api/**/[A-Z]*.md'
             cli:
               - 'cli/**'
               - 'skills/**'
@@ -134,7 +135,8 @@ jobs:
               - '.github/actions/setup-web/**'
               - '.github/actions/wait-e2e-web-build/**'
               # E2E runs the real API and Web app, which load neither tests nor documentation.
-              - '!api/tests/**'
+              # Dotfiles stay included: E2E reads `api/tests/e2e_tests/middleware/.env.example`.
+              - '!api/tests/**/[^.]*'
               - '!api/providers/**/tests/**'
               - '!api/**/*.md'
               - '!web/**/__tests__/**'

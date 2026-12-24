@@ -61,6 +61,9 @@ checker = _load()
         (r"web/\(console\)/**", "web/(console)/page.tsx", True),
         ("**/*.[pP][nN][gG]", "docs/a.PNG", True),
         ("**/*.[pP][nN][gG]", "docs/a.svg", False),
+        ("api/**/[^.]*", "api/a/x.py", True),
+        ("api/**/[^.]*", "api/a/.env.example", False),
+        ("api/**/[!.]*", "api/a/.env.example", True),
         ("**/Dockerfile", "api/Dockerfile", True),
         ("**Dockerfile", "api/Dockerfile", False),
     ],
@@ -82,6 +85,20 @@ def test_every_list_reports_the_patterns_without_files() -> None:
 
 def test_repository_patterns_are_current(capsys: pytest.CaptureFixture[str]) -> None:
     assert checker.main() == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("name", "path", "expected"),
+    [
+        ("api", "api/openapi/markdown/console-openapi.md", True),
+        ("api", "api/AGENTS.md", False),
+        ("e2e", "api/tests/e2e_tests/middleware/.env.example", True),
+        ("e2e", "api/tests/unit_tests/test_app.py", False),
+    ],
+)
+def test_exclusions_keep_files_that_the_jobs_read(name: str, path: str, expected: bool) -> None:
+    filters = dict(checker.pattern_lists(MAIN_CI.read_text(encoding="utf-8")))
+    assert checker.matches(filters[name], path) is expected
 
 
 @pytest.mark.parametrize("name", ["api", "python-style"])
