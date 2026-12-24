@@ -137,6 +137,25 @@ def _names(selection: Selection) -> set[str]:
         ("api/services/uses_max.py", "from libs.limits", "from libs.others", {"test_capped.py"}),
         # Functions that still use a removed import now fail.
         ("api/services/uses_max.py", "from libs.limits import MAX\n", "", {"test_capped.py"}),
+        # An unused import has side effects. A used one can still stop the module from loading.
+        (
+            "api/services/uses_max.py",
+            "from libs",
+            "import handlers\nfrom libs",
+            {"test_capped.py", "test_free.py"},
+        ),
+        (
+            "api/services/uses_max.py",
+            "def capped",
+            "from libs.more import late\n\ndef added():\n    return late\n\ndef capped",
+            {"test_capped.py", "test_free.py"},
+        ),
+        (
+            "api/libs/limits.py",
+            "def unused():\n    return 0",
+            "from libs.more import late\n\ndef unused():\n    return late",
+            {"test_free.py"},
+        ),
         # A condition decides which definitions exist, and a loop can do more than bind its variable.
         ("api/services/optional.py", "except ImportError", "except ValueError", {"test_optional.py"}),
         (
@@ -373,6 +392,14 @@ def test_new_fixture_matters_only_when_it_overrides_an_outer_one() -> None:
 
     assert select("account") == {request}
     assert select("unrelated") == set()
+
+
+def test_new_conftest_import_can_stop_every_test_below_from_loading() -> None:
+    path = f"{UNIT}/inner/conftest.py"
+    request = f"{UNIT}/inner/test_request.py"
+    after = "import pytest\nimport handlers\n"
+    selector = Selector({**SOURCES, path: after, request: ""}, None, {request})
+    assert selector.select([Change(path, "import pytest\n", after)]).tests == {request}
 
 
 def test_deleted_module_without_a_record_runs_everything() -> None:

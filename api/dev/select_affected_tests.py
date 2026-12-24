@@ -98,6 +98,8 @@ class Module:
     statements: dict[str, Definition] = field(default_factory=dict)
     # Bound name -> (module, original name, whether only type checkers see it).
     imports: dict[str, tuple[str, str | None, bool]] = field(default_factory=dict)
+    # Imports that run with the module: (bound name, module, original name).
+    loads: set[tuple[str, str, str | None]] = field(default_factory=set)
     # Every import in the file, including those inside functions.
     edges: list[tuple[str, str | None, str]] = field(default_factory=list)
     classes_with_bases: set[str] = field(default_factory=set)
@@ -106,6 +108,9 @@ class Module:
     def defined(self) -> frozenset[str]:
         top_level = {name for name in self.functions if "." not in name}
         return frozenset(top_level.union(*(item.defines for item in self.statements.values())))
+
+    def uses(self, name: str) -> bool:
+        return any(name in item.names for item in (*self.functions.values(), *self.statements.values()))
 
 
 def _names(node: ast.AST) -> frozenset[str]:
@@ -201,6 +206,8 @@ def parse_module(source: str, package: str = "") -> Module:
             elif isinstance(node, ast.Import | ast.ImportFrom):
                 for bound, target, original in _import_bindings(node, package):
                     module.imports[bound] = (target, original, type_checking)
+                    if not type_checking:
+                        module.loads.add((bound, target, original))
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
                 continue  # A docstring.
             elif isinstance(node, ast.If | ast.Try | ast.With) and any(
@@ -601,7 +608,8 @@ class Selector:
                 break
             names |= users
         if not names:
-            return set()
+            # A new import can stop the file from loading.
+            return consumers if old.loads != new.loads else set()
         result: set[str] = set()
         for source, text in self.sources.items():
             if source != path and "/tests/" in source and _mentions(text, names):
@@ -714,8 +722,17 @@ class Selector:
                 traced.add(owner)
             elif owner in new.classes_with_bases:
                 result |= self._overriding(path, owner, method)
+        loads = old.loads ^ new.loads if change.new is not None else set()
+        for bound, _, _ in loads:
+            traced.add(bound)
+            if not old.uses(bound) and not new.uses(bound):
+                # An import that nothing uses is there for its side effects or for other modules.
+                result |= self._reaching_module(path)
         for name in traced:
             result |= self._tracing(path, name)
+        if loads and result.isdisjoint(loading := self._executing_module(path)):
+            # A new import can stop the module from loading, which only a test that loads it shows.
+            result |= loading
         return result
 
     def _reading_setting(self, path: str, name: str) -> set[str]:
