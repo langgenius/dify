@@ -919,22 +919,17 @@ def test_draft_workflow_get_serializes_response_model(monkeypatch: pytest.Monkey
     ]
 
 
-def test_published_workflow_get_uses_session_aware_response_source(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
-) -> None:
+def test_published_workflow_get_uses_session_aware_response_source(sqlite_session: Session) -> None:
     workflow = _make_workflow()
     app_model = _app()
     app_model.workflow_id = workflow.id
     sqlite_session.add_all([_account(), app_model, workflow])
     sqlite_session.commit()
 
-    service = workflow_module.WorkflowService(session_maker=sqlite_session_factory)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
     api = workflow_module.PublishedWorkflowApi()
     handler = inspect.unwrap(api.get)
 
-    response = handler(api, app_model=app_model)
+    response = handler(api, sqlite_session, app_model=app_model)
 
     assert response["id"] == "workflow-1"
     assert response["created_by"] == {"id": "user-1", "name": "Alice", "email": "alice@example.com"}
@@ -944,9 +939,7 @@ def test_published_workflow_get_uses_session_aware_response_source(
 
 @pytest.mark.parametrize("workflow_id", [None, "missing-workflow"])
 def test_published_workflow_get_returns_none_when_absent(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
     workflow_id: str | None,
 ) -> None:
     app_model = _app()
@@ -954,13 +947,10 @@ def test_published_workflow_get_returns_none_when_absent(
     sqlite_session.add(app_model)
     sqlite_session.commit()
 
-    service = workflow_module.WorkflowService(session_maker=sqlite_session_factory)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
     api = workflow_module.PublishedWorkflowApi()
     handler = inspect.unwrap(api.get)
 
-    assert handler(api, app_model=app_model) is None
+    assert handler(api, sqlite_session, app_model=app_model) is None
 
 
 def test_pipeline_variable_response_accepts_legacy_file_field_names() -> None:
