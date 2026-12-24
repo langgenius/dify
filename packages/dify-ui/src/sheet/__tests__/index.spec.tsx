@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
 } from '../../alert-dialog'
 import { Button } from '../../button'
-import { Dialog, DialogContent, DialogTitle } from '../../dialog'
+import { Dialog, DialogContent, DialogPopup, DialogPortal, DialogTitle } from '../../dialog'
 import {
   createSheetHandle,
   Sheet,
@@ -61,6 +61,41 @@ function getVeilOpacity(element: Element) {
   return getComputedStyle(element, '::after').opacity
 }
 
+/** Brightness of the sheet's own background, and of that background under its veil. */
+function getSurfaceBrightness(element: Element) {
+  const context = document.createElement('canvas').getContext('2d')!
+  const paint = (color: string) => {
+    context.fillStyle = color
+    context.fillRect(0, 0, 1, 1)
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data
+    return red! + green! + blue!
+  }
+  return {
+    surface: paint(getComputedStyle(element).backgroundColor),
+    veiled: paint(getComputedStyle(element, '::after').backgroundColor),
+  }
+}
+
+function enableAnimations() {
+  const flags = globalThis as typeof globalThis & { BASE_UI_ANIMATIONS_DISABLED: boolean }
+  const animationsDisabled = flags.BASE_UI_ANIMATIONS_DISABLED
+  flags.BASE_UI_ANIMATIONS_DISABLED = false
+  onTestFinished(() => {
+    flags.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled
+  })
+}
+
+async function reduceMotion() {
+  const emulate = (value: 'reduce' | 'no-preference') =>
+    cdp().send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value }],
+    })
+  onTestFinished(async () => {
+    await emulate('no-preference')
+  })
+  await emulate('reduce')
+}
+
 async function widenViewport() {
   const { innerWidth, innerHeight } = window
   onTestFinished(() => page.viewport(innerWidth, innerHeight))
@@ -68,6 +103,350 @@ async function widenViewport() {
 }
 
 describe('Sheet', () => {
+  describe('Stacking', () => {
+    type Layer = { modal?: boolean; side?: 'start' | 'end'; width?: string; open?: boolean }
+
+    const names = ['Order', 'Shipment', 'Carrier']
+
+    function Layers({ layers, index = 0 }: { layers: Layer[]; index?: number }) {
+      const layer = layers[index]
+      if (!layer) return null
+      return (
+        <Sheet open={layer.open ?? true} modal={layer.modal ?? true}>
+          <SheetContent side={layer.side} className={layer.width}>
+            <SheetHeader>
+              <SheetTitle>{names[index]}</SheetTitle>
+            </SheetHeader>
+            <Layers layers={layers} index={index + 1} />
+          </SheetContent>
+        </Sheet>
+      )
+    }
+
+    function getSheet(name: string) {
+      return page.getByRole('dialog', { name, includeHidden: true }).element() as HTMLElement
+    }
+
+    function getHeaderWidth(name: string) {
+      return page.getByText(name, { exact: true }).element().parentElement!.offsetWidth
+    }
+
+    // How far a sheet reaches past the frontmost one, toward the page.
+    function getPeek(name: string, frontName: string, edge: 'left' | 'right' = 'left') {
+      const distance = getRect(getSheet(name))[edge] - getRect(getSheet(frontName))[edge]
+      return Math.round(edge === 'left' ? -distance : distance)
+    }
+
+    function getDepth(name: string) {
+      return Number(getSheet(name).style.getPropertyValue('--sheet-depth'))
+    }
+
+    it.each([
+      { title: 'equal', widths: ['w-100', 'w-100', 'w-100'] },
+      { title: 'growing', widths: ['w-80', 'w-100', 'w-140'] },
+      { title: 'shrinking', widths: ['w-140', 'w-100', 'w-80'] },
+      { title: 'mixed', widths: ['w-100', 'w-160', 'w-150'] },
+    ])('should expose an even edge of each sheet with $title widths', async ({ widths }) => {
+      await widenViewport()
+      await render(<Layers layers={widths.map((width) => ({ width }))} />)
+
+      await expect.poll(() => getPeek('Shipment', 'Carrier')).toBe(14)
+      await expect.poll(() => getPeek('Order', 'Carrier')).toBe(28)
+      expect(getRect(getSheet('Order')).right).toBeLessThan(getRect(getSheet('Carrier')).right)
+    })
+
+    it('should not show the content of a covered sheet at its edge', async () => {
+      await widenViewport()
+      await render(<Layers layers={[{}, {}, {}]} />)
+      await expect.poll(() => getSheet('Order')).toHaveAttribute('data-stacked')
+      await expect
+        .poll(() => names.flatMap((name) => getSheet(name).getAnimations()).length)
+        .toBe(0)
+
+      const getTitleLeft = (name: string) =>
+        getRect(page.getByText(name, { exact: true }).element()).left
+      expect(getTitleLeft('Order')).toBeGreaterThanOrEqual(getRect(getSheet('Shipment')).left)
+      expect(getTitleLeft('Shipment')).toBeGreaterThanOrEqual(getRect(getSheet('Carrier')).left)
+    })
+
+    it.each([
+      { side: 'end', dir: 'ltr', edge: 'left' },
+      { side: 'start', dir: 'ltr', edge: 'right' },
+      { side: 'end', dir: 'rtl', edge: 'right' },
+      { side: 'start', dir: 'rtl', edge: 'left' },
+    ] as const)(
+      'should step back into the page from $side in $dir',
+      async ({ side, dir, edge }) => {
+        await widenViewport()
+        document.documentElement.dir = dir
+        onTestFinished(() => document.documentElement.removeAttribute('dir'))
+        await render(
+          <Layers
+            layers={[
+              { side, width: 'w-140' },
+              { side, width: 'w-100' },
+            ]}
+          />,
+        )
+
+        await expect.poll(() => getPeek('Order', 'Shipment', edge)).toBe(14)
+        const content = getSheet('Order').firstElementChild!
+        expect(
+          Math.abs(getRect(content)[edge] - getRect(getSheet('Order'))[edge]),
+        ).toBeLessThanOrEqual(1)
+      },
+    )
+
+    it.each([
+      { title: 'M M M', depths: [2, 1, 0] },
+      { title: 'M M N', depths: [2, 1, 0] },
+      { title: 'M N N', depths: [2, 1, 0] },
+      { title: 'N N N', depths: [2, 1, 0] },
+      { title: 'M N M', depths: [1, 0, 0] },
+      { title: 'N N M', depths: [1, 0, 0] },
+      { title: 'N M M', depths: [0, 1, 0] },
+      { title: 'N M N', depths: [0, 1, 0] },
+    ])('should start a new stack at each backdrop for $title', async ({ title, depths }) => {
+      await widenViewport()
+      await render(<Layers layers={title.split(' ').map((kind) => ({ modal: kind === 'M' }))} />)
+
+      await expect.poll(() => names.map(getDepth)).toEqual(depths)
+    })
+
+    it('should not reflow the content while a sheet above opens and closes', async () => {
+      enableAnimations()
+      await widenViewport()
+      const top = { width: 'w-100' }
+      const screen = await render(<Layers layers={[{ width: 'w-140' }]} />)
+      const order = getSheet('Order')
+      const width = getHeaderWidth('Order')
+      const popupWidths = new Set<number>()
+      const contentWidths = new Set<number>()
+      const sampleUntil = (done: () => boolean) =>
+        expect
+          .poll(
+            () => {
+              popupWidths.add(order.offsetWidth)
+              contentWidths.add(getHeaderWidth('Order'))
+              return done()
+            },
+            { interval: 16 },
+          )
+          .toBe(true)
+
+      await screen.rerender(<Layers layers={[{ width: 'w-140' }, top]} />)
+      await sampleUntil(() => order.offsetWidth === 400)
+      popupWidths.clear()
+      await screen.rerender(<Layers layers={[{ width: 'w-140' }, { ...top, open: false }]} />)
+      expect(order).not.toHaveAttribute('data-stacked')
+      await sampleUntil(() => !order.hasAttribute('data-resizing'))
+
+      expect(popupWidths.size).toBeGreaterThan(2)
+      expect([...contentWidths]).toEqual([width])
+      expect(order.offsetWidth).toBe(560)
+      expect(getComputedStyle(order).translate).toBe('none')
+    })
+
+    it('should settle at its own width after the sheet above toggles mid-transition', async () => {
+      enableAnimations()
+      await widenViewport()
+      const layers = (open: boolean) => [{ width: 'w-140' }, { width: 'w-100', open }]
+      const screen = await render(<Layers layers={layers(false)} />)
+      const order = getSheet('Order')
+      const width = getHeaderWidth('Order')
+
+      for (const open of [true, false, true, false]) {
+        await screen.rerender(<Layers layers={layers(open)} />)
+        await expect.poll(() => order.hasAttribute('data-stacked')).toBe(open)
+        expect(getHeaderWidth('Order')).toBe(width)
+      }
+
+      await expect.poll(() => order.hasAttribute('data-resizing')).toBe(false)
+      expect(order.offsetWidth).toBe(560)
+      expect(getHeaderWidth('Order')).toBe(width)
+    })
+
+    it('should unwind the stack one sheet at a time', async () => {
+      enableAnimations()
+      await widenViewport()
+      const layers = (openCount: number) =>
+        ['w-100', 'w-160', 'w-120'].map((width, index) => ({ width, open: index < openCount }))
+      const screen = await render(<Layers layers={layers(3)} />)
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(480)
+      await expect.poll(() => getSheet('Shipment').offsetWidth).toBe(480)
+
+      await screen.rerender(<Layers layers={layers(2)} />)
+      expect(getSheet('Order').style.getPropertyValue('--sheet-frontmost-width')).toBe('640px')
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(640)
+      await expect.poll(() => getSheet('Shipment').offsetWidth).toBe(640)
+      await expect.poll(() => getPeek('Order', 'Shipment')).toBe(14)
+
+      await screen.rerender(<Layers layers={layers(1)} />)
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(400)
+      await expect.poll(() => getSheet('Order')).not.toHaveAttribute('data-resizing')
+    })
+
+    it('should stay stacked when a sibling child sheet closes after another takes over', async () => {
+      await widenViewport()
+      const renderSiblings = (firstOpen: boolean, secondOpen: boolean) => (
+        <Sheet open>
+          <SheetContent className="w-140">
+            <SheetHeader>
+              <SheetTitle>Order</SheetTitle>
+            </SheetHeader>
+            <Sheet open={firstOpen}>
+              <SheetContent className="w-100">
+                <SheetHeader>
+                  <SheetTitle>Shipment</SheetTitle>
+                </SheetHeader>
+              </SheetContent>
+            </Sheet>
+            <Sheet open={secondOpen}>
+              <SheetContent className="w-120">
+                <SheetHeader>
+                  <SheetTitle>Carrier</SheetTitle>
+                </SheetHeader>
+              </SheetContent>
+            </Sheet>
+          </SheetContent>
+        </Sheet>
+      )
+
+      const screen = await render(renderSiblings(true, false))
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(400)
+      await expect.poll(() => getPeek('Order', 'Shipment')).toBe(14)
+
+      await screen.rerender(renderSiblings(true, true))
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(480)
+      await expect.poll(() => getPeek('Order', 'Carrier')).toBe(14)
+
+      await screen.rerender(renderSiblings(false, true))
+      expect(getSheet('Order')).toHaveAttribute('data-stacked')
+      expect(getSheet('Order').style.getPropertyValue('--sheet-frontmost-width')).toBe('480px')
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(480)
+      await expect.poll(() => getPeek('Order', 'Carrier')).toBe(14)
+
+      await screen.rerender(renderSiblings(false, false))
+      await expect.poll(() => getSheet('Order')).not.toHaveAttribute('data-stacked')
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(560)
+    })
+
+    it('should keep a fractional content width while covered', async () => {
+      await widenViewport()
+      const width = 'w-[400.4px]'
+      const screen = await render(<Layers layers={[{ width }]} />)
+      const getContentWidth = () => getComputedStyle(getSheet('Order').firstElementChild!).width
+      const contentWidth = getContentWidth()
+      expect(Number.isInteger(Number.parseFloat(contentWidth))).toBe(false)
+
+      await screen.rerender(<Layers layers={[{ width }, {}]} />)
+      await expect.poll(() => getSheet('Order')).toHaveAttribute('data-stacked')
+      expect(getContentWidth()).toBe(contentWidth)
+    })
+
+    it('should step back without moving or resizing visibly when reduced motion is preferred', async () => {
+      await reduceMotion()
+      await widenViewport()
+      await render(<Layers layers={[{ width: 'w-140' }, { width: 'w-100' }]} />)
+
+      await expect.poll(() => getSheet('Order')).toHaveAttribute('data-stacked')
+      expect(getComputedStyle(getSheet('Order')).transitionProperty).toBe('opacity')
+      expect(getSheet('Order').offsetWidth).toBe(400)
+      expect(getPeek('Order', 'Shipment')).toBe(14)
+    })
+
+    it('should not animate a width change outside of a stack', async () => {
+      await widenViewport()
+      const screen = await render(<Layers layers={[{ width: 'w-100' }]} />)
+      await screen.rerender(<Layers layers={[{ width: 'w-160' }]} />)
+      expect(getSheet('Order').offsetWidth).toBe(640)
+    })
+
+    it('should let className restyle the surface and size it to its content', async () => {
+      await widenViewport()
+      await render(<Layers layers={[{ width: 'w-fit border-0 bg-transparent' }, {}]} />)
+
+      const order = getSheet('Order')
+      const style = getComputedStyle(order)
+      expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      expect(style.borderTopWidth).toBe('0px')
+      expect(getHeaderWidth('Order')).toBeGreaterThan(0)
+      await expect.poll(() => getPeek('Order', 'Shipment')).toBe(14)
+    })
+
+    it.each([
+      { title: 'a narrow viewport', viewport: 375, width: undefined },
+      { title: 'a full-width sheet', viewport: 1280, width: 'w-full' },
+    ])('should keep two edges inside the viewport with $title', async ({ viewport, width }) => {
+      await widenViewport()
+      await page.viewport(viewport, 720)
+      await render(<Layers layers={[{}, {}, { width }]} />)
+
+      const getLeft = (name: string) => Math.round(getRect(getSheet(name)).left)
+      await expect.poll(() => names.map(getLeft)).toEqual([0, 4, 8])
+    })
+
+    it('should follow the frontmost sheet when its width changes', async () => {
+      await widenViewport()
+      const screen = await render(<Layers layers={[{}, { width: 'w-100' }]} />)
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(400)
+
+      await screen.rerender(<Layers layers={[{}, { width: 'w-160' }]} />)
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(640)
+      await expect.poll(() => getPeek('Order', 'Shipment')).toBe(14)
+    })
+
+    it('should hand the popup state to a render callback without duplicating it as attributes', async () => {
+      await render(
+        <Sheet open>
+          <SheetContent
+            render={(props, state) => (
+              <section {...props} data-testid={`nested-${state.nestedDialogOpen}`} />
+            )}
+          >
+            <SheetTitle>Order</SheetTitle>
+            <Dialog open>
+              <DialogContent>
+                <DialogTitle>Cancel order</DialogTitle>
+              </DialogContent>
+            </Dialog>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      const sheet = page.getByTestId('nested-true')
+      await expect.element(sheet).toHaveAttribute('data-nested-dialog-open')
+      expect(sheet.element().tagName).toBe('SECTION')
+      expect(sheet.element()).not.toHaveAttribute('data-nesteddialogopen')
+    })
+
+    it('should stay in place under a sheet on the opposite side', async () => {
+      await widenViewport()
+      await render(<Layers layers={[{ side: 'end' }, { side: 'start' }]} />)
+
+      await expect.poll(() => getSheet('Order')).toHaveAttribute('data-nested-dialog-open')
+      expect(getSheet('Order')).not.toHaveAttribute('data-stacked')
+    })
+
+    it('should stay in place under a nested dialog', async () => {
+      await render(
+        <Sheet open>
+          <SheetContent>
+            <SheetTitle>Order</SheetTitle>
+            <Dialog open>
+              <DialogContent>
+                <DialogTitle>Cancel order</DialogTitle>
+              </DialogContent>
+            </Dialog>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      await expect.poll(() => getSheet('Order')).toHaveAttribute('data-nested-dialog-open')
+      expect(getSheet('Order')).not.toHaveAttribute('data-stacked')
+    })
+  })
+
   describe('Modality', () => {
     it('should render a backdrop and the modal corner radius by default', async () => {
       const screen = await render(
@@ -179,6 +558,26 @@ describe('Sheet', () => {
       await expect.poll(() => getBackdrops().length).toBe(1)
     })
 
+    it('should render the backdrop of a modal sheet opened from a modal DialogPopup', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Integrations</DialogTitle>
+              <Sheet open>
+                <SheetContent>
+                  <SheetTitle>Create tool</SheetTitle>
+                </SheetContent>
+              </Sheet>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Create tool' })).toBeVisible()
+      await expect.poll(() => getBackdrops().length).toBe(1)
+    })
+
     it('should leave the backdrop to the parent when a modal sheet opens from a modal sheet', async () => {
       const screen = await render(
         <Sheet open>
@@ -215,6 +614,35 @@ describe('Sheet', () => {
       await expect.element(sheet).toHaveAttribute('data-nested-dialog-open')
       expect(getComputedStyle(sheet.element(), '::after').content).not.toBe('none')
       await expect.poll(() => getVeilOpacity(sheet.element())).toBe('1')
+    })
+
+    it.each(['light', 'dark'])('should darken a dimmed sheet in the %s theme', async (theme) => {
+      const previousTheme = document.documentElement.dataset.theme
+      onTestFinished(() => {
+        if (previousTheme === undefined) delete document.documentElement.dataset.theme
+        else document.documentElement.dataset.theme = previousTheme
+      })
+      document.documentElement.dataset.theme = theme
+      const screen = await render(
+        <Sheet open>
+          <SheetContent>
+            <SheetTitle>Tool settings</SheetTitle>
+            <Dialog open>
+              <DialogContent>
+                <DialogTitle>Credentials</DialogTitle>
+              </DialogContent>
+            </Dialog>
+          </SheetContent>
+        </Sheet>,
+      )
+
+      const sheet = screen.getByRole('dialog', { name: 'Tool settings', includeHidden: true })
+      await expect.element(sheet).toHaveAttribute('data-nested-dialog-open')
+      const { surface, veiled } = getSurfaceBrightness(sheet.element())
+      expect(veiled).toBeLessThan(surface)
+      expect(getComputedStyle(sheet.element()).borderTopColor).toBe(
+        getComputedStyle(sheet.element(), '::after').backgroundColor,
+      )
     })
 
     it('should not dim a non-modal sheet while a nested dialog is open', async () => {
@@ -330,6 +758,7 @@ describe('Sheet', () => {
 
         const sheet = screen.getByRole('dialog', { name: 'Moving sheet' }).element() as HTMLElement
         const viewportWidth = document.documentElement.clientWidth
+        await expect.poll(() => hasVisibleShadow(getComputedStyle(sheet).boxShadow)).toBe(true)
         for (const attribute of ['data-starting-style', 'data-ending-style']) {
           const rect = getRectWith(sheet, attribute)
           expect(hasVisibleShadow(getStyleWith(sheet, attribute).boxShadow), attribute).toBe(false)
@@ -365,14 +794,7 @@ describe('Sheet', () => {
     })
 
     it('should fade in place without sliding when reduced motion is preferred', async () => {
-      await cdp().send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
-      })
-      onTestFinished(async () => {
-        await cdp().send('Emulation.setEmulatedMedia', {
-          features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-        })
-      })
+      await reduceMotion()
       await widenViewport()
       const screen = await render(
         <Sheet open>

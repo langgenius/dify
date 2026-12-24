@@ -85,7 +85,7 @@ describe('SystemFeaturesBootstrapBoundary', () => {
     )
 
     expect(screen.getByText('Application')).toBeInTheDocument()
-    expect(screen.queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
     expect(mocks.query).not.toHaveBeenCalled()
   })
 
@@ -95,7 +95,7 @@ describe('SystemFeaturesBootstrapBoundary', () => {
 
     renderBoundary(<div>Application</div>)
 
-    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     expect(screen.queryByText('Application')).not.toBeInTheDocument()
 
     await act(async () => {
@@ -103,7 +103,7 @@ describe('SystemFeaturesBootstrapBoundary', () => {
     })
 
     expect(await screen.findByText('Application')).toBeInTheDocument()
-    expect(screen.queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
   })
 
   it('does not duplicate the request during server rendering when prefetched data is missing', () => {
@@ -115,12 +115,12 @@ describe('SystemFeaturesBootstrapBoundary', () => {
         </SystemFeaturesBootstrapBoundary>
       </QueryClientProvider>,
     )
-    expect(markup).toContain('role="progressbar"')
+    expect(markup).toContain('data-app-loading')
     expect(markup).not.toContain('Application')
     expect(mocks.query).not.toHaveBeenCalled()
   })
 
-  it('allows a manual retry after a client query error', async () => {
+  it('names the page while the error is shown and allows a manual retry', async () => {
     const user = userEvent.setup()
     mocks.query.mockRejectedValue(new Error('system features unavailable'))
 
@@ -129,10 +129,12 @@ describe('SystemFeaturesBootstrapBoundary', () => {
     const retryButton = await screen.findByRole('button', {
       name: 'common.errorBoundary.tryAgain',
     })
+    expect(document.title).toBe('common.errorBoundary.title')
 
     mocks.query.mockResolvedValue(createSystemFeaturesFixture())
     await user.click(retryButton)
 
     expect(await screen.findByText('Application')).toBeInTheDocument()
+    expect(document.title).toBe('')
   })
 })

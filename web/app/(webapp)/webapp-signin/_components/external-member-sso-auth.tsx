@@ -1,14 +1,13 @@
-'use client'
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useEffect } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
 import { resolveWebAppLoginRedirect } from '@/app/(webapp)/webapp-signin/login-redirect'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { fetchWebOAuth2SSOUrl, fetchWebOIDCSSOUrl, fetchWebSAMLSSOUrl } from '@/service/share'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
@@ -16,8 +15,8 @@ import { basePath } from '@/utils/var'
 
 const ExternalMemberSSOAuth = () => {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const searchParams = useSearchParams()
-  const router = useRouter()
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
 
   const redirectUrl = searchParams.get('redirect_url')
   const protocol = systemFeatures.webapp_auth.sso_config.protocol
@@ -27,7 +26,7 @@ const ExternalMemberSSOAuth = () => {
 
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     if (!loginRedirect) {
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
 
@@ -35,12 +34,12 @@ const ExternalMemberSSOAuth = () => {
       switch (protocol) {
         case zSsoProtocol.enum.saml: {
           const samlRes = await fetchWebSAMLSSOUrl(loginRedirect.appCode, loginRedirect.target.href)
-          router.push(samlRes.url)
+          window.location.assign(samlRes.url)
           break
         }
         case zSsoProtocol.enum.oidc: {
           const oidcRes = await fetchWebOIDCSSOUrl(loginRedirect.appCode, loginRedirect.target.href)
-          router.push(oidcRes.url)
+          window.location.assign(oidcRes.url)
           break
         }
         case zSsoProtocol.enum.oauth2: {
@@ -48,7 +47,7 @@ const ExternalMemberSSOAuth = () => {
             loginRedirect.appCode,
             loginRedirect.target.href,
           )
-          router.push(oauth2Res.url)
+          window.location.assign(oauth2Res.url)
           break
         }
         default:
@@ -57,7 +56,7 @@ const ExternalMemberSSOAuth = () => {
     } catch (error) {
       reportRequestError(error)
     }
-  }, [protocol, redirectUrl, router])
+  }, [protocol, redirectUrl, navigate])
 
   useEffect(() => {
     handleSSOLogin()

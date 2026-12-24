@@ -1,11 +1,10 @@
-'use client'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import Avatar from './avatar'
 
 const Header = () => {
@@ -20,7 +19,7 @@ const Header = () => {
     <div className="flex flex-1 items-center justify-between px-4">
       <div className="flex items-center gap-3">
         <Link
-          href="/apps"
+          to="/apps"
           className="flex items-center rounded-sm hover:opacity-80 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           aria-label={logoLabel}
         >
@@ -40,7 +39,7 @@ const Header = () => {
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-3">
-        <Link href="/" className={cn(buttonVariants(), 'px-3 py-2 system-sm-medium')}>
+        <Link to="/" className={cn(buttonVariants(), 'px-3 py-2 system-sm-medium')}>
           <span aria-hidden className="i-custom-vender-main-nav-home size-4" />
           <p>{t(($) => $['mainNav.home'], { ns: 'navigation' })}</p>
           <span aria-hidden className="i-ri-arrow-right-up-line size-4" />

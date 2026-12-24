@@ -1,3 +1,4 @@
+import type { NavigateFunction } from 'react-router'
 import type { WebAppAddress } from '@/service/webapp-address'
 import type { LoginRedirectTarget } from '@/utils/login-redirect'
 import { parseWebAppAddress } from '@/service/webapp-address'
@@ -25,7 +26,7 @@ function addBasePathOnce(href: string, basePath: string) {
 
 export function navigateAfterWebAppLogin(
   loginRedirect: WebAppLoginRedirect,
-  routerReplace: (href: string) => void,
+  navigate: NavigateFunction,
   basePath: string,
 ) {
   if (loginRedirect.address.kind === 'environment') {
@@ -37,7 +38,7 @@ export function navigateAfterWebAppLogin(
     return
   }
 
-  replaceLoginRedirect(loginRedirect.target, routerReplace, basePath)
+  replaceLoginRedirect(loginRedirect.target, navigate, basePath)
 }
 
 export function isWebAppSigninPath(pathname: string): boolean {

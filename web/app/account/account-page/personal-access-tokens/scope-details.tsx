@@ -1,6 +1,8 @@
+import type { PersonalAccessTokenResponse } from '@dify/contracts/api/console/account/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,13 +10,19 @@ import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import WorkspaceRole from './workspace-role'
 
-export default function ScopeDetails({ tokenId }: { tokenId: string }) {
+const MAX_SKELETON_ROWS = 6
+
+export default function ScopeDetails({
+  token: listedToken,
+}: {
+  token: PersonalAccessTokenResponse
+}) {
   const { t } = useTranslation(['accountSettings', 'common', 'dataset'])
   const [now] = useState(Date.now)
   const query = useQuery(
     consoleQuery.account.personalAccessTokens.byTokenId.get.queryOptions({
       meta: { errorToast: false },
-      input: { params: { token_id: tokenId } },
+      input: { params: { token_id: listedToken.id } },
     }),
   )
   const loadErrorMessage = useRequestErrorMessage(
@@ -22,7 +30,8 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
     t(($) => $['resourceAccessToken.loadError']),
   )
   const detail = query.data
-  const expiresAt = detail?.token.expires_at ? new Date(detail.token.expires_at) : null
+  const token = detail?.token ?? listedToken
+  const expiresAt = token.expires_at ? new Date(token.expires_at) : null
   const hasExpired = expiresAt !== null && expiresAt.getTime() < now
   const expiration = hasExpired ? expiresAt.toISOString().slice(0, 10) : null
   const unavailableResourceCount =
@@ -52,12 +61,6 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
           }
         />
       </div>
-      {query.isPending && (
-        <div
-          className="mx-6 my-3 h-64 animate-pulse rounded-lg bg-background-section"
-          aria-busy="true"
-        />
-      )}
       {query.isError && (
         <div role="alert" className="p-6">
           {loadErrorMessage}
@@ -66,23 +69,26 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
           </Button>
         </div>
       )}
-      {detail && (
+      {(detail || query.isPending) && (
         <>
           <div className="px-6 pt-2.5 pb-5 system-xs-regular text-text-tertiary">
             <div className="flex flex-wrap items-baseline gap-1.5">
               <span>{t(($) => $['resourceAccessToken.token'])}:</span>
               <span className="min-w-0 flex-1 system-sm-medium break-words text-text-secondary">
-                {detail.token.name}
+                {token.name}
               </span>
               <span>
                 {t(($) => $['resourceAccessToken.createdColumn'])} ·{' '}
-                {new Date(detail.token.created_at).toISOString().slice(0, 10)}
+                {new Date(token.created_at).toISOString().slice(0, 10)}
               </span>
             </div>
             {expiration && (
               <p className="mt-1 text-text-destructive">
                 {t(($) => $['personalAccessToken.expiredDate'], { date: expiration })}
               </p>
+            )}
+            {!detail && token.unavailable_count > 0 && (
+              <SkeletonText className="mt-1 w-60 system-xs-regular" />
             )}
             {unavailableCount > 0 && (
               <p className="mt-1 text-text-warning">
@@ -101,11 +107,11 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
             )}
           </div>
           <div className="flex max-h-115 flex-col gap-6 overflow-y-auto px-6">
-            <section aria-labelledby="pat-resource-scope">
+            <section aria-labelledby="pat-resource-scope" aria-busy={!detail}>
               <h3 id="pat-resource-scope" className="mb-3 system-sm-semibold text-text-secondary">
                 {t(($) => $['resourceAccessToken.resources'])}
               </h3>
-              {detail.token.resource_scope_mode === 'selected' ? (
+              {token.resource_scope_mode === 'selected' ? (
                 <div className="overflow-hidden rounded-lg border border-components-panel-border">
                   <table className="w-full table-fixed system-xs-regular text-text-secondary">
                     <thead className="bg-background-section text-text-tertiary">
@@ -120,7 +126,26 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {detail.resources.map((resource) => {
+                      {!detail &&
+                        Array.from(
+                          { length: Math.min(token.resource_count, MAX_SKELETON_ROWS) },
+                          (_, index) => (
+                            <tr key={index} className="border-t border-components-panel-border">
+                              <td className="p-3">
+                                <SkeletonText className="w-28 system-sm-medium" />
+                                <SkeletonText className="mt-0.5 system-xs-regular" />
+                                <SkeletonText className="w-32 system-xs-regular" />
+                              </td>
+                              <td className="p-3">
+                                <SkeletonText className="w-24 system-xs-regular" />
+                              </td>
+                              <td className="p-3">
+                                <SkeletonText className="w-14 system-xs-regular" />
+                              </td>
+                            </tr>
+                          ),
+                        )}
+                      {detail?.resources.map((resource) => {
                         const resourceType =
                           resource.resource_type === 'app'
                             ? t(($) => $['resourceAccessToken.tabApps'])
@@ -172,17 +197,17 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
                 </div>
               ) : (
                 <p className="system-xs-regular text-text-tertiary">
-                  {detail.token.resource_scope_mode === 'all'
+                  {token.resource_scope_mode === 'all'
                     ? t(($) => $['personalAccessToken.allIncludingFuture'])
                     : t(($) => $['personalAccessToken.noResourceCalls'])}
                 </p>
               )}
             </section>
-            <section aria-labelledby="pat-workspace-scope">
+            <section aria-labelledby="pat-workspace-scope" aria-busy={!detail}>
               <h3 id="pat-workspace-scope" className="mb-3 system-sm-semibold text-text-secondary">
                 {t(($) => $['personalAccessToken.manageWorkspaces'])}
               </h3>
-              {detail.token.workspace_scope_mode === 'selected' ? (
+              {token.workspace_scope_mode === 'selected' ? (
                 <div className="overflow-hidden rounded-lg border border-components-panel-border">
                   <table className="w-full table-fixed system-xs-regular text-text-secondary">
                     <thead className="bg-background-section text-text-tertiary">
@@ -197,7 +222,24 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {detail.workspaces.map((workspace) => (
+                      {!detail &&
+                        Array.from(
+                          { length: Math.min(token.workspace_count, MAX_SKELETON_ROWS) },
+                          (_, index) => (
+                            <tr key={index} className="border-t border-components-panel-border">
+                              <td className="p-3">
+                                <SkeletonText className="w-28 system-sm-medium" />
+                              </td>
+                              <td className="p-3">
+                                <SkeletonText className="w-16 system-xs-regular" />
+                              </td>
+                              <td className="p-3">
+                                <SkeletonText className="w-14 system-xs-regular" />
+                              </td>
+                            </tr>
+                          ),
+                        )}
+                      {detail?.workspaces.map((workspace) => (
                         <tr
                           key={workspace.workspace_id}
                           className="border-t border-components-panel-border"
@@ -220,7 +262,7 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
                 </div>
               ) : (
                 <p className="system-xs-regular text-text-tertiary">
-                  {detail.token.workspace_scope_mode === 'all'
+                  {token.workspace_scope_mode === 'all'
                     ? t(($) => $['personalAccessToken.allIncludingFuture'])
                     : t(($) => $['personalAccessToken.noWorkspaceOperations'])}
                 </p>

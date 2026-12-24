@@ -1,6 +1,6 @@
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import DevicePage from '../page'
 
 export async function renderDevicePage({ signedIn = false, sso = false, url = '/device' } = {}) {

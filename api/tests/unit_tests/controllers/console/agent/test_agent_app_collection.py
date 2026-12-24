@@ -100,7 +100,7 @@ def test_list_applies_visible_agent_ids_before_pagination_and_counts(harness: Ha
         session_factory=harness.sessions, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
     )
     context = RequestContext("test", None, harness.account_id, harness.tenant_id)
-    result = repository.list_apps(context, AppListParams(mode="agent"), accessible_agent_ids={first_id})
+    result = repository.list_apps(context, AppListParams(mode="agent"), accessible_agent_ids={first_id, "absent"})
     assert result.total == 1
     assert [item.agent_id for item in result.data] == [first_id]
     assert result.publication_counts.published == 1

@@ -1,5 +1,3 @@
-'use client'
-
 import type { QueryClient } from '@tanstack/react-query'
 import type { LogExportKind } from './types'
 import type { consoleClient } from '@/service/console'

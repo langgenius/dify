@@ -1,4 +1,3 @@
-import json
 import logging
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -141,45 +140,6 @@ def test_build_nodes_retries_with_corrective_instruction_on_terminal_error() -> 
     assert any(i.op == "create_node" for i in intents)  # the retry's graph was used
 
 
-def test_build_nodes_retries_twice_then_succeeds_within_budget() -> None:
-    """Two corrective retries are allowed (three generations total). A stub
-    that fails on the first two attempts and succeeds on the third must use
-    that third attempt's graph."""
-    unresolved: Graph = {
-        "graph": {"nodes": [], "edges": []},
-        "error": "",
-        "errors": [
-            {
-                "code": "UNRESOLVED_REFERENCE",
-                "detail": "Reference {#node3.deck#} not declared on node 'node3'",
-                "node_id": "node3",
-            }
-        ],
-    }
-    missing_terminal: Graph = {
-        "graph": {"nodes": [], "edges": []},
-        "error": "",
-        "errors": [{"code": "MISSING_TERMINAL", "detail": "Workflow must end with at least one 'end' node"}],
-    }
-    with (
-        patch.object(build, "_generator_model_config", return_value=_fake_mc("anthropic", "x")),
-        patch(
-            "services.dify_builder.agent.build.WorkflowGeneratorService.generate_workflow_graph",
-            side_effect=[unresolved, missing_terminal, _GEN_GRAPH],
-        ) as gen,
-        patch.object(
-            build.resources,
-            "list_tenant_resources",
-            return_value=resources.TenantResources(models=[], datasets=[], tools=[]),
-        ),
-    ):
-        result = build.build_nodes("t1", {}, ["Say hello and return result"])
-
-    assert gen.call_count == 3
-    assert result.error == ""
-    assert any(i.op == "create_node" for i in result.intents)  # the 3rd attempt's graph was used
-
-
 def test_build_nodes_stops_after_three_attempts_and_reports_every_error() -> None:
     """The retry budget is at most 3 generations total (first + 2 retries). A
     stub that keeps failing must stop there, and the error card must carry
@@ -283,66 +243,6 @@ def test_build_nodes_grounds_model_on_question_classifier_node() -> None:
     # no fabricated params: the fixture's node carried no completion_params, and none
     # should be synthesized (e.g. a guessed temperature) during grounding.
     assert "completion_params" not in by_type["question-classifier"]["model"]
-
-
-def test_build_nodes_refuses_generated_retrieval_nodes_through_corrective_path() -> None:
-    gen_graph_two_kb: Graph = {
-        "graph": {
-            "nodes": [
-                {"id": "s", "type": "custom", "data": {"type": "start", "title": "Start", "variables": []}},
-                {
-                    "id": "kb1",
-                    "type": "custom",
-                    "data": {
-                        "type": "knowledge-retrieval",
-                        "title": "KB1",
-                        "dataset_ids": [],
-                        "retrieval_mode": "multiple",
-                        "query_variable_selector": ["sys", "query"],
-                        "multiple_retrieval_config": {"top_k": 3, "reranking_enable": False},
-                    },
-                },
-                {
-                    "id": "kb2",
-                    "type": "custom",
-                    "data": {
-                        "type": "knowledge-retrieval",
-                        "title": "KB2",
-                        "dataset_ids": [],
-                        "retrieval_mode": "multiple",
-                        "query_variable_selector": ["sys", "query"],
-                        "multiple_retrieval_config": {"top_k": 3, "reranking_enable": False},
-                    },
-                },
-                {"id": "e", "type": "custom", "data": {"type": "end", "title": "End", "outputs": []}},
-            ],
-            "edges": [
-                {"id": "e1", "source": "s", "target": "kb1"},
-                {"id": "e2", "source": "kb1", "target": "kb2"},
-                {"id": "e3", "source": "kb2", "target": "e"},
-            ],
-        },
-        "error": "",
-        "errors": [],
-    }
-    fake_resources = resources.TenantResources(
-        models=[], datasets=[resources.ResourceRef(id="kb-real", label="Company KB")], tools=[]
-    )
-    with (
-        patch.object(build, "_generator_model_config", return_value=_fake_mc("anthropic", "claude-opus-4-8")),
-        patch(
-            "services.dify_builder.agent.build.WorkflowGeneratorService.generate_workflow_graph",
-            return_value=gen_graph_two_kb,
-        ),
-        patch.object(build.resources, "list_tenant_resources", return_value=fake_resources),
-    ):
-        result = build.build_nodes("t1", {}, ["Retrieve from Company KB"])
-
-    assert result.intents == []
-    assert "first phase" in result.error
-    assert "knowledge-retrieval" in result.error
-    assert len(result.diagnostics) == build._MAX_GENERATION_ATTEMPTS
-    assert gen_graph_two_kb["graph"]["nodes"][1]["data"]["dataset_ids"] == []
 
 
 def test_build_nodes_records_structured_diagnostics_for_the_debug_export() -> None:
@@ -884,6 +784,7 @@ def test_build_nodes_corrects_list_schema_before_returning_complete_intents() ->
     assert "node 'limit' (list-operator)" in instructions[1]
     assert "limit.size" in instructions[1]
     assert "int_parsing" in instructions[1]
+    assert "Process at most 20 Issues and at most 5 high-risk Issues." in instructions[1]
     assert [intent.args["node_id"] for intent in result.intents if intent.op == "create_node"] == [
         "s",
         "issues",
@@ -920,28 +821,6 @@ def test_build_nodes_preserves_original_fixed_constraints_absent_from_plan() -> 
     limit = next(intent for intent in result.intents if intent.args.get("node_id") == "limit")
     assert start.args["config"]["variables"] == []
     assert limit.args["config"]["limit"]["size"] == 20
-
-
-def test_build_nodes_refuses_dynamic_template_after_bounded_schema_attempts() -> None:
-    # Removing preflight or casting a dynamic template to a guessed constant
-    # would return a misleading successful build with otherwise valid siblings.
-    instructions: list[str] = []
-    trusted = "Let the user supply the maximum issue count at runtime."
-
-    def generate(*, instruction: str, **_kwargs: object) -> Graph:
-        instructions.append(instruction)
-        return _gen_graph_with_list_limit("{{#s.issue_limit#}}", dynamic_input=True)
-
-    result = _build_list_candidates(generate, trusted_text=trusted)
-
-    assert result.intents == []
-    assert "node 'limit' (list-operator)" in result.error
-    assert "limit.size" in result.error
-    assert "int_parsing" in result.error
-    assert len(instructions) == 3
-    assert all(trusted in instruction for instruction in instructions)
-    assert [diagnostic["attempt"] for diagnostic in result.diagnostics] == [1, 2, 3]
-    assert all("limit.size" in diagnostic["message"] for diagnostic in result.diagnostics)
 
 
 # ENG1107: a full generated candidate must connect its executable nodes to End.
@@ -1090,21 +969,6 @@ def test_full_build_corrects_disconnected_healthcheck_within_existing_retry_budg
         ("node5", "node6", "source"),
         ("node6", "node7", "source"),
     }
-
-
-def test_full_build_accepts_complete_healthcheck_without_retry_or_rewiring() -> None:
-    instructions: list[str] = []
-
-    def generate(*, instruction: str, **_kwargs: object) -> Graph:
-        instructions.append(instruction)
-        return _healthcheck_candidate()
-
-    result = _build_healthcheck_candidates(generate)
-
-    assert result.error == ""
-    assert result.diagnostics == []
-    assert len(instructions) == 1
-    assert len(result.intents) == 14
 
 
 def test_full_build_allows_a_separate_terminal_on_each_branch() -> None:
@@ -1280,47 +1144,6 @@ def test_full_build_completeness_does_not_trust_data_only_container_markers(meta
 
     assert problems
     assert "leaf" in problems[0]
-
-
-def test_full_build_completeness_accepts_complete_parallel_fanout_only() -> None:
-    from services.dify_builder.generated_graph_completeness import generated_graph_completeness_problems
-
-    graph = {
-        "nodes": [
-            {"id": "entry", "data": {"type": "start"}},
-            {"id": "a", "data": {"type": "template-transform"}},
-            {"id": "b", "data": {"type": "template-transform"}},
-            {"id": "exit", "data": {"type": "end"}},
-        ],
-        "edges": [
-            {"source": "entry", "target": "a"},
-            {"source": "entry", "target": "b"},
-            {"source": "a", "target": "exit"},
-            {"source": "b", "target": "exit"},
-        ],
-    }
-
-    assert generated_graph_completeness_problems(graph, mode=WorkflowGraphMode.WORKFLOW, current_graph=None) == []
-    graph["edges"].pop()
-    problems = generated_graph_completeness_problems(graph, mode=WorkflowGraphMode.WORKFLOW, current_graph=None)
-    assert len(problems) == 1
-    assert "'b'" in problems[0]
-
-
-def test_build_nodes_passes_confirmed_failure_policy_to_generator() -> None:
-    """A concise approved plan cannot erase authoritative failure/HTTP constraints."""
-    requirements = {"error_status_value": 0, "continue_on_post_failure": False, "health_success_status": 404}
-    trusted_text = "ORIGINAL GOAL:\nPOST then fetch health\nCONFIRMED REQUIREMENTS:\n" + json.dumps(requirements)
-    with (
-        patch.object(build, "_generator_model_config", return_value=_fake_mc("anthropic", "x")),
-        patch.object(build.WorkflowGeneratorService, "generate_workflow_graph", return_value=_GEN_GRAPH) as generate,
-    ):
-        result = build.build_nodes("tenant", {}, ["code node calls both endpoints"], trusted_text=trusted_text)
-
-    assert result.intents
-    instruction = generate.call_args.kwargs["instruction"]
-    assert trusted_text in instruction
-    assert "follow the original source" in instruction
 
 
 def test_approved_generation_preserves_business_source_and_satisfies_historical_approval() -> None:

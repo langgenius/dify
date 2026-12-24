@@ -12,12 +12,6 @@ const i18nAnalysisPlugin = (options: Parameters<typeof createI18nAnalysisPlugin>
     ...options,
     adapters: options.adapters ?? [
       { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-      {
-        module: 'i18n/lib.server.ts',
-        exportName: 'useTranslation',
-        namespaceArgument: 0,
-        implementationFunctions: ['getI18nConfig'],
-      },
       { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 1 },
       {
         module: 'app/route-metadata.ts',
@@ -105,7 +99,11 @@ describe('i18n build check', () => {
         i18nAnalysisPlugin(),
       ],
       environments: { client: {}, ssr: {} },
-      build: { write: true, lib: { entry: path.join(root, 'entry.ts'), formats: ['es'] } },
+      build: {
+        write: true,
+        outDir: 'dist/client',
+        lib: { entry: path.join(root, 'entry.ts'), formats: ['es'] },
+      },
     })
     await builder.buildApp()
     const reports = info.mock.calls

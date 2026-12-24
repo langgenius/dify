@@ -31,11 +31,12 @@ const HITLInputBlock = memo(
           editor.dispatchCommand(UPDATE_WORKFLOW_NODES_MAP, {
             workflowNodesMap: workflowNodesMap || {},
             availableVariables: workflowAvailableVariables || [],
+            getVarType,
           })
         },
         { tag: SKIP_DOM_SELECTION_TAG },
       )
-    }, [editor, workflowNodesMap, workflowAvailableVariables])
+    }, [editor, workflowNodesMap, workflowAvailableVariables, getVarType])
 
     useEffect(() => {
       editor.update(() => {

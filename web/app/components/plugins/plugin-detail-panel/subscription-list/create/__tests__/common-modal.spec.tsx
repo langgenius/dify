@@ -136,11 +136,7 @@ it.each([
     }),
     'requestErrors.code.paid_plan_required',
   ],
-  [
-    'the localized fallback',
-    new TypeError('Failed to fetch'),
-    'pluginTrigger.modal.errors.createFailed',
-  ],
+  ['the network reason', new TypeError('Failed to fetch'), 'requestErrors.generic.network'],
 ])('reports %s when the builder cannot be initialized', async (_case, error, message) => {
   // boundary: the failure is logged before it is reported.
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})

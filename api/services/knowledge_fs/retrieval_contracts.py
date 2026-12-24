@@ -183,8 +183,8 @@ class KnowledgeFSPublicFailureResponse(ResponseModel):
             "This model change requires an index rebuild. Refresh settings and use the model migration workflow."
         ),
         "DOCUMENT_COMPILATION_PROFILE_CHANGED": (
-            "The model configuration changed or is unavailable. "
-            "Check the knowledge space models before retrying document processing."
+            "The embedding model changed while the document was processing. "
+            "Retry to rebuild its vectors with the current model."
         ),
         "DOCUMENT_SEMANTIC_GROUNDING_FAILED": (
             "Some entities or relationships returned by the model could not be matched to the document's source text. "

@@ -24,10 +24,11 @@ from core.credit_usage import (
 )
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit
+from core.entities.provider_entities import QuotaUnit
 from core.errors.error import QuotaExceededError
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
+from enums.provider import ProviderQuotaType
 from extensions.ext_database import db
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.model_entities import ModelType

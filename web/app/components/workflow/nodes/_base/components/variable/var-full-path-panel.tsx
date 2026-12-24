@@ -1,4 +1,3 @@
-'use client'
 import type { Field, StructuredOutput, TypeWithArray } from '../../../llm/types'
 import { memo } from 'react'
 import BlockIcon from '@/app/components/workflow/block-icon'

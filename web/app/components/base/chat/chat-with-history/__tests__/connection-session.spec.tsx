@@ -5,19 +5,23 @@ import userEvent from '@testing-library/user-event'
 import { WebAppEntryContext } from '@/app/components/share/webapp-entry'
 import { useWebAppStore } from '@/context/web-app-context'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ChatWithHistory from '../index'
 import { chatConnectionEntry, checkedRevision, selectedConnectionId } from './connection-fixture'
 
+const navigation = createTestNavigation({
+  url: '/chat/session-app',
+  params: { token: 'session-app' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const { post } = vi.hoisted(() => ({
   post: vi.fn<RecordedStreamCall>(),
-}))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/chat/session-app',
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ token: 'session-app' }),
 }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')

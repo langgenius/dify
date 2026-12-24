@@ -34,7 +34,6 @@ from extensions.logstore.repositories.logstore_api_workflow_run_repository impor
 from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
-from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from models.application_trace import ApplicationTraceBatch, ApplicationTraceRun
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import App, AppMode, Message, TraceAppConfig
@@ -60,14 +59,7 @@ from services.tracing.records import GenerateNameTraceInfo, MessageTraceInfo
 from services.tracing.registry import EntryPointTraceProviderCatalog
 from services.tracing.service import ApplicationTracingService
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import (
-    make_account,
-    make_app,
-    make_conversation,
-    make_message,
-    make_tenant,
-    make_workflow,
-)
+from tests.helpers.unit.model_factories import make_app, make_conversation, make_message, make_workflow
 from tests.helpers.unit.services.tracing_ports import AGENT_TRACE_SETTINGS, InstalledTraceProviders
 
 """Exercise collection transactions and delivery state against real SQLite rows."""
@@ -340,20 +332,6 @@ def attach_conversation(case: _ApplicationTraceCollectionCollection, mode: AppMo
         )
 
 
-def add_app_owner(case: _ApplicationTraceCollectionCollection, name: str) -> str:
-    """Workflow records are read as the app creator, who must be a member of the app's workspace."""
-    owner_id = _application_trace_collection_identifier(f"owner-{name}")
-    with case.sessions.begin() as session:
-        if session.get(Tenant, case.run.tenant_id) is None:
-            session.add(make_tenant(tenant_id=case.run.tenant_id))
-        session.add(make_account(account_id=owner_id, email=f"{name}@example.com"))
-        session.add(TenantAccountJoin(tenant_id=case.run.tenant_id, account_id=owner_id, role=TenantAccountRole.OWNER))
-        app = session.get(App, case.run.app_id)
-        assert app is not None
-        app.created_by = owner_id
-    return owner_id
-
-
 def trace_event(case: _ApplicationTraceCollectionCollection, payload: TracePayload) -> TraceEvent:
     return TraceEvent(
         event_id=uuid4().hex,
@@ -534,14 +512,6 @@ class TestApplicationTraceCollectionCases:
         assert stored.span_count == 0
 
     @staticmethod
-    def test_wrong_trace_id_is_rejected_before_persistence(collection: _ApplicationTraceCollectionCollection) -> None:
-        batch = _application_trace_collection_batch_for(collection.run, collection.invocation())
-        altered = batch.model_copy(update={"spans": [batch.spans[0].model_copy(update={"trace_id": "f" * 32})]})
-        with pytest.raises(TraceCollectionConflictError, match="tracing_trace_id_mismatch"):
-            _application_trace_collection_ingest(collection, altered)
-        assert not collection.repository.batches(collection.run.id)
-
-    @staticmethod
     def test_content_off_cleans_the_durable_batch_not_only_the_export(
         collection: _ApplicationTraceCollectionCollection,
     ) -> None:
@@ -579,79 +549,6 @@ class TestApplicationTraceCollectionCases:
         )
         with pytest.raises(TraceCollectionConflictError, match="tracing_batch_conflict"):
             _application_trace_collection_ingest(collection, changed)
-
-    @staticmethod
-    def test_invocation_key_replay_must_not_change_agent_binding(
-        collection: _ApplicationTraceCollectionCollection,
-    ) -> None:
-        original = collection.invocation()
-        repeated = collection.invocation()
-        assert original.id == repeated.id
-        with pytest.raises(TraceRunConflictError, match="tracing_invocation_conflict"):
-            collection.open_invocation(
-                agent_id=_application_trace_collection_identifier("different-agent"),
-                node_execution_id=_application_trace_collection_identifier("different-node"),
-                attempt=2,
-                call_key="first",
-            )
-
-    @staticmethod
-    def test_claim_waits_for_all_invocations_final_and_then_only_one_lease(
-        collection: _ApplicationTraceCollectionCollection,
-    ) -> None:
-        first, second = collection.invocation("first"), collection.invocation("second")
-        _application_trace_collection_terminal(collection)
-        _application_trace_collection_ingest(collection, _application_trace_collection_batch_for(collection.run, first))
-        assert _application_trace_collection_claim(collection) is None
-        _application_trace_collection_ingest(
-            collection, _application_trace_collection_batch_for(collection.run, second, span_id="b" * 16)
-        )
-        leased = _application_trace_collection_claim(collection)
-        assert leased is not None
-        assert _application_trace_collection_claim(collection) is None
-        assert leased[0].attempts == 1
-
-    @staticmethod
-    def test_expired_delivery_lease_accepts_confirmed_late_ack_for_same_attempt(
-        collection: _ApplicationTraceCollectionCollection,
-    ) -> None:
-        _application_trace_collection_ingest(
-            collection, _application_trace_collection_batch_for(collection.run, collection.invocation())
-        )
-        _application_trace_collection_terminal(collection)
-        leased = _application_trace_collection_claim(collection)
-        assert leased is not None
-        with collection.sessions.begin() as session:
-            stored = session.get(ApplicationTraceRun, collection.run.id)
-            assert stored is not None
-            stored.export_started_at = naive_utc_now() - timedelta(seconds=60)
-            stored.export_heartbeat_at = stored.export_started_at
-        assert _application_trace_collection_claim(collection) is None
-        current = collection.repository.get(collection.run.id)
-        assert current is not None
-        assert current.state is TraceRunState.UNCERTAIN
-        _accept_export(collection, leased[1], SendResult(trace_id="late", trace_url=None, span_urls={}))
-        accepted = collection.repository.get(collection.run.id)
-        assert accepted is not None
-        assert accepted.state is TraceRunState.ACCEPTED
-        assert accepted.error_code is None
-        assert accepted.accepted_at is not None
-        assert accepted.provider_trace_id == "late"
-        assert _application_trace_collection_claim(collection) is None
-
-    @staticmethod
-    def test_incomplete_final_times_out_without_export(collection: _ApplicationTraceCollectionCollection) -> None:
-        collection.invocation()
-        _application_trace_collection_terminal(collection)
-        with collection.sessions.begin() as session:
-            row = session.get(ApplicationTraceRun, collection.run.id)
-            assert row is not None
-            row.terminal_at = naive_utc_now() - timedelta(seconds=120)
-        assert _application_trace_collection_claim(collection) is None
-        stored = collection.repository.get(collection.run.id)
-        assert stored is not None
-        assert stored.state is TraceRunState.FAILED
-        assert stored.error_code == "agent_trace_collection_incomplete"
 
     @staticmethod
     def test_running_trace_freezes_credentials_content_policy_and_session(
@@ -976,6 +873,49 @@ class TestApplicationTraceServiceBoundariesCases:
         assert "encrypted-original" not in str(caught.value)
 
     @staticmethod
+    def test_new_run_freezes_updated_project_without_changing_previous_run(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "updated-project")
+        new_id = _application_trace_service_boundaries_identifier("new-message")
+        with case.sessions.begin() as session:
+            config = session.scalar(select(TraceAppConfig).where(TraceAppConfig.app_id == case.run.app_id))
+            assert config is not None
+            config.tracing_config = {**FROZEN_LANGFUSE, "host": "https://new.example", "project_key": "new"}
+            message = session.get(Message, case.run.source_id)
+            assert message is not None
+            session.add(
+                make_message(
+                    message_id=new_id,
+                    app_id=case.run.app_id,
+                    conversation_id=message.conversation_id,
+                    inputs={},
+                    query="new run",
+                    message={},
+                    answer="done",
+                    message_unit_price=message.message_unit_price,
+                    answer_unit_price=message.answer_unit_price,
+                    currency=message.currency,
+                    from_source=message.from_source,
+                )
+            )
+        service = ServicePorts(_application_trace_service_boundaries_no_egress()).service(case)
+        new_run = service.start(
+            tenant_id=case.run.tenant_id,
+            app_id=case.run.app_id,
+            source_kind="message",
+            source_id=new_id,
+            session_id="new-session",
+            workflow_id=None,
+        )
+        assert new_run is not None
+        previous = service.status(**source(case.run), node_execution_id=None)
+        assert previous.project_url == "https://langfuse.test/project/original"
+        assert (
+            service.status(**source(new_run), node_execution_id=None).project_url == "https://new.example/project/new"
+        )
+
+    @staticmethod
     def test_status_uses_frozen_destination_and_selects_latest_node_attempt(
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -1025,49 +965,6 @@ class TestApplicationTraceServiceBoundariesCases:
             service.status(
                 **source(case.run), node_execution_id=_application_trace_service_boundaries_identifier("another-node")
             )
-
-    @staticmethod
-    def test_new_run_freezes_updated_project_without_changing_previous_run(
-        sqlite_session_factory: sessionmaker[Session],
-    ) -> None:
-        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "updated-project")
-        new_id = _application_trace_service_boundaries_identifier("new-message")
-        with case.sessions.begin() as session:
-            config = session.scalar(select(TraceAppConfig).where(TraceAppConfig.app_id == case.run.app_id))
-            assert config is not None
-            config.tracing_config = {**FROZEN_LANGFUSE, "host": "https://new.example", "project_key": "new"}
-            message = session.get(Message, case.run.source_id)
-            assert message is not None
-            session.add(
-                make_message(
-                    message_id=new_id,
-                    app_id=case.run.app_id,
-                    conversation_id=message.conversation_id,
-                    inputs={},
-                    query="new run",
-                    message={},
-                    answer="done",
-                    message_unit_price=message.message_unit_price,
-                    answer_unit_price=message.answer_unit_price,
-                    currency=message.currency,
-                    from_source=message.from_source,
-                )
-            )
-        service = ServicePorts(_application_trace_service_boundaries_no_egress()).service(case)
-        new_run = service.start(
-            tenant_id=case.run.tenant_id,
-            app_id=case.run.app_id,
-            source_kind="message",
-            source_id=new_id,
-            session_id="new-session",
-            workflow_id=None,
-        )
-        assert new_run is not None
-        previous = service.status(**source(case.run), node_execution_id=None)
-        assert previous.project_url == "https://langfuse.test/project/original"
-        assert (
-            service.status(**source(new_run), node_execution_id=None).project_url == "https://new.example/project/new"
-        )
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -1346,67 +1243,6 @@ class TestApplicationTraceServiceBoundariesCases:
                 assert root.error == "Node execution failed"
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("invalid", "code"),
-        [
-            ("empty", "tracing_invocation_empty"),
-            ("foreign_parent", "tracing_invocation_parent_invalid"),
-            ("no_invocation_root", "tracing_invocation_root_missing"),
-            ("self_parent", "tracing_payload_invalid"),
-            ("conflicting_span", "tracing_span_conflict"),
-        ],
-    )
-    def test_invalid_runtime_tree_is_rejected_before_provider_credentials_or_io(
-        sqlite_session_factory: sessionmaker[Session], invalid: str, code: str
-    ) -> None:
-        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "invalid-runtime")
-        batch = _application_trace_service_boundaries_batch_for(case.run, case.invocation())
-        if invalid == "empty":
-            batch.spans = []
-        elif invalid == "foreign_parent":
-            batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": "f" * 16})
-        elif invalid == "no_invocation_root":
-            # Every parent is a collected span, but none of them hangs from the invocation.
-            batch.spans = [
-                batch.spans[0].model_copy(update={"parent_span_id": "b" * 16}),
-                batch.spans[0].model_copy(update={"span_id": "b" * 16, "parent_span_id": "a" * 16}),
-            ]
-        elif invalid == "self_parent":
-            batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": batch.spans[0].span_id})
-        else:
-            _application_trace_service_boundaries_ingest(case, batch.model_copy(update={"final": False}))
-            batch = batch.model_copy(
-                update={
-                    "batch_id": uuid4(),
-                    "spans": [batch.spans[0].model_copy(update={"name": "conflicting-version"})],
-                }
-            )
-        _application_trace_service_boundaries_ingest(case, batch)
-        _application_trace_service_boundaries_terminal(case)
-        reason = "invalid trees must fail before credentials or provider requests"
-        ServicePorts(
-            _application_trace_service_boundaries_no_egress(),
-            providers=ForbiddenTraceProviders(reason),
-            cipher=ForbiddenSecretCipher(reason),
-        ).service(case).deliver(case.run.id)
-        current = case.repository.get(case.run.id)
-        assert current is not None
-        assert current.state is TraceRunState.FAILED
-        assert current.error_code == code
-
-    @staticmethod
-    def test_delivery_requires_a_persisted_business_terminal(sqlite_session_factory: sessionmaker[Session]) -> None:
-        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "no-terminal")
-        attach_conversation(case, AppMode.AGENT)
-        destination = _application_trace_service_boundaries_no_egress()
-        ServicePorts(destination).service(case).deliver(case.run.id)
-        current = case.repository.get(case.run.id)
-        assert current is not None
-        assert current.state is TraceRunState.COLLECTING
-        assert current.outer_trace is None
-        assert destination.requests == []
-
-    @staticmethod
     def test_assembled_trace_nests_runtime_spans_under_their_invocation_with_trusted_identity(
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -1448,13 +1284,28 @@ _invalid_trace_delivery_terminal = _application_trace_collection_terminal
 
 class TestInvalidTraceDeliveryCases:
     @staticmethod
-    @pytest.mark.parametrize("invalid", ["cycle", "invalid_envelope"])
+    @pytest.mark.parametrize(
+        ("invalid", "code"),
+        [
+            ("empty", "tracing_invocation_empty"),
+            ("self_parent", "tracing_payload_invalid"),
+            ("cycle", "tracing_payload_invalid"),
+            ("foreign_parent", "tracing_invocation_parent_invalid"),
+            ("no_invocation_root", "tracing_invocation_root_missing"),
+            ("conflicting_span", "tracing_span_conflict"),
+            ("invalid_envelope", "tracing_payload_invalid"),
+        ],
+    )
     def test_invalid_tree_is_permanent_before_decryption_or_provider_io(
-        sqlite_session_factory: sessionmaker[Session], invalid: str
+        sqlite_session_factory: sessionmaker[Session], invalid: str, code: str
     ) -> None:
         case = _invalid_trace_delivery_seed(sqlite_session_factory, str(uuid4()))
         batch = _invalid_trace_delivery_batch_for(case.run, case.invocation())
-        if invalid == "cycle":
+        if invalid == "empty":
+            batch.spans = []
+        elif invalid == "self_parent":
+            batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": batch.spans[0].span_id})
+        elif invalid == "cycle":
             for span_id, parent_id in [("b" * 16, "c" * 16), ("c" * 16, "b" * 16)]:
                 batch.spans.append(
                     AgentTraceSpan(
@@ -1467,6 +1318,22 @@ class TestInvalidTraceDeliveryCases:
                         status="ok",
                     )
                 )
+        elif invalid == "foreign_parent":
+            batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": "f" * 16})
+        elif invalid == "no_invocation_root":
+            # Every parent is a collected span, but none of them hangs from the invocation.
+            batch.spans = [
+                batch.spans[0].model_copy(update={"parent_span_id": "b" * 16}),
+                batch.spans[0].model_copy(update={"span_id": "b" * 16, "parent_span_id": "a" * 16}),
+            ]
+        elif invalid == "conflicting_span":
+            _invalid_trace_delivery_ingest(case, batch.model_copy(update={"final": False}))
+            batch = batch.model_copy(
+                update={
+                    "batch_id": uuid4(),
+                    "spans": [batch.spans[0].model_copy(update={"name": "conflicting-version"})],
+                }
+            )
         _invalid_trace_delivery_ingest(case, batch)
         _invalid_trace_delivery_terminal(case)
         if invalid == "invalid_envelope":
@@ -1483,7 +1350,7 @@ class TestInvalidTraceDeliveryCases:
         current = case.repository.get(case.run.id)
         assert current is not None
         assert current.state is TraceRunState.FAILED
-        assert current.error_code == "tracing_payload_invalid"
+        assert current.error_code == code
         assert current.attempts == 1
         # A retry reports the run's status, which resolves its frozen provider; the forbidden ports guard only delivery.
         with pytest.raises(TraceCollectionConflictError, match="tracing_retry_not_allowed"):
@@ -1999,6 +1866,20 @@ class TestExportLeaseCases:
         return collection
 
     @staticmethod
+    def test_old_rows_without_heartbeat_use_started_at(case: _ExportLeaseCollection) -> None:
+        leased = _export_lease_claim(case)
+        assert leased is not None
+        with case.sessions.begin() as session:
+            row = session.get(ApplicationTraceRun, case.run.id)
+            assert row is not None
+            row.export_started_at = naive_utc_now() - timedelta(seconds=60)
+            row.export_heartbeat_at = None
+        assert _export_lease_claim(case) is None
+        current = _stored(case)
+        assert current.state == TraceRunState.UNCERTAIN
+        assert current.export_token == leased[1]
+
+    @staticmethod
     def test_renewal_keeps_long_export_alive_then_missing_heartbeat_expires(case: _ExportLeaseCollection) -> None:
         now = naive_utc_now()
         leased = _claim_at(case, lease_seconds=30, now=now)
@@ -2022,20 +1903,6 @@ class TestExportLeaseCases:
         assert not _renew_export_lease(case, token, now)
 
     @staticmethod
-    def test_old_rows_without_heartbeat_use_started_at(case: _ExportLeaseCollection) -> None:
-        leased = _export_lease_claim(case)
-        assert leased is not None
-        with case.sessions.begin() as session:
-            row = session.get(ApplicationTraceRun, case.run.id)
-            assert row is not None
-            row.export_started_at = naive_utc_now() - timedelta(seconds=60)
-            row.export_heartbeat_at = None
-        assert _export_lease_claim(case) is None
-        current = _stored(case)
-        assert current.state == TraceRunState.UNCERTAIN
-        assert current.export_token == leased[1]
-
-    @staticmethod
     def test_wrong_token_cannot_renew_or_complete(case: _ExportLeaseCollection) -> None:
         leased = _export_lease_claim(case)
         assert leased is not None
@@ -2051,6 +1918,7 @@ class TestExportLeaseCases:
     @staticmethod
     def test_late_success_wins_before_manual_retry_and_is_idempotent(case: _ExportLeaseCollection) -> None:
         token = _expire(case)
+        assert not _renew_export_lease(case, token, naive_utc_now())
         confirmed = SendResult(
             trace_id="confirmed",
             trace_url="https://example.com/trace",

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { AgentPreviewChatConfig } from './chat-config'
@@ -13,8 +11,9 @@ import type { Inputs } from '@/models/debug'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -35,7 +34,7 @@ import { getAvatarInitial } from '@/utils/avatar'
 import { getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import styles from './chat-layout.module.css'
 
-const Chat = dynamic(() => import('@/app/components/base/chat/chat'), { ssr: false })
+const Chat = lazy(() => import('@/app/components/base/chat/chat'))
 
 const stopAgentChatMessageResponding = (agentId: string, taskId: string) => {
   return consoleClient.agent.byAgentId.chatMessages.byTaskId.stop.post({
@@ -335,45 +334,47 @@ export function AgentPreviewChatConversation({
   }, [isEmptyChat, isResponding, isSendPending, onRuntimeStateChange])
 
   return (
-    <Chat
-      answerActionPosition={answerActionPosition}
-      config={config}
-      speechToTextTarget={speechToTextTarget}
-      onBeforeSpeechToText={onBeforeSpeechToText}
-      chatList={chatList}
-      isResponding={isResponding}
-      sendButtonLabel={isEmptyChat ? sendButtonLabel : undefined}
-      sendButtonLoading={sendButtonLoading}
-      chatContainerClassName={isEmptyChat ? 'pt-2 pb-22!' : 'scrollbar-gutter-both pt-6'}
-      chatContainerInnerClassName={cn(
-        'mx-auto',
-        chatContentClassName,
-        isEmptyChat ? 'px-12' : cn('px-3', styles.transcript),
-      )}
-      chatFooterClassName={
-        isEmptyChat ? 'hidden' : cn('inset-x-0 mx-auto px-3 pt-10', chatContentClassName)
-      }
-      chatFooterInnerClassName="max-w-full"
-      suggestedQuestions={suggestedQuestions}
-      onSend={doSend}
-      inputs={inputs}
-      inputsForm={inputsForm}
-      onRegenerate={doRegenerate}
-      switchSibling={(siblingMessageId) => setTargetMessageId(siblingMessageId)}
-      onStopResponding={doStopResponding}
-      noChatInput
-      showRegenerate
-      questionIcon={
-        <Avatar size="xl" role="img" aria-label={userProfile.name}>
-          <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
-          <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
-        </Avatar>
-      }
-      onAnnotationEdited={handleAnnotationEdited}
-      onAnnotationAdded={handleAnnotationAdded}
-      onAnnotationRemoved={handleAnnotationRemoved}
-      renderAgentContent={AgentRosterResponseContent}
-      noSpacing
-    />
+    <Suspense fallback={null}>
+      <Chat
+        answerActionPosition={answerActionPosition}
+        config={config}
+        speechToTextTarget={speechToTextTarget}
+        onBeforeSpeechToText={onBeforeSpeechToText}
+        chatList={chatList}
+        isResponding={isResponding}
+        sendButtonLabel={isEmptyChat ? sendButtonLabel : undefined}
+        sendButtonLoading={sendButtonLoading}
+        chatContainerClassName={isEmptyChat ? 'pt-2 pb-22!' : 'scrollbar-gutter-both pt-6'}
+        chatContainerInnerClassName={cn(
+          'mx-auto',
+          chatContentClassName,
+          isEmptyChat ? 'px-12' : cn('px-3', styles.transcript),
+        )}
+        chatFooterClassName={
+          isEmptyChat ? 'hidden' : cn('inset-x-0 mx-auto px-3 pt-10', chatContentClassName)
+        }
+        chatFooterInnerClassName="max-w-full"
+        suggestedQuestions={suggestedQuestions}
+        onSend={doSend}
+        inputs={inputs}
+        inputsForm={inputsForm}
+        onRegenerate={doRegenerate}
+        switchSibling={(siblingMessageId) => setTargetMessageId(siblingMessageId)}
+        onStopResponding={doStopResponding}
+        noChatInput
+        showRegenerate
+        questionIcon={
+          <Avatar size="xl" role="img" aria-label={userProfile.name}>
+            <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
+            <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
+          </Avatar>
+        }
+        onAnnotationEdited={handleAnnotationEdited}
+        onAnnotationAdded={handleAnnotationAdded}
+        onAnnotationRemoved={handleAnnotationRemoved}
+        renderAgentContent={AgentRosterResponseContent}
+        noSpacing
+      />
+    </Suspense>
   )
 }

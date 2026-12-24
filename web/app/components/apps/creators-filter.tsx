@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import {
   Avatar,

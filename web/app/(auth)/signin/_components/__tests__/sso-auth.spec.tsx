@@ -1,17 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SSOAuth from '../sso-auth'
 
-const mocks = vi.hoisted(() => ({
-  push: vi.fn(),
-  searchParams: new URLSearchParams(),
-  toastError: vi.fn(),
-}))
+const navigation = createTestNavigation({ url: '/signin' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => mocks.searchParams,
+const mocks = vi.hoisted(() => ({
+  assign: vi.fn(),
+  toastError: vi.fn(),
 }))
 
 vi.mock('@/app/notifications', () => ({
@@ -41,7 +39,8 @@ describe('SSOAuth', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.clearAllMocks()
-    mocks.searchParams = new URLSearchParams()
+    vi.spyOn(window.location, 'assign').mockImplementation(mocks.assign)
+    navigation.navigate('?')
   })
 
   async function expectSSORedirectWithoutInvite(protocol: 'saml' | 'oidc' | 'oauth2') {
@@ -52,7 +51,7 @@ describe('SSOAuth', () => {
 
     await clickSSOButton()
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('https://idp.example.com/login'))
+    await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith('https://idp.example.com/login'))
     const requestUrl = new URL((fetchSpy.mock.calls[0]![0] as Request).url)
     expect(requestUrl.pathname).toContain(`/enterprise/sso/${protocol}/login`)
     expect(requestUrl.search).toBe('')
@@ -75,9 +74,11 @@ describe('SSOAuth', () => {
   it.each(['saml', 'oidc', 'oauth2'] as const)(
     'should forward the invite token for %s when present',
     async (protocol) => {
-      mocks.searchParams = new URLSearchParams({
-        invite_token: encodeURIComponent('a+b/c=d&next=/apps'),
-      })
+      navigation.navigate(
+        `?${new URLSearchParams({
+          invite_token: encodeURIComponent('a+b/c=d&next=/apps'),
+        })}`,
+      )
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockResolvedValue(jsonResponse({ url: 'https://idp.example.com/login', state: 'state' }))
@@ -85,7 +86,9 @@ describe('SSOAuth', () => {
 
       await clickSSOButton()
 
-      await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('https://idp.example.com/login'))
+      await waitFor(() =>
+        expect(mocks.assign).toHaveBeenCalledWith('https://idp.example.com/login'),
+      )
       const requestUrl = new URL((fetchSpy.mock.calls[0]![0] as Request).url)
       expect(requestUrl.pathname).toContain(`/enterprise/sso/${protocol}/login`)
       expect(requestUrl.searchParams.get('invite_token')).toBe('a+b/c=d&next=/apps')
@@ -103,7 +106,7 @@ describe('SSOAuth', () => {
       await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('login.error.ssoFailed'))
       expect(mocks.toastError).toHaveBeenCalledTimes(1)
       expect(button).toBeEnabled()
-      expect(mocks.push).not.toHaveBeenCalled()
+      expect(mocks.assign).not.toHaveBeenCalled()
     },
   )
 

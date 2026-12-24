@@ -1,27 +1,27 @@
-import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type {
+  KnowledgeFsProductPermission,
+  KnowledgeFsSettingsResponse,
+} from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { zKnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { KnowledgeSettingsPage } from '../page'
 
-const navigationMock = vi.hoisted(() => ({
-  replace: vi.fn(),
-  searchParams: new URLSearchParams(),
-}))
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const serviceMock = vi.hoisted(() => ({
   getExternalAccess: vi.fn(),
   getPermissions: vi.fn(),
   getSettings: vi.fn(),
   getSpace: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: navigationMock.replace }),
-  useSearchParams: () => navigationMock.searchParams,
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -75,7 +75,7 @@ const renderPage = () =>
 
 describe('KnowledgeSettingsPage', () => {
   beforeEach(() => {
-    navigationMock.searchParams = new URLSearchParams()
+    navigation.navigate('?')
     serviceMock.getExternalAccess.mockResolvedValue({
       agent_enabled: false,
       mcp_enabled: false,
@@ -89,15 +89,54 @@ describe('KnowledgeSettingsPage', () => {
     serviceMock.getSpace.mockResolvedValue(space)
   })
 
-  it('shows the page skeleton while its server graph is loading', () => {
-    serviceMock.getSpace.mockReturnValue(new Promise(() => {}))
-    renderPage()
+  const VIEW_ONLY = 'knowledgeSpace.settings.viewOnly'
+  const DANGER_ZONE = 'knowledgeSettings.settings.dangerZone'
+  const SAVE = 'knowledgeSettings.settings.saveChanges'
 
-    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
-    expect(screen.queryByText('settings-form')).not.toBeInTheDocument()
-    expect(screen.getByText('knowledgeSettings.settings.basicInfo')).toBeInTheDocument()
-    expect(screen.getByText('knowledgeSettings.settings.dangerZone')).toBeInTheDocument()
-  })
+  it.each<{
+    name: string
+    permissionKeys: KnowledgeFsProductPermission[]
+    shown: string[]
+    hidden: string[]
+  }>([
+    {
+      name: 'an owner',
+      permissionKeys: [
+        'knowledge_space_access_config',
+        'knowledge_space_delete',
+        'knowledge_space_edit',
+      ],
+      shown: [DANGER_ZONE, SAVE],
+      hidden: [VIEW_ONLY],
+    },
+    {
+      name: 'an editor',
+      permissionKeys: ['knowledge_space_edit'],
+      shown: [SAVE],
+      hidden: [DANGER_ZONE, VIEW_ONLY],
+    },
+    {
+      name: 'a reader',
+      permissionKeys: ['knowledge_space_read'],
+      shown: [VIEW_ONLY],
+      hidden: [DANGER_ZONE, SAVE],
+    },
+  ])(
+    'loads the settings of $name with only the parts they will have',
+    async ({ permissionKeys, shown, hidden }) => {
+      serviceMock.getSpace.mockResolvedValue(
+        createKnowledgeSpaceFixture({ permission_keys: permissionKeys }),
+      )
+      serviceMock.getSettings.mockReturnValue(new Promise(() => {}))
+      renderPage()
+
+      for (const text of shown) expect(await screen.findByText(text)).toBeInTheDocument()
+      for (const text of hidden) expect(screen.queryByText(text)).not.toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('common.loading')
+      expect(screen.getByText('knowledgeSettings.settings.basicInfo')).toBeInTheDocument()
+      expect(screen.queryByText('settings-form')).not.toBeInTheDocument()
+    },
+  )
 
   // spec: knowledge-space-settings/settings-cannot-be-loaded
   it('shows the query error state and retries the failed server graph', async () => {
@@ -114,10 +153,7 @@ describe('KnowledgeSettingsPage', () => {
 
   // spec: knowledge-space-settings/returning-after-configuration
   it('returns to a validated source page when its blocked capability becomes available', async () => {
-    navigationMock.searchParams = new URLSearchParams({
-      capability: 'ingest',
-      returnTo: '/datasets/new/space-1/documents',
-    })
+    navigation.navigate('?capability=ingest&returnTo=/datasets/new/space-1/documents')
     const blockedSettings = {
       ...settings,
       capabilities: { ...settings.capabilities, ingest: false },
@@ -125,7 +161,7 @@ describe('KnowledgeSettingsPage', () => {
     serviceMock.getSettings.mockResolvedValue(blockedSettings)
     const { queryClient } = renderPage()
     expect(await screen.findByText('settings-form')).toBeInTheDocument()
-    expect(navigationMock.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
 
     act(() => {
       queryClient.setQueryData(
@@ -137,7 +173,7 @@ describe('KnowledgeSettingsPage', () => {
       )
     })
     await waitFor(() =>
-      expect(navigationMock.replace).toHaveBeenCalledWith('/datasets/new/space-1/documents'),
+      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/new/space-1/documents'),
     )
   })
 })

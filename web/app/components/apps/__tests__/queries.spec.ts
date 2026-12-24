@@ -19,7 +19,7 @@ describe('studio apps route queries', () => {
         tagIDs: [],
         sort_by: 'last_modified',
         keywords: '',
-        published: 'all',
+        published: null,
       }
 
       expect(parseAppsListUrlQuery()).toEqual(defaults)
@@ -53,7 +53,7 @@ describe('studio apps route queries', () => {
         tagIDs: [],
         sort_by: 'last_modified',
         keywords: '',
-        published: 'all',
+        published: null,
       })
     })
   })
@@ -89,15 +89,15 @@ describe('studio apps route queries', () => {
     })
 
     it('maps the publish status filter to the published query field', () => {
-      expect(buildAppListQueryInput(parseAppsListUrlQuery('?published=published'))).toMatchObject({
-        published: true,
-      })
       expect(buildAppListQueryInput(parseAppsListUrlQuery('?published=unpublished'))).toMatchObject(
         {
           published: false,
         },
       )
       expect(buildAppListQueryInput(parseAppsListUrlQuery())).not.toHaveProperty('published')
+      expect(
+        buildAppListQueryInput(parseAppsListUrlQuery('?published=published')),
+      ).not.toHaveProperty('published')
       expect(
         buildAppListQueryInput(parseAppsListUrlQuery('?category=chat&published=unpublished')),
       ).not.toHaveProperty('published')

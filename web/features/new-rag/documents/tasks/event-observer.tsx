@@ -1,5 +1,3 @@
-'use client'
-
 import type { ProcessingTaskEvent } from './events'
 import { useAtomValueRawSync } from 'jotai'
 import { useEffect, useLayoutEffect, useRef } from 'react'

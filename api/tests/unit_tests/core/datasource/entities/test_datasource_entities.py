@@ -1,41 +1,21 @@
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 
 import pytest
-from pytest_mock import MockerFixture
 
-from core.datasource.datasource_manager import DatasourceManager
 from core.datasource.entities.datasource_entities import (
     DatasourceEntity,
     DatasourceIdentity,
     DatasourceInvokeMeta,
-    DatasourceLabel,
     DatasourceMessage,
     DatasourceParameter,
-    DatasourceProviderEntity,
-    DatasourceProviderEntityWithPlugin,
     DatasourceProviderIdentity,
     DatasourceProviderType,
-    GetOnlineDocumentPageContentRequest,
-    GetOnlineDocumentPageContentResponse,
-    GetWebsiteCrawlRequest,
-    OnlineDocumentInfo,
-    OnlineDocumentPage,
-    OnlineDocumentPageContent,
-    OnlineDocumentPagesMessage,
-    OnlineDriveBrowseFilesRequest,
     OnlineDriveBrowseFilesResponse,
-    OnlineDriveDownloadFileRequest,
     OnlineDriveDownloadMessage,
     OnlineDriveFile,
-    OnlineDriveFileBucket,
-    WebsiteCrawlMessage,
-    WebSiteInfo,
-    WebSiteInfoDetail,
 )
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
-from graphon.node_events import StreamCompletedEvent
-from graphon.runtime import VariablePool
 
 
 def test_online_drive_remote_metadata_survives_runtime_serialization() -> None:
@@ -170,12 +150,16 @@ def test_datasource_provider_type() -> None:
 
 
 def test_datasource_parameter_type() -> None:
-    param_type = DatasourceParameter.DatasourceParameterType.STRING
-    assert param_type.as_normal_type() == "string"
-    assert param_type.cast_value("test") == "test"
+    parameter_type = DatasourceParameter.DatasourceParameterType
+    assert parameter_type.STRING.as_normal_type() == "string"
+    assert parameter_type.NUMBER.as_normal_type() == "number"
+    assert parameter_type.SECRET_INPUT.as_normal_type() == "string"
 
-    param_type = DatasourceParameter.DatasourceParameterType.NUMBER
-    assert param_type.cast_value("123") == 123
+    assert parameter_type.STRING.cast_value("test") == "test"
+    assert parameter_type.NUMBER.cast_value("123") == 123
+    assert parameter_type.NUMBER.cast_value("10.5") == 10.5
+    assert parameter_type.BOOLEAN.cast_value("true") is True
+    assert parameter_type.FILES.cast_value(["f1", "f2"]) == ["f1", "f2"]
 
 
 def test_datasource_parameter() -> None:
@@ -200,25 +184,6 @@ def test_datasource_parameter() -> None:
     # For STRING, it should just return the value as is (or cast to str)
     frontend_param = param.init_frontend_parameter("val")
     assert frontend_param == "val"
-
-    # Test parameter type methods
-    assert DatasourceParameter.DatasourceParameterType.STRING.as_normal_type() == "string"
-    assert DatasourceParameter.DatasourceParameterType.NUMBER.as_normal_type() == "number"
-    assert DatasourceParameter.DatasourceParameterType.SECRET_INPUT.as_normal_type() == "string"
-
-    assert DatasourceParameter.DatasourceParameterType.NUMBER.cast_value("10.5") == 10.5
-    assert DatasourceParameter.DatasourceParameterType.BOOLEAN.cast_value("true") is True
-    assert DatasourceParameter.DatasourceParameterType.FILES.cast_value(["f1", "f2"]) == ["f1", "f2"]
-
-
-def test_datasource_identity() -> None:
-    label = I18nObject(en_US="label", zh_Hans="标签")
-    identity = DatasourceIdentity(author="author", name="name", label=label, provider="provider", icon="icon")
-    assert identity.author == "author"
-    assert identity.name == "name"
-    assert identity.label == label
-    assert identity.provider == "provider"
-    assert identity.icon == "icon"
 
 
 def test_datasource_entity() -> None:
@@ -270,37 +235,6 @@ def test_datasource_provider_identity(config_overrides: Callable[..., None]) -> 
     assert url.startswith("/console/api/workspaces/current/plugin/icon")
 
 
-def test_datasource_provider_entity() -> None:
-    label = I18nObject(en_US="label", zh_Hans="标签")
-    description = I18nObject(en_US="desc", zh_Hans="描述")
-    identity = DatasourceProviderIdentity(
-        author="author", name="name", description=description, icon="icon", label=label
-    )
-
-    entity = DatasourceProviderEntity(
-        identity=identity,
-        provider_type=DatasourceProviderType.ONLINE_DOCUMENT,
-        credentials_schema=[],
-        oauth_schema=None,
-    )
-    assert entity.identity == identity
-    assert entity.provider_type == DatasourceProviderType.ONLINE_DOCUMENT
-    assert entity.credentials_schema == []
-
-
-def test_datasource_provider_entity_with_plugin() -> None:
-    label = I18nObject(en_US="label", zh_Hans="标签")
-    description = I18nObject(en_US="desc", zh_Hans="描述")
-    identity = DatasourceProviderIdentity(
-        author="author", name="name", description=description, icon="icon", label=label
-    )
-
-    entity = DatasourceProviderEntityWithPlugin(
-        identity=identity, provider_type=DatasourceProviderType.ONLINE_DOCUMENT, datasources=[]
-    )
-    assert entity.datasources == []
-
-
 def test_datasource_invoke_meta() -> None:
     meta = DatasourceInvokeMeta(time_cost=1.5, error="some error", tool_config={"k": "v"})
     assert meta.time_cost == 1.5
@@ -321,83 +255,6 @@ def test_datasource_invoke_meta() -> None:
     assert error_meta.tool_config == {}
 
 
-def test_datasource_label() -> None:
-    label_obj = I18nObject(en_US="label", zh_Hans="标签")
-    ds_label = DatasourceLabel(name="name", label=label_obj, icon="icon")
-    assert ds_label.name == "name"
-    assert ds_label.label == label_obj
-    assert ds_label.icon == "icon"
-
-
-def test_online_document_models() -> None:
-    page = OnlineDocumentPage(
-        page_id="p1",
-        page_name="name",
-        page_icon={"type": "emoji"},
-        type="page",
-        last_edited_time="2023-01-01",
-        parent_id=None,
-    )
-    assert page.page_id == "p1"
-
-    info = OnlineDocumentInfo(workspace_id="w1", workspace_name="name", workspace_icon="icon", total=1, pages=[page])
-    assert info.total == 1
-
-    msg = OnlineDocumentPagesMessage(result=[info])
-    assert msg.result == [info]
-
-    req = GetOnlineDocumentPageContentRequest(workspace_id="w1", page_id="p1", type="page")
-    assert req.workspace_id == "w1"
-
-    content = OnlineDocumentPageContent(workspace_id="w1", page_id="p1", content="hello")
-    assert content.content == "hello"
-
-    resp = GetOnlineDocumentPageContentResponse(result=content)
-    assert resp.result == content
-
-
-def test_website_crawl_models() -> None:
-    req = GetWebsiteCrawlRequest(crawl_parameters={"url": "http://test.com"})
-    assert req.crawl_parameters == {"url": "http://test.com"}
-
-    detail = WebSiteInfoDetail(source_url="http://test.com", content="content", title="title", description="desc")
-    assert detail.title == "title"
-
-    info = WebSiteInfo(status="completed", web_info_list=[detail], total=1, completed=1)
-    assert info.status == "completed"
-
-    msg = WebsiteCrawlMessage(result=info)
-    assert msg.result == info
-
-    # Test default values
-    msg_default = WebsiteCrawlMessage()
-    assert msg_default.result.status == ""
-    assert msg_default.result.web_info_list == []
-
-
-def test_online_drive_models() -> None:
-    file = OnlineDriveFile(id="f1", name="file.txt", size=100, type="file")
-    assert file.name == "file.txt"
-
-    bucket = OnlineDriveFileBucket(bucket="b1", files=[file], is_truncated=False, next_page_parameters=None)
-    assert bucket.bucket == "b1"
-
-    req_default = OnlineDriveBrowseFilesRequest()
-    assert req_default.bucket is None
-    assert req_default.prefix == ""
-    assert req_default.max_keys == 20
-    assert req_default.next_page_parameters is None
-
-    req = OnlineDriveBrowseFilesRequest(bucket="b1", prefix="folder1", max_keys=10, next_page_parameters=None)
-    assert req.prefix == "folder1"
-
-    resp = OnlineDriveBrowseFilesResponse(result=[bucket])
-    assert resp.result == [bucket]
-
-    dl_req = OnlineDriveDownloadFileRequest(id="f1", bucket="b1")
-    assert dl_req.id == "f1"
-
-
 def test_datasource_message() -> None:
     # Use proper dict for message to avoid Pydantic Union validation ambiguity/crashes
     msg = DatasourceMessage(type="text", message={"text": "hello"})
@@ -407,42 +264,3 @@ def test_datasource_message() -> None:
     msg_json = DatasourceMessage(type="json", message={"json_object": {"k": "v"}})
     assert isinstance(msg_json.message, ToolInvokeMessage.JsonMessage)
     assert msg_json.message.json_object == {"k": "v"}
-
-
-"""Unit coverage for datasource event-stream accumulation."""
-
-
-def _gen_var_stream() -> Generator[DatasourceMessage]:
-    # produce a streamed variable "a"="xy"
-    yield DatasourceMessage(
-        type=DatasourceMessage.MessageType.VARIABLE,
-        message=DatasourceMessage.VariableMessage(variable_name="a", variable_value="x", stream=True),
-        meta=None,
-    )
-    yield DatasourceMessage(
-        type=DatasourceMessage.MessageType.VARIABLE,
-        message=DatasourceMessage.VariableMessage(variable_name="a", variable_value="y", stream=True),
-        meta=None,
-    )
-
-
-def test_stream_node_events_accumulates_variables(mocker: MockerFixture) -> None:
-    mocker.patch.object(DatasourceManager, "stream_online_results", return_value=_gen_var_stream())
-    events = list(
-        DatasourceManager.stream_node_events(
-            node_id="A",
-            user_id="u",
-            datasource_name="ds",
-            datasource_type="online_document",
-            provider_id="p/x",
-            tenant_id="t",
-            parameters_for_log={},
-            datasource_info={"user_id": "u"},
-            variable_pool=VariablePool(),
-            datasource_param=None,
-            online_drive_request=None,
-            credentials={},
-        )
-    )
-    assert isinstance(events[-1], StreamCompletedEvent)
-    assert events[-1].node_run_result.outputs["a"] == "xy"

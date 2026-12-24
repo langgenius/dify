@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ModelConfig } from '../../../types'

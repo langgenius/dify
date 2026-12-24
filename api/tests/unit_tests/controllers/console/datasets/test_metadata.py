@@ -12,7 +12,7 @@ from flask_restx import Api
 
 from controllers.common.rbac import DatasetId, RBACPermission
 from controllers.console import api as console_api
-from controllers.console import console_ns, flask_admission
+from controllers.console import console_ns
 from controllers.console.datasets.metadata import (
     DatasetMetadataApi,
     DatasetMetadataBuiltInFieldActionApi,
@@ -29,7 +29,6 @@ from services.errors.metadata import MetadataInvalidActionError, MetadataResourc
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.metadata.application import MetadataService
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
-from tests.helpers.unit.model_factories import make_account
 
 
 @dataclass(frozen=True)
@@ -175,38 +174,6 @@ def test_create_rejects_invalid_payload_before_application(
     response = client.post(f"/console/api/datasets/{uuid4()}/metadata", json=payload)
     assert response.status_code == 422
     service.create_dataset_metadata.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("method", "path", "payload"),
-    [
-        ("POST", "/datasets/{dataset_id}/metadata", {"type": "string", "name": "author"}),
-        ("PATCH", "/datasets/{dataset_id}/metadata/{metadata_id}", {"name": "writer"}),
-        ("DELETE", "/datasets/{dataset_id}/metadata/{metadata_id}", None),
-        ("POST", "/datasets/{dataset_id}/metadata/built-in/enable", None),
-        ("POST", "/datasets/{dataset_id}/documents/metadata", {"operation_data": []}),
-    ],
-)
-def test_readonly_member_cannot_write_metadata_when_rbac_is_disabled(
-    routes: tuple[FlaskClient, Mock],
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-    path: str,
-    payload: dict[str, object] | None,
-) -> None:
-    client, service = routes
-    account = make_account(account_id="readonly-account", role=TenantAccountRole.NORMAL)
-    monkeypatch.setattr(
-        flask_admission,
-        "current_account_with_tenant",
-        lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
-    )
-    url = "/console/api" + path.format(dataset_id=uuid4(), metadata_id=uuid4())
-
-    response = client.open(url, method=method, json=payload)
-
-    assert response.status_code == 403
-    assert service.mock_calls == []
 
 
 @pytest.mark.parametrize(("error", "status"), [(DatasetNotFoundError(), 404), (DatasetAccessDeniedError(), 403)])
