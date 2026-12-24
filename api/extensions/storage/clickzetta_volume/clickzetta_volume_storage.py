@@ -8,9 +8,10 @@ import logging
 import os
 import tempfile
 from collections.abc import Generator
+from contextlib import AbstractContextManager
 from io import BytesIO
 from pathlib import Path
-from typing import Any, override
+from typing import Any, Protocol, override
 
 import clickzetta
 from pydantic import BaseModel, model_validator
@@ -108,17 +109,51 @@ class ClickZettaVolumeConfig(BaseModel):
         return values
 
 
+class ClickZettaCursor(Protocol):
+    """Cursor surface of the ClickZetta SDK used by this storage."""
+
+    def execute(self, sql: str, /) -> None: ...
+
+    def fetchall(self) -> list[tuple]: ...
+
+
+class ClickZettaConnection(Protocol):
+    """Connection surface of the ClickZetta SDK used by this storage."""
+
+    def cursor(self) -> AbstractContextManager[ClickZettaCursor]: ...
+
+
+class ClickZettaConnectable(Protocol):
+    """Factory of ClickZetta connections, satisfied by the ``clickzetta`` module."""
+
+    def connect(
+        self,
+        *,
+        username: str,
+        password: str,
+        instance: str,
+        service: str,
+        workspace: str,
+        vcluster: str,
+        schema: str,
+    ) -> ClickZettaConnection: ...
+
+
 class ClickZettaVolumeStorage(BaseStorage):
     """ClickZetta Volume storage implementation."""
 
-    def __init__(self, config: ClickZettaVolumeConfig):
+    def __init__(self, config: ClickZettaVolumeConfig, *, connector: ClickZettaConnectable | None = None):
         """Initialize ClickZetta Volume storage.
 
         Args:
             config: ClickZetta Volume configuration
+            connector: entry point of the ClickZetta SDK; defaults to the
+                installed ``clickzetta`` module. Injectable so tests can pass a
+                fake at the external connection boundary without patching.
         """
         self._config = config
-        self._connection = None
+        self._connector = connector if connector is not None else clickzetta
+        self._connection: ClickZettaConnection | None = None
         self._permission_manager: VolumePermissionManager | None = None
         self._init_connection()
         self._init_permission_manager()
@@ -128,7 +163,7 @@ class ClickZettaVolumeStorage(BaseStorage):
     def _init_connection(self):
         """Initialize ClickZetta connection."""
         try:
-            self._connection = clickzetta.connect(
+            self._connection = self._connector.connect(
                 username=self._config.username,
                 password=self._config.password,
                 instance=self._config.instance,
