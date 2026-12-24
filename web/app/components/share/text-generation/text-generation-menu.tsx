@@ -44,11 +44,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
   const webAppAccessMode = useWebAppStore((s) => s.webAppAccessMode)
   const entry = useWebAppEntry()
   const accountAuthenticated = entry && 'account' in entry && entry.account === 'authenticated'
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
       context: { authSession },

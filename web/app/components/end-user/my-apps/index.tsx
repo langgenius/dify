@@ -16,11 +16,7 @@ export default function MyApps() {
   const [filter, setFilter] = useQueryStates(myAppsQueryParsers)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const name = useDebouncedValue(filter.q.trim(), 300)
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    getWebAppAuthSessionSnapshot,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const views = { all: 'recent', starred: 'favorites' } as const
   const view = views[filter.view]
   const listInput = (cursor: string | undefined) => ({

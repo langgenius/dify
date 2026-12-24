@@ -122,10 +122,6 @@ function AccountSession({ authSession }: { authSession: number }) {
 }
 
 export default function Account() {
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   return <AccountSession key={authSession} authSession={authSession} />
 }

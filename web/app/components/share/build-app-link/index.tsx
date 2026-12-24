@@ -14,11 +14,7 @@ type BuildAppLinkProps = {
 
 export default function BuildAppLink({ entryPoint, variant = 'sidebar' }: BuildAppLinkProps) {
   const { t } = useTranslation(['app'])
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
       context: { authSession },

@@ -1,7 +1,5 @@
 import { generateMetadata } from '../layout'
 
-vi.mock('server-only', () => ({}))
-
 vi.mock('@/app/components/integrations', () => ({
   default: () => null,
 }))

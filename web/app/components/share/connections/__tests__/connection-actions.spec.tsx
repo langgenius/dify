@@ -302,11 +302,7 @@ function Consumer() {
 }
 
 function ParameterProbe({ currentAddress }: { currentAddress: WebAppAddress }) {
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const { data } = useQuery(webAppParamsQueryOptions(currentAddress, authSession))
   return <output aria-label="Connection revision">{data?.connection_revision ?? ''}</output>
 }

@@ -12,11 +12,7 @@ import { getErrorMessage } from '@/utils/error-message'
 
 export default function AccountMenu({ showProfileError = true }: { showProfileError?: boolean }) {
   const { t } = useTranslation(['app', 'common'])
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
       context: { authSession },

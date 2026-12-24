@@ -2,7 +2,7 @@ import type { PropsWithChildren } from 'react'
 import type { IntegrationSection } from '@/app/components/integrations/routes'
 import type { RouteMetadata, RouteMetadataArgs } from '@/app/route-handle'
 import { getIntegrationRouteTargetBySlug } from '@/app/components/integrations/routes'
-import { getTranslation } from '@/i18n/server'
+import { getTranslation } from '@/i18n/translation'
 import { splitSplat } from '@/utils/url-path'
 
 const getIntegrationSectionTitle = async (section: IntegrationSection) => {

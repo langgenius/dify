@@ -16,11 +16,7 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
   const { t } = useTranslation(['app', 'common'])
   const navigate = useNavigate()
   const hasRedirectedRef = useRef(false)
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const input = (cursor: string | undefined) => ({
     params: { provider: providerId },
     query: { limit: 100, cursor },

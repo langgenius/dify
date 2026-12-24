@@ -10,8 +10,6 @@ import { isWebAppAccountCallback } from '@/service/webapp/login'
 import { isWebAppQueryKey } from '@/service/webapp/webapp-query'
 import AccountLoginCallback from './account-login-callback'
 
-const getServerSession = () => 0
-
 const isWebAppSessionQueryKey = (queryKey: readonly unknown[]) =>
   isWebAppQueryKey(queryKey) ||
   (queryKey[0] === 'access-control' &&
@@ -61,11 +59,7 @@ function SessionContent({ children, forceReset }: PropsWithChildren<{ forceReset
 export default function AuthSessionBoundary({ children }: PropsWithChildren) {
   const { pathname } = useLocation()
   const [params] = useSearchParams()
-  const session = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    getServerSession,
-  )
+  const session = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const [initialSession] = useState(session)
 
   return isWebAppAccountCallback(pathname, params) ? (

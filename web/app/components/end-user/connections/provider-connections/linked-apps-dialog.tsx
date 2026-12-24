@@ -61,11 +61,7 @@ function LinkedAppItem({ app }: { app: ConsumerAppResponse }) {
 
 function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
   const { t } = useTranslation(['app', 'common'])
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const input = (cursor: string | undefined) => ({
     params: { connection_key: connection.key },
     query: { limit: 20, cursor },

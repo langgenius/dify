@@ -1,9 +1,10 @@
 import type { ComponentType, ReactNode } from 'react'
 import { Suspense } from 'react'
 import { Navigate, Outlet, useLocation, useParams, useRouteError } from 'react-router'
+import { getRootI18n } from '@/i18n/instance'
 import { canonicalizeRedirectPathname } from '@/utils/url-path'
 import { LoadingPlaceholder, StartupPlaceholder } from './components/base/loading-placeholder'
-import { I18nServerProvider } from './components/provider/i18n-server'
+import { I18nProvider } from './components/provider/i18n'
 import AppError from './error'
 import { TanStackQueryProvider } from './query-provider'
 import { useRouteErrorRecovery } from './route-error'
@@ -61,11 +62,11 @@ export function RootErrorBoundary() {
 
   return (
     <TanStackQueryProvider>
-      <I18nServerProvider>
+      <I18nProvider i18n={getRootI18n()}>
         <Suspense fallback={<RootHydrateFallback />}>
           <AppError error={error} retry={retry} />
         </Suspense>
-      </I18nServerProvider>
+      </I18nProvider>
     </TanStackQueryProvider>
   )
 }

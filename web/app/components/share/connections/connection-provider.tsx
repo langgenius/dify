@@ -385,11 +385,7 @@ export function WebAppConnectionsProvider({
   children,
 }: Props) {
   const entry = useWebAppEntry()
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
 
   return (
     <ConnectionSession

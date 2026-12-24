@@ -43,11 +43,7 @@ export default function MigrateConversationsContent() {
   const { data: appInfo, error } = useQuery(webAppInfoQueryOptions())
   const supportsMigration =
     appInfo?.mode === 'workflow' || appInfo?.mode === 'advanced-chat' || appInfo?.mode === 'chat'
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
       context: { authSession },

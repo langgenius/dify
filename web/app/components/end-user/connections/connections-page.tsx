@@ -10,11 +10,7 @@ import { connectionProvidersQueryOptions } from './connection-providers-query'
 
 export default function ConnectionsPage() {
   const { t } = useTranslation(['app', 'common'])
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const list = useInfiniteQuery(connectionProvidersQueryOptions(authSession))
   const providers = list.data?.pages.flatMap((page) => page.data) ?? []
 

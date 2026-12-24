@@ -30,11 +30,7 @@ function ConnectionReadmeContent({
   const locale = useLocale()
   const theme = useResolvedTheme()
   const address = resolveWebAppAddress()
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useSyncExternalStore(subscribeWebAppAuthSession, getWebAppAuthSessionSnapshot)
   const input = address
     ? {
         query: {
