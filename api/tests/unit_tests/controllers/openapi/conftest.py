@@ -71,9 +71,9 @@ def _cached_openapi_app() -> Flask:
 def openapi_app(
     _cached_openapi_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
+    _sqlite_session_factory: sessionmaker[Session],
 ) -> Iterator[Flask]:
-    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sqlite_session_factory)))
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(_sqlite_session_factory)))
     saved_before_request = {bp: list(funcs) for bp, funcs in _cached_openapi_app.before_request_funcs.items()}
     saved_extensions = dict(_cached_openapi_app.extensions)
     try:

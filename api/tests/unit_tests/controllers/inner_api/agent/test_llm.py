@@ -162,12 +162,24 @@ class _Harness:
     provider: _ProviderClient
 
 
+_INNER_LLM_APP: Flask | None = None
+
+
+def _get_inner_llm_app() -> Flask:
+    global _INNER_LLM_APP
+    if _INNER_LLM_APP is None:
+        app = Flask(__name__)
+        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+        app.register_blueprint(inner_api_bp)
+        _INNER_LLM_APP = app
+    return _INNER_LLM_APP
+
+
 def _flask_app(
     *, sqlite_session_factory: sessionmaker[Session], redis: RedisClientWrapper, service: AgentLLMInnerService
 ) -> Flask:
     """Install the real application-service graph with only the test's provider port replaced."""
-    app = Flask(__name__)
-    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    app = _get_inner_llm_app()
     app.extensions["application_services"] = replace(
         build_application_services(
             database_client=sqlite_session_factory,
@@ -177,7 +189,6 @@ def _flask_app(
         ),
         agent_llm=service,
     )
-    app.register_blueprint(inner_api_bp)
     return app
 
 

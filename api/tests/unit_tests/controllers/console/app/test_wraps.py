@@ -90,13 +90,11 @@ def test_get_app_model_prefers_injected_session(
 
 @pytest.mark.parametrize("scope", [AgentScope.ROSTER, AgentScope.WORKFLOW_ONLY])
 @pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
-@pytest.mark.parametrize("inject_session", [False, True])
 def test_get_app_model_hides_only_workflow_backing_apps(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     scope: AgentScope,
     status: AgentStatus,
-    inject_session: bool,
 ) -> None:
     app_model = _persist_app(sqlite_session, mode=AppMode.AGENT)
     workflow_only = scope == AgentScope.WORKFLOW_ONLY
@@ -120,10 +118,11 @@ def test_get_app_model_hides_only_workflow_backing_apps(
         def get(self, *_args: object, app_model: App) -> str:
             return app_model.id
 
-    args = (sqlite_session,) if inject_session else ()
     decorated: Callable[..., str] = Handler().get
-    if workflow_only:
-        with pytest.raises(AppNotFoundError):
-            decorated(*args, app_id=app_model.id)
-    else:
-        assert decorated(*args, app_id=app_model.id) == app_model.id
+    for inject_session in (False, True):
+        args: tuple[object, ...] = (sqlite_session,) if inject_session else ()
+        if workflow_only:
+            with pytest.raises(AppNotFoundError):
+                decorated(*args, app_id=app_model.id)
+        else:
+            assert decorated(*args, app_id=app_model.id) == app_model.id

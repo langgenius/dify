@@ -1,7 +1,7 @@
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cache, partial
 from types import SimpleNamespace
 from typing import override
 from unittest.mock import MagicMock, patch
@@ -693,15 +693,13 @@ class TestValidateRequest:
     class Payload(BaseModel):
         token: dict[str, str]
 
-    @pytest.mark.parametrize("http_method", ["POST", "PUT"])
-    def test_rejected_input_is_redacted_from_response_and_logs(
-        self, caplog: pytest.LogCaptureFixture, http_method: str
-    ) -> None:
-        secret = "submitted-private-token-should-never-appear"
+    @staticmethod
+    @cache
+    def _app() -> Flask:
         app = Flask(__name__)
         api = Api(app)
         register_external_error_handlers(api)
-        payload_model = self.Payload
+        payload_model = TestValidateRequest.Payload
 
         class Endpoint(Resource):
             def post(self) -> object:
@@ -710,7 +708,14 @@ class TestValidateRequest:
             put = post
 
         api.add_resource(Endpoint, "/items")
-        response = app.test_client().open("/items", method=http_method, json={"token": secret})
+        return app
+
+    @pytest.mark.parametrize("http_method", ["POST", "PUT"])
+    def test_rejected_input_is_redacted_from_response_and_logs(
+        self, caplog: pytest.LogCaptureFixture, http_method: str
+    ) -> None:
+        secret = "submitted-private-token-should-never-appear"
+        response = self._app().test_client().open("/items", method=http_method, json={"token": secret})
 
         assert response.status_code == 422
         assert "token" in response.get_data(as_text=True)
@@ -947,12 +952,13 @@ class TestBillingPaidPlanRequired:
 
         assert exc_info.value.code == 503
 
-    def test_evaluation_guard_serves_documented_paid_plan_error(self, config_overrides: Callable[..., None]) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
+    @staticmethod
+    @cache
+    def _paid_plan_guard_app() -> Flask:
         app = Flask(__name__)
-        blueprint = Blueprint("evaluation_plan_guard", __name__, url_prefix="/check")
+        blueprint = Blueprint("paid_plan_guard", __name__, url_prefix="/check")
         api = ExternalApi(blueprint)
-        namespace = Namespace("evaluation", path="/")
+        namespace = Namespace("paid_plan_guard", path="/")
 
         @namespace.route("/evaluation")
         class EvaluationResource(Resource):
@@ -960,8 +966,24 @@ class TestBillingPaidPlanRequired:
             def get(self) -> dict[str, str]:
                 return {"result": "allowed"}
 
+        @namespace.route("/local-plugin")
+        class LocalPluginUploadResource(Resource):
+            @local_plugin_package_paid_plan_required
+            def post(self) -> dict[str, str]:
+                return {"result": "allowed"}
+
+        @namespace.route("/plugin-debugging")
+        class PluginDebuggingResource(Resource):
+            @plugin_debugging_paid_plan_required
+            def post(self) -> dict[str, str]:
+                return {"result": "allowed"}
+
         api.add_namespace(namespace)
         app.register_blueprint(blueprint)
+        return app
+
+    def test_evaluation_guard_serves_documented_paid_plan_error(self, config_overrides: Callable[..., None]) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
 
         with (
             patch(
@@ -973,7 +995,7 @@ class TestBillingPaidPlanRequired:
                 return_value=CloudPlan.SANDBOX,
             ),
         ):
-            response = app.test_client().get("/check/evaluation")
+            response = self._paid_plan_guard_app().test_client().get("/check/evaluation")
 
         assert response.status_code == 403
         assert response.json["code"] == "paid_plan_required"
@@ -1062,27 +1084,14 @@ class TestBillingPaidPlanRequired:
 
         assert exc_info.value.code == 503
 
-    @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
+    @pytest.mark.parametrize("path", ["/check/local-plugin", "/check/plugin-debugging"])
     # spec: plugin-management/cloud-sandbox-cannot-upload-or-install-local-packages
     def test_local_plugin_package_guard_serves_documented_paid_plan_error(
         self,
         config_overrides: Callable[..., None],
-        guard: Callable[..., Callable[..., dict[str, str]]],
+        path: str,
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-        app = Flask(__name__)
-        blueprint = Blueprint("local_plugin_plan_guard", __name__, url_prefix="/check")
-        api = ExternalApi(blueprint)
-        namespace = Namespace("local_plugin", path="/")
-
-        @namespace.route("/upload")
-        class LocalPluginUploadResource(Resource):
-            @guard
-            def post(self) -> dict[str, str]:
-                return {"result": "allowed"}
-
-        api.add_namespace(namespace)
-        app.register_blueprint(blueprint)
 
         with (
             patch(
@@ -1094,7 +1103,7 @@ class TestBillingPaidPlanRequired:
                 return_value=CloudPlan.SANDBOX,
             ),
         ):
-            response = app.test_client().post("/check/upload")
+            response = self._paid_plan_guard_app().test_client().post(path)
 
         assert response.status_code == 403
         assert response.json["code"] == "paid_plan_required"
