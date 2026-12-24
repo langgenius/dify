@@ -25,10 +25,10 @@ export function RoleTable({ children, isBusy }: { children: ReactNode; isBusy?: 
                 <span className="block truncate">{t(($) => $[`group.${resourceType}`])}</span>
               </th>
             ))}
-            <th scope="col" className="w-24 py-2 pe-2 text-start font-medium">
-              <span className="block truncate">{t(($) => $['role.columns.other'])}</span>
+            <th scope="col" className="w-28 py-2 pe-2 text-start font-medium">
+              <span className="block truncate">{t(($) => $['role.columns.canManage'])}</span>
             </th>
-            <th scope="col" className="w-23 py-2 text-start font-medium">
+            <th scope="col" className="w-19 py-2 text-start font-medium">
               <span className="block truncate">{t(($) => $['role.columns.members'])}</span>
             </th>
             <td className="w-14" />

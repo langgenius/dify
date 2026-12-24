@@ -29,7 +29,7 @@ import {
 import { DeleteRoleDialog } from './delete-role-dialog'
 import { DuplicateRoleDialog } from './duplicate-role-dialog'
 import { ItemMenu } from './item-menu'
-import { getPermissionGroupName } from './permission-text'
+import { getPermissionName } from './permission-text'
 import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
 import { ROLE_TABLE_COLUMNS, RoleTable } from './role-table'
 
@@ -142,8 +142,8 @@ function RoleRow({
           <RoleResourceAccess role={role} resourceType={resourceType} />
         </td>
       ))}
-      <td className="truncate pe-2 system-xs-regular text-text-secondary">
-        <OtherAreas keys={role.permission_keys ?? []} />
+      <td className="pe-2 system-xs-regular text-text-secondary">
+        <ManagedAreas keys={role.permission_keys ?? []} />
       </td>
       <td className="system-xs-regular text-text-secondary tabular-nums">
         {members && members.length > 0 && (
@@ -201,27 +201,53 @@ function RoleResourceAccess({
   return <AccessLevelLabel access={access} resourceType={resourceType} className="flex" />
 }
 
-/** Names the areas beyond apps, knowledge bases and agents that a role reaches. */
-function OtherAreas({ keys }: { keys: readonly string[] }) {
+/** Names what a role can manage beyond its resources, starting with what needs the most care. */
+function ManagedAreas({ keys }: { keys: readonly string[] }) {
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
+  const { t: tNavigation } = useTranslation(['navigation'])
+  const locale = useLocale()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: catalog } = useSuspenseQuery(
     consoleQuery.workspaces.current.rbac.rolePermissions.catalog.get.queryOptions({ input: {} }),
   )
-  const areas = (catalog.groups ?? []).filter(
-    (group) =>
-      !RESOURCE_TYPES.some((resourceType) => resourceType === group.group_key) &&
-      group.permissions?.some(
-        ({ key }) => keys.includes(key) && isWorkspacePermissionVisible(key, deploymentEdition),
-      ),
+  const sensitiveAreas = [
+    { name: tNavigation(($) => $['settings.members']), keys: ['workspace.member.manage'] },
+    { name: t(($) => $['role.tab']), keys: ['workspace.role.manage'] },
+    {
+      name: tNavigation(($) => $['settings.billing']),
+      keys: ['billing.manage', 'billing.subscription.manage'],
+    },
+  ]
+  const sensitiveNames = sensitiveAreas.flatMap((area) =>
+    area.keys.some((key) => keys.includes(key)) ? [area.name] : [],
   )
-  const [first, ...rest] = areas
-  if (!first) return <span className="text-text-tertiary">{t(($) => $['level.none'])}</span>
+  const otherNames = (catalog.groups ?? [])
+    .filter(({ group_key }) => !RESOURCE_TYPES.some((resourceType) => resourceType === group_key))
+    .flatMap((group) => group.permissions ?? [])
+    .filter(
+      ({ key }) =>
+        key.endsWith('.manage') &&
+        keys.includes(key) &&
+        isWorkspacePermissionVisible(key, deploymentEdition) &&
+        !sensitiveAreas.some((area) => area.keys.includes(key)),
+    )
+    .map(({ key, name }) => getPermissionName(t, key, name))
+  const names = [...sensitiveNames, ...otherNames]
+  if (names.length === 0)
+    return (
+      <span className="text-text-tertiary">
+        <span className="sr-only">{t(($) => $['level.none'])}</span>
+        <span aria-hidden>—</span>
+      </span>
+    )
+
+  const visibleNames = names.slice(0, sensitiveNames.length || 1)
+  const hiddenCount = names.length - visibleNames.length
 
   return (
     <>
-      {getPermissionGroupName(t, first.group_key, first.group_name)}
-      {rest.length > 0 && <span className="text-text-tertiary"> +{rest.length}</span>}
+      {new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(visibleNames)}
+      {hiddenCount > 0 && <span className="text-text-tertiary tabular-nums"> +{hiddenCount}</span>}
     </>
   )
 }

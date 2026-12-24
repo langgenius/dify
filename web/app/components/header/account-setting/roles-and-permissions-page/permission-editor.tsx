@@ -43,15 +43,16 @@ import {
 } from './permission-text'
 import { permissionSetListOptions } from './queries'
 
+/** The icons these areas have in the main navigation and in settings. */
 const GROUP_ICONS: Readonly<Record<string, string>> = {
-  agent: 'i-ri-robot-2-line',
-  app: 'i-ri-apps-2-line',
+  agent: 'i-custom-vender-main-nav-agent',
+  app: 'i-custom-vender-main-nav-studio-v2',
   billing: 'i-ri-money-dollar-circle-line',
   credential: 'i-ri-key-2-line',
-  dataset: 'i-ri-book-2-line',
-  integration: 'i-ri-puzzle-2-line',
-  skill: 'i-ri-magic-line',
-  workspace: 'i-ri-group-2-line',
+  dataset: 'i-custom-vender-main-nav-knowledge-v2',
+  integration: 'i-custom-vender-main-nav-integrations-v2',
+  skill: 'i-custom-vender-main-nav-skill',
+  workspace: 'i-ri-building-line',
 }
 
 const NO_LEVELS: AccessLevelDefinition[] = []
@@ -199,7 +200,7 @@ function PermissionArea({
           <span
             aria-hidden
             className={cn(
-              'mt-0.5 size-4 shrink-0 self-start text-text-tertiary',
+              'size-4 shrink-0 self-start text-text-tertiary',
               GROUP_ICONS[group.group_key] ?? 'i-ri-shield-user-line',
             )}
           />
