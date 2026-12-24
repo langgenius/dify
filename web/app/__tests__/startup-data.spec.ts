@@ -1,8 +1,14 @@
 import type { LoaderFunctionArgs, ShouldRevalidateFunctionArgs } from 'react-router'
 import { createMemoryRouter, matchRoutes } from 'react-router'
 import { getStudioRouteQueries } from '@/app/components/apps/queries'
+import { learnDifyQueryOptions } from '@/app/components/explore/learn-dify/queries'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { getRosterRouteQueries } from '@/features/agent-v2/roster/queries'
+import {
+  homeExploreAppsQueryOptions,
+  homeExploreBannersQueryOptions,
+  homeRecentAppsQueryOptions,
+} from '@/features/home/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
 import { consoleQuery } from '@/service/console'
@@ -268,6 +274,29 @@ describe('startup data loaders', () => {
       const queries = getQueries(new URLSearchParams())
       expect(queries).not.toHaveLength(0)
       for (const query of queries) expect(getStatus(query)).toBe('success')
+    })
+
+    it('has the content of Home ready before the app renders, without waiting for the lessons', async () => {
+      startUp()
+      fetchMock.mockImplementation(async (input) => {
+        const { pathname } = new URL((input as Request).url)
+        if (pathname.endsWith('/learn-dify')) return new Promise<Response>(() => {})
+        return json(
+          pathname.endsWith('/system-features')
+            ? createSystemFeaturesFixture({ enable_explore_banner: true, enable_learn_app: true })
+            : {},
+        )
+      })
+      const route = matchRoutes(appRoutes, '/')!.at(-1)!.route
+
+      await runLoader(route as typeof accountLoader, '/')
+
+      const status = (queryKey: readonly unknown[]) =>
+        getQueryClient().getQueryState(queryKey)?.status
+      expect(status(homeExploreAppsQueryOptions('en-US').queryKey)).toBe('success')
+      expect(status(homeRecentAppsQueryOptions().queryKey)).toBe('success')
+      expect(status(homeExploreBannersQueryOptions('en-US').queryKey)).toBe('success')
+      expect(status(learnDifyQueryOptions('en-US').queryKey)).toBe('pending')
     })
 
     it.each([
