@@ -11,6 +11,11 @@ from graphon.nodes.variable_assigner.v2.node import VariableAssignerNode
 class DifyVariableAssignerNode(VariableAssignerNode):
     @classmethod
     @override
+    def version(cls) -> str:
+        return "2"
+
+    @classmethod
+    @override
     def _extract_variable_selector_to_variable_mapping(
         cls, *, graph_config: Mapping[str, Any], node_id: str, node_data: VariableAssignerNodeData
     ) -> Mapping[str, Sequence[str]]:
