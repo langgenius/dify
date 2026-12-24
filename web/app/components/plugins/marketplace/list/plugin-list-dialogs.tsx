@@ -2,7 +2,7 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import type { Plugin } from '@/app/components/plugins/types'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import createFoldAnimInto from '@/app/components/plugins/install-plugin/hooks/create-fold-anim-into'
 import { InstallFromMarketplaceDialogContent } from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { PluginDetailDialogContent } from '../detail-dialog'
@@ -30,7 +30,6 @@ export function PluginListDialogs({ children }: { children: ReactNode }) {
   const actionsRef = useRef<DialogActions>(null)
   // One per opening, so that a request that outlives its dialog cannot close the next one.
   const [session, setSession] = useState<Session>()
-  useEffect(() => session?.fold.dispose, [session])
 
   return (
     <Dialog<PluginListDialogPayload>

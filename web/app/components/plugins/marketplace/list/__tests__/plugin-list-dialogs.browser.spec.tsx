@@ -1,3 +1,4 @@
+import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Plugin } from '@/app/components/plugins/types'
 import { useEffect, useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -88,7 +89,7 @@ function RefreshableList({
 
 type Responses = {
   cardRender?: typeof providerCard
-  install?: () => Promise<typeof startedInstallation>
+  install?: () => Promise<PluginInstallTaskStartResponse>
   installedPlugins?: () => Promise<{ plugins: ReturnType<typeof createPluginEntity>[] }>
 }
 
@@ -214,6 +215,67 @@ it('does not close the installer of the next plugin when an earlier installation
 
   expect(installer.isConnected).toBe(true)
   expect(installer.hasAttribute('data-open')).toBe(true)
+})
+
+it('folds a running installation into the task list when the user dismisses it', async () => {
+  const taskTrigger = document.createElement('button')
+  taskTrigger.id = 'plugin-task-trigger'
+  document.body.append(taskTrigger)
+  onTestFinished(() => taskTrigger.remove())
+  const response = createDeferred<PluginInstallTaskStartResponse>()
+  const { screen, queryClient, openInstaller } = await renderList({
+    install: () => response.promise,
+  })
+  await openInstaller('plugin-a')
+  const installer = screen.getByRole('dialog', { name: installerTitle }).element() as HTMLElement
+  await screen.getByRole('button', { name: 'plugin.installModal.install', exact: true }).click()
+
+  await userEvent.keyboard('{Escape}')
+
+  await expect.poll(() => installer.style.transform).toContain('translate(')
+  expect(installer.hasAttribute('data-open')).toBe(true)
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+
+  response.resolve(startedInstallation)
+  await expect.poll(() => queryClient.isMutating()).toBe(0)
+})
+
+it('starts over when the next plugin is opened while a finished installer closes', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const { screen, openInstaller } = await renderList({
+    install: async () => ({ all_installed: true, task_id: '' }),
+  })
+  await openInstaller('plugin-a')
+  await screen.getByRole('button', { name: 'plugin.installModal.install', exact: true }).click()
+  const finished = screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+  await expect.element(finished).toBeVisible()
+  const popup = finished.element()
+  await expect.poll(() => popup.getAnimations().length).toBe(0)
+  const openNext = vi.fn(() =>
+    [...document.querySelectorAll<HTMLElement>('[data-marketplace-card="dify/plugin-b"] button')]
+      .find((button) => button.textContent === 'plugin.detailPanel.operation.install')!
+      .click(),
+  )
+  popup.addEventListener('transitionstart', (event) => {
+    if (
+      event.target === popup &&
+      popup.hasAttribute('data-ending-style') &&
+      !openNext.mock.calls.length
+    )
+      openNext()
+  })
+
+  await userEvent.keyboard('{Escape}')
+
+  await expect.element(screen.getByRole('dialog', { name: installerTitle })).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'plugin.installModal.install', exact: true }))
+    .toBeEnabled()
+  expect(openNext).toHaveBeenCalledOnce()
 })
 
 it('plays the opening animation of every installer', async () => {
