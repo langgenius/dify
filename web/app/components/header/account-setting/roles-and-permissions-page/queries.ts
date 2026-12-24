@@ -4,6 +4,7 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { MutationFilters } from '@tanstack/react-query'
 import type { AccessControlTemplateLanguage } from '@/i18n/language'
+import type { consoleClient } from '@/service/console'
 import { consoleQuery } from '@/service/console'
 
 // A role's access and the permissions to start from are only right with every role and set.
@@ -47,22 +48,22 @@ export const getRoleMembers = ({ accounts }: WorkspaceMemberListResponse, roleId
 
 const roleCopy = consoleQuery.workspaces.current.rbac.roles.byRoleId.copy.post
 const permissionSetCopy = consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.copy.post
-type Variables<Procedure extends { mutationOptions: () => { mutationFn?: unknown } }> = ReturnType<
-  Procedure['mutationOptions']
->['mutationFn'] extends ((variables: infer Input, ...rest: never[]) => unknown) | undefined
-  ? Input
-  : never
+type RoleCopyInput = Parameters<
+  typeof consoleClient.workspaces.current.rbac.roles.byRoleId.copy.post
+>[0]
+type PermissionSetCopyInput = Parameters<
+  typeof consoleClient.workspaces.current.rbac.accessPolicies.byPolicyId.copy.post
+>[0]
 
 /** Finds the running duplication of one role. */
 export const roleDuplicationFilter = (roleId: string): MutationFilters => ({
   mutationKey: roleCopy.mutationKey(),
-  predicate: ({ state }) =>
-    (state.variables as Variables<typeof roleCopy>).params.role_id === roleId,
+  predicate: ({ state }) => (state.variables as RoleCopyInput).params.role_id === roleId,
 })
 
 /** Finds the running duplication of one permission set. */
 export const permissionSetDuplicationFilter = (policyId: string): MutationFilters => ({
   mutationKey: permissionSetCopy.mutationKey(),
   predicate: ({ state }) =>
-    (state.variables as Variables<typeof permissionSetCopy>).params.policy_id === policyId,
+    (state.variables as PermissionSetCopyInput).params.policy_id === policyId,
 })

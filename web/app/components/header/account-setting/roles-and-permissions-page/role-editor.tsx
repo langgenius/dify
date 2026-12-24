@@ -16,7 +16,6 @@ import { getDefaultSetPermissions, RESOURCE_TYPES } from './access-levels'
 import { EditorForm } from './editor-form'
 import { FillPermissionsMenu } from './fill-permissions-menu'
 import { PermissionEditor } from './permission-editor'
-import { findMissingRequirement } from './permission-requirements'
 import {
   getRoleMembers,
   memberListOptions,
@@ -71,14 +70,7 @@ export function RoleEditor({
         members &&
         t(($) => $['changes.affectedMembers'], { count: getRoleMembers(members, role.id).length })
       }
-      findRequirement={(keys, baselineKeys) =>
-        findMissingRequirement(keys, {
-          baselineKeys,
-          groups: catalog?.groups,
-          defaultKeys,
-          needsPreview: true,
-        })
-      }
+      requirementScope={{ groups: catalog?.groups, defaultKeys, needsPreview: true }}
       error={createRole.error ?? updateRole.error}
       isSaving={createRole.isPending || updateRole.isPending}
       onSave={(body) => {

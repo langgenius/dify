@@ -30,26 +30,23 @@ export type MissingRequirement = {
   requiredKey: string
 }
 
+/** What can be held besides the draft, and what is expected of it. */
+export type RequirementScope = {
+  /** The catalog of permissions that can be held. A permission set holds no workspace ones. */
+  groups?: readonly PermissionCatalogGroup[]
+  /** Permissions held through assigned permission sets. */
+  defaultKeys?: readonly string[]
+  needsPreview?: boolean
+}
+
 /**
  * Finds a permission that the draft still needs, starting from the one selected last. A gap of the
  * baseline is left alone: system roles come with some on purpose, and so do their copies.
  */
 export function findMissingRequirement(
   keys: ReadonlySet<string>,
-  {
-    baselineKeys = [],
-    groups = [],
-    defaultKeys = [],
-    needsPreview = false,
-  }: {
-    /** Permissions whose gaps are left alone. */
-    baselineKeys?: readonly string[]
-    /** The catalog of permissions that can be held. A permission set holds no workspace ones. */
-    groups?: readonly PermissionCatalogGroup[]
-    /** Permissions held through assigned permission sets. */
-    defaultKeys?: readonly string[]
-    needsPreview?: boolean
-  },
+  baselineKeys: readonly string[],
+  { groups = [], defaultKeys = [], needsPreview = false }: RequirementScope,
 ): MissingRequirement | undefined {
   const grantableKeys = groups.flatMap(
     ({ permissions }) => permissions?.map(({ key }) => key) ?? [],

@@ -48,8 +48,7 @@ export function SetPermissions({
       </div>
       <PermissionChecklist
         permissions={permissions}
-        resourceType={resourceType}
-        levels={getAccessLevels(resourceType, matrix)}
+        resource={{ type: resourceType, levels: getAccessLevels(resourceType, matrix) }}
         keys={keys}
         onKeysChange={onKeysChange}
         className="rounded-xl border border-divider-regular px-2 py-3"

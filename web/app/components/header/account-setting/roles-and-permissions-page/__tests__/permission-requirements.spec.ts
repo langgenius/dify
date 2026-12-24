@@ -54,7 +54,7 @@ it.each([
   },
 ])('reports $title', ({ baselineKeys, keys, defaultKeys, requiredKey }) => {
   expect(
-    findMissingRequirement(new Set(keys), { baselineKeys, defaultKeys, groups, needsPreview: true })
+    findMissingRequirement(new Set(keys), baselineKeys, { defaultKeys, groups, needsPreview: true })
       ?.requiredKey,
   ).toBe(requiredKey)
 })

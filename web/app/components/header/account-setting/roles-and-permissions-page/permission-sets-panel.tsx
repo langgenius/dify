@@ -40,6 +40,7 @@ export function PermissionSetsPanel() {
   const api = consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId
   const duplication = useMutation(api.copy.post.mutationOptions())
   const viewerCoversList = useViewerCoversList()
+  const shownIdRef = useRef<string>(null)
   const duplicateSet = (policy: AccessPolicy) => {
     if (client.isMutating(permissionSetDuplicationFilter(policy.id))) return
     duplication.mutate(
@@ -48,7 +49,7 @@ export function PermissionSetsPanel() {
         // The copy is in the list by then, which a narrow window shows only without the sheet.
         onSuccess: ({ id }) => {
           setSavedId(id)
-          if (viewerCoversList) viewerHandle.close()
+          if (viewerCoversList && shownIdRef.current === policy.id) viewerHandle.close()
         },
       },
     )
@@ -124,7 +125,11 @@ export function PermissionSetsPanel() {
       })}
       <ViewerSheet handle={viewerHandle}>
         {(target) => (
-          <PermissionSetViewer {...target} onDuplicate={() => duplicateSet(target.policy)} />
+          <PermissionSetViewer
+            {...target}
+            shownIdRef={shownIdRef}
+            onDuplicate={() => duplicateSet(target.policy)}
+          />
         )}
       </ViewerSheet>
       <DeleteDialog

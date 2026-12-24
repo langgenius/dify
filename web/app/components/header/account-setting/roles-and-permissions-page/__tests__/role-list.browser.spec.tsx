@@ -1,8 +1,11 @@
-import { setupFakeApi } from '@/test/fake-api'
+import { hold, setupFakeApi } from '@/test/fake-api'
+import { roleListOptions } from '../queries'
 import { createWorkspaceData, customRole, renderPage, workspaceApi } from './page-fixture'
 
 let data: ReturnType<typeof createWorkspaceData>
-setupFakeApi(() => ({ console: { workspaces: { current: workspaceApi(() => data) } } }))
+const fake = setupFakeApi(() => ({
+  console: { workspaces: { current: workspaceApi(() => data) } },
+}))
 beforeEach(() => {
   data = createWorkspaceData()
 })
@@ -142,4 +145,41 @@ it('does not question the gaps of the role that a new one starts from', async ()
   await expect.element(sheet.getByText(/checklist.requires/)).not.toBeInTheDocument()
   await sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.delete/ }).click()
   await expect.element(sheet.getByText(/checklist.requires/)).toBeVisible()
+})
+
+it('leaves the draft alone when the role changes elsewhere', async () => {
+  const { screen, queryClient } = await renderPage()
+  await screen.getByRole('button', { name: 'Support', exact: true }).click()
+  const sheet = screen.getByRole('dialog')
+  const save = sheet.getByRole('button', { name: 'common.operation.save' })
+  await expect.element(save).toBeDisabled()
+  data.roles = data.roles.map((role) =>
+    role.id === customRole.id
+      ? { ...role, name: 'Renamed', permission_keys: ['customization.manage'] }
+      : role,
+  )
+  await queryClient.refetchQueries({ queryKey: roleListOptions('en').queryKey })
+  await expect.element(screen.getByRole('dialog', { name: 'Renamed' })).toBeVisible()
+  await expect.element(save).toBeDisabled()
+  await expect.element(sheet.getByText(/permission.changes.count/)).not.toBeInTheDocument()
+})
+
+it('keeps another role open in a narrow window when an earlier duplicate is ready', async () => {
+  data.members = []
+  data.roles.splice(1, 0, { ...data.roles[0]!, id: customRole.tenant_id!, name: 'Viewer' })
+  const pending = hold(fake.console.workspaces.current.rbac.roles.byRoleId.copy.post)
+  const { screen } = await renderPage()
+  await screen.getByRole('button', { name: 'Editor', exact: true }).click()
+  const editor = screen.getByRole('dialog', { name: 'Editor' })
+  await editor.getByRole('button', { name: 'permission.common.duplicateAction' }).click()
+  await pending.arrived
+  await editor.getByRole('button', { name: 'common.operation.close' }).click()
+  await expect.element(editor).not.toBeInTheDocument()
+  await screen.getByRole('button', { name: 'Viewer', exact: true }).click()
+  const viewer = screen.getByRole('dialog', { name: 'Viewer' })
+  await expect.element(viewer).toBeVisible()
+  pending.release()
+  await expect.poll(() => data.roles.some(({ name }) => name === 'Editor copy')).toBe(true)
+  await expect.element(screen.getByText('Editor copy', { exact: true })).toBeInTheDocument()
+  await expect.element(viewer).toBeVisible()
 })

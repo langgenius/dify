@@ -2,6 +2,7 @@ import type {
   AccessPolicy,
   RbacResourceType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SetPermissions } from './permission-set-permissions'
@@ -14,12 +15,16 @@ export type PermissionSetViewerTarget = { resourceType: RbacResourceType; policy
 export function PermissionSetViewer({
   resourceType,
   policy,
+  shownIdRef,
   onDuplicate,
-}: PermissionSetViewerTarget & { onDuplicate: () => void }) {
+}: PermissionSetViewerTarget &
+  Pick<ComponentProps<typeof ViewerContent>, 'onDuplicate' | 'shownIdRef'>) {
   const { t } = useTranslation(['permission'])
 
   return (
     <ViewerContent
+      itemId={policy.id}
+      shownIdRef={shownIdRef}
       title={policy.name}
       description={policy.description}
       hint={t(($) => $['permissionSet.builtinHint'])}
