@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { useCallback } from 'react'

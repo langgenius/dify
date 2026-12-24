@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ToolSettingTarget } from '../types'
 import type { Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'

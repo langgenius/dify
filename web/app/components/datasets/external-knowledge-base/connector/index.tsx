@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateKnowledgeBaseReq } from '@/app/components/datasets/external-knowledge-base/create/declarations'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'

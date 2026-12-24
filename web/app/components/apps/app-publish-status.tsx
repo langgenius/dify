@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import { useTranslation } from 'react-i18next'
 import { ResourceCardStatus } from '@/app/components/base/resource-card'

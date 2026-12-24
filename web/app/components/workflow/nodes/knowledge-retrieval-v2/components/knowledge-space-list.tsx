@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useCallback, useState } from 'react'

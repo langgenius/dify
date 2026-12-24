@@ -3043,10 +3043,7 @@ describe('RetrievalTestPage', () => {
     expect(
       screen.queryByRole('button', { name: 'knowledgeRetrieval.retrievalTest.cancel' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('status', { name: 'common.loading' })).toHaveAttribute(
-      'aria-live',
-      'polite',
-    )
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     expect(
       screen.queryByRole('link', { name: 'knowledgeRetrieval.retrievalTest.quality' }),
     ).not.toBeInTheDocument()

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentDetailSectionKey } from './section'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -161,6 +159,7 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
       <nav
         className={cn('flex flex-col gap-y-0.5 py-2', expand ? 'px-1' : 'px-3')}
         aria-label={t(($) => $['agentDetail.navigationLabel'])}
+        aria-busy={agentQuery.isPending || undefined}
       >
         {agentQuery.isPending && <NavLinkSkeleton expand={expand} />}
         {navigation.map((item) => (

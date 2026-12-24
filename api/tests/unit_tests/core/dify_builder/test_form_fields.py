@@ -10,6 +10,7 @@ from core.dify_builder.models import (
     EntryMode,
     Graph,
     Inputs,
+    Run,
     Session,
     StartSchema,
     TestInput,
@@ -186,6 +187,26 @@ def test_mock_and_manual_inputs_share_mode_aware_schema_hash(
 
 
 @pytest.mark.parametrize("flow", _FLOWS)
+def test_mock_inputs_leave_a_missing_endpoint_for_the_form(
+    monkeypatch: pytest.MonkeyPatch, flow: tuple[Handler, str, Handler, Handler, PcState, PcState]
+) -> None:
+    """ESQ1-302: the engine accepts a mocked endpoint URL and the node then fails on connection, a config
+    failure that feeds the repair loop. Left out, the missing required key fails the launch as an input."""
+    _gate, _action, prepare, _run, await_state, _success = flow
+    env, repo, session, fc = _query_env(
+        monkeypatch,
+        mode="workflow",
+        variables=[
+            {"variable": "topic", "type": "text-input", "required": True},
+            {"variable": "h_url", "type": "text-input", "required": True, "max_length": 2048},
+        ],
+    )
+    env.fake_dify.graph["nodes"].append({"id": "h", "data": {"type": "http-request", "url": "{{#start.h_url#}}"}})
+    assert prepare(env, _query_turn(mode="mock"), session, fc).next != await_state
+    assert repo.get_test_input(fc.test_input_ref).inputs == {"topic": "mock message"}
+
+
+@pytest.mark.parametrize("flow", _FLOWS)
 def test_chatflow_saved_workflow_inputs_are_stale(
     monkeypatch: pytest.MonkeyPatch,
     flow: tuple[Handler, str, Handler, Handler, PcState, PcState],
@@ -243,8 +264,6 @@ def test_workflow_legacy_inputs_and_reserved_looking_variable_remain_ordinary(
 
 
 def test_workflow_fix_input_failures_keep_the_existing_decision_route(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import Run
-
     env, repo, session, fc = _query_env(monkeypatch, mode="workflow")
     prepare = handlers_fix.handle_await_testdata
     prepare(env, _query_turn(inputs={"query": "custom"}), session, fc)

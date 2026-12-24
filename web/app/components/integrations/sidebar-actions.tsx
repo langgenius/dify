@@ -1,5 +1,3 @@
-'use client'
-
 import type { IntegrationSection } from './routes'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'

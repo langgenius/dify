@@ -1,5 +1,3 @@
-'use client'
-
 import { AutocompleteStatus } from '@langgenius/dify-ui/autocomplete'
 import { useTranslation } from 'react-i18next'
 

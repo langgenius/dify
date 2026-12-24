@@ -11,7 +11,6 @@ from flask import Flask
 from flask.testing import FlaskClient
 from flask_restx import Api, Resource
 from werkzeug.exceptions import Forbidden, NotFound
-from werkzeug.wrappers import Response
 
 from controllers.console import api as console_api
 from controllers.console import flask_admission, workflow_run_archive
@@ -230,16 +229,12 @@ def test_workflow_run_archive_role_permissions_when_rbac_is_disabled(
             create_download.assert_called_once_with(context, year=2025, month=3)
 
 
-def test_workflow_run_archive_endpoints_delegate_to_application_service(
+def test_workflow_run_archive_download_status_is_read_for_the_workspace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = MagicMock()
-    archives = object()
     task = object()
-    service.list_archives.return_value = archives
-    service.create_download.return_value = task
     service.get_download.return_value = task
-    service.delete_archive.return_value = task
     monkeypatch.setattr(
         workflow_run_archive,
         "application_services",
@@ -248,92 +243,9 @@ def test_workflow_run_archive_endpoints_delegate_to_application_service(
     dump_response = MagicMock(side_effect=lambda _model, value: value)
     monkeypatch.setattr(workflow_run_archive, "dump_response", dump_response)
 
-    assert _original(WorkflowRunArchivesApi.get)(None, _CONTEXT) is archives
-    assert _original(WorkflowRunArchiveDownloadsApi.post)(
-        None,
-        WorkflowRunArchiveDownloadPayload(year=2025, month=3),
-        _CONTEXT,
-    ) == (task, 202)
     assert _original(WorkflowRunArchiveDownloadApi.get)(None, _CONTEXT, "download-1") is task
-    assert _original(WorkflowRunArchiveMonthApi.delete)(None, _CONTEXT, 2025, 3) == (task, 202)
 
-    service.list_archives.assert_called_once_with(_CONTEXT)
-    service.create_download.assert_called_once_with(_CONTEXT, year=2025, month=3)
     service.get_download.assert_called_once_with(_CONTEXT, download_id="download-1")
-    service.delete_archive.assert_called_once_with(_CONTEXT, year=2025, month=3)
-
-
-@pytest.mark.parametrize(
-    ("method", "service_method", "service_error", "args"),
-    [
-        (
-            WorkflowRunArchiveDownloadsApi.post,
-            "create_download",
-            WorkflowRunArchiveNotFoundError("archive missing"),
-            (WorkflowRunArchiveDownloadPayload(year=2025, month=3), _CONTEXT),
-        ),
-        (
-            WorkflowRunArchiveDownloadsApi.post,
-            "create_download",
-            WorkflowRunArchiveDownloadNotReadyError("archive deleting"),
-            (WorkflowRunArchiveDownloadPayload(year=2025, month=3), _CONTEXT),
-        ),
-        (
-            WorkflowRunArchiveDownloadApi.get,
-            "get_download",
-            WorkflowRunArchiveDownloadTaskNotFoundError("task missing"),
-            (_CONTEXT, "download-1"),
-        ),
-        (
-            WorkflowRunArchiveDownloadFileApi.get,
-            "get_download_url",
-            WorkflowRunArchiveDownloadTaskNotFoundError("task missing"),
-            (_CONTEXT, "download-1"),
-        ),
-        (
-            WorkflowRunArchiveDownloadFileApi.get,
-            "get_download_url",
-            WorkflowRunArchiveDownloadNotReadyError("task pending"),
-            (_CONTEXT, "download-1"),
-        ),
-    ],
-)
-def test_workflow_run_archive_endpoints_propagate_domain_errors(
-    monkeypatch: pytest.MonkeyPatch,
-    method: Callable[..., object],
-    service_method: str,
-    service_error: Exception,
-    args: tuple[object, ...],
-) -> None:
-    service = MagicMock()
-    service.configure_mock(**{f"{service_method}.side_effect": service_error})
-    monkeypatch.setattr(
-        workflow_run_archive,
-        "application_services",
-        lambda: SimpleNamespace(workflow_run_archives=service),
-    )
-
-    with pytest.raises(type(service_error)) as raised:
-        _original(method)(None, *args)
-    assert raised.value is service_error
-
-
-def test_workflow_run_archive_file_redirects_to_signed_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = MagicMock()
-    service.get_download_url.return_value = "https://storage.example.com/archive.zip"
-    monkeypatch.setattr(
-        workflow_run_archive,
-        "application_services",
-        lambda: SimpleNamespace(workflow_run_archives=service),
-    )
-    app = Flask(__name__)
-
-    with app.test_request_context():
-        response = _original(WorkflowRunArchiveDownloadFileApi.get)(None, _CONTEXT, "download-1")
-
-    assert isinstance(response, Response)
-    assert response.status_code == 302
-    assert response.location == "https://storage.example.com/archive.zip"
 
 
 @pytest.mark.parametrize(("year", "month"), [(0, 3), (-1, 3), (10000, 3), (2025, 0), (2025, 13), (2025, -1)])

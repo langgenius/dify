@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {

@@ -1,5 +1,3 @@
-'use client'
-
 import type { HeaderProps } from '@/app/components/workflow/header'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useMemo } from 'react'

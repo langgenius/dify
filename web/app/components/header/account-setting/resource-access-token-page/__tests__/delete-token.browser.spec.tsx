@@ -160,10 +160,7 @@ it('fails without queueing offline, allows retry, and focuses Create when the la
 
   const confirm = dialog.getByRole('button', { name: deleteLabel })
   await confirm.click()
-  await expect.element(dialog.getByRole('alert')).toBeVisible()
-  await expect
-    .poll(() => dialog.getByRole('alert').element().textContent)
-    .toMatch(/^Request failed due to a network error/)
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent('requestErrors.generic.network')
   await expect.element(dialog.getByRole('button', { name: cancelLabel })).toBeEnabled()
 
   listTokens().mockResolvedValue(listResponse([]))

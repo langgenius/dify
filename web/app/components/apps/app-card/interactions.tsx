@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { MouseEvent, ReactElement } from 'react'
 import type { AppListDialogHandles } from '../app-list-dialogs'
@@ -43,10 +41,10 @@ import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppStarSequenceKey, getOptimisticAppStarred } from '@/service/console/policies/apps'
 import {
   getLatestOptimisticSequence,
-  getOptimisticSequenceVersion,
   isLatestOptimisticSequence,
   subscribeOptimisticSequence,
 } from '@/service/optimistic-sequence'
+import { getErrorMessage } from '@/utils/error-message'
 import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { AppPublishStatus } from '../app-publish-status'
@@ -144,12 +142,12 @@ function AppCardOperationsMenuItems({
         },
         {
           onError: (error) => {
-            toast.error(`${error.message || error}`)
+            toast.error(getErrorMessage(error) ?? String(error))
           },
         },
       )
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error) ?? String(error)
       toast.error(message)
     }
   }
@@ -258,21 +256,28 @@ export function AppCardInteractions({
   const { push } = useRouter()
   const handleStarError = useCallback(
     (error: unknown) => {
-      toast.error(
-        error instanceof Error ? error.message : t(($) => $['studio.starFailed'], { ns: 'app' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
     },
     [t],
   )
   const queryClient = useQueryClient()
   const starSequenceKey = getAppStarSequenceKey(app.id)
-  useSyncExternalStore(
-    useCallback(
-      (onStoreChange) => subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
-      [queryClient, starSequenceKey],
-    ),
-    () => getOptimisticSequenceVersion(queryClient, starSequenceKey),
-    () => getOptimisticSequenceVersion(queryClient, starSequenceKey),
+  const subscribeToStarSequence = useCallback(
+    (onStoreChange: () => void) =>
+      subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
+    [queryClient, starSequenceKey],
+  )
+  const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
+  const latestStarSequence = useSyncExternalStore(
+    subscribeToStarSequence,
+    readLatestStarSequence,
+    readLatestStarSequence,
+  )
+  const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
+  const optimisticStarred = useSyncExternalStore(
+    subscribeToStarSequence,
+    readOptimisticStarred,
+    readOptimisticStarred,
   )
   const [localStarMutation, setLocalStarMutation] = useState<{
     token: symbol
@@ -314,11 +319,11 @@ export function AppCardInteractions({
   const hasLatestLocalStarMutation =
     (isStarring || isUnstarring) &&
     localStarMutation?.appId === app.id &&
-    isLatestLocalSequence(localStarMutation.sequence)
+    (localStarMutation.sequence === undefined || localStarMutation.sequence === latestStarSequence)
   const isTogglingStar = hasLatestLocalStarMutation
   const isStarred = hasLatestLocalStarMutation
     ? localStarMutation.starred
-    : (getOptimisticAppStarred(queryClient, app.id) ?? Boolean(app.is_starred))
+    : (optimisticStarred ?? Boolean(app.is_starred))
   const resourceMaintainer = app.maintainer ?? undefined
   const maintainerPermissionOptions = useMemo(
     () => ({

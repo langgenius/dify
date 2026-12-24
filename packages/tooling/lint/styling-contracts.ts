@@ -231,6 +231,29 @@ const nonBlockDisplays = [
   ...tableDisplays,
 ]
 
+const skeletonOverrides = [
+  '[--*]',
+  '[all*]',
+  '[background*]',
+  '[opacity*]',
+  '[animation*]',
+  '[mask*]',
+  '[clip-path*]',
+  '[transform*]',
+  '[scale*]',
+  '[zoom*]',
+  'transform',
+  'scale',
+  'scale-x',
+  'scale-y',
+  'skew',
+  'skew-x',
+  'skew-y',
+  'zoom',
+  'forced-color-adjust',
+  ...pseudoAndArbitrarySelectorOverrides,
+]
+
 const overlayBodyOverrides = [
   'flex-1',
   'flex-auto',
@@ -669,11 +692,56 @@ export const stylingContractRules = {
             '"{{className}}" is outside the StatusDot styling contract. StatusDot owns its status color, border, glow, and size; use status and size props, and pass classes only for placement, visibility, or pulsing.',
         },
         {
-          pattern: '^StatusDotSkeleton$',
-          allow: ['layout', 'animate-pulse', 'animate-none'],
+          pattern: '^Skeleton$',
+          allow: [
+            'layout',
+            'rounded',
+            'rounded-s',
+            'rounded-e',
+            'rounded-t',
+            'rounded-b',
+            'rounded-ss',
+            'rounded-se',
+            'rounded-es',
+            'rounded-ee',
+          ],
+          deny: skeletonOverrides,
+          message:
+            '"{{className}}" is outside the Skeleton styling contract. Skeleton owns its color and motion; give it the size, radius, and placement of the shape it stands in for.',
+        },
+        {
+          pattern: '^SkeletonText$',
+          allow: ['layout', 'font-size', 'leading', 'system-*', 'body-*', 'title-*', 'code-*'],
+          deny: [
+            ...skeletonOverrides,
+            'h',
+            'min-h',
+            'max-h',
+            'size',
+            'block-size',
+            'min-block-size',
+            'max-block-size',
+            '[height*]',
+            '[min-height*]',
+            '[max-height*]',
+            '[block-size*]',
+          ],
+          message:
+            '"{{className}}" is outside the SkeletonText styling contract. SkeletonText owns its color and motion, and takes its height from the typography class of the text it stands in for; pass that class and a width.',
+        },
+        {
+          pattern: '^PaginationSkeleton$',
+          allow: ['layout', 'p', 'px', 'py', 'ps', 'pe', 'pt', 'pb'],
+          deny: skeletonOverrides,
+          message:
+            '"{{className}}" is outside the PaginationSkeleton styling contract. PaginationSkeleton owns its color, motion, and shapes; pass classes only for placement and spacing.',
+        },
+        {
+          pattern: '^(CheckboxSkeleton|RadioSkeleton|StatusDotSkeleton|SwitchSkeleton)$',
+          allow: ['layout'],
           deny: [...fixedPrimitiveOverrides, ...nonBlockDisplays],
           message:
-            '"{{className}}" is outside the StatusDotSkeleton styling contract. StatusDotSkeleton owns its placeholder surface, opacity, and size; use the size prop, and pass classes only for placement, visibility, or pulsing.',
+            '"{{className}}" is outside the {{component}} styling contract. It matches the size and shape of its control; use the size prop where there is one, and pass classes only for placement or visibility.',
         },
         {
           pattern: '^Avatar$',

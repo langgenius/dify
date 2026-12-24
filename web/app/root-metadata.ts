@@ -1,17 +1,16 @@
-import type { Metadata } from '@/next'
 import { getApplicationTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
 
-export function resolveRootMetadata(systemFeatures?: {
+export function resolveRootMetadata(systemFeatures: {
   branding?: {
     enabled: boolean
     application_title?: string
     favicon?: string
   }
-}): Metadata {
+}) {
   const defaultFavicon = `${basePath}/favicon.ico`
 
-  const branding = systemFeatures?.branding
+  const branding = systemFeatures.branding
   const applicationTitle = getApplicationTitle(
     branding
       ? {

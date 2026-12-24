@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { DifyRosterQueryParams } from './queries'
 import type { CreateFromDSLDialogPayload } from '@/features/app-creation/dsl-dialog'

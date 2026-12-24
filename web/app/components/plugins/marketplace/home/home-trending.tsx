@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type {
   MouseEvent as ReactMouseEvent,

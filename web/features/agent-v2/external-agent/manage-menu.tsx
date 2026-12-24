@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalAgentConfirmationRequest } from '../roster/components/external-agent-actions'
 import type { ExternalAgentListItem } from '../roster/components/external-agent-list'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'

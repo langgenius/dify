@@ -1,4 +1,3 @@
-'use client'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'

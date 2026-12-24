@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'

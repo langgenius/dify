@@ -1,4 +1,3 @@
-'use client'
 import type { Ref } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'

@@ -484,6 +484,7 @@ describe('SPA document', () => {
         document: {
           documentElement: {
             setAttribute: (k: string, v: string) => attrs.set(k, v),
+            dataset: {},
             style,
           },
         },

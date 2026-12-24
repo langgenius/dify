@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { act, render, screen, waitFor } from '@testing-library/react'
@@ -13,14 +14,14 @@ vi.mock('../components/base/analytics-consent/cloud-analytics', () => ({
   CloudAnalytics: () => null,
 }))
 
+let queryClient: QueryClient
+
 vi.mock('../query-provider', async () => {
   const { QueryClientProvider } = await import('@tanstack/react-query')
   return {
-    TanStackQueryProvider: ({ children }: { children: React.ReactNode }) => {
-      const client = createTestQueryClient()
-      client.setQueryData(systemFeaturesQueryOptions().queryKey, createSystemFeaturesFixture())
-      return <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    },
+    TanStackQueryProvider: ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
   }
 })
 
@@ -38,6 +39,8 @@ describe('RootLayout and metadata resolution (SPA)', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     delete document.documentElement.dataset.appUnavailable
+    queryClient = createTestQueryClient()
+    queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, createSystemFeaturesFixture())
   })
 
   it('skips console bootstrap when rendering the terminal error document route', () => {
@@ -92,13 +95,34 @@ describe('RootLayout and metadata resolution (SPA)', () => {
     })
   })
 
-  it('uses default metadata when optional System Features are unavailable', () => {
-    expect(resolveRootMetadata(undefined)).toMatchObject({
-      title: {
-        default: 'Dify',
-        template: '%s - Dify',
-      },
+  it('leaves the title and icon alone until the brand is known', async () => {
+    const { queryKey } = systemFeaturesQueryOptions()
+    const features = createSystemFeaturesFixture()
+    queryClient = createTestQueryClient()
+    void queryClient.query({ queryKey, queryFn: () => new Promise<typeof features>(() => {}) })
+    document.head.innerHTML = '<link rel="icon" href="data:," />'
+    const getIcon = () => document.querySelector('link[rel="icon"]')?.getAttribute('href')
+
+    renderRootLayout('/', <main>Studio</main>)
+    await act(async () => {})
+
+    expect(document.title).toBe('')
+    expect(getIcon()).toBe('data:,')
+
+    act(() => {
+      queryClient.setQueryData(queryKey, {
+        ...features,
+        branding: {
+          ...features.branding,
+          enabled: true,
+          application_title: 'Acme AI',
+          favicon: 'https://cdn.example.com/brand.ico',
+        },
+      })
     })
+
+    await waitFor(() => expect(document.title).toBe('Acme AI'))
+    expect(getIcon()).toBe('https://cdn.example.com/brand.ico')
   })
 
   it.each([

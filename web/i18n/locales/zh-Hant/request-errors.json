@@ -190,6 +190,7 @@
   "generic.server": "伺服器發生問題，請稍後再試。",
   "generic.timeout": "請求逾時，請再試一次。",
   "generic.unknown": "發生錯誤，請重試。",
+  "offline.paused": "目前處於離線狀態，恢復連線後會繼續執行。",
   "planLimit.annotation": "已達到方案的標註配額上限。升級方案以新增更多標註。",
   "planLimit.apps": "已達到方案的應用數量上限。升級方案以建立更多應用。",
   "planLimit.documents": "已達到方案的文件數量上限。升級方案以上傳更多文件。",

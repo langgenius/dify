@@ -1,4 +1,3 @@
-'use client'
 import type { SimpleSubscription } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'

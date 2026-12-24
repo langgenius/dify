@@ -12,12 +12,12 @@ import pytest
 from flask import Flask, Response
 from flask.testing import FlaskClient
 from pydantic import ValidationError
-from pytest_mock import MockerFixture
 from sqlalchemy import inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.mcp.mcp as module
+from configs import dify_config
 from controllers import mcp as mcp_controller
 from enums import DeploymentEdition
 from models.engine import db
@@ -173,405 +173,6 @@ def _tracking_request_handler(seen_versions: list[str]) -> module.MCPRequestHand
     return handler
 
 
-@pytest.mark.usefixtures("flask_req_ctx")
-class TestMCPAppApi:
-    def test_success_request(self) -> None:
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
-        db.session.add_all([server, app])
-        db.session.commit()
-
-        api = module.MCPAppApi(
-            request_namespace=_fake_mcp_namespace,
-            request_handler=module.handle_mcp_request,
-        )
-        post_fn = unwrap(api.post)
-        response = post_fn("server-1")
-
-        assert isinstance(response, Response)
-        assert response.status_code == 200
-        response_payload = module.MCPJSONRPCResponse.model_validate(response.get_json()).root
-        assert isinstance(response_payload, module.mcp_types.JSONRPCResponse)
-        initialize_result = module.mcp_types.InitializeResult.model_validate(response_payload.result)
-        assert initialize_result.protocolVersion == "2024-11-05"
-
-    def test_notification_initialized(self) -> None:
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "notifications/initialized",
-                "params": {},
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
-        db.session.add_all([server, app])
-        db.session.commit()
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-
-        post_fn = unwrap(api.post)
-        response = post_fn("server-1")
-
-        assert response.status_code == 202
-
-    def test_invalid_notification_method(self) -> None:
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "notifications/invalid",
-                "params": {},
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
-        db.session.add_all([server, app])
-        db.session.commit()
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-
-        post_fn = unwrap(api.post)
-
-        response = post_fn("server-1")
-        assert response.status_code == 202
-        assert response.data == b""
-
-    def test_inactive_server(self) -> None:
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "ping",
-                "id": 1,
-                "params": {},
-            }
-        )
-
-        server = _server("inactive")
-        app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
-        db.session.add_all([server, app])
-        db.session.commit()
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-
-        post_fn = unwrap(api.post)
-
-        response = post_fn("server-1")
-        assert response.status_code == 404
-        assert response.get_json()["error"]["message"] == "Server Not Found"
-
-    def test_invalid_payload(self) -> None:
-        fake_payload({})
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.WORKFLOW)
-        db.session.add_all([server, app])
-        db.session.commit()
-
-        api = module.MCPAppApi(
-            request_namespace=_fake_mcp_namespace,
-            session_maker=sessionmaker(bind=db.engine),
-        )
-        post_fn = unwrap(api.post)
-
-        with pytest.raises(ValidationError):
-            post_fn("server-1")
-
-    def test_unknown_method_without_request_id_is_ignored(self) -> None:
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "test",
-                "params": {},
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.WORKFLOW, workflow_variables=[])
-        db.session.add_all([server, app])
-        db.session.commit()
-
-        api = module.MCPAppApi(
-            request_namespace=_fake_mcp_namespace,
-            session_maker=sessionmaker(bind=db.engine),
-        )
-        post_fn = unwrap(api.post)
-
-        response = post_fn("server-1")
-        assert response.status_code == 202
-        assert response.data == b""
-
-    def test_server_not_found(self, mocker: MockerFixture) -> None:
-        """Test when MCP server doesn't exist"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        mocker.patch.object(api, "_get_mcp_server_and_app", side_effect=module.MCPServerNotFoundError())
-
-        post_fn = unwrap(api.post)
-
-        response = post_fn("server-1")
-        assert response.status_code == 404
-        assert response.get_json()["error"]["message"] == "Server Not Found"
-
-    def test_app_not_found(self, mocker: MockerFixture) -> None:
-        """Test when app associated with server doesn't exist"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        mocker.patch.object(api, "_get_mcp_server_and_app", side_effect=module.MCPServerNotFoundError())
-
-        post_fn = unwrap(api.post)
-
-        response = post_fn("server-1")
-        assert response.status_code == 404
-        assert response.get_json()["error"]["message"] == "Server Not Found"
-
-    def test_app_unavailable_no_workflow(self) -> None:
-        """Test when app has no workflow (ADVANCED_CHAT mode)"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.ADVANCED_CHAT)
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
-        post_fn = unwrap(api.post)
-
-        with pytest.raises(module.MCPRequestError) as exc_info:
-            post_fn("server-1")
-        assert "App is unavailable" in str(exc_info.value)
-
-    def test_app_unavailable_no_model_config(self) -> None:
-        """Test when app has no model config (chat mode)"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.CHAT)
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
-        post_fn = unwrap(api.post)
-
-        with pytest.raises(module.MCPRequestError) as exc_info:
-            post_fn("server-1")
-        assert "App is unavailable" in str(exc_info.value)
-
-    def test_mcp_request_no_response(self) -> None:
-        """Test when handle_mcp_request returns None"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
-
-        api = module.MCPAppApi(
-            request_namespace=_fake_mcp_namespace,
-            request_handler=_no_response_handler,
-        )
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
-        post_fn = unwrap(api.post)
-
-        with pytest.raises(module.MCPRequestError) as exc_info:
-            post_fn("server-1")
-        assert "No response generated" in str(exc_info.value)
-
-    def test_workflow_mode_with_user_input_form(self) -> None:
-        """Test WORKFLOW mode app with user input form"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(
-            module.AppMode.WORKFLOW,
-            workflow_variables=[{"type": "text-input", "variable": "test_var", "label": "Test", "required": False}],
-        )
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
-        post_fn = unwrap(api.post)
-        response = post_fn("server-1")
-        assert isinstance(response, Response)
-
-    def test_chat_mode_with_model_config(self) -> None:
-        """Test CHAT mode app with model config"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.CHAT, with_model_config=True)
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
-        post_fn = unwrap(api.post)
-        response = post_fn("server-1")
-        assert isinstance(response, Response)
-
-    def test_invalid_mcp_request_format(self) -> None:
-        """Test invalid MCP request that doesn't match any type"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "invalid_method_xyz",
-                "id": 1,
-                "params": {},
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[])
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
-        post_fn = unwrap(api.post)
-
-        response = post_fn("server-1")
-        assert response.status_code == 400
-        assert response.get_json() == {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "error": {"code": module.mcp_types.METHOD_NOT_FOUND, "message": "Method not found"},
-        }
-
-    def test_validate_server_status_active(self) -> None:
-        """Test successful server status validation"""
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-
-        # Should not raise an exception
-        api._validate_server_status(server)
-
-    def test_convert_user_input_form_empty(self) -> None:
-        """Test converting empty user input form"""
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        result = api._convert_user_input_form([])
-        assert result == []
-
-    def test_invalid_user_input_form_validation(self) -> None:
-        """Test invalid user input form that fails validation"""
-        fake_payload(
-            {
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "id": 1,
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test-client", "version": "1.0"},
-                },
-            }
-        )
-
-        server = _server(module.AppMCPServerStatus.ACTIVE)
-        app = _app(
-            module.AppMode.WORKFLOW,
-            workflow_variables=[{"type": "invalid-type", "variable": "test_var"}],
-        )
-
-        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
-        api._get_mcp_server_and_app = MagicMock(return_value=(server, app))  # pyrefly: ignore[method-assign] - test double.
-
-        post_fn = unwrap(api.post)
-
-        with pytest.raises(module.MCPRequestError) as exc_info:
-            post_fn("server-1")
-        assert "Invalid user_input_form" in str(exc_info.value)
-
-
 _UNSUPPORTED_VERSION = "1999-01-01"
 
 
@@ -602,6 +203,197 @@ def _tools_call_payload() -> module.MCPRequestPayloadInput:
         "id": 1,
         "params": {"name": "test_app", "arguments": {"query": "test question"}},
     }
+
+
+_SERVER_NOT_FOUND = {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Server Not Found"}}
+
+
+def _publish(app: App, status: module.AppMCPServerStatus | str = module.AppMCPServerStatus.ACTIVE) -> None:
+    db.session.add_all([_server(status), app])
+    db.session.commit()
+
+
+def _post(api: module.MCPAppApi, payload: module.MCPRequestPayloadInput) -> Response:
+    fake_payload(payload)
+    return unwrap(api.post)("server-1")
+
+
+@pytest.mark.usefixtures("flask_req_ctx")
+class TestMCPAppApi:
+    def test_success_request(self) -> None:
+        _publish(_app(module.AppMode.ADVANCED_CHAT, workflow_variables=[]))
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            request_handler=module.handle_mcp_request,
+        )
+
+        for _ in range(2):
+            response = _post(api, _initialize_payload())
+
+            assert isinstance(response, Response)
+            assert response.status_code == 200
+            response_payload = module.MCPJSONRPCResponse.model_validate(response.get_json()).root
+            assert isinstance(response_payload, module.mcp_types.JSONRPCResponse)
+            assert response.get_json() == {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "Dify", "version": dify_config.project.version},
+                    "instructions": "Test server",
+                },
+            }
+
+        # The first initialize creates the server's end user; the second one reuses it.
+        users = db.session.scalars(select(EndUser)).all()
+        assert [(user.tenant_id, user.app_id, user.type, user.session_id, user.name) for user in users] == [
+            (_TENANT_ID, _APP_ID, EndUserType.MCP, _SERVER_ID, "test-client@1.0")
+        ]
+
+    @pytest.mark.parametrize("method", ["notifications/initialized", "notifications/invalid"])
+    def test_notification_is_accepted_without_a_body(self, method: str) -> None:
+        _publish(_app(module.AppMode.ADVANCED_CHAT, workflow_variables=[]))
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+
+        response = _post(api, {"jsonrpc": "2.0", "method": method, "params": {}})
+
+        assert response.status_code == 202
+        assert response.data == b""
+
+    def test_unknown_method_without_request_id_is_ignored(self) -> None:
+        _publish(_app(module.AppMode.WORKFLOW, workflow_variables=[]))
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            session_maker=sessionmaker(bind=db.engine),
+        )
+
+        response = _post(api, {"jsonrpc": "2.0", "method": "test", "params": {}})
+
+        assert response.status_code == 202
+        assert response.data == b""
+
+    def test_invalid_mcp_request_format(self) -> None:
+        """An unknown method with a request id is a JSON-RPC error."""
+        _publish(_app(module.AppMode.ADVANCED_CHAT, workflow_variables=[]))
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+
+        response = _post(api, {"jsonrpc": "2.0", "method": "invalid_method_xyz", "id": 1, "params": {}})
+
+        assert response.status_code == 400
+        assert response.get_json() == {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": {"code": module.mcp_types.METHOD_NOT_FOUND, "message": "Method not found"},
+        }
+
+    def test_invalid_payload(self) -> None:
+        _publish(_app(module.AppMode.WORKFLOW))
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            session_maker=sessionmaker(bind=db.engine),
+        )
+
+        with pytest.raises(ValidationError):
+            _post(api, {})
+
+    def test_inactive_server(self) -> None:
+        _publish(_app(module.AppMode.ADVANCED_CHAT, workflow_variables=[]), status="inactive")
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+
+        response = _post(api, {"jsonrpc": "2.0", "method": "ping", "id": 1, "params": {}})
+
+        assert response.status_code == 404
+        assert response.get_json() == _SERVER_NOT_FOUND
+
+    def test_server_or_app_not_found(self) -> None:
+        """A missing server, a server whose app is gone and another server code get the same answer."""
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+
+        server_missing = _post(api, _initialize_payload())
+        db.session.add(_server(module.AppMCPServerStatus.ACTIVE))
+        db.session.commit()
+        app_missing = _post(api, _initialize_payload())
+        db.session.add(_app(module.AppMode.CHAT, with_model_config=True))
+        db.session.commit()
+        fake_payload(_initialize_payload())
+        other_code = unwrap(api.post)("server-2")
+
+        for response in (server_missing, app_missing, other_code):
+            assert response.status_code == 404
+            assert response.get_json() == _SERVER_NOT_FOUND
+
+    @pytest.mark.parametrize("mode", [module.AppMode.ADVANCED_CHAT, module.AppMode.CHAT])
+    def test_app_unavailable_without_workflow_or_model_config(self, mode: module.AppMode) -> None:
+        _publish(_app(mode))
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+
+        with pytest.raises(module.MCPRequestError) as exc_info:
+            _post(api, _initialize_payload())
+
+        assert str(exc_info.value) == "App is unavailable"
+        assert exc_info.value.error_code == module.mcp_types.INVALID_REQUEST
+
+    def test_mcp_request_no_response(self) -> None:
+        """Test when handle_mcp_request returns None"""
+        _publish(_app(module.AppMode.ADVANCED_CHAT, workflow_variables=[]))
+        api = module.MCPAppApi(
+            request_namespace=_fake_mcp_namespace,
+            request_handler=_no_response_handler,
+        )
+
+        with pytest.raises(module.MCPRequestError) as exc_info:
+            _post(api, _initialize_payload())
+
+        assert str(exc_info.value) == "No response generated for request"
+        assert exc_info.value.error_code == module.mcp_types.INTERNAL_ERROR
+
+    def test_workflow_mode_with_user_input_form(self) -> None:
+        """The start node's variables become the tool's input schema."""
+        _publish(
+            _app(
+                module.AppMode.WORKFLOW,
+                workflow_variables=[{"type": "text-input", "variable": "test_var", "label": "Test", "required": False}],
+            )
+        )
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+
+        assert _post(api, _initialize_payload()).get_json()["result"]["protocolVersion"] == "2024-11-05"
+        (tool,) = _post(api, _tools_list_payload()).get_json()["result"]["tools"]
+        assert tool["inputSchema"] == {
+            "type": "object",
+            "properties": {"test_var": {"description": "", "type": "string"}},
+            "required": [],
+        }
+
+    def test_chat_mode_with_model_config(self) -> None:
+        """An empty form in the model config leaves only the query in the tool's input schema."""
+        _publish(_app(module.AppMode.CHAT, with_model_config=True))
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+
+        assert _post(api, _initialize_payload()).get_json()["result"]["protocolVersion"] == "2024-11-05"
+        (tool,) = _post(api, _tools_list_payload()).get_json()["result"]["tools"]
+        assert tool["inputSchema"] == {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "User Input/Question content"}},
+            "required": ["query"],
+        }
+
+    def test_invalid_user_input_form_validation(self) -> None:
+        """Test invalid user input form that fails validation"""
+        _publish(
+            _app(
+                module.AppMode.WORKFLOW,
+                workflow_variables=[{"type": "invalid-type", "variable": "test_var"}],
+            )
+        )
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
+
+        with pytest.raises(module.MCPRequestError) as exc_info:
+            _post(api, _initialize_payload())
+
+        assert str(exc_info.value) == "Invalid user_input_form variable type: invalid-type"
+        assert exc_info.value.error_code == module.mcp_types.INVALID_PARAMS
 
 
 def test_execution_reloads_attached_orm_objects_after_identity_preflight(
@@ -738,12 +530,15 @@ class TestMCPProtocolVersionNegotiationApi:
             headers={"MCP-Protocol-Version": _UNSUPPORTED_VERSION},
         )
 
-        body = response.get_json()
         assert response.status_code == 200
-        assert body["jsonrpc"] == "2.0"
-        assert body["id"] == request_id
-        assert body["error"]["code"] == module.mcp_types.INVALID_REQUEST
-        assert _UNSUPPORTED_VERSION in body["error"]["message"]
+        assert response.get_json() == {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {
+                "code": module.mcp_types.INVALID_REQUEST,
+                "message": "Unsupported MCP-Protocol-Version: 1999-01-01",
+            },
+        }
         assert seen_versions == []
 
     def test_notification_with_unsupported_header_is_accepted(self, app: Flask) -> None:
@@ -908,10 +703,14 @@ class TestForwardedMCPIdentity:
         ):
             response = client.post("/mcp/server/server-1/mcp", json=payload, headers=headers)
 
-        body = response.get_json()
-        assert body["id"] == payload["id"]
-        assert body["error"]["code"] == module.mcp_types.INVALID_REQUEST
-        assert "forwarded identity token is invalid or expired" in body["error"]["message"]
+        assert response.get_json() == {
+            "jsonrpc": "2.0",
+            "id": payload["id"],
+            "error": {
+                "code": module.mcp_types.INVALID_REQUEST,
+                "message": "Forwarded identity rejected: forwarded identity token is invalid or expired",
+            },
+        }
         application_services.return_value.app_generation.generate.assert_not_called()
         assert db.session.scalars(select(EndUser)).all() == []
 

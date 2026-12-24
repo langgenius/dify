@@ -1,5 +1,3 @@
-'use client'
-
 import Cookies from 'js-cookie'
 import { useEffect, useRef } from 'react'
 import { useSearchParams } from '@/next/navigation'

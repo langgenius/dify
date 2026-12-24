@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeModelCapability } from '../routes'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
