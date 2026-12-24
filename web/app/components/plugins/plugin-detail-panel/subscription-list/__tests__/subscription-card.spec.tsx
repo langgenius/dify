@@ -5,12 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import SubscriptionCard from '../subscription-card'
-
-const mockRefetch = vi.fn()
-
-vi.mock('../use-subscription-list', () => ({
-  useSubscriptionList: () => ({ refetch: mockRefetch }),
-}))
+import { createTriggerPluginDetail } from './trigger-plugin-fixture'
 
 vi.mock('@/app/notifications', () => ({
   toast: Object.assign(vi.fn(), {
@@ -43,14 +38,21 @@ beforeEach(() => {
 
 describe('SubscriptionCard', () => {
   it('should render subscription name and endpoint', () => {
-    render(<SubscriptionCard data={createSubscription()} />)
+    render(
+      <SubscriptionCard pluginDetail={createTriggerPluginDetail()} data={createSubscription()} />,
+    )
 
     expect(screen.getByText('Subscription One')).toBeInTheDocument()
     expect(screen.getByText('https://example.com')).toBeInTheDocument()
   })
 
   it('should render used-by text when workflows are present', () => {
-    render(<SubscriptionCard data={createSubscription({ workflows_in_use: 2 })} />)
+    render(
+      <SubscriptionCard
+        pluginDetail={createTriggerPluginDetail()}
+        data={createSubscription({ workflows_in_use: 2 })}
+      />,
+    )
 
     expect(
       screen.getByText(/pluginTrigger\.subscription\.list\.item\.usedByNum/),
@@ -59,7 +61,9 @@ describe('SubscriptionCard', () => {
 
   it('should open delete confirmation when delete action is clicked', async () => {
     const user = userEvent.setup()
-    render(<SubscriptionCard data={createSubscription()} />)
+    render(
+      <SubscriptionCard pluginDetail={createTriggerPluginDetail()} data={createSubscription()} />,
+    )
 
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
 
@@ -70,7 +74,9 @@ describe('SubscriptionCard', () => {
 
   it('should open edit modal when edit action is clicked', async () => {
     const user = userEvent.setup()
-    render(<SubscriptionCard data={createSubscription()} />)
+    render(
+      <SubscriptionCard pluginDetail={createTriggerPluginDetail()} data={createSubscription()} />,
+    )
 
     await user.click(screen.getByRole('button', { name: 'common.operation.edit' }))
 
