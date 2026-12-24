@@ -15,7 +15,7 @@ import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRouter } from '@/next/navigation'
+import { useNavigate } from 'react-router'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -403,7 +403,7 @@ export function WebsiteCrawlPreview({
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset', 'knowledgeSources'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const { mutateAsync: createSource } = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.post.mutationOptions({
       meta: { errorToast: false },
@@ -1158,7 +1158,7 @@ export function WebsiteCrawlPreview({
     retryPredecessorRef.current = undefined
     submittedRef.current = true
     onDraftFinished?.()
-    router.push(newKnowledgeDetailPath(knowledgeSpaceId))
+    void navigate(newKnowledgeDetailPath(knowledgeSpaceId))
   }
 
   const cancel = () => void discardAndCancel()

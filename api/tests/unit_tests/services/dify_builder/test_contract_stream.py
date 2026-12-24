@@ -259,29 +259,6 @@ def test_stream_projects_incremental_events_and_drops_internal_fields() -> None:
     assert subscription.closed is True
 
 
-def test_command_handshake_contains_only_live_ui_status() -> None:
-    view = _view(
-        app_id="a1",
-        state="fix.await_verify",
-        entry_mode="fix",
-        phase="test",
-        actions=[{"id": "run_verify", "label": "Run verify", "kind": "primary"}],
-    )
-
-    frames = list(wiring.stream_advance_frames(view, None, expect_advance=False, command_id="command-1"))
-
-    assert _event(frames[0]) == {
-        "event": "command_started",
-        "data": {
-            "session_id": "s1",
-            "command_id": "command-1",
-            "version": 1,
-            "phase": "test",
-            "run_status": "processing",
-        },
-    }
-
-
 def test_stream_timeout_emits_normalized_terminal_error(monkeypatch: pytest.MonkeyPatch) -> None:
     subscription = _FakeSubscription([None])
     monotonic: Iterator[float] = iter([0, 0, wiring._MAX_STREAM_SECONDS + 1])

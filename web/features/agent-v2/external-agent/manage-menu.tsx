@@ -8,8 +8,8 @@ import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { ExternalAgentConfirmationContent } from '../roster/components/external-agent-actions'
 
@@ -22,7 +22,7 @@ export function ExternalAgentManageMenu({
 }) {
   const { t } = useTranslation(['agentRoster'])
   const canManage = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const router = useRouter()
+  const navigate = useNavigate()
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [confirmation] = useState(() => createAlertDialogHandle<ExternalAgentConfirmationRequest>())
   const toggle = useMutation(
@@ -117,7 +117,7 @@ export function ExternalAgentManageMenu({
                     {
                       onSuccess: () => {
                         confirmation.close()
-                        router.replace('/agents?agent_type=external')
+                        void navigate('/agents?agent_type=external', { replace: true })
                       },
                     },
                   )

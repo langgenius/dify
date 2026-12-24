@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { Suspense } from 'react'
-import { Navigate, Outlet, useLocation, useRouteError } from 'react-router'
-import { useParams } from '@/next/navigation'
+import { Navigate, Outlet, useLocation, useParams, useRouteError } from 'react-router'
+import { canonicalizeRedirectPathname } from '@/utils/url-path'
 import { LoadingPlaceholder, StartupPlaceholder } from './components/base/loading-placeholder'
 import { I18nServerProvider } from './components/provider/i18n-server'
 import AppError from './error'
@@ -27,6 +27,15 @@ export function RouteLayout({
       </Suspense>
     </Layout>
   )
+}
+
+/** Drops trailing and repeated slashes, which routes ignore but pages compare against pathnames. */
+export function CanonicalPathOutlet() {
+  const location = useLocation()
+  const pathname = canonicalizeRedirectPathname(location.pathname)
+  if (pathname !== location.pathname)
+    return <Navigate to={{ ...location, pathname }} state={location.state} replace />
+  return <Outlet />
 }
 
 export function RootHydrateFallback() {

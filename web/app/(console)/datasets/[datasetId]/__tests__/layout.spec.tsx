@@ -3,22 +3,23 @@ import { screen, waitFor } from '@testing-library/react'
 import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetDetailLayout from '../layout'
 
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/documents',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const mocks = vi.hoisted(() => ({
   getDataset: vi.fn(),
-  pathname: '/datasets/dataset-1/documents',
-  usePathname: vi.fn(),
-  replace: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mocks.usePathname(),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useRouter: () => ({ replace: mocks.replace }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -57,8 +58,6 @@ describe('DatasetDetailLayout (SPA)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     document.title = ''
-    mocks.pathname = '/datasets/dataset-1/documents'
-    mocks.usePathname.mockImplementation(() => mocks.pathname)
     mocks.getDataset.mockResolvedValue(createDataset())
   })
 
@@ -95,7 +94,7 @@ describe('DatasetDetailLayout (SPA)', () => {
 
     expect(await screen.findByText('Dataset 1 child')).toBeInTheDocument()
     expect(screen.getByText('Sidebar: Dataset 1')).toBeInTheDocument()
-    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
     expect(mocks.getDataset).toHaveBeenCalledTimes(1)
   })
 
@@ -116,7 +115,7 @@ describe('DatasetDetailLayout (SPA)', () => {
     )
 
     await waitFor(() => {
-      expect(mocks.replace).toHaveBeenCalledWith('/datasets')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets')
     })
     expect(screen.queryByText('Knowledge page content')).not.toBeInTheDocument()
   })

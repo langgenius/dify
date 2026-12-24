@@ -1,21 +1,13 @@
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import ChangePasswordForm from '../page'
 
 let search = 'token=reset-token'
 let navigation: TestNavigation
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, replace, ...props }: React.ComponentProps<'a'> & { replace?: boolean }) => (
-    <a {...props} data-replace={replace || undefined}>
-      {children}
-    </a>
-  ),
-}))
 
 const validPassword = 'ValidPass123!'
 const redirectUrl = '/apps?template-id=template-1&utm_source=dify_blog'
@@ -161,7 +153,8 @@ it.each([
   const link = screen.getByRole('link', { name: /login\.passwordChanged/ })
 
   await expect.element(link).toHaveAttribute('href', href)
-  await expect.element(link).toHaveAttribute('data-replace', 'true')
+  await userEvent.click(link)
+  expect(navigation.router.replace).toHaveBeenCalledWith(href)
 })
 
 it('automatically returns to the preserved redirect after the visible countdown', async () => {

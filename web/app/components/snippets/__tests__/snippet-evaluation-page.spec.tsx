@@ -3,15 +3,17 @@ import { screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SnippetEvaluationPage from '../snippet-evaluation-page'
 
-const mockReplace = vi.fn()
-const mockGetSnippet = vi.fn()
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace }),
-}))
+const mockGetSnippet = vi.fn()
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -82,14 +84,14 @@ describe('SnippetEvaluationPage', () => {
     })
 
     expect(await screen.findByTestId('evaluation')).toHaveTextContent('snippet-1')
-    expect(mockReplace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('returns to the list when the snippet does not exist', async () => {
     mockGetSnippet.mockRejectedValue(
       createHttpError(new Response(null, { status: 404 }), { message: 'Not found' }),
     )
-    renderWithConsoleQuery(
+    renderWithConsoleQueryWithoutRouter(
       <MemoryRouter initialEntries={['/snippets/snippet-1/evaluation']}>
         <Routes>
           <Route

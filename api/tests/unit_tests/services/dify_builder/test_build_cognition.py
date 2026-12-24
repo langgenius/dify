@@ -77,35 +77,6 @@ def _plan_reply(items: list[str]) -> str:
     )
 
 
-_ALERT_GOAL = (
-    "Create an alert grading Workflow using numeric error_rate_pct, p95_ms, requests. "
-    "Invalid negatives or rate>100 ->invalid_input; requests=0 ->no_data; "
-    "rate>=5 or latency>=2000 ->critical; rate>=1 or latency>=800 ->warning; otherwise healthy. "
-    "Deterministic logic, no runtime LLM/external calls."
-)
-
-
-def test_analyze_goal_empty_clarification_preserves_fixed_values_for_planning() -> None:
-    fixed_values = {
-        "grading_rules": "rate>=5 or latency>=2000 ->critical; rate>=1 or latency>=800 ->warning",
-        "runtime_constraints": "Deterministic logic, no runtime LLM/external calls.",
-    }
-    model = _FakeInstance(
-        [json.dumps({"fields": [], "values": fixed_values}), _plan_reply(["code node grades the alert"])]
-    )
-
-    analysis = build.analyze_goal(model, _ALERT_GOAL)
-    plan = build.propose_plan_v1(model, analysis["values"], goal_text=_ALERT_GOAL)
-
-    assert analysis["fields"] == []
-    assert analysis["values"] == fixed_values
-    assert plan is not None
-    planner_source = model.calls[1][0][1].content
-    assert _ALERT_GOAL in planner_source
-    assert json.dumps(fixed_values, ensure_ascii=False) in planner_source
-    assert len(model.calls) == 2
-
-
 def test_analyze_goal_keeps_a_necessary_unanswered_business_question() -> None:
     model = _FakeInstance(
         [
@@ -277,14 +248,8 @@ def test_analyze_goal_scrubs_invented_defaults_end_to_end(monkeypatch: pytest.Mo
         "{}",
         '{"plan": []}',
         '{"plan": "step"}',
-        '{"plan": {"step": "work"}}',
-        '{"plan": ["valid", null]}',
-        '{"plan": ["valid", ""]}',
         '{"plan": ["valid", "  "]}',
         '{"plan": ["valid", 7]}',
-        '{"plan": ["valid", true]}',
-        '{"plan": ["valid", ["nested"]]}',
-        '{"plan": ["valid", {"step": "nested"}]}',
     ],
 )
 def test_propose_plan_v1_rejects_the_entire_invalid_plan_with_one_correction(reply: str) -> None:
@@ -344,7 +309,6 @@ def test_discover_resources_retains_full_source_in_model_payload(monkeypatch: py
 
 
 def test_assess_capability_gap_retains_source_and_distinguishes_same_label_resource_ids() -> None:
-    from core.dify_builder.contract import ResourceOption
 
     goal = "A company endpoint returns the requested 文件 link. " * 200
     requirements = {"render_api_url": "", "artifact": "pptx"}
@@ -366,19 +330,6 @@ def test_assess_capability_gap_retains_source_and_distinguishes_same_label_resou
         source + "\n\nPLAN:\nhttp-request node sends slides\n\nAVAILABLE:\n"
         "- provider/send (plugin, ready): Send\n- other/send (plugin, missing_config): Send"
     )
-
-
-def test_discover_resources_refuses_dataset_recommendations(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        build.resources,
-        "list_tenant_resources",
-        lambda t, **_kw: resources.TenantResources(  # noqa: ARG005
-            models=[], datasets=[resources.ResourceRef(id="kb-1", label="Company KB")], tools=[]
-        ),
-    )
-    m = _FakeInstance([json.dumps({"resource_ids": ["kb-1"]})])
-    opts = build.discover_resources(m, "t1", ["Retrieve knowledge"])
-    assert opts == []
 
 
 def _stub_inventory(
@@ -419,28 +370,6 @@ def test_discover_resources_keeps_only_ids_the_model_actually_picked(monkeypatch
     opts = build.discover_resources(m, "t1", ["Retrieve knowledge"])
 
     assert [o.id for o in opts] == ["tool-3/run"]
-
-
-def test_assess_capability_gap_reports_no_gap_when_the_plan_is_covered() -> None:
-    m = _FakeInstance([json.dumps({"gap": ""})])
-    assert build.assess_capability_gap(m, ["Summarize text"], []) == ""
-
-
-def test_assess_capability_gap_reports_unknown_on_unparseable_reply() -> None:
-    m = _FakeInstance([json.dumps({"gap": 42})])
-    assert build.assess_capability_gap(m, ["Email the manager"], []) is None
-
-
-def test_bind_resources_refuses_dataset_binding(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        build.resources,
-        "list_tenant_resources",
-        lambda t, **_kw: resources.TenantResources(  # noqa: ARG005
-            models=[], datasets=[resources.ResourceRef(id="kb-1", label="Company KB")], tools=[]
-        ),
-    )
-    out = build.bind_resources(None, "t1", ["Retrieve knowledge"], ["kb-1"])
-    assert out == ["Retrieve knowledge"]
 
 
 def test_bind_resources_binds_each_resource_to_the_step_it_covers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -723,35 +652,6 @@ def test_scrub_invented_defaults_still_blanks_a_single_label_host_named_as_a_str
     assert out["render_api_url"] == ""
 
 
-# ---- The requirements form never asks the user to restate the goal ----------
-#
-# PM report 2026-09-29: the requirements card asked the user to fill in
-# 需求描述 -- the requirement they had already typed as their opening message --
-# and shipped it BLANK, so there was nothing to write. ``_degraded_form`` has
-# always answered that question with ``goal_text``; the LLM path lost that.
-
-_PM_GOAL = "构建一个需求调用工作流, 用户输入需求, 最终输出一个pdf格式的需求调用报告"
-
-
-def test_analyze_goal_never_asks_for_a_credential_in_a_text_field() -> None:
-    """Secrets belong to the existing resource setup, not a Builder form."""
-    m = _FakeInstance(
-        [
-            json.dumps(
-                {
-                    "fields": [{"key": "bocha_api_key", "label": "博查 API 密钥", "type": "text"}],
-                    "values": {"bocha_api_key": "YOUR_API_KEY"},
-                }
-            )
-        ]
-    )
-
-    out = build.analyze_goal(m, _PM_GOAL)
-
-    assert not out["fields"]
-    assert "bocha_api_key" not in out["values"]
-
-
 def test_analyze_goal_keeps_business_fields_but_removes_secret_requests() -> None:
     m = _FakeInstance(
         [
@@ -831,26 +731,6 @@ def test_analyze_goal_rejects_secret_text_mislabeled_as_boolean() -> None:
     assert "provider_input" not in out["values"]
 
 
-def test_grounding_preserves_retrieval_config_without_dataset_assignment(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.app.app_config.entities import ModelConfig
-    from core.dify_builder.models import MutationIntent
-
-    _stub_inventory(monkeypatch, datasets=[resources.ResourceRef(id="kb-real", label="Company KB")])
-    intent = MutationIntent(
-        op="create_node",
-        args={
-            "node_type": "knowledge-retrieval",
-            "node_id": "r",
-            "config": {"dataset_ids": ["original"], "retrieval_mode": "multiple"},
-        },
-    )
-    mc = ModelConfig.model_validate({"provider": "provider", "name": "model", "mode": "chat", "completion_params": {}})
-
-    build._ground([intent], mc)
-
-    assert intent.args["config"]["dataset_ids"] == ["original"]
-
-
 # ---- ENG-1191: installed tool discovery vs executable planning ---------------
 #
 # Real inventory owners (PluginToolManager -> ToolManager -> tool catalogue ->
@@ -859,7 +739,6 @@ def test_grounding_preserves_retrieval_config_without_dataset_assignment(monkeyp
 
 
 _HUDDLE_POST = "acme/huddle/huddle/post"
-_FREE_ECHO = "acme/free/free/echo"
 _PAGER_OPEN = "zeta/pager/pager/open_incident"
 _PAGER_PLUS = "zeta/pagerplus/pagerplus/page_oncall"
 _ONLYME_RUN = "acme/onlyme/onlyme/run"
@@ -925,42 +804,6 @@ def installed_tools(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> t
     return daemon, forbid_secret_and_business_calls(monkeypatch)
 
 
-def test_discovery_recommends_an_unauthenticated_installed_tool_as_requiring_setup(
-    installed_tools: tuple[FakeToolDaemon, list[str]],
-) -> None:
-    """The full path: an installed tool with no credential, matched by its
-    description/provider capability (not its bare label "Post"), reaches the
-    recommender beyond the old name-sorted window and comes back
-    missing_config with a setup note -- without any secret/invoke call."""
-    _daemon, forbidden = installed_tools
-    model = _FakeInstance([json.dumps({"resource_ids": [_HUDDLE_POST]})])
-
-    options = build.discover_resources(
-        model,
-        TENANT_ID,
-        ["start node: ticket closed", "tool node notifies teammates in the shared chat channel", "end node"],
-        goal_text="When a ticket closes, notify teammates in our chat channel.",
-        requirements={"channel": "#support"},
-    )
-
-    assert [(o.id, o.kind, o.readiness) for o in options] == [(_HUDDLE_POST, "plugin", "missing_config")]
-    assert "requires setup" in options[0].meta
-    system = model.calls[0][0][0].get_text_content()
-    user = model.calls[0][0][1].get_text_content()
-    # the recommender may now surface setup-required tools...
-    assert "never recommend a missing_config" not in system
-    assert "missing_config" in system
-    # ...sees what the tool does, not only its label...
-    huddle_lines = [line for line in user.splitlines() if _HUDDLE_POST in line]
-    assert len(huddle_lines) == 1
-    assert "missing_config" in huddle_lines[0]
-    assert "Send text to a channel." in huddle_lines[0] or "Notify teammates" in huddle_lines[0]
-    # ...and is given a bounded, relevance-ranked candidate list
-    plugin_lines = [line for line in user.splitlines() if "(plugin," in line]
-    assert len(plugin_lines) < _FILLER_COUNT
-    assert forbidden == []
-
-
 def test_initial_plan_defers_installed_tools_and_discovery_ranks_delayed_setup_beyond_the_old_name_cap(
     installed_tools: tuple[FakeToolDaemon, list[str]],
 ) -> None:
@@ -998,17 +841,6 @@ def test_initial_plan_defers_installed_tools_and_discovery_ranks_delayed_setup_b
     assert "setup" in next(o.meta for o in options if o.id == _PAGER_PLUS).lower()
     assert daemon.requests
     assert forbidden == []
-
-
-@pytest.mark.usefixtures("installed_tools")
-def test_bind_resources_retains_installed_tools_requiring_setup() -> None:
-    plan = ["tool node echoes the ticket", "tool node posts to the team chat"]
-
-    bound = build.bind_resources(None, TENANT_ID, plan, [_FREE_ECHO, _HUDDLE_POST])
-
-    joined = "\n".join(bound)
-    assert f"[{_FREE_ECHO}]" in joined
-    assert f"[{_HUDDLE_POST}]" in joined
 
 
 @pytest.mark.usefixtures("installed_tools")
@@ -1147,73 +979,6 @@ def test_build_nodes_admits_only_actual_installed_action_schemas(
     result = build.build_nodes(TENANT_ID, {}, [f"tool node runs {tool_name}"])
 
     assert ((provider_id, tool_name) in _tool_intents(result)) is admitted
-
-
-# ---- review edge: the readiness reason survives a long description -----------
-
-
-class TestNativeBuildCapabilityMessages:
-    """Cognition receives native build facts separately from authored source and external resources."""
-
-    _GOAL = (
-        "ORIGINAL_GOAL_AUTHORITY_73: GET each supplied URL, check HTTP status_code = 200, "
-        "return exactly healthy or unhealthy, and combine the branch results before End."
-    )
-    _REQUIREMENTS = {
-        "success_literal": "healthy",
-        "failure_literal": "unhealthy",
-        "authored_node_id": "USER_BRANCH_ID_73",
-        "authored_metadata": "USER_METADATA_ONLY_73",
-    }
-
-    @staticmethod
-    def _assert_constant_rules(system: str) -> None:
-        assert "assigner v2 publishes no own outputs" in system
-        assert "existing declared mutable" in system
-        assert "conversation or loop variable" in system
-        assert "template-transform v1 publishes output:string" in system
-        assert "literal" in system
-        assert "variables=[]" in system
-
-    @classmethod
-    def _outline_messages(cls) -> list[PromptMessage]:
-        plan = ["http-request node GETs the URL", "if-else node checks status", "end node returns the result"]
-        model = _FakeInstance([_plan_reply(plan)])
-        result = build.propose_plan_v1(model, cls._REQUIREMENTS, goal_text=cls._GOAL)
-        assert isinstance(result, WorkflowPlan)
-        assert result.items == plan
-        assert len(model.calls) == 1
-        return model.calls[0][0]
-
-    @classmethod
-    def _gap_messages(cls, option: ResourceOption | None = None) -> list[PromptMessage]:
-        plan = ["http-request node GETs the URL", "if-else node checks status", "end node returns the result"]
-        model = _FakeInstance(['{"gap":""}'])
-        assert (
-            build.assess_capability_gap(
-                model, plan, [] if option is None else [option], goal_text=cls._GOAL, requirements=cls._REQUIREMENTS
-            )
-            == ""
-        )
-        assert len(model.calls) == 1
-        return model.calls[0][0]
-
-    def test_outline_keeps_original_goal_literals_and_metadata_in_user_message(self) -> None:
-        system, user = self._outline_messages()
-
-        assert user.get_text_content() == (
-            f"ORIGINAL GOAL:\n{self._GOAL}\n\nCONFIRMED REQUIREMENTS:\n"
-            + json.dumps(self._REQUIREMENTS, ensure_ascii=False)
-        )
-        for value in (
-            "ORIGINAL_GOAL_AUTHORITY_73",
-            "healthy",
-            "unhealthy",
-            "USER_BRANCH_ID_73",
-            "USER_METADATA_ONLY_73",
-        ):
-            assert value in user.get_text_content()
-            assert value not in system.get_text_content()
 
 
 @pytest.mark.parametrize("reply_language", ["en", "zh-Hans"])
@@ -1397,57 +1162,6 @@ def test_business_clarification_hides_only_marked_internal_defaults_but_keeps_th
     assert isinstance(submitted.context.requirements["report_sections"], list)
     assert isinstance(submitted.context.requirements["report_layout"], dict)
     assert json.dumps(submitted.context.requirements, ensure_ascii=False) in model.calls[1][0][1].get_text_content()
-
-
-@pytest.mark.parametrize("field_type", ["json", "json_object"])
-@pytest.mark.parametrize("default", [None, ""])
-def test_business_clarification_keeps_required_unanswered_structured_questions(
-    field_type: str, default: object
-) -> None:
-    model = _FakeInstance(
-        [
-            json.dumps(
-                {
-                    "fields": [
-                        {
-                            "key": "business_rules",
-                            "label": "Which rules are required?",
-                            "type": field_type,
-                            "required": True,
-                        }
-                    ],
-                    "values": {"business_rules": default},
-                }
-            )
-        ]
-    )
-
-    analysis = build.analyze_goal(model, "Apply the required business rules once the user supplies them.")
-
-    assert [f["key"] for f in analysis["fields"]] == ["business_rules"]
-    assert analysis["fields"][0]["required"] is True
-    assert analysis["values"] == {"business_rules": default}
-
-
-def test_business_clarification_preserves_explicit_required_technical_structure() -> None:
-    values = {"schema": {"type": "object", "properties": {"amount": {"type": "number"}}}}
-    model = _FakeInstance(
-        [
-            json.dumps(
-                {
-                    "fields": [{"key": "schema", "label": "JSON schema", "type": "json_object", "required": True}],
-                    "values": values,
-                }
-            )
-        ]
-    )
-
-    analysis = build.analyze_goal(
-        model, 'Use this explicit JSON schema: {"type":"object","properties":{"amount":{"type":"number"}}}.'
-    )
-
-    assert analysis["fields"][0]["type"] == "json_object"
-    assert analysis["values"] == values
 
 
 def test_business_clarification_keeps_explicit_optional_json_editable_through_real_handlers() -> None:

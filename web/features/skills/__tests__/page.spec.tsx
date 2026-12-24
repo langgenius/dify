@@ -11,11 +11,21 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { captureDownloads } from '@/test/download'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import SkillsPage from '../list/page'
 import { skillsListInfiniteOptions } from '../list/queries'
+
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 type SkillResponse = ReturnType<typeof zSkillResponse.parse>
 
@@ -34,7 +44,6 @@ const mocks = vi.hoisted(() => ({
   exportSkillArchiveBlob: vi.fn<typeof import('../client').fetchSkillArchiveBlob>(),
   importSkillMutationFn:
     vi.fn<typeof import('@/service/console').consoleClient.workspaces.current.skills.import.post>(),
-  push: vi.fn(),
   genericTags: [] as Tag[],
   list: vi.fn<typeof import('@/service/console').consoleClient.workspaces.current.skills.get>(),
   references:
@@ -71,12 +80,6 @@ vi.mock('react-i18next', async () => {
     Trans: (props: ComponentProps<typeof actual.Trans>) => <actual.Trans {...props} i18n={i18n} />,
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mocks.push,
-  }),
-}))
 
 vi.mock('../client', () => ({
   fetchSkillArchiveBlob: mocks.exportSkillArchiveBlob,
@@ -704,7 +707,9 @@ describe('SkillsPage', () => {
         body: {},
       })
     })
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/created-skill'))
+    await waitFor(() =>
+      expect(navigation.router.push).toHaveBeenCalledWith('/skills/created-skill'),
+    )
   })
 
   it('shows the translated reason when draft creation fails', async () => {
@@ -787,7 +792,9 @@ describe('SkillsPage', () => {
           },
         })
       })
-      await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/imported-skill'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/skills/imported-skill'),
+      )
     },
   )
 
@@ -1010,7 +1017,9 @@ describe('SkillsPage', () => {
     expect(within(dialog).queryByText('replacement.zip')).not.toBeInTheDocument()
     expect(mocks.importSkillMutationFn).toHaveBeenCalledTimes(1)
     completeImport!(createSkill({ id: 'imported-skill' }))
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/imported-skill'))
+    await waitFor(() =>
+      expect(navigation.router.push).toHaveBeenCalledWith('/skills/imported-skill'),
+    )
   })
 
   it.each([
@@ -1093,10 +1102,12 @@ describe('SkillsPage', () => {
       expect(toast.error).toHaveBeenCalledWith('skill.skillManagement.errors.missingSkillMd')
     })
     expect(within(dialog).getByText('refund.skill')).toBeInTheDocument()
-    expect(mocks.push).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/imported-skill'))
+    await waitFor(() =>
+      expect(navigation.router.push).toHaveBeenCalledWith('/skills/imported-skill'),
+    )
     expect(mocks.importSkillMutationFn).toHaveBeenCalledTimes(2)
     expect(mocks.importSkillMutationFn).toHaveBeenLastCalledWith({ body: { file } })
   })
@@ -1119,7 +1130,7 @@ describe('SkillsPage', () => {
         },
       })
     })
-    expect(mocks.push).toHaveBeenCalledWith('/skills/duplicated-skill?rename=true')
+    expect(navigation.router.push).toHaveBeenCalledWith('/skills/duplicated-skill?rename=true')
   })
 
   it.each([
@@ -1143,7 +1154,7 @@ describe('SkillsPage', () => {
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalledExactlyOnceWith(expected)
       })
-      expect(mocks.push).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     },
   )
 

@@ -2,12 +2,14 @@ import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import DetailPanel from '../detail'
 import { createLogRun } from './run-fixture'
 
-const mockRouterPush = vi.fn()
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush }) }))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
 const { fetchRunDetail, fetchTracingList } = vi.hoisted(() => ({
   fetchRunDetail: vi.fn(),
   fetchTracingList: vi.fn(),
@@ -95,7 +97,7 @@ it('navigates to replay the selected run', async () => {
     </Sheet>,
   )
   await user.click(screen.getByRole('button', { name: 'appLog.runDetail.testWithParams' }))
-  expect(mockRouterPush).toHaveBeenCalledWith(
+  expect(navigation.router.push).toHaveBeenCalledWith(
     '/app/app-replay-test/workflow?replayRunId=run-to-replay',
   )
 })

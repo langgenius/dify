@@ -1,7 +1,7 @@
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import DocLearnMoreLink from '../doc-learn-more-link'
 
 type SelectorFooterProps = {
@@ -61,10 +61,9 @@ const SelectorFooter = ({
         </Infotip>
         {createHref && (
           <Link
-            href={createHref}
+            to={createHref}
             target="_blank"
             rel="noopener noreferrer"
-            prefetch={false}
             className={buttonVariants({
               variant: 'secondary-accent',
               size: 'sm',

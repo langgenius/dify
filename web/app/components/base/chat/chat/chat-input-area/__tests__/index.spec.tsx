@@ -2,7 +2,13 @@ import type { ReactNode } from 'react'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
-import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as rtlRenderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { uploadPublicFile } from '@/app/components/base/file-uploader/public-upload'
@@ -12,8 +18,15 @@ import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import ChatInputArea from '../index'
+
+const navigation = createTestNavigation({
+  url: '/chat/test-token',
+  params: { token: 'test-token' },
+})
+const rtlRender = createRouterTestRenderer(rtlRenderWithoutRouter, navigation)
 
 const render = (ui: ReactNode) => {
   const { wrapper: ConsoleWrapper } = createConsoleQueryWrapper()
@@ -82,15 +95,6 @@ vi.mock('@/app/notifications', () => ({
     warning: (message: string) => mockNotify({ type: 'warning', message }),
     info: (message: string) => mockNotify({ type: 'info', message }),
   },
-}))
-
-// ---------------------------------------------------------------------------
-// Next.js navigation
-// ---------------------------------------------------------------------------
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'test-token' }),
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/test',
 }))
 
 // ---------------------------------------------------------------------------

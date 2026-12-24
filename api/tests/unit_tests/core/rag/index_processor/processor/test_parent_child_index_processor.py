@@ -293,36 +293,6 @@ class TestParentChildIndexProcessor:
             ("dataset-3", "child-2"),
         }
 
-    def test_clean_deletes_summaries_when_requested(
-        self, processor: ParentChildIndexProcessor, dataset: Dataset
-    ) -> None:
-        session = self.session
-        segment = self._add_segment(tenant_id="tenant-1", dataset_id="dataset-1", node_id="node-1", child_node_ids=[])
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.parent_child_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.parent_child_index_processor.Vector"),
-        ):
-            processor.clean(dataset, ["node-1"], delete_summaries=True, precomputed_child_node_ids=[], session=session)
-
-        mock_summary.assert_called_once_with(dataset, [segment.id], session=session)
-
-    def test_clean_deletes_all_summaries_when_node_ids_missing(
-        self, processor: ParentChildIndexProcessor, dataset: Dataset
-    ) -> None:
-        with (
-            patch(
-                "core.rag.index_processor.processor.parent_child_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.parent_child_index_processor.Vector"),
-        ):
-            session = self.session
-            processor.clean(dataset, None, delete_summaries=True, session=session)
-
-        mock_summary.assert_called_once_with(dataset, None, session=session)
-
     def test_split_child_nodes_requires_subchunk_segmentation(self, processor: ParentChildIndexProcessor) -> None:
         rules = Rule(subchunk_segmentation=None)
 

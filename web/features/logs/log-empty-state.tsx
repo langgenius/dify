@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
-import Link from '@/next/link'
 
 type LogEmptyStateProps = {
   kind: 'agent' | 'chat' | 'completion' | 'workflow'
@@ -44,7 +44,7 @@ export function LogEmptyState({ kind, webAppUrl, accessUrl }: LogEmptyStateProps
               </TextLink>
             )}
             {accessUrl && (
-              <TextLink render={<Link href={accessUrl} />}>
+              <TextLink render={<Link to={accessUrl} />}>
                 {t(($) => $['table.empty.element.accessMethods'])}
               </TextLink>
             )}

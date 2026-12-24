@@ -59,6 +59,8 @@
   "dataset.create_and_management": "Создание баз знаний",
   "dataset.external.connect": "Подключение внешних баз знаний",
   "dataset.tag.manage": "Управление тегами баз знаний",
+  "ip_policy.manage": "Создание, редактирование и удаление IP-политик",
+  "ip_policy.view": "Просмотр IP-политик",
   "mcp.manage": "Управление MCP",
   "plugin.debug": "Отладка плагинов",
   "plugin.delete": "Удаление плагинов",

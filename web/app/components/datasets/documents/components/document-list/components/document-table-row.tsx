@@ -9,19 +9,23 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { pick } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
+import { useQueryStates } from 'nuqs'
 import { memo, useCallback, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import ChunkingModeLabel from '@/app/components/datasets/common/chunking-mode-label'
 import Operations from '@/app/components/datasets/documents/components/operations'
 import SummaryStatus from '@/app/components/datasets/documents/detail/completed/common/summary-status'
+import {
+  documentListParsers,
+  serializeDocumentListQuery,
+} from '@/app/components/datasets/documents/route-query'
 import StatusItem from '@/app/components/datasets/documents/status-item'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { DataSourceType, isDocumentDisplayStatus } from '@/models/datasets'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { formatNumber } from '@/utils/format'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import DocumentSourceIcon from './document-source-icon'
@@ -63,8 +67,8 @@ const DocumentTableRow = memo(
   }: DocumentTableRowProps) => {
     const { t } = useTranslation(['datasetDocuments', 'datasetHitTesting'])
     const { formatTime } = useTimestamp()
-    const router = useRouter()
-    const searchParams = useSearchParams()
+    const navigate = useNavigate()
+    const [listQuery] = useQueryStates(documentListParsers)
     const rowRef = useRef<HTMLTableRowElement>(null)
     const documentNameId = useId()
     const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
@@ -85,15 +89,17 @@ const DocumentTableRow = memo(
 
     const isFile = doc.data_source_type === DataSourceType.FILE
     const fileType = isFile ? doc.data_source_detail_dict?.upload_file?.extension : ''
-    const queryString = searchParams.toString()
 
-    const documentHref = `/datasets/${datasetId}/documents/${doc.id}${queryString ? `?${queryString}` : ''}`
+    const documentHref = serializeDocumentListQuery(
+      `/datasets/${datasetId}/documents/${doc.id}`,
+      listQuery,
+    )
     const handleRowClick = useCallback(
       (event: MouseEvent<HTMLTableRowElement>) => {
         if ((event.target as HTMLElement).closest('a, button, input')) return
-        router.push(documentHref)
+        void navigate(documentHref)
       },
-      [router, documentHref],
+      [navigate, documentHref],
     )
 
     const stopPropagation = useCallback((e: SyntheticEvent) => {
@@ -127,7 +133,7 @@ const DocumentTableRow = memo(
                 render={
                   <Link
                     id={documentNameId}
-                    href={documentHref}
+                    to={documentHref}
                     className="grow truncate rounded-sm text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                   >
                     {doc.name}

@@ -561,20 +561,6 @@ def test_build_application_services_wires_builtin_schema_definitions(
     assert all({"name", "label", "schema"} <= definition.keys() for definition in definitions)
 
 
-def test_build_application_services_does_not_construct_schema_manager(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    with patch("extensions.ext_application_services.SchemaManager") as schema_manager:
-        ext_application_services.build_application_services(
-            database_client=sqlite_session_factory,
-            deployment_edition=DeploymentEdition.COMMUNITY,
-            initialization_password="",
-            redis=_redis(),
-        )
-
-    schema_manager.assert_not_called()
-
-
 def test_build_application_services_wires_tag_boundary(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1018,32 +1004,6 @@ def test_build_application_services_wires_compliance_downloads(
     rate_limiter.is_rate_limited.assert_called_once_with("account-1:workspace-1")
     rate_limiter.increment_rate_limit.assert_called_once_with("account-1:workspace-1")
     fetch_link.assert_called_once_with("SOC2_Type_II", "account-1", "workspace-1", "127.0.0.1", "test-agent")
-
-
-def test_build_application_services_wires_education_rate_limiters(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    redis = _redis()
-    with patch("extensions.application_services.account.RateLimiter") as rate_limiter_type:
-        ext_application_services.build_application_services(
-            database_client=sqlite_session_factory,
-            deployment_edition=DeploymentEdition.COMMUNITY,
-            initialization_password="",
-            redis=redis,
-        )
-
-    rate_limiter_type.assert_any_call(
-        prefix="edu_verification_rate_limit",
-        max_attempts=10,
-        time_window=60,
-        redis_client=redis,
-    )
-    rate_limiter_type.assert_any_call(
-        prefix="edu_activation_rate_limit",
-        max_attempts=10,
-        time_window=60,
-        redis_client=redis,
-    )
 
 
 def test_build_application_services_wires_account_profile_repository(

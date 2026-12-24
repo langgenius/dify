@@ -1,20 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import MailAndPasswordAuth from '../mail-and-password-auth'
 
-const replaceMock = vi.fn()
+const navigation = createTestNavigation({
+  url: `/webapp-signin?redirect_url=${encodeURIComponent('/chatbot/test-app')}`,
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
 const webAppLoginMock = vi.fn()
 const fetchAccessTokenMock = vi.fn()
 const toastErrorMock = vi.fn()
 const onEmailChange = vi.fn()
-const searchParams = new URLSearchParams({
-  redirect_url: encodeURIComponent('/chatbot/test-app'),
-})
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: replaceMock }),
-  useSearchParams: () => searchParams,
-}))
 
 vi.mock('@/context/web-app-context', () => ({
   useWebAppStore: (selector: (state: { embeddedUserId: string }) => unknown) =>
@@ -91,7 +88,7 @@ describe('MailAndPasswordAuth', () => {
     await user.type(screen.getByLabelText('login.password', { exact: true }), 'valid-password')
     await user.click(screen.getByRole('button', { name: 'login.signBtn' }))
 
-    await waitFor(() => expect(replaceMock).toHaveBeenCalled())
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalled())
     expect(localStorage.getItem('access_token')).toBe('login-token')
     expect(fetchAccessTokenMock).toHaveBeenCalledWith({
       appCode: 'test-app',
@@ -115,7 +112,7 @@ describe('MailAndPasswordAuth', () => {
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith('Invalid email or password.'))
     expect(localStorage.getItem('access_token')).toBeNull()
     expect(fetchAccessTokenMock).not.toHaveBeenCalled()
-    expect(replaceMock).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('shows forgot password as plain text when email is not set up', () => {

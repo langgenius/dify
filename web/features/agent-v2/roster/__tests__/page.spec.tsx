@@ -1,9 +1,12 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as renderWithoutUrlState } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutUrlStateWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import RosterPage from '../page'
+
+const renderWithoutUrlState = createRouterTestRenderer(renderWithoutUrlStateWithoutRouter)
 
 const researchTagId = '00000000-0000-4000-8000-000000000011'
 const financeTagId = '00000000-0000-4000-8000-000000000012'
@@ -41,10 +44,6 @@ vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/agent-v2/permissions')>()),
   useCanCreateAgents: () => true,
   useCanImportAgents: () => permissions.canImport,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
 }))
 
 vi.mock('@/features/app-creation/dsl-dialog', async () => {

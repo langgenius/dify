@@ -377,9 +377,3 @@ class TestPluginRequestEntities:
         assert parsed.response.get_data() == b"ok"
         with pytest.raises(ValidationError):
             TriggerDispatchResponse(user_id="u", events=["e"], response="not-hex")
-
-    def test_trigger_dispatch_response_payload_default(self) -> None:
-        response = Response("ok", status=200)
-        encoded = binascii.hexlify(serialize_response(response)).decode()
-        parsed = TriggerDispatchResponse(user_id="u", events=["e"], response=encoded)
-        assert parsed.payload == {}

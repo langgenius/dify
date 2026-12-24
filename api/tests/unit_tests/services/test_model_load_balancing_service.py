@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import Engine, event, select
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from constants import HIDDEN_VALUE
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
+from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.provider_manager import ProviderManager
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -420,7 +421,9 @@ def test_init_inherit_config_persists_and_sql_failure_rolls_back(
     assert sqlite_session.scalar(select(LoadBalancingModelConfig)) is None
 
 
-type InvalidLoadBalancingUpdate = str | list[str] | list[dict[str, bool]] | list[dict[str, str]]
+type InvalidLoadBalancingUpdate = (
+    str | list[str] | list[dict[str, bool]] | list[dict[str, str]] | list[dict[str, str | bool]]
+)
 
 
 @pytest.mark.parametrize(
@@ -430,6 +433,7 @@ type InvalidLoadBalancingUpdate = str | list[str] | list[dict[str, bool]] | list
         (["invalid"], "Invalid load balancing config"),
         ([{"enabled": True}], "Invalid load balancing config name"),
         ([{"name": "missing-enabled"}], "Invalid load balancing config enabled"),
+        ([{"name": "__inherit__", "enabled": True}], "Invalid load balancing config name"),
     ],
 )
 def test_update_configs_rejects_invalid_payloads(
@@ -469,7 +473,22 @@ def test_update_configs_rejects_invalid_credentials_for_existing_and_new_configs
         )
 
 
+def test_update_configs_rejects_another_tenants_config_id(service: ServiceFixture, sqlite_session: Session) -> None:
+    svc, _, _ = service
+    foreign = _config(sqlite_session, tenant_id="tenant-2", name="foreign")
+    payload = {"id": foreign.id, "name": "taken", "enabled": False}
+
+    with pytest.raises(ValueError, match=f"^Invalid load balancing config id: {foreign.id}$"):
+        svc.update_load_balancing_configs(
+            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [payload], "custom-model", sqlite_session
+        )
+
+    sqlite_session.expire_all()
+    assert (foreign.name, foreign.enabled) == ("foreign", True)
+
+
 def test_update_configs_updates_creates_and_deletes_persisted_rows(
+    monkeypatch: pytest.MonkeyPatch,
     service: ServiceFixture,
     sqlite_session: Session,
 ) -> None:
@@ -480,6 +499,25 @@ def test_update_configs_updates_creates_and_deletes_persisted_rows(
         encrypted_config=LoadBalancingCredentials({"api_key": "old"}).model_dump_json(),
     )
     removed = _config(sqlite_session, name="remove")
+    out_of_scope = [
+        _config(sqlite_session, tenant_id="tenant-2", name="foreign-tenant"),
+        _config(sqlite_session, provider="anthropic", name="foreign-provider"),
+        _config(sqlite_session, model="gpt-4o", name="other-model"),
+    ]
+    out_of_scope_ids = {config.id for config in out_of_scope}
+    cached = {("tenant-1", config_id) for config_id in (keep.id, removed.id, *out_of_scope_ids)}
+
+    class CredentialsCache:
+        """Cached credentials of the stored rows; deleting an entry removes it from `cached`."""
+
+        def __init__(self, tenant_id: str, identity_id: str, cache_type: ProviderCredentialsCacheType) -> None:
+            assert cache_type == ProviderCredentialsCacheType.LOAD_BALANCING_MODEL
+            self._entry = (tenant_id, identity_id)
+
+        def delete(self) -> None:
+            cached.discard(self._entry)
+
+    monkeypatch.setattr("services.model_load_balancing_service.ProviderCredentialsCache", CredentialsCache)
     cipher: LoadBalancingTokenCipher = PrefixTokenCipher()
     svc.update_load_balancing_configs(
         "tenant-1",
@@ -505,7 +543,14 @@ def test_update_configs_updates_creates_and_deletes_persisted_rows(
     )
     sqlite_session.expire_all()
     records = sqlite_session.scalars(select(LoadBalancingModelConfig)).all()
-    assert {record.name for record in records} == {"updated", "created"}
+    assert {record.name for record in records} == {
+        "updated",
+        "created",
+        "foreign-tenant",
+        "foreign-provider",
+        "other-model",
+    }
+    assert cached == {("tenant-1", config_id) for config_id in out_of_scope_ids}
     assert sqlite_session.get(LoadBalancingModelConfig, removed.id) is None
     updated = sqlite_session.get(LoadBalancingModelConfig, keep.id)
     assert updated is not None
@@ -819,7 +864,7 @@ def test_update_configs_keeps_stored_credentials_when_omitted(service: ServiceFi
     assert updated.encrypted_config == stored
 
 
-def test_schema_selection_and_cache_boundary(service: ServiceFixture) -> None:
+def test_schema_selection(service: ServiceFixture) -> None:
     svc, _, configuration = service
     provider_schema = configuration.provider.provider_credential_schema
     assert svc._get_credential_schema(configuration) is provider_schema
@@ -829,6 +874,3 @@ def test_schema_selection_and_cache_boundary(service: ServiceFixture) -> None:
     configuration.provider.provider_credential_schema = None
     with pytest.raises(ValueError, match="No credential schema"):
         svc._get_credential_schema(configuration)
-    with patch("services.model_load_balancing_service.ProviderCredentialsCache") as cache:
-        svc._clear_credentials_cache("tenant-1", "config-1")
-    cache.return_value.delete.assert_called_once()

@@ -10,10 +10,20 @@ import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { newKnowledgeSourceDraftStorageKey } from '../../setup/source-draft'
 import { AddSourcePage } from '../page'
+
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 type GetKnowledgeSpacesByIdSourceConnectionsResponse = {
   items: SourceConnection[]
@@ -21,10 +31,6 @@ type GetKnowledgeSpacesByIdSourceConnectionsResponse = {
 }
 type GetSourceProvidersResponse = { items: SourceProvider[] }
 
-const routerMock = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-}))
 const knowledgeSpacePermissionState = vi.hoisted(() => ({
   keys: ['knowledge_space_document_write'] as KnowledgeFsProductPermission[],
 }))
@@ -38,8 +44,6 @@ vi.mock('@/context/workspace-state', async () => {
 const openMock = vi.hoisted(() => vi.fn())
 
 const connectFirecrawlButtonName = 'knowledgeSources.connectProvider:{"provider":"Firecrawl"}'
-
-vi.mock('@/next/navigation', () => ({ useRouter: () => routerMock }))
 
 const toastInfoMock = vi.hoisted(() => vi.fn())
 const toastErrorMock = vi.hoisted(() => vi.fn())
@@ -595,7 +599,7 @@ describe('AddSourcePage', () => {
     await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
 
     await waitFor(() =>
-      expect(routerMock.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
     expect(screen.queryByText('knowledgeSpace.addSourceTitle')).not.toBeInTheDocument()
   })
@@ -924,7 +928,7 @@ describe('AddSourcePage', () => {
     )
 
     expect(globalThis.sessionStorage.getItem(storageKey)).toBeNull()
-    expect(routerMock.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources')
+    expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
@@ -1218,7 +1222,7 @@ describe('AddSourcePage', () => {
     await screen.findByText(/knowledgeSources\.providerConnected/)
     await user.click(screen.getByRole('button', { name: 'knowledgeSources.cancelAddSource' }))
 
-    expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources')
+    expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources')
   })
 
   it('keeps the connection action focused and explicitly named while pending', async () => {

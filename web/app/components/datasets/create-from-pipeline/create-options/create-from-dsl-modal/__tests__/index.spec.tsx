@@ -1,16 +1,19 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import DSLConfirmModal from '../dsl-confirm-modal'
 import { CreateFromDSLModalTab } from '../hooks/use-dsl-import'
 import CreateFromDSLModal from '../index'
 
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
@@ -99,7 +102,7 @@ describe('CreateFromDSLModal', () => {
     vi.clearAllMocks()
     mockImportDSL.mockReset()
     mockImportDSLConfirm.mockReset()
-    mockPush.mockReset()
+    navigation.router.push.mockReset()
     toastMocks.record.mockReset()
     mockHandleCheckPluginDependencies.mockReset()
   })
@@ -209,7 +212,7 @@ describe('CreateFromDSLModal', () => {
             type: 'success',
           }),
         )
-        expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
       })
     })
 
@@ -534,13 +537,15 @@ describe('CreateFromDSLModal', () => {
         expect(mockImportDSLConfirm).toHaveBeenCalledWith({ params: { import_id: 'import-123' } })
       })
 
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'),
+      )
       expect(screen.queryByText('app.newApp.Confirm')).not.toBeInTheDocument()
       expect(mockHandleCheckPluginDependencies).toHaveBeenCalledWith('pipeline-456', true)
 
       vi.useRealTimers()
       expect(onSuccess).toHaveBeenCalledOnce()
-      expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
     })
 
     it('should handle DSL confirm with FAILED status', async () => {
@@ -635,7 +640,7 @@ describe('CreateFromDSLModal', () => {
 
       await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       expect(mockImportDSLConfirm).not.toHaveBeenCalled()
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
       vi.useRealTimers()
     })
   })

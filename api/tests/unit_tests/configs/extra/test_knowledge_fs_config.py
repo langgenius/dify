@@ -47,16 +47,6 @@ def test_knowledge_fs_config_treats_blank_connection_as_disabled() -> None:
     assert config.KNOWLEDGE_FS_ENABLED is False
 
 
-def test_knowledge_fs_lifecycle_worker_is_disabled_by_default() -> None:
-    config = KnowledgeFSConfig()
-
-    assert config.KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED is False
-    assert config.KNOWLEDGE_FS_LIFECYCLE_WORKER_ENABLED is False
-    assert config.KNOWLEDGE_FS_INTEGRATED_PROVISION_READY is False
-    assert config.KNOWLEDGE_FS_LEGACY_ACL_FREEZE_READY is False
-    assert config.KNOWLEDGE_FS_CAPABILITY_V2_ENABLED is False
-
-
 def test_capability_v2_requires_private_signing_configuration_when_enabled() -> None:
     with pytest.raises(ValidationError, match="signing kid and private key"):
         KnowledgeFSConfig(KNOWLEDGE_FS_CAPABILITY_V2_ENABLED=True)

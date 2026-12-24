@@ -80,10 +80,31 @@ def test_enterprise_roles_receive_identity_billing_and_language(
         "page_number": 3,
         "results_per_page": 10,
         "include_owner": 1,
-        "biiling_enabled": True,
+        "billing_enabled": True,
         "language": "ja",
         "dataset_operator_enabled": False,
     }
+
+
+@pytest.mark.parametrize(
+    ("edition", "expected_billing_enabled"),
+    [
+        (DeploymentEdition.CLOUD, True),
+        (DeploymentEdition.ENTERPRISE, False),
+    ],
+)
+def test_workspace_catalog_forwards_billing_enabled_by_edition(
+    domain: RBACDomain,
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+    expected_billing_enabled: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+    domain.transport.response = {"groups": []}
+    domain.rbac.roles.catalog(CONTEXT, language="zh")
+    sent = domain.transport.only_request
+    assert (sent.tenant_id, sent.account_id) == ("workspace", "actor")
+    assert sent.params == {"billing_enabled": expected_billing_enabled, "language": "zh"}
 
 
 @pytest.mark.parametrize("role", [None, TenantAccountRole.EDITOR, TenantAccountRole.OWNER])

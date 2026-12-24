@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   discardRegistrationSessionState,
-  OAUTH_REGISTRATION_GA_SENT_KEY,
+  OAUTH_REGISTRATION_SIGNAL_KEY,
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import { toast } from '@/app/notifications'
@@ -189,10 +189,10 @@ describe('request 401 handling', () => {
     const response = createForcedLogoutResponse()
     arrangeClientRequest({ response })
     window.sessionStorage.setItem(REGISTRATION_SUCCESS_STORAGE_KEY, 'account-a-marker')
-    window.sessionStorage.setItem(OAUTH_REGISTRATION_GA_SENT_KEY, 'true')
+    window.sessionStorage.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, 'true')
     const reload = vi.fn(() => {
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
-      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_GA_SENT_KEY)).toBeNull()
+      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_SIGNAL_KEY)).toBeNull()
     })
     globalThis.location.reload = reload
 
