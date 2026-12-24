@@ -13,6 +13,7 @@ it of the exported OpenAPI document, so the contract advertises the multipart fo
 
 from __future__ import annotations
 
+import mimetypes
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Final
@@ -21,6 +22,17 @@ from pydantic import BaseModel, GetCoreSchemaHandler, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 from werkzeug.datastructures import FileStorage
+
+_UNKNOWN_MEDIA_TYPE: Final = "application/octet-stream"
+
+
+def media_type(filename: str, sent: str | None = None) -> str:
+    """The type a client sent for a file, or the one its name says when the client sent none or only "some bytes"."""
+    if sent and sent != _UNKNOWN_MEDIA_TYPE:
+        return sent
+    guessed, compression = mimetypes.guess_file_type(filename)
+    # The type is that of the file inside: photo.png.gz is no image.
+    return guessed if guessed and not compression else _UNKNOWN_MEDIA_TYPE
 
 
 class _UploadPartType:

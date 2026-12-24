@@ -33,6 +33,9 @@ from controllers.openapi._models import (
     ModelCredentialUpdatePayload,
     ModelListQuery,
     ModelListResponse,
+    ModelParameterRow,
+    ModelParametersQuery,
+    ModelParametersResponse,
     ModelPrice,
     ModelProviderDetailResponse,
     ModelRef,
@@ -789,6 +792,41 @@ def _lb_config_dicts(
             config = {"name": entry.credential_id, "credential_id": entry.credential_id, "enabled": entry.enabled}
         configs.append(config)
     return configs
+
+
+@openapi_ns.route(f"{_PROVIDER_PATH}/models/parameters")
+class ModelParametersApi(Resource):
+    @endpoint(
+        op="describe.model.parameters",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.OBJECT,
+        summary="The settings an LLM accepts, such as temperature: type, default, limits and choices",
+        examples=(Example(title="Settings of one LLM", input={"provider": _PROVIDER_EXAMPLE, "model": "gpt-4o"}),),
+        requirements=WORKSPACE_READ_GUARDS,
+        query=ModelParametersQuery,
+        returns=(HTTPStatus.OK, ModelParametersResponse, "Model parameters"),
+    )
+    def get(self, ctx: Context, workspace_id: str, provider: str, *, query: ModelParametersQuery):
+        with _model_provider_errors():
+            rules = ModelProviderService().get_model_parameter_rules(ctx.workspace.id, provider, query.model)
+        language = ctx.account.interface_language
+        return ModelParametersResponse(
+            data=[
+                ModelParameterRow(
+                    name=rule.name,
+                    type=rule.type,
+                    label=localized(rule.label, language),
+                    help=localized(rule.help, language),
+                    required=rule.required,
+                    default=rule.default,
+                    min=rule.min,
+                    max=rule.max,
+                    precision=rule.precision,
+                    options=rule.options,
+                )
+                for rule in rules
+            ]
+        )
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/settings")

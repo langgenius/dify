@@ -3086,6 +3086,23 @@ model lists.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /workspaces/{workspace_id}/model-providers/{provider}/models/parameters
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| model | query | Name of an LLM, as in get.model | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Model parameters | **application/json**: [ModelParametersResponse](#modelparametersresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/model-providers/{provider}/models/settings
 **Read a model's enabled flag and load-balancing entries**
 
@@ -5561,6 +5578,33 @@ Which credential table a model's load-balancing entries point at, as the console
 | page | integer |  | Yes |
 | total | integer |  | Yes |
 
+#### ModelParameterRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default |  |  | Yes |
+| help | string |  | Yes |
+| label | string |  | Yes |
+| max | number |  | Yes |
+| min | number |  | Yes |
+| name | string | Key in the model block's completion_params | Yes |
+| options | [ string ] | Allowed values; empty when any value of the type is allowed | Yes |
+| precision | integer | Decimal places a number may have | Yes |
+| required | boolean |  | Yes |
+| type | [ParameterType](#parametertype) |  | Yes |
+
+#### ModelParametersQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| model | string | Name of an LLM, as in get.model | Yes |
+
+#### ModelParametersResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [ModelParameterRow](#modelparameterrow) ] | Empty when the model declares no settings, is not known, or its provider has no credentials | Yes |
+
 #### ModelPrice
 
 What the provider's plugin declares, brought to one unit so models can be compared.
@@ -5741,6 +5785,14 @@ Form input definition.
 | default | [StringSource](#stringsource) | Raw default-value configuration for the paragraph input. Runtime-resolved values are exposed in the surrounding `resolved_default_values` mapping. | No |
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
+
+#### ParameterType
+
+Enum class for parameter type.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ParameterType | string, <br>**Available values:** "boolean", "float", "int", "string", "text" | Enum class for parameter type. |  |
 
 #### PluginCategory
 

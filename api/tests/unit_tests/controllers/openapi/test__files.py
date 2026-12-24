@@ -10,6 +10,7 @@ from werkzeug.datastructures import FileStorage
 from controllers.openapi import _files as module
 from controllers.openapi._errors import InvalidFilePart
 from controllers.openapi._files import merge_files
+from controllers.openapi._upload import media_type
 from enums.creator import CreatorUserRole
 from factories.file_factory.validation import is_file_valid_with_config
 from graphon.file import FileTransferMethod, FileType, FileUploadConfig
@@ -58,6 +59,29 @@ def test_parts_become_mappings_the_core_file_factory_accepts() -> None:
         file_transfer_method=FileTransferMethod(inputs["doc"]["transfer_method"]),
         config=_DOCUMENT_VARIABLE_CONFIG,
     )
+
+
+@pytest.mark.parametrize("sent", ["", "application/octet-stream"])
+def test_a_part_without_a_real_type_gets_the_one_its_name_says(uploads: Mock, sent: str) -> None:
+    inputs = merge_files({}, {"shot": _fs("Screen.PNG", sent)}, actor=_ACTOR, tenant_id=_TENANT_ID)
+    assert uploads.upload_file.call_args.kwargs["mimetype"] == "image/png"
+    assert inputs["shot"]["type"] == FileType.IMAGE
+
+
+@pytest.mark.parametrize(
+    ("name", "sent", "expected"),
+    [
+        ("notes.md", None, "text/markdown"),
+        ("photo.png", "image/jpeg", "image/jpeg"),
+        ("data.unheard-of", "", "application/octet-stream"),
+        ("photo.png.gz", None, "application/octet-stream"),
+        ("README", None, "application/octet-stream"),
+    ],
+)
+def test_the_type_a_client_sends_wins_and_an_unknown_name_is_not_guessed(
+    name: str, sent: str | None, expected: str
+) -> None:
+    assert media_type(name, sent) == expected
 
 
 def test_a_name_given_in_both_inputs_and_files_is_refused() -> None:

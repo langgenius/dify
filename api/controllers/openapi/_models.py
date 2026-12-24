@@ -38,7 +38,7 @@ from domain.app_folder.comparison import ChangeKind, FolderChange
 from enums import DeploymentEdition, WebAppAccessMode
 from fields.workflow_run_fields import WorkflowRunPaginationResponse
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
-from graphon.model_runtime.entities.model_entities import ModelType, PriceConfig
+from graphon.model_runtime.entities.model_entities import ModelType, ParameterType, PriceConfig
 from graphon.nodes.tool.entities import ToolInputType
 from graphon.variables import SegmentType
 from libs.datetime_utils import to_utc_iso
@@ -1824,6 +1824,31 @@ class DefaultModelResponse(BaseModel):
 class ModelSettingsQuery(ModelRef):
     config_from: ModelConfigFrom = Field(
         description="predefined-model: entries point at provider credentials; custom-model: at the model's own"
+    )
+
+
+class ModelParametersQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(description="Name of an LLM, as in get.model")
+
+
+class ModelParameterRow(BaseModel):
+    name: str = Field(description="Key in the model block's completion_params")
+    type: ParameterType
+    label: str | None
+    help: str | None
+    required: bool
+    default: Any
+    min: float | None
+    max: float | None
+    precision: int | None = Field(description="Decimal places a number may have")
+    options: list[str] = Field(description="Allowed values; empty when any value of the type is allowed")
+
+
+class ModelParametersResponse(BaseModel):
+    data: list[ModelParameterRow] = Field(
+        description="Empty when the model declares no settings, is not known, or its provider has no credentials"
     )
 
 

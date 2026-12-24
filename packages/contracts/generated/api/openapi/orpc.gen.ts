@@ -186,6 +186,9 @@ import {
   zGetWorkspacesByWorkspaceIdMembersPath,
   zGetWorkspacesByWorkspaceIdMembersQuery,
   zGetWorkspacesByWorkspaceIdMembersResponse,
+  zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersPath,
+  zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersQuery,
+  zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponse,
   zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsPath,
   zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsQuery,
   zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponse,
@@ -3733,6 +3736,26 @@ export const credentials2 = {
   byCredentialId: byCredentialId2,
 }
 
+export const get64 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getWorkspacesByWorkspaceIdModelProvidersByProviderModelsParameters',
+    path: '/workspaces/{workspace_id}/model-providers/{provider}/models/parameters',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      params: zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersPath,
+      query: zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersQuery,
+    }),
+  )
+  .output(zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponse)
+
+export const parameters = {
+  get: get64,
+}
+
 /**
  * Read a model's enabled flag and load-balancing entries
  *
@@ -3740,7 +3763,7 @@ export const credentials2 = {
  * Load-balancing entries carry credential ids, never credential values;
  * the entry with `inherit` true reuses the active credential.
  */
-export const get64 = oc
+export const get65 = oc
   .route({
     description:
       '`enabled` is false while the model is disabled for this workspace.\nLoad-balancing entries carry credential ids, never credential values;\nthe entry with `inherit` true reuses the active credential.',
@@ -3789,7 +3812,7 @@ export const put10 = oc
   .output(zPutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponse)
 
 export const settings = {
-  get: get64,
+  get: get65,
   put: put10,
 }
 
@@ -3823,10 +3846,11 @@ export const delete13 = oc
 export const models = {
   delete: delete13,
   credentials: credentials2,
+  parameters,
   settings,
 }
 
-export const get65 = oc
+export const get66 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3838,7 +3862,7 @@ export const get65 = oc
   .output(zGetWorkspacesByWorkspaceIdModelProvidersByProviderResponse)
 
 export const byProvider = {
-  get: get65,
+  get: get66,
   credentials,
   models,
 }
@@ -3847,7 +3871,7 @@ export const modelProviders = {
   byProvider,
 }
 
-export const get66 = oc
+export const get67 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3864,10 +3888,10 @@ export const get66 = oc
   .output(zGetWorkspacesByWorkspaceIdModelsResponse)
 
 export const models2 = {
-  get: get66,
+  get: get67,
 }
 
-export const get67 = oc
+export const get68 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3879,7 +3903,7 @@ export const get67 = oc
   .output(zGetWorkspacesByWorkspaceIdPluginTasksByTaskIdResponse)
 
 export const byTaskId2 = {
-  get: get67,
+  get: get68,
 }
 
 export const pluginTasks = {
@@ -3921,7 +3945,7 @@ export const install = {
   post: post49,
 }
 
-export const get68 = oc
+export const get69 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3938,7 +3962,7 @@ export const get68 = oc
   .output(zGetWorkspacesByWorkspaceIdPluginsResponse)
 
 export const plugins2 = {
-  get: get68,
+  get: get69,
   byPluginId,
   install,
 }
@@ -3973,7 +3997,7 @@ export const imports2 = {
   post: post50,
 }
 
-export const get69 = oc
+export const get70 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3990,10 +4014,10 @@ export const get69 = oc
   .output(zGetWorkspacesByWorkspaceIdSkillsBySkillIdArchiveResponse)
 
 export const archive = {
-  get: get69,
+  get: get70,
 }
 
-export const get70 = oc
+export const get71 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4010,7 +4034,7 @@ export const get70 = oc
   .output(zGetWorkspacesByWorkspaceIdSkillsBySkillIdVersionsResponse)
 
 export const versions2 = {
-  get: get70,
+  get: get71,
 }
 
 export const post51 = oc
@@ -4033,7 +4057,7 @@ export const publish3 = {
   post: post51,
 }
 
-export const get71 = oc
+export const get72 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4045,13 +4069,13 @@ export const get71 = oc
   .output(zGetWorkspacesByWorkspaceIdSkillsBySkillIdResponse)
 
 export const bySkillId = {
-  get: get71,
+  get: get72,
   archive,
   versions: versions2,
   publish: publish3,
 }
 
-export const get72 = oc
+export const get73 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4068,7 +4092,7 @@ export const get72 = oc
   .output(zGetWorkspacesByWorkspaceIdSkillsResponse)
 
 export const skills2 = {
-  get: get72,
+  get: get73,
   imports: imports2,
   bySkillId,
 }
@@ -4140,7 +4164,7 @@ export const credentials3 = {
   byCredentialId: byCredentialId3,
 }
 
-export const get73 = oc
+export const get74 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4152,14 +4176,14 @@ export const get73 = oc
   .output(zGetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponse)
 
 export const byName = {
-  get: get73,
+  get: get74,
 }
 
 export const tools = {
   byName,
 }
 
-export const get74 = oc
+export const get75 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4171,7 +4195,7 @@ export const get74 = oc
   .output(zGetWorkspacesByWorkspaceIdToolProvidersByProviderResponse)
 
 export const byProvider2 = {
-  get: get74,
+  get: get75,
   credentials: credentials3,
   tools,
 }
@@ -4180,7 +4204,7 @@ export const toolProviders = {
   byProvider: byProvider2,
 }
 
-export const get75 = oc
+export const get76 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4197,7 +4221,7 @@ export const get75 = oc
   .output(zGetWorkspacesByWorkspaceIdToolsResponse)
 
 export const tools2 = {
-  get: get75,
+  get: get76,
 }
 
 export const post53 = oc
@@ -4240,7 +4264,7 @@ export const delete16 = oc
     zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse,
   )
 
-export const get76 = oc
+export const get77 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4281,11 +4305,11 @@ export const patch21 = oc
 
 export const bySubscriptionId = {
   delete: delete16,
-  get: get76,
+  get: get77,
   patch: patch21,
 }
 
-export const get77 = oc
+export const get78 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4319,12 +4343,12 @@ export const post54 = oc
   .output(zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse)
 
 export const subscriptions = {
-  get: get77,
+  get: get78,
   post: post54,
   bySubscriptionId,
 }
 
-export const get78 = oc
+export const get79 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4336,12 +4360,12 @@ export const get78 = oc
   .output(zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse)
 
 export const byProvider3 = {
-  get: get78,
+  get: get79,
   apiKeySubscriptions,
   subscriptions,
 }
 
-export const get79 = oc
+export const get80 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4358,7 +4382,7 @@ export const get79 = oc
   .output(zGetWorkspacesByWorkspaceIdTriggerProvidersResponse)
 
 export const triggerProviders = {
-  get: get79,
+  get: get80,
   byProvider: byProvider3,
 }
 
@@ -4389,7 +4413,7 @@ export const delete17 = oc
  * version this tool captured. Answers 404 when `workflow_tool_id` names
  * no tool.
  */
-export const get80 = oc
+export const get81 = oc
   .route({
     description:
       "`synced` is false once the app's published workflow moved past the\nversion this tool captured. Answers 404 when `workflow_tool_id` names\nno tool.",
@@ -4433,7 +4457,7 @@ export const put11 = oc
 
 export const byWorkflowToolId = {
   delete: delete17,
-  get: get80,
+  get: get81,
   put: put11,
 }
 
@@ -4484,7 +4508,7 @@ export const switch_ = {
   post: post56,
 }
 
-export const get81 = oc
+export const get82 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4496,7 +4520,7 @@ export const get81 = oc
   .output(zGetWorkspacesByWorkspaceIdResponse)
 
 export const byWorkspaceId = {
-  get: get81,
+  get: get82,
   agents,
   apiToolProviders,
   apps: apps2,
@@ -4519,7 +4543,7 @@ export const byWorkspaceId = {
   switch: switch_,
 }
 
-export const get82 = oc
+export const get83 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4531,7 +4555,7 @@ export const get82 = oc
   .output(zGetWorkspacesResponse)
 
 export const workspaces = {
-  get: get82,
+  get: get83,
   byWorkspaceId,
 }
 

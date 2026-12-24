@@ -24,6 +24,7 @@ from werkzeug.exceptions import BadRequest
 import services
 from controllers.common.errors import BlockedFileExtensionError, FileTooLargeError, UnsupportedFileTypeError
 from controllers.openapi._errors import FilenameNotExists, InvalidFilePart
+from controllers.openapi._upload import media_type
 from extensions.ext_application_services import application_services
 from graphon.file import FileTransferMethod, standardize_file_type
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
@@ -43,15 +44,13 @@ def end_read_transaction(session: Session) -> None:
 
 def upload(part: FileStorage, *, actor: FileUploadActor, tenant_id: str) -> UploadFileRecord:
     """Upload under the creator and resource tenant resolved by admission."""
-    if not part.mimetype:
-        raise UnsupportedFileTypeError()
     if not part.filename:
         raise FilenameNotExists()
     try:
         return application_services().files.upload_file(
             filename=part.filename,
             content=part.stream.read(),
-            mimetype=part.mimetype,
+            mimetype=media_type(part.filename, part.mimetype),
             actor=actor,
             tenant_id=tenant_id,
         )

@@ -966,6 +966,12 @@ ROUTES: tuple[Route, ...] = (
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
     Route(
+        "models.parameters.describe",
+        "GET",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/parameters",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
         "models.settings.describe",
         "GET",
         "/workspaces/{workspace_id}/model-providers/{provider}/models/settings",
@@ -1729,6 +1735,7 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "model_providers.credential.activate": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "models.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "models.settings.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.parameters.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
     "models.settings.describe": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "default_models.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
     "default_models.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
@@ -2331,6 +2338,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "models.credential.activate": _req_admin_write(RBACPermission.CREDENTIAL_USE),
     "model_providers.credential.activate": _req_admin_write(RBACPermission.CREDENTIAL_USE),
     "models.delete": _req_admin_write(RBACPermission.PLUGIN_MODEL_CONFIG),
+    "models.parameters.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "models.settings.describe": (
         *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
         CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace())),
@@ -2941,6 +2949,9 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
         {"200", "default"}
     ),
     ("delete", "/workspaces/{workspace_id}/model-providers/{provider}/models"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/model-providers/{provider}/models/parameters"): frozenset(
+        {"200", "422", "default"}
+    ),
     ("get", "/workspaces/{workspace_id}/model-providers/{provider}/models/settings"): frozenset(
         {"200", "422", "default"}
     ),
@@ -3359,6 +3370,7 @@ class TestAuthMatrixCases:
             "models.credential.delete",
             "models.credential.activate",
             "models.delete",
+            "models.parameters.describe",
             "models.settings.describe",
             "models.settings.set",
             "default_models.describe",

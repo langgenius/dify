@@ -1879,6 +1879,13 @@ export const zMemberRoleUpdatePayload = z.object({
 export const zModelConfigFrom = z.enum(['custom-model', 'predefined-model'])
 
 /**
+ * ModelParametersQuery
+ */
+export const zModelParametersQuery = z.object({
+  model: z.string(),
+})
+
+/**
  * ModelPrice
  *
  * What the provider's plugin declares, brought to one unit so models can be compared.
@@ -2305,6 +2312,36 @@ export const zPaidPlanRequiredError = zErrorBody.and(
     status: z.literal(403),
   }),
 )
+
+/**
+ * ParameterType
+ *
+ * Enum class for parameter type.
+ */
+export const zParameterType = z.enum(['boolean', 'float', 'int', 'string', 'text'])
+
+/**
+ * ModelParameterRow
+ */
+export const zModelParameterRow = z.object({
+  default: z.unknown(),
+  help: z.string().nullable(),
+  label: z.string().nullable(),
+  max: z.number().nullable(),
+  min: z.number().nullable(),
+  name: z.string(),
+  options: z.array(z.string()),
+  precision: z.int().nullable(),
+  required: z.boolean(),
+  type: zParameterType,
+})
+
+/**
+ * ModelParametersResponse
+ */
+export const zModelParametersResponse = z.object({
+  data: z.array(zModelParameterRow),
+})
 
 /**
  * PluginCategory
@@ -5754,6 +5791,21 @@ export const zPostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentia
  */
 export const zPostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponse =
   zCredentialWriteResponse
+
+export const zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersPath = z.object({
+  provider: z.string(),
+  workspace_id: z.string(),
+})
+
+export const zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersQuery = z.object({
+  model: z.string(),
+})
+
+/**
+ * Model parameters
+ */
+export const zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponse =
+  zModelParametersResponse
 
 export const zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsPath = z.object({
   provider: z.string(),
