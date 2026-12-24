@@ -3,6 +3,7 @@ import type { TestNavigation } from '@/test/next-navigation'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { ThemeProvider } from '@/features/theme/provider'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createTestNavigation } from '@/test/next-navigation'
@@ -128,6 +129,40 @@ it('opens the real detail dialog before allowing its matching iframe message to 
   await expect.element(card).toHaveFocus()
 })
 
+it('installs once when a second request arrives during the closing animation', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const screen = await renderCard()
+  await screen.getByRole('button', { name: 'Campaign planner' }).click()
+  const dialog = screen.getByRole('dialog', { name: /Campaign planner/ })
+  await expect.element(dialog).toBeVisible()
+  const popup = dialog.element()
+  await expect.poll(() => popup.getAnimations().length).toBe(0)
+  const requestInstall = () =>
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'dify-marketplace:install-template', templateId: template.id },
+        origin: 'null',
+        source: popup.querySelector('iframe')!.contentWindow,
+      }),
+    )
+  popup.addEventListener('transitionstart', (event) => {
+    if (event.target === popup && popup.hasAttribute('data-ending-style')) requestInstall()
+  })
+  const closing = new Promise((resolve) =>
+    popup.addEventListener('transitionstart', resolve, { once: true }),
+  )
+
+  requestInstall()
+
+  await closing
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(navigation.router.push).toHaveBeenCalledOnce()
+})
+
 it('opens a routed template from the catalog using its real dialog', async () => {
   window.history.replaceState(null, '', '/templates')
   const screen = await renderCard('CLOUD', true)
@@ -136,6 +171,28 @@ it('opens a routed template from the catalog using its real dialog', async () =>
   await expect.poll(() => window.location.pathname).toBe('/templates/dify/template%2Fone')
   await expect.element(screen.getByRole('dialog', { name: /Campaign planner/ })).toBeVisible()
 })
+
+it.each(['icon', 'partner badge', 'dependencies'] as const)(
+  'opens the template when the user clicks its %s',
+  async (part) => {
+    const screen = await renderCard('CLOUD', false, { ...template, deps_plugins: ['demo/one'] })
+    const article = screen.getByRole('article')
+    const card = article.element().getBoundingClientRect()
+    const badge = screen
+      .getByText('Verified by a Dify partner')
+      .element()
+      .parentElement!.getBoundingClientRect()
+    const position = {
+      icon: { x: 36, y: 36 },
+      'partner badge': { x: badge.x - card.x + 8, y: badge.y - card.y + 8 },
+      dependencies: { x: 28, y: card.height - 28 },
+    }[part]
+
+    await article.click({ position })
+
+    await expect.element(screen.getByRole('dialog', { name: /Campaign planner/ })).toBeVisible()
+  },
+)
 
 it.each(['COMMUNITY', 'ENTERPRISE'] as const)(
   'keeps %s template links external and leaves the catalog URL unchanged',
