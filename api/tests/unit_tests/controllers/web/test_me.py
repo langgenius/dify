@@ -30,9 +30,20 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
     return make_consumer_harness(sqlite_session_factory, monkeypatch)
 
 
+@pytest.fixture(scope="module")
+def _web_me_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def client(
-    harness: ConsumerHarness, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+    _web_me_app: Flask,
+    harness: ConsumerHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
 ) -> Iterator[FlaskClient]:
     monkeypatch.setattr(
         me, "application_services", lambda: replace(application_service_graph, consumer=harness.service)
@@ -40,10 +51,7 @@ def client(
     monkeypatch.setattr(
         account_admission, "application_services", lambda: replace(application_service_graph, consumer=harness.service)
     )
-    app = Flask(__name__)
-    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-    app.register_blueprint(bp)
-    with app.test_client() as client:
+    with _web_me_app.test_client() as client:
         client.set_cookie(COOKIE_NAME_WEBAPP_ACCESS_TOKEN, harness.token())
         client.environ_base["HTTP_ORIGIN"] = "http://localhost"
         yield client

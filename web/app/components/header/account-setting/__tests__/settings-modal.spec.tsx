@@ -110,6 +110,7 @@ function renderSettings(
         'workspace.member.manage',
         'workspace.role.manage',
         'customization.manage',
+        'billing.view',
       ],
       features: {
         billing: { subscription: { plan: 'sandbox' } },
@@ -287,8 +288,18 @@ it.each([
     options: { systemFeatures: { deployment_edition: 'COMMUNITY' as const } },
   },
   {
-    reason: 'a regular member with role-management permission',
-    options: { currentWorkspace: { role: 'normal' as const } },
+    reason: 'an admin without role-management permission under RBAC',
+    options: {
+      currentWorkspace: { role: 'admin' as const },
+      workspacePermissionKeys: [],
+    },
+  },
+  {
+    reason: 'a regular member when RBAC is disabled',
+    options: {
+      currentWorkspace: { role: 'normal' as const },
+      systemFeatures: { rbac_enabled: false },
+    },
   },
 ])('hides archives and rejects their direct destination for $reason', async ({ options }) => {
   renderSettings(TAB.WORKFLOW_LOG_ARCHIVES, options)
@@ -300,8 +311,23 @@ it.each([
   expect(within(dialog).queryByText('appLog.archives.upgradeTip.title')).not.toBeInTheDocument()
 })
 
+it('opens archives for a member with role-management permission under RBAC regardless of legacy role', async () => {
+  renderSettings(TAB.WORKFLOW_LOG_ARCHIVES, {
+    currentWorkspace: { role: 'normal' },
+    workspacePermissionKeys: ['workspace.role.manage'],
+  })
+  const dialog = await findSettings()
+  expect(await within(dialog).findByText('appLog.archives.upgradeTip.title')).toBeInTheDocument()
+  expect(
+    within(dialog).getByRole('button', { name: 'appLog.archives.title', current: 'page' }),
+  ).toBeInTheDocument()
+})
+
 it('allows regular members to read billing without management permissions', async () => {
-  renderSettings(TAB.BILLING, { currentWorkspace: { role: 'normal' }, workspacePermissionKeys: [] })
+  renderSettings(TAB.BILLING, {
+    currentWorkspace: { role: 'normal' },
+    workspacePermissionKeys: ['billing.view'],
+  })
   const dialog = await findSettings()
   expect(await within(dialog).findByText('billing.plans.sandbox.name')).toBeInTheDocument()
   expect(
@@ -329,8 +355,18 @@ it('exposes the customization page and preview through heading navigation', asyn
 
 it.each([
   {
-    reason: 'dataset operators',
-    options: { currentWorkspace: { role: 'dataset_operator' as const } },
+    reason: 'dataset operators when RBAC is disabled',
+    options: {
+      currentWorkspace: { role: 'dataset_operator' as const },
+      systemFeatures: { rbac_enabled: false },
+    },
+  },
+  {
+    reason: 'members without billing view permission under RBAC',
+    options: {
+      currentWorkspace: { role: 'owner' as const },
+      workspacePermissionKeys: [],
+    },
   },
   {
     reason: 'Community edition',
