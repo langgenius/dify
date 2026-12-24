@@ -2497,11 +2497,6 @@
       "count": 1
     }
   },
-  "web/app/components/integrations/hooks/use-tool-provider-category.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/integrations/section-renderer.tsx": {
     "dify/prefer-react-component": {
       "count": 4
@@ -3172,11 +3167,8 @@
     }
   },
   "web/app/components/tools/mcp/detail/content.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 1
     }
   },
   "web/app/components/tools/mcp/detail/tool-item.tsx": {
@@ -3186,11 +3178,6 @@
   },
   "web/app/components/tools/mcp/hooks/use-mcp-modal-form.ts": {
     "eslint-react/use-state": {
-      "count": 1
-    }
-  },
-  "web/app/components/tools/mcp/index.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },

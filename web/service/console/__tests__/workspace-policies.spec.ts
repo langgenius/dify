@@ -95,7 +95,7 @@ describe('workspace mutation cache policies', () => {
     },
   )
 
-  it('refreshes the updated MCP provider tools and the MCP provider list', async () => {
+  it('refreshes the updated MCP provider tools and the MCP provider lists', async () => {
     const toolsKey = workspace.toolProvider.mcp.tools.byProviderId.get.queryKey({
       input: { params: { provider_id: 'mcp-1' } },
     })
@@ -103,7 +103,10 @@ describe('workspace mutation cache policies', () => {
       input: { params: { provider_id: 'mcp-2' } },
     })
     const mcpListKey = workspace.tools.mcp.get.queryKey()
-    seed(queryClient, [toolsKey, otherToolsKey, mcpListKey])
+    const providersKey = workspace.toolProviders.get.queryKey({
+      input: { query: { type: 'mcp' } },
+    })
+    seed(queryClient, [toolsKey, otherToolsKey, mcpListKey, providersKey])
 
     await workspace.toolProvider.mcp.update.byProviderId.get.mutationOptions().onSuccess!(
       {} as never,
@@ -114,6 +117,7 @@ describe('workspace mutation cache policies', () => {
 
     expect(isInvalidated(queryClient, toolsKey)).toBe(true)
     expect(isInvalidated(queryClient, mcpListKey)).toBe(true)
+    expect(isInvalidated(queryClient, providersKey)).toBe(true)
     expect(isInvalidated(queryClient, otherToolsKey)).toBe(false)
   })
 

@@ -10,11 +10,12 @@ import {
   toolsContentFrameClassNames,
   toolsContentInsetClassNames,
 } from '@/app/components/tools/content-inset'
+import { MCPList } from '@/app/components/tools/mcp'
 import { FileScanProvidersPage } from '@/features/file-scan/scanner-page'
 import { IntegrationPageHeader } from './page-header'
 import PluginCategoryPage from './plugin-category-page'
 import { IntegrationSectionLayout } from './section-layout'
-import ToolProviderList from './tool-provider-list'
+import { ToolProviderList } from './tool-provider-list'
 
 type IntegrationSectionRendererProps = {
   description?: ReactNode
@@ -92,13 +93,11 @@ const IntegrationSectionRenderer = ({
     case 'builtin':
       return renderPluginCategoryPage(PluginCategoryEnum.tool)
     case 'mcp':
-      return <ToolProviderList category="mcp" contentInset="compact" layout={renderDirectLayout} />
+      return <MCPList layout={renderDirectLayout} />
     case 'custom-tool':
-      return <ToolProviderList category="api" contentInset="compact" layout={renderDirectLayout} />
+      return <ToolProviderList category="api" layout={renderDirectLayout} />
     case 'workflow-tool':
-      return (
-        <ToolProviderList category="workflow" contentInset="compact" layout={renderDirectLayout} />
-      )
+      return <ToolProviderList category="workflow" layout={renderDirectLayout} />
     case 'data-source':
       return (
         <>
