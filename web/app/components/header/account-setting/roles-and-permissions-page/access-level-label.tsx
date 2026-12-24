@@ -40,9 +40,6 @@ export function AccessLevelLabel({
       <span className="truncate">
         {t(($) => $[isCustom ? 'level.custom' : getAccessLevelNameKey(resourceType, level)])}
       </span>
-      {extraKeys.length > 0 && (
-        <span className="shrink-0 text-text-tertiary tabular-nums">+{extraKeys.length}</span>
-      )}
     </span>
   )
 }

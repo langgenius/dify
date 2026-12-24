@@ -33,6 +33,8 @@ export function PermissionSetsPanel() {
   const language = getAccessControlTemplateLanguage(useLocale())
   const [editorHandle] = useState(() => createSheetHandle<PermissionSetEditorTarget>())
   const [viewerHandle] = useState(() => createSheetHandle<PermissionSetViewerTarget>())
+  // An added item can land below the fold, so its row scrolls into view.
+  const [addedId, setAddedId] = useState<string>()
   const client = useQueryClient()
   const [deleteHandle] = useState(() => createAlertDialogHandle<AccessPolicy>())
   const api = consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId
@@ -44,7 +46,8 @@ export function PermissionSetsPanel() {
       { params: { policy_id: policy.id }, query: { language } },
       {
         // The copy is in the list by then, which a narrow window shows only without the sheet.
-        onSuccess: () => {
+        onSuccess: ({ id }) => {
+          setAddedId(id)
           if (viewerCoversList) viewerHandle.close()
         },
       },
@@ -107,6 +110,7 @@ export function PermissionSetsPanel() {
                 resourceType={resourceType}
                 editorHandle={editorHandle}
                 viewerHandle={viewerHandle}
+                addedId={addedId}
                 onDuplicate={duplicateSet}
                 onDelete={(policy) => deleteHandle.openWithPayload(policy)}
               />
@@ -139,7 +143,14 @@ export function PermissionSetsPanel() {
         }}
       >
         {(target, refs) => (
-          <PermissionSetEditor {...target} {...refs} onSaved={() => editorHandle.close()} />
+          <PermissionSetEditor
+            {...target}
+            {...refs}
+            onSaved={(id) => {
+              setAddedId(id)
+              editorHandle.close()
+            }}
+          />
         )}
       </EditorSheet>
     </>

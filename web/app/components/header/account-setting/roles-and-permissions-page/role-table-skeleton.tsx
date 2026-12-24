@@ -24,8 +24,8 @@ export function RoleTableSkeleton() {
               <SkeletonText className="w-20 system-sm-semibold" />
               <SkeletonText className="mt-0.5 w-44 system-xs-regular" />
             </td>
-            {Array.from({ length: 4 }, (_, column) => (
-              <td key={column} className="pe-2">
+            {Array.from({ length: 3 }, (_, column) => (
+              <td key={column} className="pe-3">
                 <SkeletonText className="w-16 system-xs-regular" />
               </td>
             ))}

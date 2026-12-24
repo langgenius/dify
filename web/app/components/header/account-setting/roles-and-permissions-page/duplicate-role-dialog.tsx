@@ -23,7 +23,8 @@ export function DuplicateRoleDialog({
   onDuplicated,
 }: {
   handle: AlertDialogHandle<RbacRole>
-  onDuplicated: () => void
+  /** Receives the id of the copy. */
+  onDuplicated: (id: string) => void
 }) {
   const { t } = useTranslation(['common', 'permission'])
   const { data: members } = useQuery(
@@ -37,9 +38,9 @@ export function DuplicateRoleDialog({
     duplication.mutate(
       { params: { role_id: role.id }, body: { copy_member: copyMembers } },
       {
-        onSuccess: () => {
+        onSuccess: ({ id }) => {
           handle.close()
-          onDuplicated()
+          onDuplicated(id)
         },
       },
     )

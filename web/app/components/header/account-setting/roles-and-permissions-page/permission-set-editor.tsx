@@ -22,11 +22,13 @@ export function PermissionSetEditor({
   policy,
   onSaved,
   ...refs
-}: PermissionSetEditorTarget & EditorRefs & { onSaved: () => void }) {
+}: PermissionSetEditorTarget & EditorRefs & { onSaved: (id: string) => void }) {
   const { t } = useTranslation(['permission'])
   const accessPolicies = consoleQuery.workspaces.current.rbac.accessPolicies
   const createSet = useMutation(
-    accessPolicies.post.mutationOptions({ meta: { errorToast: false } }),
+    accessPolicies.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const updateSet = useMutation(
     accessPolicies.byPolicyId.put.mutationOptions({ meta: { errorToast: false } }),
@@ -48,12 +50,12 @@ export function PermissionSetEditor({
         if (policy)
           updateSet.mutate(
             { params: { policy_id: policy.id }, body },
-            { onSuccess: () => onSaved() },
+            { onSuccess: ({ id }) => onSaved(id) },
           )
         else
           createSet.mutate(
             { body: { ...body, resource_type: resourceType } },
-            { onSuccess: () => onSaved() },
+            { onSuccess: ({ id }) => onSaved(id) },
           )
       }}
     >

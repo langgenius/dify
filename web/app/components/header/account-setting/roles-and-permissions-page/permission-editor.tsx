@@ -16,7 +16,13 @@ import { SearchInput } from '@/app/components/base/search-input'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { isWorkspacePermissionVisible } from '../workspace-permission-visibility'
-import { getAccessLevels, getDefaultSetPermissions, RESOURCE_TYPES } from './access-levels'
+import { AccessLevelLabel } from './access-level-label'
+import {
+  getAccessLevels,
+  getDefaultSetPermissions,
+  getResourceAccess,
+  RESOURCE_TYPES,
+} from './access-levels'
 import { GroupIcon } from './group-icon'
 import { PermissionChecklist } from './permission-checklist'
 import {
@@ -164,8 +170,21 @@ function PermissionArea({
       >
         <GroupIcon groupKey={group.group_key} className="self-start" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="system-sm-semibold text-text-primary">
-            {getPermissionGroupName(t, group.group_key, group.group_name)}
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate system-sm-semibold text-text-primary">
+              {getPermissionGroupName(t, group.group_key, group.group_name)}
+            </span>
+            {resourceType && held.length > 0 && (
+              <AccessLevelLabel
+                access={getResourceAccess(
+                  levels,
+                  group.permissions.map(({ key }) => key),
+                  new Set(held.map(({ key }) => key)),
+                )}
+                resourceType={resourceType}
+                className="shrink-0 system-xs-regular text-text-secondary"
+              />
+            )}
           </span>
           {/* One line while open, so that selecting permissions does not push the list down. */}
           <span className="line-clamp-2 system-xs-regular text-text-tertiary group-data-panel-open/area:line-clamp-1">
