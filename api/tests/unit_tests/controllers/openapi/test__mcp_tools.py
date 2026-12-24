@@ -19,7 +19,7 @@ import pytest
 from flask import Flask
 
 from constants.oauth_bearer import TokenType
-from controllers.openapi import _mcp_tools, jobs
+from controllers.openapi import _mcp_tools, agent_skill, jobs
 from controllers.openapi._catalog import Bind, build_catalog, op_registry
 from controllers.openapi._contract import op_of
 from controllers.openapi._local_files import local_call
@@ -378,7 +378,7 @@ def test_the_tool_list_has_five_tools_with_the_right_annotations() -> None:
         assert tool.inputSchema["required"] == ["op", "input"]
     assert set(tools[FIND_TOOL].inputSchema["properties"]) == {"query", "op", "offset"}
     assert tools[FIND_TOOL].inputSchema["additionalProperties"] is False
-    assert set(tools[SKILL_TOOL].inputSchema["properties"]) == {"file"}
+    assert tools[SKILL_TOOL].inputSchema["properties"] == {}
 
 
 def test_every_effect_has_exactly_one_call_tool() -> None:
@@ -717,68 +717,26 @@ def test_find_with_an_empty_op_searches_by_query(arguments: dict[str, object]) -
     assert "get.workspace" in [item["op"] for item in json.loads(_text(result))["ops"]]
 
 
-# Dify's own skill, read from skills/difyctl/.
-
-_SKILL_DIR = Path(__file__).resolve().parents[5] / "skills" / "difyctl"
-_SKILL_FILE = "SKILL.md"
-_SKILL_CUT_LIMIT = 100
+# Dify's own skill.
 
 
-def _skill_paths_on_disk() -> list[str]:
-    return [
-        path.relative_to(_SKILL_DIR).as_posix()
-        for path in _SKILL_DIR.rglob("*")
-        if path.is_file() and not path.name.startswith(".")
-    ]
-
-
-def test_dify_skill_returns_every_file_once_skill_md_first_and_is_never_cut(
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(OPENAPI_MCP_RESULT_MAX_CHARS=_SKILL_CUT_LIMIT)
-
-    result = _run(SKILL_TOOL, {})
+def test_dify_skill_answers_an_address_and_no_command(openapi_app: Flask) -> None:
+    with openapi_app.test_request_context("/openapi/v1/mcp", method="POST"):
+        result = _run(SKILL_TOOL, {})
 
     assert result.isError is False
     body = json.loads(_text(result))
-    paths = [entry["path"] for entry in body["files"]]
-    assert paths[0] == _SKILL_FILE
-    assert sorted(paths) == sorted(_skill_paths_on_disk())
-    assert len(paths) == len(set(paths))
-    for entry in body["files"]:
-        assert entry["text"] == (_SKILL_DIR / entry["path"]).read_text(encoding="utf-8")
-    assert body["skill"] == "difyctl"
-    assert body["save_as"] == "<skills folder>/difyctl/<path>"
-
-
-def test_a_file_outside_the_skill_is_a_tool_error_and_nothing_outside_the_skill_is_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _mcp_tools.skill_bundle()
-
-    def no_read(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("nothing outside the skill may be read")
-
-    monkeypatch.setattr(Path, "read_text", no_read)
-    monkeypatch.setattr(Path, "read_bytes", no_read)
-    monkeypatch.setattr(Path, "open", no_read)
-    monkeypatch.setattr("builtins.open", no_read)
-
-    for file in ("../SKILL.md", "references/../../api/.env", "/etc/passwd", "references/no-such-page.md"):
-        result = _run(SKILL_TOOL, {"file": file})
-
-        assert result.isError is True, file
-        assert _text(result).startswith(f"No file `{file}` in the skill. Its files: {_SKILL_FILE}, ")
-    one = json.loads(_text(_run(SKILL_TOOL, {"file": "references/mcp.md"})))
-    assert [entry["path"] for entry in one["files"]] == ["references/mcp.md"]
+    assert body.keys() == {"download", "note"}
+    assert body["download"].endswith("/openapi/v1/mcp/difyctl.tar.gz")
+    assert "touch nothing else" in body["note"]
 
 
 @pytest.fixture
 def no_skill_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(_mcp_tools, "_SKILL_DIR", tmp_path / "difyctl")
-    _mcp_tools.skill_bundle.cache_clear()
+    monkeypatch.setattr(agent_skill, "_SKILL_DIR", tmp_path / "difyctl")
+    agent_skill.skill_archive.cache_clear()
     yield
-    _mcp_tools.skill_bundle.cache_clear()
+    agent_skill.skill_archive.cache_clear()
 
 
 @pytest.mark.usefixtures("no_skill_folder", "admitted_bearer", "in_request")

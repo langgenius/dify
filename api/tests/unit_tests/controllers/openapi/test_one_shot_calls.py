@@ -18,7 +18,7 @@ from werkzeug.test import TestResponse
 from werkzeug.wrappers import Response as RawResponse
 
 from constants import HEADER_NAME_ONE_SHOT_SECRET
-from controllers.openapi import _catalog, _files, _local_files, app_package, one_shot_calls
+from controllers.openapi import _catalog, _files, _local_files, _public_url, app_package, one_shot_calls
 from controllers.openapi._inner_call import ArrivedFile
 from controllers.openapi._local_files import SAVE_AS_KEY
 from controllers.openapi._mcp_call import OpCall
@@ -146,6 +146,7 @@ def world(
     folders = RecordingFolders()
     services = dataclasses.replace(account_application_services, one_shot_calls=calls)
     monkeypatch.setattr(one_shot_calls, "application_services", lambda: services)
+    monkeypatch.setattr(_public_url, "application_services", lambda: services)
     monkeypatch.setattr(_local_files, "application_services", lambda: services)
     monkeypatch.setattr(app_package, "application_services", lambda: _FolderServices(_Apps(folders)))
     return World(caller=admitted_bearer, store=store, calls=calls, folders=folders)
@@ -173,7 +174,7 @@ def test_the_command_uses_the_configured_public_address_not_the_one_a_proxy_forw
     public = dataclasses.replace(
         services, authorization_server=dataclasses.replace(services.authorization_server, urls=urls)
     )
-    monkeypatch.setattr(one_shot_calls, "application_services", lambda: public)
+    monkeypatch.setattr(_public_url, "application_services", lambda: public)
 
     lines = json.dumps(world.answer(CallTool.READ, CHECK, files={"folder": "./my-app"})["run_this"])
 

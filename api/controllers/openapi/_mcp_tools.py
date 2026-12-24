@@ -1,5 +1,5 @@
 """The generic MCP tools over the op catalog: which ops a caller can use, found and described; and dify_skill,
-which returns Dify's own skill for agents, read from skills/difyctl/.
+which says where to download Dify's own skill for agents.
 
 A caller's token decides which catalog ops it can call. The filter hides, per entry,
 what an agent could not use anyway (internal ops, and ops whose MCP switch is off) and,
@@ -10,17 +10,13 @@ A deprecated op can be described and called by its id, and is never offered.
 
 from __future__ import annotations
 
-import functools
 import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from http import HTTPStatus
-from pathlib import Path
-from typing import Any, Final, TypedDict
-
-import yaml
+from typing import Any, Final
 
 from configs import dify_config
 from constants.oauth_bearer import TokenType
@@ -45,22 +41,19 @@ from controllers.openapi._mcp_call import (
     UnsafePathValue,
     call_op,
 )
+from controllers.openapi.agent_skill import SKILL_NAME, skill_archive, skill_url
 from controllers.openapi.auth.spec import Effect, Kind
 from core.mcp import types as mcp_types
 from services.run_job import JobStartFields
 
 FIND_TOOL: Final = "dify_find"
 SKILL_TOOL: Final = "dify_skill"
-_FILE_KEY: Final = "file"
-# The repository's skills/difyctl/; the API image copies it to the same place beside api/.
-_SKILL_DIR: Final = Path(__file__).resolve().parents[3] / "skills" / "difyctl"
-_SKILL_FILE: Final = "SKILL.md"
-_FRONTMATTER_FENCE: Final = "---"
-_HIDDEN_PREFIX: Final = "."
-# difyctl marks an embedded file executable by its shebang; dify_skill follows the same rule.
-_SHEBANG: Final = "#!"
 _NO_SKILL_MESSAGE: Final = "This server does not hold the skill files."
-_SKILL_SAVE_AS: Final = "<skills folder>/{name}/<path>"
+_SKILL_NOTE: Final = (
+    f"A tar.gz that holds one folder, {SKILL_NAME}. Download it and put that folder in your skills folder. If an older "
+    f"{SKILL_NAME} folder is there, replace the whole folder, and touch nothing else. Then read {SKILL_NAME}/SKILL.md "
+    "and follow it."
+)
 _CUT_NOTE: Final = (
     "The result was cut at {limit:,} of {length:,} characters. The operation ran; calling it again with the same "
     "input will not return the rest. Narrow the request with `limit`, a filter, or a more specific operation."
@@ -323,7 +316,7 @@ MCP_INSTRUCTIONS: Final = """This server runs operations of a Dify server. Five 
 7. Files on your machine stay out of the call. In a file field write where the file is: {"file": "<path>"}, or {"folder": "<path>"} where dify_find shows a folder. An operation that returns a file takes "save_as", a path that does not exist yet. The answer is then a command, and nothing has run: run it in your shell within five minutes, and it prints the operation's answer or saves the file. It works once. An operation that changes something also needs each file's sha256: call it without, and the answer is the line that prints it. For a file variable of an app, the field is "files": {"<variable name>": {"file": "<path>"}} on the run or test operation. A file variable also takes a URL in "inputs": {"transfer_method": "remote_url", "url": "https://...", "type": "document"}. Only send files and folders you were asked to work on.
 8. An operation that dify_find does not find by its exact id is not available to this login.
 9. A busy server answers 429 with the seconds to wait in a "Retry after" line: wait that long, then call again.
-10. dify_skill returns Dify's own skill for agents. If no Dify skill is installed in this session, call it once before your first task and follow its SKILL.md."""  # noqa: E501
+10. dify_skill says where to download Dify's own skill for agents. If you do not have the difyctl skill, call it before your first task, install the skill as its note says, and follow its SKILL.md."""  # noqa: E501
 
 FIND_DESCRIPTION: Final = (
     "Search Dify operations by a few words, or pass op to get one operation's input schema and examples. "
@@ -332,10 +325,9 @@ FIND_DESCRIPTION: Final = (
     "versions."
 )
 SKILL_DESCRIPTION: Final = (
-    "Dify's own skill for agents: how to work with this server. If no Dify skill is installed in this session, "
-    "call this once before your first task. It returns every file of the skill. If you can write files, save them "
-    "into your skills folder as `difyctl/<path>` so the skill stays installed; either way, read `SKILL.md` and "
-    "follow it. It does not list workspace skills; those are operations, found with `dify_find`."
+    "Install or update Dify's own skill for agents: how to work with this server. Returns the address of one archive "
+    "and what to do with it. If you do not have the difyctl skill, call this before your first task. It does not list "
+    "workspace skills; those are operations, found with `dify_find`."
 )
 _CALL_DESCRIPTION: Final = (
     "Run a Dify operation whose effect is {effect}: {meaning}. op is an id from dify_find; input is that "
@@ -373,65 +365,7 @@ _FIND_SCHEMA: Final = {
     },
     "additionalProperties": False,
 }
-_SKILL_SCHEMA: Final = {
-    "type": "object",
-    "properties": {
-        _FILE_KEY: {
-            "type": "string",
-            "description": "One file's path, such as references/mcp.md; leave it out to get every file.",
-        },
-    },
-    "additionalProperties": False,
-}
-
-
-class SkillFile(TypedDict):
-    path: str
-    text: str
-    executable: bool
-
-
-class SkillBundle(TypedDict):
-    name: str
-    description: str
-    files: list[SkillFile]
-
-
-def _frontmatter(text: str) -> dict[str, str]:
-    """Postcondition: the YAML mapping between the two leading ``---`` lines of ``text``."""
-    _, block, _ = text.split(_FRONTMATTER_FENCE + "\n", 2)
-    return yaml.safe_load(block)
-
-
-def _is_hidden(relative: Path) -> bool:
-    """Postcondition: True for a dotfile or a file in a dot folder, such as an editor's or Finder's leftovers."""
-    return any(part.startswith(_HIDDEN_PREFIX) for part in relative.parts)
-
-
-def _read_skill(skill_dir: Path) -> SkillBundle:
-    """Precondition: ``skill_dir`` holds a SKILL.md with ``name`` and ``description`` in its frontmatter.
-    Postcondition: every visible file under ``skill_dir`` with its path relative to it, its text and whether it is
-    executable, SKILL.md first and the others sorted."""
-    paths = sorted(
-        relative.as_posix()
-        for path in skill_dir.rglob("*")
-        if path.is_file() and not _is_hidden(relative := path.relative_to(skill_dir))
-    )
-    files: list[SkillFile] = []
-    for relative in [_SKILL_FILE, *(path for path in paths if path != _SKILL_FILE)]:
-        text = (skill_dir / relative).read_text(encoding="utf-8")
-        files.append(SkillFile(path=relative, text=text, executable=text.startswith(_SHEBANG)))
-    meta = _frontmatter(files[0]["text"])
-    return SkillBundle(name=meta["name"], description=meta["description"], files=files)
-
-
-@functools.cache
-def skill_bundle() -> SkillBundle | None:
-    """Postcondition: the skill read from skills/difyctl/ on the first call, then kept for the process; None when
-    this server has no such folder."""
-    if not _SKILL_DIR.is_dir():
-        return None
-    return _read_skill(_SKILL_DIR)
+_SKILL_SCHEMA: Final = {"type": "object", "properties": {}, "additionalProperties": False}
 
 
 class Unauthenticated(Exception):  # noqa: N818
@@ -579,23 +513,11 @@ def _run_find(arguments: Mapping[str, Any], caller: McpCaller) -> mcp_types.Call
 
 
 def _run_skill(arguments: Mapping[str, Any], caller: McpCaller) -> mcp_types.CallToolResult:
-    """Postcondition: every file of the skill, SKILL.md first, or only the one ``file`` names, with where each is
-    saved; a ``file`` that is not one of the skill's paths is a tool error listing them; a server without
-    skills/difyctl/ answers a tool error. Reads only that folder, runs no operation, and is never cut at
-    ``OPENAPI_MCP_RESULT_MAX_CHARS``: an agent needs the whole skill, and a client that cuts it still has SKILL.md
-    first and ``file`` to read the rest."""
-    bundle = skill_bundle()
-    if bundle is None:
+    """Postcondition: where to download Dify's skill and what to do with it; a server without skills/difyctl/ answers a
+    tool error. No command: what the agent deletes on its own disk stays its own decision."""
+    if skill_archive() is None:
         return _error(_NO_SKILL_MESSAGE)
-    files = bundle["files"]
-    requested = arguments.get(_FILE_KEY)
-    if requested not in _ABSENT_OP_VALUES:
-        files = [entry for entry in files if entry["path"] == requested]
-    if not files:
-        paths = ", ".join(entry["path"] for entry in bundle["files"])
-        return _error(f"No file `{requested}` in the skill. Its files: {paths}.")
-    body = {"skill": bundle["name"], "save_as": _SKILL_SAVE_AS.format(name=bundle["name"]), "files": files}
-    return mcp_types.CallToolResult(content=[mcp_types.TextContent(type=_TEXT_TYPE, text=_json_text(body))])
+    return _json_result({"download": skill_url(), "note": _SKILL_NOTE}, protocol_version=caller.protocol_version)
 
 
 def _offset_argument(arguments: Mapping[str, Any]) -> int | None:

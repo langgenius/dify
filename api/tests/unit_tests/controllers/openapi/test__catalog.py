@@ -42,6 +42,7 @@ _UNCATALOGUED = {
     "/openapi/v1/_health",
     "/openapi/v1/_version",
     "/openapi/v1/mcp",
+    "/openapi/v1/mcp/difyctl.tar.gz",
     "/openapi/v1/one-shot-calls/<string:call_id>",
     CATALOG_PATH,
 }

@@ -528,6 +528,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     from . import (
         account,
+        agent_skill,
         api_tool_providers,
         app_api_keys,
         app_create,
@@ -569,6 +570,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     return (
         account,
+        agent_skill,
         api_tool_providers,
         app_api_keys,
         app_create,
@@ -611,6 +613,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
 (
     account,
+    agent_skill,
     api_tool_providers,
     app_api_keys,
     app_create,
@@ -656,6 +659,7 @@ __all__ = [
     "LoadBalancingEntryPayload",
     "LoadBalancingPayload",
     "account",
+    "agent_skill",
     "api_tool_providers",
     "app_api_keys",
     "app_create",

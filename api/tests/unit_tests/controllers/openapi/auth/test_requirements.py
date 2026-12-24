@@ -3444,10 +3444,10 @@ class TestAuthMatrixCases:
 
         expected = {(route.method, _rule_path(route)) for route in ROUTES}
         assert guarded == expected
-        # The remainder is the device-flow, documentation, catalog, MCP and file-byte surface. Its size is
-        # pinned rather than enumerated: a list of exemptions rots silently — the one this
+        # The remainder is the device-flow, documentation, catalog, MCP, skill download and file-byte surface. Its size
+        # is pinned rather than enumerated: a list of exemptions rots silently — the one this
         # replaced still named `swagger.json`, a route that is not registered at all.
-        assert len(unguarded) == 16
+        assert len(unguarded) == 17
 
     @staticmethod
     @pytest.mark.parametrize("route", ROUTES, ids=[route.id for route in ROUTES])
