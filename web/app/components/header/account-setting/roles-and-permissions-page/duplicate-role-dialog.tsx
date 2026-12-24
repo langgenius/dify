@@ -2,6 +2,7 @@ import type { RbacRole } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
+  AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogDescription,
@@ -25,6 +26,7 @@ export function DuplicateRoleDialog({ handle }: { handle: AlertDialogHandle<Rbac
   const duplication = useMutation(
     consoleQuery.workspaces.current.rbac.roles.byRoleId.copy.post.mutationOptions(),
   )
+  const isCopyingMembers = duplication.variables?.body?.copy_member ?? false
   const duplicate = (role: RbacRole, copyMembers: boolean) =>
     duplication.mutate(
       { params: { role_id: role.id }, body: { copy_member: copyMembers } },
@@ -59,20 +61,25 @@ export function DuplicateRoleDialog({ handle }: { handle: AlertDialogHandle<Rbac
               )}
             </AlertDialogHeader>
             <AlertDialogFooter>
+              <AlertDialogCancelButton disabled={duplication.isPending}>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
               <AlertDialogConfirmButton
                 variant="secondary"
                 tone="default"
                 disabled={duplication.isPending}
+                loading={duplication.isPending && !isCopyingMembers}
                 onClick={() => duplicate(role, false)}
               >
-                {t(($) => $['operation.skip'], { ns: 'common' })}
+                {t(($) => $['role.copyPermissionsOnly'], { ns: 'permission' })}
               </AlertDialogConfirmButton>
               <AlertDialogConfirmButton
                 tone="default"
-                loading={duplication.isPending}
+                disabled={duplication.isPending}
+                loading={duplication.isPending && isCopyingMembers}
                 onClick={() => duplicate(role, true)}
               >
-                {t(($) => $['operation.copy'], { ns: 'common' })}
+                {t(($) => $['role.copyWithMembers'], { ns: 'permission' })}
               </AlertDialogConfirmButton>
             </AlertDialogFooter>
           </AlertDialogContent>

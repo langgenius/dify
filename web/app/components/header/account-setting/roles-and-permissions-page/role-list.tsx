@@ -9,9 +9,9 @@ import type { RoleEditorTarget } from './role-editor'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -47,6 +47,9 @@ export function RoleList({
   const { data: roleList } = useSuspenseQuery(roleListOptions(language))
   const { data: members } = useQuery(memberListOptions(language))
   const [duplicateHandle] = useState(() => createAlertDialogHandle<RbacRole>())
+  const duplication = useMutation(
+    consoleQuery.workspaces.current.rbac.roles.byRoleId.copy.post.mutationOptions(),
+  )
   const [deleteHandle] = useState(() => createAlertDialogHandle<RbacRole>())
   const roles = roleList.data ?? []
 
@@ -64,23 +67,33 @@ export function RoleList({
                   <th
                     scope="rowgroup"
                     colSpan={ROLE_TABLE_COLUMNS}
-                    className="pt-5 pb-1 text-start system-xs-semibold text-text-tertiary"
+                    className="ps-3 pt-5 pb-1 text-start system-xs-semibold text-text-tertiary"
                   >
                     {t(($) => $[`role.groups.${group}`])}
                   </th>
                 </tr>
-                {groupRoles.map((role) => (
-                  <RoleRow
-                    key={role.id}
-                    role={role}
-                    members={members?.accounts.filter((member) =>
-                      member.roles?.some(({ id }) => id === role.id),
-                    )}
-                    editorHandle={editorHandle}
-                    onDuplicate={() => duplicateHandle.openWithPayload(role)}
-                    onDelete={() => deleteHandle.openWithPayload(role)}
-                  />
-                ))}
+                {groupRoles.map((role) => {
+                  const roleMembers = members?.accounts.filter((member) =>
+                    member.roles?.some(({ id }) => id === role.id),
+                  )
+                  return (
+                    <RoleRow
+                      key={role.id}
+                      role={role}
+                      members={roleMembers}
+                      editorHandle={editorHandle}
+                      onDuplicate={() => {
+                        if (roleMembers?.length === 0)
+                          duplication.mutate({
+                            params: { role_id: role.id },
+                            body: { copy_member: false },
+                          })
+                        else duplicateHandle.openWithPayload(role)
+                      }}
+                      onDelete={() => deleteHandle.openWithPayload(role)}
+                    />
+                  )
+                })}
               </tbody>
             )
           )
@@ -106,17 +119,20 @@ function RoleRow({
   onDelete: () => void
 }) {
   const { t } = useTranslation(['permission'])
+  const nameId = useId()
 
   return (
     <tr className="relative border-b border-divider-subtle hover:bg-state-base-hover-subtle">
-      <th scope="row" className="py-3 pe-4 text-start font-normal">
+      <th scope="row" aria-labelledby={nameId} className="py-3 ps-3 pe-4 text-start font-normal">
         <SheetTrigger<RoleEditorTarget>
           handle={editorHandle}
           payload={{ role }}
-          className="block max-w-full truncate rounded-sm text-start system-sm-semibold text-text-primary after:absolute after:inset-0"
-        >
+          aria-labelledby={nameId}
+          className="absolute inset-0 rounded-lg -outline-offset-2"
+        />
+        <span id={nameId} className="block truncate system-sm-semibold text-text-primary">
           {role.name}
-        </SheetTrigger>
+        </span>
         <p className="mt-0.5 line-clamp-2 system-xs-regular text-text-tertiary">
           {role.description || t(($) => $['role.noDescription'])}
         </p>
@@ -153,7 +169,7 @@ function RoleRow({
           </span>
         )}
       </td>
-      <td className="relative text-end">
+      <td className="relative pe-3 text-end">
         <ItemMenu
           name={role.name}
           isBuiltin={role.is_builtin ?? false}

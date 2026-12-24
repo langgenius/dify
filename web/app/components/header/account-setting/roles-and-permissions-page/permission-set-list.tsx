@@ -11,7 +11,7 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
@@ -94,19 +94,22 @@ function PermissionSetRow({
 }) {
   const { t } = useTranslation(['permission'])
   const locale = useLocale()
+  const nameId = useId()
   const target = { resourceType, policy }
 
   return (
-    <li className="relative flex items-center gap-4 border-b border-divider-subtle py-3 hover:bg-state-base-hover-subtle">
+    <li className="relative flex items-center gap-4 border-b border-divider-subtle px-3 py-3 hover:bg-state-base-hover-subtle">
+      <SheetTrigger<PermissionSetEditorTarget>
+        handle={editorHandle}
+        payload={target}
+        aria-labelledby={nameId}
+        className="absolute inset-0 rounded-lg -outline-offset-2"
+      />
       <div className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <SheetTrigger<PermissionSetEditorTarget>
-            handle={editorHandle}
-            payload={target}
-            className="truncate rounded-sm text-start system-sm-semibold text-text-primary after:absolute after:inset-0"
-          >
+          <span id={nameId} className="truncate system-sm-semibold text-text-primary">
             {policy.name}
-          </SheetTrigger>
+          </span>
           {policy.is_builtin && (
             <Badge size="xs" className="shrink-0">
               {t(($) => $['permissionSet.builtin'])}
@@ -147,7 +150,7 @@ export function PermissionSetListSkeleton() {
   return (
     <ul aria-busy="true">
       {Array.from({ length: 4 }, (_, index) => (
-        <li key={index} className="flex items-center gap-4 border-b border-divider-subtle py-3">
+        <li key={index} className="flex items-center gap-4 border-b border-divider-subtle p-3">
           <span className="flex-1">
             <SkeletonText className="w-28 system-sm-semibold" />
             <SkeletonText className="mt-0.5 w-64 system-xs-regular" />
