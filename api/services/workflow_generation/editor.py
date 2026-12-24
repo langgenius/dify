@@ -485,6 +485,13 @@ def _check_keys(value: Any) -> None:
             _check_keys(item)
 
 
+_VARIABLE_ISSUE_MESSAGES: dict[VariableDeclarationIssue, str] = {
+    VariableDeclarationIssue.ENVIRONMENT_TYPE: (
+        "Environment variables only support string and number; secret variables are disallowed."
+    ),
+    VariableDeclarationIssue.NON_CONSTANT_SOURCE: "Only loop variables support a variable initial value.",
+    VariableDeclarationIssue.LOOP_CONTAINER_REQUIRED: "Loop variables require a loop container.",
+}
 _SCALAR_LLM_FIELD_TYPES = frozenset(
     {VariableValueType.STRING, VariableValueType.NUMBER, "integer", VariableValueType.BOOLEAN}
 )
@@ -868,7 +875,7 @@ class DraftEditor:
             ):
                 raise EditError("Use distinct input names and either a literal or a selector.")
             if item.source or exact_token is not None:
-                path = [item.source, *item.output.split(".")] if item.source else exact_token[1].split(".")
+                path = exact_token[1].split(".") if exact_token else [item.source, *item.output.split(".")]
                 if not is_valid_selector(path):
                     raise EditError("Use source=node and output=field or structured_output.field.")
                 variables.append({"variable": item.name, "value_selector": path})
@@ -1085,14 +1092,11 @@ class DraftEditor:
             raise EditError("Variable name must start with a letter or underscore and use letters, digits or _.")
         if not isinstance(description, str) or len(description) > 255:
             raise EditError("Variable description must be a string up to 255 characters.")
+        if not isinstance(scope, str) or not isinstance(value_type, str) or not isinstance(value_source, str):
+            raise EditError("Variable scope, value_type and value_source must be strings.")
+        if issue := variable_declaration_issue(scope, value_type, value_source, op.id):
+            raise EditError(_VARIABLE_ISSUE_MESSAGES[issue])
         if scope == VariableScope.ENVIRONMENT:
-            issue = variable_declaration_issue(scope, value_type, value_source)
-            if issue == VariableDeclarationIssue.ENVIRONMENT_TYPE:
-                raise EditError(
-                    "Environment variables only support string and number; secret variables are disallowed."
-                )
-            if issue == VariableDeclarationIssue.NON_CONSTANT_SOURCE:
-                raise EditError("Environment variables require a constant initial value.")
             if name in self.environment_variables:
                 raise EditError(f"Environment variable already exists: {name}")
             coerced = _coerce_variable_value(value_type, value)
@@ -1103,13 +1107,8 @@ class DraftEditor:
         if scope == VariableScope.CONVERSATION:
             if not self.chat:
                 raise EditError("Conversation variables require Chatflow.")
-            if not isinstance(value_type, str) or value_type not in VARIABLE_TYPES:
+            if value_type not in VARIABLE_TYPES:
                 raise EditError("Unsupported conversation variable type.")
-            if (
-                variable_declaration_issue(scope, value_type, value_source)
-                == VariableDeclarationIssue.NON_CONSTANT_SOURCE
-            ):
-                raise EditError("Conversation variables require a constant initial value.")
             if name in self.conversation_variables:
                 raise EditError(f"Conversation variable already exists: {name}")
             coerced = _coerce_variable_value(value_type, value)
@@ -1118,13 +1117,10 @@ class DraftEditor:
             )
             return
         if scope == VariableScope.LOOP:
-            issue = variable_declaration_issue(scope, value_type, value_source, op.id)
-            if issue == VariableDeclarationIssue.LOOP_CONTAINER_REQUIRED:
-                raise EditError("Loop variables require a loop container.")
             node = self._node(op.id)
             if node.kind != BuiltinNodeTypes.LOOP:
                 raise EditError("Loop variables require a loop container.")
-            if not isinstance(value_type, str) or value_type not in VARIABLE_TYPES:
+            if value_type not in VARIABLE_TYPES:
                 raise EditError("Unsupported loop variable type.")
             existing = node.data.setdefault("loop_variables", [])
             if not isinstance(existing, list):
