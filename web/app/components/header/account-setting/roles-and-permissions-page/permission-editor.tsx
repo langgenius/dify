@@ -4,7 +4,7 @@ import type {
   RbacResourceType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccessLevelDefinition } from './access-levels'
-import type { PermissionSection, PermissionSelection } from './permission-checklist'
+import type { PermissionSelection } from './permission-checklist'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -16,14 +16,9 @@ import { SearchInput } from '@/app/components/base/search-input'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { isWorkspacePermissionVisible } from '../workspace-permission-visibility'
-import {
-  getAccessLevelNameKey,
-  getAccessLevels,
-  getDefaultSetPermissions,
-  RESOURCE_TYPES,
-} from './access-levels'
+import { getAccessLevels, getDefaultSetPermissions, RESOURCE_TYPES } from './access-levels'
 import { GroupIcon } from './group-icon'
-import { MissingRequirement, PermissionChecklist } from './permission-checklist'
+import { PermissionChecklist } from './permission-checklist'
 import {
   getPermissionDescription,
   getPermissionGroupName,
@@ -147,7 +142,7 @@ function PermissionArea({
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
   const locale = useLocale()
   const [isExpanded, setIsExpanded] = useState(false)
-  const { keys, grantableKeys, onKeysChange, defaultSetPermissions } = selection
+  const { keys, defaultSetPermissions } = selection
   const held = group.permissions.filter(
     ({ key }) => keys.has(key) || defaultSetPermissions?.has(key),
   )
@@ -158,12 +153,6 @@ function PermissionArea({
       .sort((a, b) => levelIndex(b.key) - levelIndex(a.key))
       .map(({ key, name }) => getPermissionName(t, key, name)),
   )
-  const previewKey = resourceType && `${resourceType}.acl.preview`
-  const isPreviewMissing =
-    previewKey &&
-    grantableKeys.has(previewKey) &&
-    held.some(({ key }) => levelIndex(key) >= 0) &&
-    !held.some(({ key }) => key === previewKey)
 
   return (
     <Collapsible open={isExpanded || matches !== undefined} onOpenChange={setIsExpanded}>
@@ -176,7 +165,8 @@ function PermissionArea({
           <span className="system-sm-semibold text-text-primary">
             {getPermissionGroupName(t, group.group_key, group.group_name)}
           </span>
-          <span className="line-clamp-2 system-xs-regular text-text-tertiary">
+          {/* One line while open, so that selecting permissions does not push the list down. */}
+          <span className="line-clamp-2 system-xs-regular text-text-tertiary group-data-panel-open/area:line-clamp-1">
             {summary || t(($) => $['level.none'])}
           </span>
         </span>
@@ -192,68 +182,16 @@ function PermissionArea({
         </span>
       </CollapsibleTrigger>
       <CollapsiblePanel hiddenUntilFound>
-        <div className="flex flex-col gap-3 border-t border-divider-subtle bg-background-section px-2 py-3 sm:ps-9">
-          {isPreviewMissing && onKeysChange && (
-            <MissingRequirement
-              name={getPermissionName(t, previewKey)}
-              onGrant={() => onKeysChange(new Set([...keys, previewKey]))}
-              className="px-2"
-            />
-          )}
-          <PermissionSections
-            permissions={matches ?? group.permissions}
-            isFiltered={matches !== undefined}
-            resourceType={resourceType}
-            levels={levels}
-            {...selection}
-          />
-        </div>
+        <PermissionChecklist
+          permissions={matches ?? group.permissions}
+          isFiltered={matches !== undefined}
+          resourceType={resourceType}
+          levels={levels}
+          requiredKey={resourceType && `${resourceType}.acl.preview`}
+          className="border-t border-divider-subtle bg-background-section px-2 py-3 sm:ps-9"
+          {...selection}
+        />
       </CollapsiblePanel>
     </Collapsible>
-  )
-}
-
-/** Groups the permissions of an area by the access level that first includes them. */
-export function PermissionSections({
-  permissions,
-  resourceType,
-  levels,
-  isFiltered = false,
-  className,
-  ...selection
-}: PermissionSelection & {
-  permissions: PermissionCatalogItem[]
-  resourceType?: RbacResourceType
-  levels: AccessLevelDefinition[]
-  isFiltered?: boolean
-  className?: string
-}) {
-  const { t } = useTranslation(['permission'])
-  const levelOf = (key: string) => levels.find((definition) => definition.keys.has(key))?.level
-  const sections: PermissionSection[] = resourceType
-    ? [
-        {
-          id: 'workspace',
-          title: t(($) => $['checklist.workspaceScope']),
-          permissions: permissions.filter(({ key }) => !levelOf(key)),
-        },
-        ...levels.map(({ level }) => ({
-          id: level,
-          title:
-            level === 'full'
-              ? t(($) => $['checklist.manage'])
-              : t(($) => $[getAccessLevelNameKey(resourceType, level)]),
-          permissions: permissions.filter(({ key }) => levelOf(key) === level),
-        })),
-      ]
-    : [{ id: 'all', permissions }]
-
-  return (
-    <PermissionChecklist
-      sections={sections}
-      canToggleSections={!isFiltered}
-      className={className}
-      {...selection}
-    />
   )
 }

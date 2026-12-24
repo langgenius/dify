@@ -27,6 +27,12 @@ const levels = getAccessLevels('agent', matrix)
 
 it.each([
   { title: 'nothing', keys: [], level: null, extraKeys: [] },
+  {
+    title: 'only a permission outside every level',
+    keys: ['create'],
+    level: null,
+    extraKeys: ['create'],
+  },
   { title: 'part of the lowest level', keys: ['preview'], level: null, extraKeys: ['preview'] },
   { title: 'the lowest level', keys: ['preview', 'access_point'], level: 'view', extraKeys: [] },
   {
@@ -48,7 +54,10 @@ it.each([
     extraKeys: [],
   },
 ])('describes a role with $title', ({ keys, level, extraKeys }) => {
-  expect(getResourceAccess(levels, new Set(keys))).toEqual({ level, extraKeys })
+  expect(getResourceAccess(levels, ['create', ...levels.at(-1)!.keys], new Set(keys))).toEqual({
+    level,
+    extraKeys,
+  })
 })
 
 it('leaves out a level whose permission sets are missing and ignores copies of them', () => {

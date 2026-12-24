@@ -4,36 +4,36 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { useTranslation } from 'react-i18next'
 
-export type NameFieldsValue = Required<Pick<RoleUpsertRequest, 'description' | 'name'>>
+type NameFieldsValue = Required<Pick<RoleUpsertRequest, 'description' | 'name'>>
 
 export function NameFields({
   value,
   onValueChange,
-  label,
-  placeholder,
+  nameLabel,
+  namePlaceholder,
   descriptionPlaceholder,
   nameInputRef,
 }: {
   value: NameFieldsValue
   onValueChange: (value: NameFieldsValue) => void
-  label: string
-  placeholder: string
+  nameLabel: string
+  namePlaceholder: string
   descriptionPlaceholder: string
   nameInputRef?: InputProps['ref']
 }) {
   const { t } = useTranslation(['permission'])
 
   return (
-    <div className="grid gap-3 sm:grid-cols-[2fr_3fr]">
+    <div className="grid items-start gap-3 sm:grid-cols-[2fr_3fr]">
       <Field
         name="name"
         validate={(name) => (String(name).trim() ? null : t(($) => $['fields.nameRequired']))}
       >
-        <FieldLabel>{label}</FieldLabel>
+        <FieldLabel>{nameLabel}</FieldLabel>
         <Input
           value={value.name}
           onValueChange={(name) => onValueChange({ ...value, name })}
-          placeholder={placeholder}
+          placeholder={namePlaceholder}
           ref={nameInputRef}
           autoComplete="off"
         />

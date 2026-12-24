@@ -36,7 +36,8 @@ export function RoleDetails({
         </TabsTab>
         <TabsIndicator />
       </TabsList>
-      <TabsPanel value="permissions">
+      {/* Keeps the open areas and the search while the members are looked at. */}
+      <TabsPanel value="permissions" keepMounted>
         <SettingsBoundary fallback={<LoadingPlaceholder className="py-10" />}>
           <PermissionEditor roleId={role.id} {...permissionEditorProps} />
         </SettingsBoundary>

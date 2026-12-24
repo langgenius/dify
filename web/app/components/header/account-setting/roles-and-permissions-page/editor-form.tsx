@@ -1,0 +1,112 @@
+import type { RoleUpsertRequest } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ComponentProps, ReactNode } from 'react'
+import type { EditorRefs } from './editor-sheet'
+import { Button } from '@langgenius/dify-ui/button'
+import { Form } from '@langgenius/dify-ui/form'
+import {
+  SheetBody,
+  SheetClose,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
+import { useImperativeHandle, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
+import { NameFields } from './name-fields'
+import { PermissionChanges } from './permission-changes'
+import { getPermissionChanges } from './permission-diff'
+
+const NO_KEYS: readonly string[] = []
+
+/** Owns the draft of a role or a permission set: its name, description and permissions. */
+export function EditorForm({
+  saved,
+  title,
+  description,
+  impact,
+  error,
+  isSaving,
+  onSave,
+  closeStateRef,
+  initialFocusRef,
+  children,
+  ...nameFieldsProps
+}: EditorRefs &
+  Pick<
+    ComponentProps<typeof NameFields>,
+    'descriptionPlaceholder' | 'nameLabel' | 'namePlaceholder'
+  > & {
+    /** What is being edited, or none to create an item. */
+    saved?: RoleUpsertRequest
+    title: string
+    description: string
+    /** Who or what the changed permissions affect. */
+    impact?: string
+    error: unknown
+    isSaving: boolean
+    onSave: (body: Required<RoleUpsertRequest>) => void
+    children: (
+      keys: ReadonlySet<string>,
+      onKeysChange: (keys: ReadonlySet<string>) => void,
+    ) => ReactNode
+  }) {
+  const { t } = useTranslation(['common'])
+  const savedFields = { name: saved?.name ?? '', description: saved?.description ?? '' }
+  const savedKeys = saved?.permission_keys ?? NO_KEYS
+  const [fields, setFields] = useState(savedFields)
+  const [keys, setKeys] = useState<ReadonlySet<string>>(() => new Set(savedKeys))
+  const errorMessage = useRequestErrorMessage(error)
+  const changes = getPermissionChanges(savedKeys, keys)
+  const isDirty =
+    changes.length > 0 ||
+    fields.name !== savedFields.name ||
+    fields.description !== savedFields.description
+  useImperativeHandle(closeStateRef, () => ({ isDirty, isSaving }), [isDirty, isSaving])
+
+  return (
+    <Form
+      className="contents"
+      onFormSubmit={() => {
+        if (isSaving) return
+        onSave({
+          name: fields.name.trim(),
+          description: fields.description.trim(),
+          permission_keys: [...keys],
+        })
+      }}
+    >
+      <SheetHeader>
+        <SheetTitle>{title}</SheetTitle>
+        <SheetDescription>{description}</SheetDescription>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'])} />
+      </SheetHeader>
+      <SheetBody className="flex flex-col gap-4">
+        <NameFields
+          nameInputRef={saved ? undefined : initialFocusRef}
+          value={fields}
+          onValueChange={setFields}
+          {...nameFieldsProps}
+        />
+        {children(keys, setKeys)}
+      </SheetBody>
+      <SheetFooter>
+        {errorMessage ? (
+          <p role="alert" className="me-auto system-xs-regular text-text-destructive">
+            {errorMessage}
+          </p>
+        ) : (
+          saved && changes.length > 0 && <PermissionChanges changes={changes} impact={impact} />
+        )}
+        <SheetClose render={<Button />} disabled={isSaving}>
+          {t(($) => $['operation.cancel'])}
+        </SheetClose>
+        <Button type="submit" variant="primary" disabled={saved && !isDirty} loading={isSaving}>
+          {saved ? t(($) => $['operation.save']) : t(($) => $['operation.create'])}
+        </Button>
+      </SheetFooter>
+    </Form>
+  )
+}

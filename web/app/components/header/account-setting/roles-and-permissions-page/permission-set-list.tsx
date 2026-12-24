@@ -4,20 +4,16 @@ import type {
   RbacResourceType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SheetHandle } from '@langgenius/dify-ui/sheet'
-import type { RefObject } from 'react'
 import type { PermissionSetEditorTarget } from './permission-set-editor'
 import type { PermissionSetViewerTarget } from './permission-set-viewer'
-import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { consoleQuery } from '@/service/console'
-import { DeleteDialog } from './delete-dialog'
 import { ItemMenu } from './item-menu'
 import { roleListOptions } from './queries'
 
@@ -26,57 +22,40 @@ export function PermissionSetList({
   resourceType,
   editorHandle,
   viewerHandle,
-  addSetRef,
   onDuplicate,
+  onDelete,
 }: {
   matrix: AccessMatrixItem[]
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
-  addSetRef: RefObject<HTMLButtonElement | null>
   onDuplicate: (policy: AccessPolicy) => void
+  onDelete: (policy: AccessPolicy) => void
 }) {
-  const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
   // A binding can name a role that the workspace does not list.
   const { data: roleList } = useQuery(roleListOptions(language))
-  const [deleteHandle] = useState(() => createAlertDialogHandle<AccessPolicy>())
-  const accessPolicies = consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId
-  const deletion = useMutation(
-    accessPolicies.delete.mutationOptions({ meta: { errorToast: false } }),
-  )
 
   return (
-    <>
-      <ul>
-        {matrix.map(
-          ({ policy, roles }) =>
-            policy && (
-              <PermissionSetRow
-                key={policy.id}
-                policy={policy}
-                roles={roles?.filter(
-                  ({ role_id }) => !roleList || roleList.data?.some(({ id }) => id === role_id),
-                )}
-                resourceType={resourceType}
-                editorHandle={editorHandle}
-                viewerHandle={viewerHandle}
-                onDuplicate={() => onDuplicate(policy)}
-                onDelete={() => deleteHandle.openWithPayload(policy)}
-              />
-            ),
-        )}
-      </ul>
-      <DeleteDialog
-        handle={deleteHandle}
-        deletion={deletion}
-        description={t(($) => $['permissionSet.deleteDescription'])}
-        fallbackFocusRef={addSetRef}
-        onDelete={(policy, options) =>
-          deletion.mutate({ params: { policy_id: policy.id } }, options)
-        }
-      />
-    </>
+    <ul>
+      {matrix.map(
+        ({ policy, roles }) =>
+          policy && (
+            <PermissionSetRow
+              key={policy.id}
+              policy={policy}
+              roles={roles?.filter(
+                ({ role_id }) => !roleList || roleList.data?.some(({ id }) => id === role_id),
+              )}
+              resourceType={resourceType}
+              editorHandle={editorHandle}
+              viewerHandle={viewerHandle}
+              onDuplicate={() => onDuplicate(policy)}
+              onDelete={() => onDelete(policy)}
+            />
+          ),
+      )}
+    </ul>
   )
 }
 

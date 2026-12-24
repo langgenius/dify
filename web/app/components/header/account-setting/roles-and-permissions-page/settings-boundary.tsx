@@ -19,15 +19,15 @@ export function SettingsBoundary({
 }
 
 export function LoadError({ isRetrying, onRetry }: { isRetrying?: boolean; onRetry: () => void }) {
-  const { t } = useTranslation(['common'])
+  const { t } = useTranslation(['common', 'permission'])
 
   return (
     <div role="alert" className="flex items-center justify-center gap-3 py-10">
       <span className="system-sm-regular text-text-tertiary">
-        {t(($) => $['api.actionFailed'])}
+        {t(($) => $.loadFailed, { ns: 'permission' })}
       </span>
       <Button size="sm" loading={isRetrying} onClick={onRetry}>
-        {t(($) => $['operation.retry'])}
+        {t(($) => $['operation.retry'], { ns: 'common' })}
       </Button>
     </div>
   )
