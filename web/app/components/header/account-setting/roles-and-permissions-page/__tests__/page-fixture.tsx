@@ -241,15 +241,22 @@ export function workspaceApi(data: () => ReturnType<typeof createWorkspaceData>)
 export async function renderPage({
   tab = ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS,
   systemFeatures,
+  retry = false,
 }: {
   tab?: ComponentProps<typeof PageHarness>['initialTab']
   systemFeatures?: SystemFeatures
+  /** Repeats failed requests the way the app does. */
+  retry?: boolean
 } = {}) {
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true, ...systemFeatures },
     workspacePermissionKeys: ['workspace.role.manage'],
   })
   onTestFinished(() => queryClient.clear())
+  if (retry)
+    queryClient.setDefaultOptions({
+      queries: { ...queryClient.getDefaultOptions().queries, retry: 3, retryDelay: 60_000 },
+    })
   const screen = await render(
     <Providers>
       <PageHarness initialTab={tab} />

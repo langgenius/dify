@@ -12,7 +12,7 @@ import {
   SheetHeaderCloseButton,
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
 import { useImperativeHandle, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -26,7 +26,12 @@ import { NameFields } from './name-fields'
 import { PermissionChanges } from './permission-changes'
 import { getPermissionChanges } from './permission-diff'
 import { PermissionEditor } from './permission-editor'
-import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
+import {
+  getRoleMembers,
+  memberListOptions,
+  permissionSetListOptions,
+  roleListOptions,
+} from './queries'
 import { RoleDetails } from './role-details'
 import { SettingsBoundary } from './settings-boundary'
 
@@ -55,9 +60,7 @@ export function RoleEditor({
   )
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data: memberList } = useQuery(memberListOptions(language))
-  const members = role
-    ? memberList?.accounts.filter((member) => member.roles?.some(({ id }) => id === role.id))
-    : undefined
+  const members = role && memberList && getRoleMembers(memberList, role.id)
   const errorMessage = useRequestErrorMessage(createRole.error ?? updateRole.error)
   const isSaving = createRole.isPending || updateRole.isPending
   const changes = getPermissionChanges(savedKeys, keys)
@@ -153,8 +156,10 @@ function NewRolePermissions({
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
-  const client = useQueryClient()
   const { data } = useSuspenseQuery(roleListOptions(language))
+  const setLists = useSuspenseQueries({
+    queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
+  })
   const roles = (data.data ?? []).filter((role) => role.role_tag !== 'owner')
 
   return (
@@ -166,15 +171,16 @@ function NewRolePermissions({
         <FillPermissionsMenu
           sources={roles}
           hasSelection={keys.size > 0}
-          onFill={(role) => {
-            const defaultKeys = RESOURCE_TYPES.flatMap((resourceType) => {
-              const sets = client.getQueryData(
-                permissionSetListOptions(resourceType, language).queryKey,
-              )
-              return [...getDefaultSetPermissions(role.id, sets?.items ?? []).keys()]
-            })
-            onKeysChange(new Set([...(role.permission_keys ?? []), ...defaultKeys]))
-          }}
+          onFill={(role) =>
+            onKeysChange(
+              new Set([
+                ...(role.permission_keys ?? []),
+                ...setLists.flatMap(({ data }) => [
+                  ...getDefaultSetPermissions(role.id, data.items ?? []).keys(),
+                ]),
+              ]),
+            )
+          }
         />
       </div>
       <PermissionEditor keys={keys} onKeysChange={onKeysChange} />

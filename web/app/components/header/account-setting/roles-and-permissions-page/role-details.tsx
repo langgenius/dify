@@ -12,7 +12,7 @@ import { getAvatarInitial } from '@/utils/avatar'
 import { ACCOUNT_SETTING_TAB } from '../constants'
 import { settingsQueryParamName } from '../query-params'
 import { PermissionEditor } from './permission-editor'
-import { memberListOptions } from './queries'
+import { getRoleMembers, memberListOptions } from './queries'
 import { SettingsBoundary } from './settings-boundary'
 
 /** What a role can do and who has it. */
@@ -31,12 +31,7 @@ export function RoleDetails({
         <TabsTab value="members">
           {t(($) => $['role.columns.members'])}
           {members && (
-            <span className="ms-1 tabular-nums">
-              {
-                members.accounts.filter((member) => member.roles?.some(({ id }) => id === role.id))
-                  .length
-              }
-            </span>
+            <span className="ms-1 tabular-nums">{getRoleMembers(members, role.id).length}</span>
           )}
         </TabsTab>
         <TabsIndicator />
@@ -59,7 +54,7 @@ function RoleMembers({ role }: { role: RbacRole }) {
   const { t } = useTranslation(['permission'])
   const locale = useLocale()
   const { data } = useSuspenseQuery(memberListOptions(getAccessControlTemplateLanguage(locale)))
-  const members = data.accounts.filter((member) => member.roles?.some(({ id }) => id === role.id))
+  const members = getRoleMembers(data, role.id)
 
   return (
     <>

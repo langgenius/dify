@@ -13,7 +13,6 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { consoleQuery } from '@/service/console'
 import { isWorkspacePermissionVisible } from '../workspace-permission-visibility'
 import { AccessLevelLabel } from './access-level-label'
 import {
@@ -25,7 +24,13 @@ import {
 import { DeleteRoleDialog } from './delete-role-dialog'
 import { ItemMenu } from './item-menu'
 import { getPermissionName } from './permission-text'
-import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
+import {
+  getRoleMembers,
+  memberListOptions,
+  permissionSetListOptions,
+  roleCatalogOptions,
+  roleListOptions,
+} from './queries'
 import { ROLE_TABLE_COLUMNS, RoleTable } from './role-table'
 
 export function RoleList({
@@ -69,11 +74,7 @@ export function RoleList({
                   <RoleRow
                     key={role.id}
                     role={role}
-                    memberCount={
-                      members?.accounts.filter((member) =>
-                        member.roles?.some(({ id }) => id === role.id),
-                      ).length
-                    }
+                    memberCount={members && getRoleMembers(members, role.id).length}
                     editorHandle={editorHandle}
                     viewerHandle={viewerHandle}
                     onDuplicate={() => onDuplicate(role)}
@@ -182,23 +183,24 @@ function RoleResourceAccess({
 }) {
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
-  const { data: catalog } = useSuspenseQuery(
-    consoleQuery.workspaces.current.rbac.rolePermissions.catalog.get.queryOptions({ input: {} }),
-  )
+  const { data: catalog } = useSuspenseQuery(roleCatalogOptions())
   const matrix = data.items ?? []
-  const access = getResourceAccess(
-    getAccessLevels(resourceType, matrix),
-    new Set([...(role.permission_keys ?? []), ...getDefaultSetPermissions(role.id, matrix).keys()]),
-  )
+  const heldKeys = new Set([
+    ...(role.permission_keys ?? []),
+    ...getDefaultSetPermissions(role.id, matrix).keys(),
+  ])
+  const access = getResourceAccess(getAccessLevels(resourceType, matrix), heldKeys)
   // Permissions such as creating apps belong to no level, but a role with only those has access.
-  if (!access.level)
-    access.extraKeys = (
-      catalog.groups?.find(({ group_key }) => group_key === resourceType)?.permissions ?? []
-    ).flatMap(({ key }) =>
-      role.permission_keys?.includes(key) || access.extraKeys.includes(key) ? [key] : [],
-    )
-
-  return <AccessLevelLabel access={access} resourceType={resourceType} className="flex" />
+  const areaKeys = catalog.groups
+    ?.find(({ group_key }) => group_key === resourceType)
+    ?.permissions?.flatMap(({ key }) => (heldKeys.has(key) ? [key] : []))
+  return (
+    <AccessLevelLabel
+      access={access.level ? access : { level: null, extraKeys: areaKeys ?? [] }}
+      resourceType={resourceType}
+      className="flex"
+    />
+  )
 }
 
 /** Names what a role can manage beyond its resources, starting with what needs the most care. */
@@ -206,9 +208,7 @@ function ManagedAreas({ keys }: { keys: readonly string[] }) {
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
   const { t: tNavigation } = useTranslation(['navigation'])
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  const { data: catalog } = useSuspenseQuery(
-    consoleQuery.workspaces.current.rbac.rolePermissions.catalog.get.queryOptions({ input: {} }),
-  )
+  const { data: catalog } = useSuspenseQuery(roleCatalogOptions())
   const held = (catalog.groups ?? [])
     .filter(({ group_key }) => !RESOURCE_TYPES.some((resourceType) => resourceType === group_key))
     .flatMap((group) => group.permissions ?? [])
