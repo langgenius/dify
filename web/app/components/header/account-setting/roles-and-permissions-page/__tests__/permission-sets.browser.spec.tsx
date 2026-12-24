@@ -11,7 +11,7 @@ const fake = setupFakeApi(() => {
     resourceTypes.flatMap((type) => data.sets[type]).find(({ policy }) => policy.id === policyId)!
   const add = (policy: Omit<Partial<AccessPolicy>, 'id'>) => {
     const type = resourceTypes.find((item) => item === policy.resource_type)!
-    const saved = permissionSet(type, { ...policy, index: 900 })
+    const saved = permissionSet(type, { ...policy, index: 900 + data.sets[type].length })
     data.sets[type].push(saved)
     return saved.policy
   }
@@ -185,7 +185,7 @@ it('keeps the other resource types when one fails to load', async () => {
   const pending = hold(fake.console.workspaces.current.rbac.workspace.apps.accessPolicy.get)
   await retry.click()
   await pending.arrived
-  await expect.element(retry).not.toBeInTheDocument()
+  await expect.element(retry).toHaveAttribute('aria-disabled', 'true')
   await expect.element(datasetSet).toBeVisible()
 })
 
@@ -222,4 +222,24 @@ it('does not hold back the other resource types while a failed one is tried agai
   await expect
     .element(screen.getByRole('button', { name: 'common.operation.retry' }))
     .not.toBeInTheDocument()
+})
+
+it('duplicates two permission sets at once but not the same one twice', async () => {
+  const copy = accessPolicies().byPolicyId.copy.post
+  const pending = hold(copy)
+  const screen = await renderSets()
+  const duplicate = async (name: string) => {
+    await screen.getByRole('button', { name: `common.operation.moreActions ${name}` }).click()
+    await screen.getByRole('menuitem', { name: 'permission.common.duplicateAction' }).click()
+    await expect.element(screen.getByRole('menu')).not.toBeInTheDocument()
+  }
+  await duplicate('app editing')
+  await pending.arrived
+  await duplicate('Testers')
+  await duplicate('app editing')
+  expect(copy).toHaveBeenCalledTimes(2)
+  pending.release()
+  await expect
+    .element(screen.getByRole('button', { name: 'app editing copy', exact: true }))
+    .toBeVisible()
 })
