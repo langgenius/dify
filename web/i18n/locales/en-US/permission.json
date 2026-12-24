@@ -93,8 +93,6 @@
   "role.groups.builtin": "System Roles",
   "role.groups.custom": "Custom Roles",
   "role.loading": "Loading roles...",
-  "role.memberCount_one": "{{count}} member",
-  "role.memberCount_other": "{{count}} members",
   "role.membersHint": "Assign roles in Settings → Members. Permissions of several roles add up.",
   "role.modal.create.description": "Create a role and assign permissions",
   "role.modal.create.title": "Create Role",

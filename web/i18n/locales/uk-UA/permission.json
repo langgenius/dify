@@ -93,8 +93,6 @@
   "role.groups.builtin": "Системні ролі",
   "role.groups.custom": "Користувацькі ролі",
   "role.loading": "Завантаження ролей...",
-  "role.memberCount_one": "{{count}} учасник",
-  "role.memberCount_other": "Учасників: {{count}}",
   "role.membersHint": "Призначайте ролі в розділі «Налаштування → Учасники». Дозволи кількох ролей підсумовуються.",
   "role.modal.create.description": "Створіть роль та призначте дозволи",
   "role.modal.create.title": "Створити роль",

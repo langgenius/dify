@@ -93,8 +93,6 @@
   "role.groups.builtin": "Sistem Rolleri",
   "role.groups.custom": "Özel Roller",
   "role.loading": "Roller yükleniyor...",
-  "role.memberCount_one": "{{count}} üye",
-  "role.memberCount_other": "{{count}} üye",
   "role.membersHint": "Rolleri Ayarlar → Üyeler bölümünden atayın. Birden çok rolün izinleri birleşir.",
   "role.modal.create.description": "Bir rol oluşturun ve izinler atayın",
   "role.modal.create.title": "Rol Oluştur",

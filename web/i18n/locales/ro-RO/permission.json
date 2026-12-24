@@ -93,8 +93,6 @@
   "role.groups.builtin": "Roluri de sistem",
   "role.groups.custom": "Roluri personalizate",
   "role.loading": "Se încarcă rolurile...",
-  "role.memberCount_one": "{{count}} membru",
-  "role.memberCount_other": "{{count}} membri",
   "role.membersHint": "Atribuie roluri în Setări → Membri. Permisiunile mai multor roluri se cumulează.",
   "role.modal.create.description": "Creează un rol și atribuie permisiuni",
   "role.modal.create.title": "Creează rol",

@@ -93,8 +93,6 @@
   "role.groups.builtin": "نقش‌های سیستمی",
   "role.groups.custom": "نقش‌های سفارشی",
   "role.loading": "در حال بارگذاری نقش‌ها...",
-  "role.memberCount_one": "{{count}} عضو",
-  "role.memberCount_other": "{{count}} عضو",
   "role.membersHint": "نقش‌ها را در تنظیمات ← اعضا اختصاص دهید. مجوزهای چند نقش با هم جمع می‌شوند.",
   "role.modal.create.description": "یک نقش ایجاد کنید و مجوزها را اختصاص دهید",
   "role.modal.create.title": "ایجاد نقش",

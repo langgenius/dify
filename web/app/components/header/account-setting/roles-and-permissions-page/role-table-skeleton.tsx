@@ -1,4 +1,4 @@
-import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import { ROLE_TABLE_COLUMNS, RoleTable } from './role-table'
 
@@ -32,7 +32,7 @@ export function RoleTableSkeleton() {
               </td>
             ))}
             <td>
-              <Skeleton className="size-6 rounded-full" />
+              <SkeletonText className="w-3 system-xs-regular" />
             </td>
             <td />
           </tr>

@@ -93,8 +93,6 @@
   "role.groups.builtin": "시스템 역할",
   "role.groups.custom": "사용자 정의 역할",
   "role.loading": "역할을 불러오는 중...",
-  "role.memberCount_one": "멤버 {{count}}명",
-  "role.memberCount_other": "멤버 {{count}}명",
   "role.membersHint": "설정 → 멤버에서 역할을 할당하세요. 여러 역할의 권한은 합산됩니다.",
   "role.modal.create.description": "역할을 생성하고 권한을 할당합니다",
   "role.modal.create.title": "역할 생성",

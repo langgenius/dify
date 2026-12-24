@@ -6124,7 +6124,6 @@ export default interface Resources {
     'role.groups.builtin': 'System Roles'
     'role.groups.custom': 'Custom Roles'
     'role.loading': 'Loading roles...'
-    'role.memberCount': '{{count}} member' | '{{count}} members'
     'role.membersHint': 'Assign roles in Settings → Members. Permissions of several roles add up.'
     'role.modal.create.description': 'Create a role and assign permissions'
     'role.modal.create.title': 'Create Role'

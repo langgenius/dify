@@ -93,8 +93,6 @@
   "role.groups.builtin": "Roles del sistema",
   "role.groups.custom": "Roles personalizados",
   "role.loading": "Cargando roles...",
-  "role.memberCount_one": "{{count}} miembro",
-  "role.memberCount_other": "{{count}} miembros",
   "role.membersHint": "Asigna roles en Configuraciones → Miembros. Los permisos de varios roles se suman.",
   "role.modal.create.description": "Crea un rol y asigna permisos",
   "role.modal.create.title": "Crear rol",

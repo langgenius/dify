@@ -1,13 +1,9 @@
-import type {
-  AccountWithRoleResponse,
-  RbacResourceType,
-  RbacRole,
-} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { RbacResourceType, RbacRole } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SheetHandle } from '@langgenius/dify-ui/sheet'
 import type { RefObject } from 'react'
 import type { RoleEditorTarget } from './role-editor'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
-import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { cn } from '@langgenius/dify-ui/cn'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -17,7 +13,6 @@ import { useLocale } from '#i18n'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
-import { getAvatarInitial } from '@/utils/avatar'
 import { isWorkspacePermissionVisible } from '../workspace-permission-visibility'
 import { AccessLevelLabel } from './access-level-label'
 import {
@@ -32,8 +27,6 @@ import { ItemMenu } from './item-menu'
 import { getPermissionName } from './permission-text'
 import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
 import { ROLE_TABLE_COLUMNS, RoleTable } from './role-table'
-
-const VISIBLE_AVATARS = 2
 
 export function RoleList({
   editorHandle,
@@ -73,17 +66,17 @@ export function RoleList({
                   </th>
                 </tr>
                 {groupRoles.map((role) => {
-                  const roleMembers = members?.accounts.filter((member) =>
+                  const memberCount = members?.accounts.filter((member) =>
                     member.roles?.some(({ id }) => id === role.id),
-                  )
+                  ).length
                   return (
                     <RoleRow
                       key={role.id}
                       role={role}
-                      members={roleMembers}
+                      memberCount={memberCount}
                       editorHandle={editorHandle}
                       onDuplicate={() => {
-                        if (roleMembers?.length === 0)
+                        if (memberCount === 0)
                           duplication.mutate({
                             params: { role_id: role.id },
                             body: { copy_member: false },
@@ -107,13 +100,14 @@ export function RoleList({
 
 function RoleRow({
   role,
-  members,
+  memberCount,
   editorHandle,
   onDuplicate,
   onDelete,
 }: {
   role: RbacRole
-  members?: AccountWithRoleResponse[]
+  /** Unknown until the members have loaded. */
+  memberCount?: number
   editorHandle: SheetHandle<RoleEditorTarget>
   onDuplicate: () => void
   onDelete: () => void
@@ -145,29 +139,13 @@ function RoleRow({
       <td className="pe-2 system-xs-regular text-text-secondary">
         <ManagedAreas keys={role.permission_keys ?? []} />
       </td>
-      <td className="system-xs-regular text-text-secondary tabular-nums">
-        {members && members.length > 0 && (
-          <span className="flex items-center gap-1.5">
-            <AvatarGroup size="sm" aria-hidden="true">
-              {members.slice(0, VISIBLE_AVATARS).map((member) => (
-                <Avatar key={member.id}>
-                  <AvatarFallback>{getAvatarInitial(member.name)}</AvatarFallback>
-                  <AvatarImage src={member.avatar_url || undefined} alt="" />
-                </Avatar>
-              ))}
-            </AvatarGroup>
-            <span className="sr-only">
-              {t(($) => $['role.memberCount'], { count: members.length })}
-            </span>
-            <span aria-hidden>{members.length}</span>
-          </span>
+      <td
+        className={cn(
+          'system-xs-regular tabular-nums',
+          memberCount ? 'text-text-secondary' : 'text-text-tertiary',
         )}
-        {members?.length === 0 && (
-          <span className="text-text-tertiary">
-            <span className="sr-only">{t(($) => $['role.memberCount'], { count: 0 })}</span>
-            <span aria-hidden>0</span>
-          </span>
-        )}
+      >
+        {memberCount}
       </td>
       <td className="relative pe-3 text-end">
         <ItemMenu

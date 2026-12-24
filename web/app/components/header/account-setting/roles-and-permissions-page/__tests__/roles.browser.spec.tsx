@@ -30,8 +30,13 @@ it('shows the access a role has through its own permissions and its default perm
   await expect.element(editor.getByRole('cell').nth(1)).toHaveTextContent('permission.level.edit')
   await expect.element(editor.getByRole('cell').nth(2)).toHaveTextContent('permission.level.none')
   await expect
-    .element(screen.getByRole('row', { name: /^Support/ }))
-    .toMatchTextContent('permission.role.memberCount:{"count":2}')
+    .element(
+      screen
+        .getByRole('row', { name: /^Support/ })
+        .getByRole('cell')
+        .nth(4),
+    )
+    .toHaveTextContent('2')
 
   const sheet = await openRole(screen, 'Editor')
   await expect.element(sheet.getByText(/permission.role.builtinHint/)).toBeVisible()
@@ -224,8 +229,13 @@ it('duplicates a role without members at once', async () => {
   data.members = []
   const { screen } = await renderPage()
   await expect
-    .element(screen.getByRole('row', { name: /^Support/ }))
-    .toMatchTextContent('permission.role.memberCount:{"count":0}')
+    .element(
+      screen
+        .getByRole('row', { name: /^Support/ })
+        .getByRole('cell')
+        .nth(4),
+    )
+    .toHaveTextContent('0')
   await openMenu(screen, 'Support', 'permission.common.duplicateAction')
   await expect
     .element(screen.getByRole('button', { name: 'Support copy', exact: true }))

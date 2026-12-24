@@ -93,8 +93,6 @@
   "role.groups.builtin": "Rôles système",
   "role.groups.custom": "Rôles personnalisés",
   "role.loading": "Chargement des rôles...",
-  "role.memberCount_one": "{{count}} membre",
-  "role.memberCount_other": "{{count}} membres",
   "role.membersHint": "Attribuez les rôles dans Paramètres → Membres. Les autorisations de plusieurs rôles se cumulent.",
   "role.modal.create.description": "Créer un rôle et attribuer des autorisations",
   "role.modal.create.title": "Créer un rôle",

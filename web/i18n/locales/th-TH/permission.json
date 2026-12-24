@@ -93,8 +93,6 @@
   "role.groups.builtin": "บทบาทระบบ",
   "role.groups.custom": "บทบาทที่กําหนดเอง",
   "role.loading": "กําลังโหลดบทบาท...",
-  "role.memberCount_one": "สมาชิก {{count}} คน",
-  "role.memberCount_other": "สมาชิก {{count}} คน",
   "role.membersHint": "กำหนดบทบาทได้ที่ การตั้งค่า → สมาชิก สิทธิ์จากหลายบทบาทจะรวมกัน",
   "role.modal.create.description": "สร้างบทบาทและกําหนดสิทธิ์",
   "role.modal.create.title": "สร้างบทบาท",

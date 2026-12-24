@@ -93,8 +93,6 @@
   "role.groups.builtin": "Системные роли",
   "role.groups.custom": "Пользовательские роли",
   "role.loading": "Загрузка ролей...",
-  "role.memberCount_one": "{{count}} участник",
-  "role.memberCount_other": "Участников: {{count}}",
   "role.membersHint": "Назначайте роли в разделе «Настройки → Участники». Права нескольких ролей суммируются.",
   "role.modal.create.description": "Создайте роль и назначьте права",
   "role.modal.create.title": "Создать роль",

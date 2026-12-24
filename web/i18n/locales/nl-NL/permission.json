@@ -93,8 +93,6 @@
   "role.groups.builtin": "Systeemrollen",
   "role.groups.custom": "Aangepaste rollen",
   "role.loading": "Rollen laden...",
-  "role.memberCount_one": "{{count}} lid",
-  "role.memberCount_other": "{{count}} leden",
   "role.membersHint": "Wijs rollen toe via Instellingen → Members. De rechten van meerdere rollen worden opgeteld.",
   "role.modal.create.description": "Maak een rol en wijs rechten toe",
   "role.modal.create.title": "Rol maken",

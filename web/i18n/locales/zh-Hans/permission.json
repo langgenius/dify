@@ -93,8 +93,6 @@
   "role.groups.builtin": "系统角色",
   "role.groups.custom": "自定义角色",
   "role.loading": "角色加载中...",
-  "role.memberCount_one": "{{count}} 名成员",
-  "role.memberCount_other": "{{count}} 名成员",
   "role.membersHint": "在“设置 → 成员”中分配角色。成员有多个角色时，权限会合并。",
   "role.modal.create.description": "创建角色并分配权限",
   "role.modal.create.title": "创建角色",
