@@ -180,7 +180,8 @@ export function WorkflowToolSheetContent(props: WorkflowToolSheetContentProps) {
   )
 }
 
-function WorkflowToolForm({
+/** The body and footer of a sheet that creates or edits a workflow tool. */
+export function WorkflowToolForm({
   isAdd,
   payload,
   isSaving,
@@ -229,6 +230,8 @@ function WorkflowToolForm({
   const [confirmModalOpen, setConfirmModalOpen] = useState(false)
 
   const onConfirm = () => {
+    if (isSaving) return
+
     let errorMessage = ''
     if (!label)
       errorMessage = t(($) => $['errorMsg.fieldRequired'], {
@@ -534,6 +537,7 @@ function WorkflowToolForm({
       </form>
       <ConfirmModal
         show={confirmModalOpen}
+        isConfirming={isSaving}
         onClose={() => setConfirmModalOpen(false)}
         onConfirm={onConfirm}
       />

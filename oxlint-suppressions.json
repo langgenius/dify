@@ -365,7 +365,7 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 1
     }
   },
   "web/app/components/app/app-publisher/publisher-content/use-publish-controller.ts": {

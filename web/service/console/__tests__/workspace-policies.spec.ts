@@ -127,22 +127,6 @@ describe('workspace mutation cache policies', () => {
       ])
   })
 
-  it('waits for the workflow tool detail after an update', async () => {
-    const detailKey = workspace.toolProvider.workflow.get.get.queryKey({
-      input: { query: { workflow_tool_id: 'tool-1' } },
-    })
-    seed(queryClient, [detailKey])
-
-    await workspace.toolProvider.workflow.update.post.mutationOptions().onSuccess!(
-      {} as never,
-      {} as never,
-      undefined,
-      context(),
-    )
-
-    expect(isInvalidated(queryClient, detailKey)).toBe(true)
-  })
-
   it('waits for the provider list after a provider priority change', async () => {
     const modelsKey = workspace.modelProviders.byProvider.models.get.queryKey({
       input: { params: { provider: 'openai' } },

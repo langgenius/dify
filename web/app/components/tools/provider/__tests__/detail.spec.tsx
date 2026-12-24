@@ -351,7 +351,7 @@ it('updates a workflow tool only after confirmation and reloads the saved config
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const editor = await screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
   expect(
-    within(within(editor).getByRole('row', { name: /query/ })).getByRole('textbox'),
+    within(await within(editor).findByRole('row', { name: /query/ })).getByRole('textbox'),
   ).toHaveValue('Search query')
   await user.clear(within(editor).getByRole('textbox', { name: /^tools.createTool.name\b/ }))
   await user.type(
@@ -382,9 +382,9 @@ it('updates a workflow tool only after confirmation and reloads the saved config
   expect(queryClient.getQueryState(workflowActionsKey)?.isInvalidated).toBe(true)
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const reopened = await screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
-  expect(within(reopened).getByRole('textbox', { name: /^tools.createTool.name\b/ })).toHaveValue(
-    'Renamed Workflow',
-  )
+  expect(
+    await within(reopened).findByRole('textbox', { name: /^tools.createTool.name\b/ }),
+  ).toHaveValue('Renamed Workflow')
 })
 
 it.each([
@@ -522,4 +522,81 @@ it('offers to retry a workflow tool that fails to load, without an editor', asyn
   await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
   expect(await screen.findByText('query')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'tools.createTool.editAction' })).toBeEnabled()
+})
+
+const openWorkflowEditor = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
+  return screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
+}
+const nameField = /^tools.createTool.name\b/
+
+it('opens the workflow tool form on the current tool instead of the cached one', async () => {
+  const user = userEvent.setup()
+  renderDetail(workflow)
+  expect(await screen.findByText('query')).toBeInTheDocument()
+
+  // Someone else renames the tool after this page read it.
+  const reload = createDeferred<Awaited<ReturnType<typeof api.workflowDetail>>>()
+  api.workflowDetail.mockReturnValueOnce(reload.promise)
+  const editor = await openWorkflowEditor(user)
+  await waitFor(() => expect(api.workflowDetail).toHaveBeenCalledTimes(2))
+  expect(within(editor).queryByRole('textbox', { name: nameField })).not.toBeInTheDocument()
+
+  await act(async () => reload.resolve({ ...workflowDetail, label: 'Renamed elsewhere' }))
+  expect(await within(editor).findByRole('textbox', { name: nameField })).toHaveValue(
+    'Renamed elsewhere',
+  )
+})
+
+it('keeps the workflow tool editor blocked when reloading after a save fails', async () => {
+  const user = userEvent.setup()
+  renderDetail(workflow)
+  const editor = await openWorkflowEditor(user)
+  await user.click(await within(editor).findByRole('button', { name: 'common.operation.save' }))
+  const confirm = await screen.findByRole('dialog', { name: 'tools.createTool.confirmTitle' })
+  api.workflowDetail.mockRejectedValue(unavailable())
+  await user.click(within(confirm).getByRole('button', { name: 'common.operation.confirm' }))
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+
+  const reopened = await openWorkflowEditor(user)
+  expect(await within(reopened).findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(
+    within(reopened).queryByRole('button', { name: 'common.operation.save' }),
+  ).not.toBeInTheDocument()
+
+  api.workflowDetail.mockResolvedValue({ ...workflowDetail, label: 'Saved name' })
+  await user.click(within(reopened).getByRole('button', { name: 'common.operation.retry' }))
+  expect(await within(reopened).findByRole('textbox', { name: nameField })).toHaveValue(
+    'Saved name',
+  )
+})
+
+it('keeps the workflow tool draft while the tool reloads in the background or fails to', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderDetail(workflow)
+  const editor = await openWorkflowEditor(user)
+  const name = await within(editor).findByRole('textbox', { name: nameField })
+  await user.clear(name)
+  await user.type(name, 'Draft')
+  const detailKey = consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
+    input: { query: { workflow_tool_id: 'workflow-id' } },
+  })
+
+  const reloadDetail = () =>
+    act(async () => {
+      await queryClient.invalidateQueries({ queryKey: detailKey })
+      // TanStack Query notifies the components in a later task.
+      await new Promise((resolve) => setTimeout(resolve))
+    })
+
+  api.workflowDetail.mockResolvedValueOnce({ ...workflowDetail, label: 'Renamed elsewhere' })
+  await reloadDetail()
+  expect(name).toBeInTheDocument()
+  expect(name).toHaveValue('Draft')
+
+  api.workflowDetail.mockRejectedValueOnce(unavailable())
+  await reloadDetail()
+  expect(queryClient.getQueryState(detailKey)?.status).toBe('error')
+  expect(name).toBeInTheDocument()
+  expect(name).toHaveValue('Draft')
 })

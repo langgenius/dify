@@ -11,7 +11,7 @@ import { basePath } from '@/utils/var'
 import { useCanManageTools } from '../hooks/use-tool-permissions'
 import { selectWorkflowToolDetail } from '../utils/query-select'
 import { toWorkflowToolUpdateBody } from '../utils/request-body'
-import { WorkflowToolSheetContent } from '../workflow-tool'
+import { EditWorkflowToolSheetContent } from '../workflow-tool/edit-sheet-content'
 import { DetailList, DetailSection } from './detail-section'
 
 type WorkflowToolDetailProps = {
@@ -72,26 +72,26 @@ export function WorkflowToolDetail({ collection, onDeleted }: WorkflowToolDetail
                   {t(($) => $['createTool.editAction'], { ns: 'tools' })}
                 </span>
               </SheetTrigger>
-              <WorkflowToolSheetContent
-                payload={{
-                  ...workflow,
-                  parameters: workflow.tool.parameters.map((parameter) => ({
+              <EditWorkflowToolSheetContent
+                tool={{ workflow_tool_id: collection.id }}
+                getPayload={(detail) => ({
+                  ...detail,
+                  parameters: detail.tool.parameters.map((parameter) => ({
                     name: parameter.name,
                     description: parameter.llm_description,
                     form: parameter.form,
                     required: parameter.required,
                     type: parameter.type,
                   })),
-                  labels: workflow.tool.labels,
-                }}
+                  labels: detail.tool.labels,
+                })}
                 isSaving={update.isPending}
-                onSave={(payload) => {
-                  if (update.isPending) return
+                onSave={(payload) =>
                   update.mutate(
                     { body: toWorkflowToolUpdateBody(payload) },
                     { onSuccess: () => editSheetActionsRef.current?.close() },
                   )
-                }}
+                }
                 onDeleted={() => {
                   editSheetActionsRef.current?.close()
                   onDeleted()

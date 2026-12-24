@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toDeploymentVersion } from '@/app/components/app/deploy/utils/version'
 import { WorkflowToolSheetContent } from '@/app/components/tools/workflow-tool'
+import { EditWorkflowToolSheetContent } from '@/app/components/tools/workflow-tool/edit-sheet-content'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { AccessMode } from '@/models/access-control'
@@ -309,18 +310,27 @@ export function PublisherContent({
       )}
       {workflowTool.canManageTools && (
         <Sheet
-          open={workflowTool.drawerOpen}
+          open={workflowTool.drawer.open}
           disablePointerDismissal
           onOpenChange={(open) => {
             if (!open) workflowTool.closeDrawer()
           }}
         >
-          <WorkflowToolSheetContent
-            isAdd={!workflowTool.published}
-            payload={workflowTool.configuration.payload}
-            onCreate={workflowTool.configuration.handleCreate}
-            onSave={workflowTool.configuration.handleUpdate}
-          />
+          {workflowTool.drawer.isAdd ? (
+            <WorkflowToolSheetContent
+              isAdd
+              payload={workflowTool.configuration.createPayload}
+              isSaving={workflowTool.configuration.isSaving}
+              onCreate={workflowTool.configuration.handleCreate}
+            />
+          ) : (
+            <EditWorkflowToolSheetContent
+              tool={{ workflow_app_id: appDetail.id }}
+              getPayload={workflowTool.configuration.getUpdatePayload}
+              isSaving={workflowTool.configuration.isSaving}
+              onSave={workflowTool.configuration.handleUpdate}
+            />
+          )}
         </Sheet>
       )}
     </>
