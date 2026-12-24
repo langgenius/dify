@@ -1,16 +1,13 @@
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
-import {
-  createPluginInstallPermissionStore,
-  PluginInstallPermissionContext,
-} from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import { ThemeProvider } from '@/features/theme/provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { render } from '@/test/render-with-router'
+import { MarketplaceInstallPermissionContext } from '../../install-permission'
 import CardWrapper from '../card-wrapper'
 import { PluginListDialogs } from '../plugin-list-dialogs'
 
@@ -74,23 +71,21 @@ describe('CardWrapper', () => {
   const renderCardWrapper = async (
     props: Partial<ComponentProps<typeof CardWrapper>> = {},
     edition: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE' = 'CLOUD',
-    canInstallPlugin = true,
   ) => {
     const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper({
       systemFeatures: { deployment_edition: edition },
     })
     seedModelProviderQueries(queryClient)
-    const store = createPluginInstallPermissionStore({ canInstallPlugin })
     return render(
       <ConsoleProvider>
         <ThemeProvider defaultPreference="dark">
-          <PluginInstallPermissionContext value={store}>
+          <MarketplaceInstallPermissionContext value={!!props.showInstallButton}>
             <div style={{ width: 320 }}>
               <PluginListDialogs>
                 <CardWrapper plugin={plugin} {...props} />
               </PluginListDialogs>
             </div>
-          </PluginInstallPermissionContext>
+          </MarketplaceInstallPermissionContext>
         </ThemeProvider>
       </ConsoleProvider>,
     )
@@ -135,7 +130,7 @@ describe('CardWrapper', () => {
   })
 
   it('keeps details available without granting installation to a restricted user', async () => {
-    const screen = await renderCardWrapper({ showInstallButton: true }, 'CLOUD', false)
+    const screen = await renderCardWrapper({ showInstallButton: false })
     await expect
       .element(screen.getByRole('button', { name: 'plugin.detailPanel.operation.install' }))
       .not.toBeInTheDocument()

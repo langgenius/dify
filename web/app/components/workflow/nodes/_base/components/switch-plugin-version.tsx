@@ -33,8 +33,8 @@ import { Link } from 'react-router'
 import Card from '@/app/components/plugins/card'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import { pluginManifestToCardPluginProps } from '@/app/components/plugins/install-plugin/utils'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -64,7 +64,7 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
   const [installDialog] = useState(() => createDialogHandle<PluginVersionSelection>())
   const { getIconUrl } = useGetIcon()
   const queryClient = useQueryClient()
-  const { canUpdatePlugin } = useWorkspacePluginInstallPermission()
+  const { canInstall: canUpdatePlugin } = usePluginAccess()
   const marketplace = useMarketplace()
   const pluginDetails = useQuery(
     consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({

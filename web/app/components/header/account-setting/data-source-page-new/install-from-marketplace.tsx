@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import ProviderCard, { ProviderCardListSkeleton } from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -26,7 +26,7 @@ type InstallFromMarketplaceProps = {
 export function InstallFromMarketplace({ marketplace, searchText }: InstallFromMarketplaceProps) {
   const { t } = useTranslation(['plugin', 'modelProvider'])
   const theme = useResolvedTheme()
-  const { canInstallPlugin } = usePluginSettingsAccess()
+  const { canInstall } = usePluginAccess()
   const [collapse, setCollapse] = useState(false)
   const installedIdsQuery = useQuery(
     consoleQuery.workspaces.current.plugin.installedIds.get.queryOptions({
@@ -101,7 +101,7 @@ export function InstallFromMarketplace({ marketplace, searchText }: InstallFromM
           marketplaceCollections={[]}
           marketplaceCollectionPluginsMap={{}}
           plugins={plugins}
-          showInstallButton={canInstallPlugin}
+          showInstallButton={canInstall}
           cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
           cardRender={(plugin) => (
             <ProviderCard

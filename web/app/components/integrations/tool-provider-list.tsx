@@ -9,8 +9,8 @@ import { useTranslation } from 'react-i18next'
 import { isSearchResultEmpty } from '@/app/components/base/search-input/search-state'
 import { useTags } from '@/app/components/plugins/hooks'
 import Empty from '@/app/components/plugins/marketplace/empty'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import PluginDetailPanel from '@/app/components/plugins/plugin-detail-panel'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import {
   toolsContentInsetClassNames,
@@ -49,14 +49,14 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   // searchParams.get('category') === 'workflow'
   const { t } = useTranslation(['tools', 'navigation'])
   const { getTagLabel } = useTags()
-  const { canDeletePlugin, canSetPluginPreferences, canUpdatePlugin } = usePluginSettingsAccess()
+  const { canDelete, canInstall, canSetPreferences } = usePluginAccess()
   const canManageTools = useCanManageTools()
   const canManageMCP = useCanManageMCP()
   const marketplace = useMarketplace()
   const { activeTab, handleCategoryChange, isRouteCategory } = useToolProviderCategory(category)
   const contentPaddingClassName = toolsContentInsetClassNames[contentInset]
   const toolListFrameClassName = cn(contentPaddingClassName, toolsUnifiedContentFrameClassName)
-  const showToolsUpdateSetting = activeTab === 'builtin' && canSetPluginPreferences
+  const showToolsUpdateSetting = activeTab === 'builtin' && canSetPreferences
   const showLabelFilter = activeTab === 'builtin'
   const options = [
     { value: 'builtin', text: t(($) => $['type.builtIn'], { ns: 'tools' }) },
@@ -257,8 +257,8 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
           void invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
         }}
         onHide={() => setCurrentProviderId(undefined)}
-        canDeletePlugin={canDeletePlugin}
-        canUpdatePlugin={canUpdatePlugin}
+        canDeletePlugin={canDelete}
+        canUpdatePlugin={canInstall}
       />
     </>
   )

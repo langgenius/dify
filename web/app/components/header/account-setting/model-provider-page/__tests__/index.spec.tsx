@@ -59,13 +59,17 @@ const { mockSaveAutoUpgrade } = vi.hoisted(() => ({
   mockSaveAutoUpgrade: vi.fn(),
 }))
 
-const { mockDefaultModelQuery, mockSummaryQuery, mockPluginSettingsAccess, mockModelConfigAccess } =
-  vi.hoisted(() => ({
-    mockDefaultModelQuery: vi.fn(),
-    mockSummaryQuery: vi.fn(),
-    mockPluginSettingsAccess: { canSetPluginPreferences: true },
-    mockModelConfigAccess: { granted: true },
-  }))
+const {
+  mockDefaultModelQuery,
+  mockSummaryQuery,
+  mockPluginPreferencesAccess,
+  mockModelConfigAccess,
+} = vi.hoisted(() => ({
+  mockDefaultModelQuery: vi.fn(),
+  mockSummaryQuery: vi.fn(),
+  mockPluginPreferencesAccess: { granted: true },
+  mockModelConfigAccess: { granted: true },
+}))
 
 const { mockReferenceSetting, mockAutoUpgradeError } = vi.hoisted(() => ({
   mockReferenceSetting: {
@@ -258,7 +262,10 @@ const renderModelProviderPage = (
     {
       queryClient,
       systemFeatures: { enable_marketplace: enableMarketplace },
-      workspacePermissionKeys: mockModelConfigAccess.granted ? ['plugin.model_config'] : [],
+      workspacePermissionKeys: [
+        ...(mockModelConfigAccess.granted ? ['plugin.model_config'] : []),
+        ...(mockPluginPreferencesAccess.granted ? ['plugin.plugin_preferences'] : []),
+      ],
     },
   )
 }
@@ -290,22 +297,6 @@ vi.mock('../provider-added-card', () => ({
 
 vi.mock('../provider-added-card/quota-panel', () => ({
   default: () => <div data-testid="quota-panel" />,
-}))
-
-vi.mock('@/app/components/plugins/plugin-page/use-reference-setting', () => ({
-  useCanSetPluginSettings: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-  usePluginSettingsAccess: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: mockPluginSettingsAccess.canSetPluginPreferences,
-  }),
-  default: () => ({
-    referenceSetting: mockReferenceSetting,
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
 }))
 
 vi.mock('@/service/use-plugins', () => ({
@@ -341,7 +332,7 @@ describe('ModelProviderPage', () => {
     mockSummaryState.isLoading = false
     mockSummaryState.isFailing = false
     mockSummaryState.plugins = {}
-    mockPluginSettingsAccess.canSetPluginPreferences = true
+    mockPluginPreferencesAccess.granted = true
     mockModelConfigAccess.granted = true
     mockAutoUpgradeError.value = undefined
     mockReferenceSetting.auto_upgrade = {
@@ -412,7 +403,7 @@ describe('ModelProviderPage', () => {
   })
 
   it('should skip auto-update settings without plugin preference access', () => {
-    mockPluginSettingsAccess.canSetPluginPreferences = false
+    mockPluginPreferencesAccess.granted = false
 
     renderModelProviderPage()
 

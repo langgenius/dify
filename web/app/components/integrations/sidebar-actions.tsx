@@ -1,9 +1,12 @@
+import type { PermissionSettingKey } from './permission-quick-panel'
 import type { IntegrationSection } from './routes'
+import type { PermissionType } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { DebugInfoContent } from '@/app/components/plugins/plugin-page/debug-info'
 import InstallPluginMenu from '@/app/components/plugins/plugin-page/install-plugin-menu'
 import PluginTasks from '@/app/components/plugins/plugin-page/plugin-tasks'
@@ -13,7 +16,6 @@ import { useMarketplace } from '@/features/marketplace/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getPluginCategoryBySection } from './hooks/use-integration-nav'
-import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { PermissionQuickPanel } from './permission-quick-panel'
 import { buildMarketplaceUrlPathByIntegrationSection } from './routes'
 
@@ -27,10 +29,10 @@ export function IntegrationInstallActions({
   section,
 }: IntegrationInstallActionsProps) {
   const { t } = useTranslation(['plugin'])
-  const { canInstallPlugin } = useIntegrationPermissions(section)
+  const { canInstall } = usePluginAccess()
   const marketplace = useMarketplace()
   const actionRowRef = useRef<HTMLDivElement>(null)
-  if (!canInstallPlugin) return null
+  if (!canInstall) return null
 
   const installLabel = t(($) => $.installAction, { ns: 'plugin' })
   const installContextCategory = getPluginCategoryBySection(section)
@@ -115,66 +117,67 @@ function DebugLabel({ title }: { title: string }) {
 
 type IntegrationUtilityActionsProps = {
   isAtLeastMd?: boolean
-  section?: IntegrationSection
 }
 
-export function IntegrationUtilityActions({
-  isAtLeastMd = true,
-  section = 'provider',
-}: IntegrationUtilityActionsProps) {
-  const { t } = useTranslation(['plugin'])
-  const {
-    canDebugger,
-    handlePermissionChange,
-    isPermissionUpdatePending,
-    permission,
-    showPermissionQuickPanel,
-  } = useIntegrationPermissions(section)
-
-  const showPermissions = showPermissionQuickPanel && Boolean(permission)
-  if (!canDebugger && !showPermissions) return null
-
-  const permissionsLabel = t(($) => $['privilege.permissions'], { ns: 'plugin' })
+export function IntegrationUtilityActions({ isAtLeastMd = true }: IntegrationUtilityActionsProps) {
+  const { canDebug, canSetPolicy } = usePluginAccess()
+  if (!canDebug && !canSetPolicy) return null
 
   return (
     <div className="flex shrink-0 items-center gap-1.5 empty:hidden md:w-46 md:flex-col md:items-stretch md:gap-px md:pt-2 md:pb-2.5">
-      {canDebugger && (
+      {canDebug && (
         <DebugAction
           popoverSide={isAtLeastMd ? 'top' : 'bottom'}
           popoverAlign={isAtLeastMd ? 'start' : 'end'}
         />
       )}
-      {showPermissionQuickPanel && permission && (
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button variant="ghost" className={utilityActionTriggerClassName}>
-                <span
-                  aria-hidden="true"
-                  className="flex shrink-0 items-center justify-center md:size-5"
-                >
-                  <span className="i-ri-equalizer-2-line size-4" />
-                </span>
-                <span className="max-md:sr-only md:min-w-0 md:truncate" title={permissionsLabel}>
-                  {permissionsLabel}
-                </span>
-              </Button>
-            }
-          />
-          <PopoverContent
-            side={isAtLeastMd ? 'top' : 'bottom'}
-            align={isAtLeastMd ? 'start' : 'end'}
-            sideOffset={4}
-            className="border-0 bg-transparent p-0 shadow-none"
-          >
-            <PermissionQuickPanel
-              permission={permission}
-              disabled={isPermissionUpdatePending}
-              onChange={handlePermissionChange}
-            />
-          </PopoverContent>
-        </Popover>
-      )}
+      {canSetPolicy && <PluginPolicyAction isAtLeastMd={isAtLeastMd} />}
     </div>
+  )
+}
+
+function PluginPolicyAction({ isAtLeastMd }: { isAtLeastMd: boolean }) {
+  const { t } = useTranslation(['plugin'])
+  const { data: policy } = useQuery(
+    consoleQuery.workspaces.current.plugin.permission.fetch.get.queryOptions(),
+  )
+  const { mutate: changePolicy, isPending } = useMutation(
+    consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
+  )
+  if (!policy) return null
+
+  // Saves are not optimistic: each one builds on the value the previous save wrote, so the
+  // controls wait while one is pending.
+  const handleChange = (key: PermissionSettingKey, value: PermissionType) => {
+    if (!isPending) changePolicy({ body: { ...policy, [key]: value } })
+  }
+  const permissionsLabel = t(($) => $['privilege.permissions'], { ns: 'plugin' })
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button variant="ghost" className={utilityActionTriggerClassName}>
+            <span
+              aria-hidden="true"
+              className="flex shrink-0 items-center justify-center md:size-5"
+            >
+              <span className="i-ri-equalizer-2-line size-4" />
+            </span>
+            <span className="max-md:sr-only md:min-w-0 md:truncate" title={permissionsLabel}>
+              {permissionsLabel}
+            </span>
+          </Button>
+        }
+      />
+      <PopoverContent
+        side={isAtLeastMd ? 'top' : 'bottom'}
+        align={isAtLeastMd ? 'start' : 'end'}
+        sideOffset={4}
+        className="border-0 bg-transparent p-0 shadow-none"
+      >
+        <PermissionQuickPanel permission={policy} disabled={isPending} onChange={handleChange} />
+      </PopoverContent>
+    </Popover>
   )
 }

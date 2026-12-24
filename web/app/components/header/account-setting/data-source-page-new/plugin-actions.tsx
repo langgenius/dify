@@ -15,12 +15,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import HeaderModals from '@/app/components/plugins/plugin-detail-panel/detail-header/components/header-modals'
 import { useDetailHeaderState } from '@/app/components/plugins/plugin-detail-panel/detail-header/hooks/use-detail-header-state'
 import { usePluginOperations } from '@/app/components/plugins/plugin-detail-panel/detail-header/hooks/use-plugin-operations'
 import { OperationMenu } from '@/app/components/plugins/plugin-detail-panel/operation-menu'
 import { PluginUpgradeBadge } from '@/app/components/plugins/plugin-page/plugin-upgrade-badge'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { useReadmePanelStore } from '@/app/components/plugins/readme-panel/store'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
@@ -40,7 +40,7 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
   const renderI18nObject = useRenderI18nObject()
   const readmeTriggerId = useId()
   const openReadmePanel = useReadmePanelStore((s) => s.openReadmePanel)
-  const { canDeletePlugin, canUpdatePlugin } = usePluginSettingsAccess()
+  const { canDelete: canDeletePlugin, canInstall: canUpdatePlugin } = usePluginAccess()
   const detailHeaderState = useDetailHeaderState(detail)
   const marketplace = useMarketplace()
   const {

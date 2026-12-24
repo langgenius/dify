@@ -22,11 +22,6 @@ async function setup(
         current: {
           plugin: {
             debuggingKey: { get: () => debugKey },
-            permission: {
-              fetch: {
-                get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
-              },
-            },
           },
         },
       },

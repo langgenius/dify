@@ -73,6 +73,17 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.tools.workflow.get': async () => [],
       'workspaces.current.tools.mcp.get': async () => [],
       'workspaces.current.plugin.install.marketplace.post': service.installPackage,
+      'workspaces.current.plugin.permission.fetch.get': async () => ({
+        install_permission: 'everyone',
+        debug_permission: 'everyone',
+      }),
+      'workspaces.current.summary.get': async () => ({
+        id: 'workspace-1',
+        name: 'Workspace',
+        plan: null,
+        role: 'editor',
+        credits: null,
+      }),
     }),
   }
 })

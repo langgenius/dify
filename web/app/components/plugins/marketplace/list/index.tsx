@@ -2,10 +2,9 @@ import type { MarketplaceCollection, SearchParamsFromCollection } from '@dify/co
 import type { Plugin } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo } from 'react'
-import { PluginInstallPermissionProviderGuard } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import Empty from '../empty'
+import { MarketplaceInstallPermissionContext } from '../install-permission'
 import CardWrapper from './card-wrapper'
 import { GRID_CLASS } from './collection-constants'
 import ListWithCollection from './list-with-collection'
@@ -37,7 +36,6 @@ const List = ({
   deferOffscreenCollections,
   cardSection = 'list',
 }: ListProps) => {
-  const { canInstallPlugin } = useOptionalPluginInstallPermission()
   const pluginIds = useMemo(() => {
     const ids = new Set<string>()
     const addPluginId = (plugin: Plugin) => ids.add(plugin.plugin_id)
@@ -51,8 +49,7 @@ const List = ({
     return [...ids].sort()
   }, [marketplaceCollectionPluginsMap, plugins])
 
-  const shouldCheckInstalled =
-    !!showInstallButton && canInstallPlugin && !cardRender && pluginIds.length > 0
+  const shouldCheckInstalled = !!showInstallButton && !cardRender && pluginIds.length > 0
   const { installedInfo } = useCheckInstalled({
     pluginIds,
     enabled: shouldCheckInstalled,
@@ -66,7 +63,7 @@ const List = ({
   )
 
   return (
-    <PluginInstallPermissionProviderGuard canInstallPlugin={!!showInstallButton}>
+    <MarketplaceInstallPermissionContext value={!!showInstallButton}>
       <PluginListDialogs>
         {!plugins && (
           <ListWithCollection
@@ -101,7 +98,7 @@ const List = ({
         )}
         {plugins && !plugins.length && <Empty className={emptyClassName} />}
       </PluginListDialogs>
-    </PluginInstallPermissionProviderGuard>
+    </MarketplaceInstallPermissionContext>
   )
 }
 
