@@ -111,7 +111,6 @@
   "role.tab": "Vai trò",
   "role.workspaceRoles.description": "Tạo vai trò và xác định những gì mỗi vai trò có thể làm trong không gian làm việc này.",
   "role.workspaceRoles.title": "Vai trò không gian làm việc",
-  "startFrom.action": "Điền từ quyền có sẵn",
-  "startFrom.confirmDescription": "Các quyền đã chọn sẽ được thay bằng quyền của “{{name}}”.",
-  "startFrom.confirmTitle": "Thay thế các quyền đã chọn?"
+  "startFrom.permissionSet": "Bắt đầu từ bộ quyền có sẵn",
+  "startFrom.role": "Bắt đầu từ vai trò có sẵn"
 }

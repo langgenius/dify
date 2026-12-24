@@ -111,7 +111,6 @@
   "role.tab": "Rollar",
   "role.workspaceRoles.description": "Rollar yaradın və hər rolun bu iş sahəsində nə edə biləcəyini müəyyən edin.",
   "role.workspaceRoles.title": "İş sahəsinin rolları",
-  "startFrom.action": "Mövcuddan doldur",
-  "startFrom.confirmDescription": "Seçilmiş icazələr “{{name}}” icazələri ilə əvəz olunacaq.",
-  "startFrom.confirmTitle": "Seçilmiş icazələr əvəz edilsin?"
+  "startFrom.permissionSet": "Mövcud dəstdən başla",
+  "startFrom.role": "Mövcud roldan başla"
 }

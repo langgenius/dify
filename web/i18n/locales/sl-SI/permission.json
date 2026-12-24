@@ -111,7 +111,6 @@
   "role.tab": "Vloge",
   "role.workspaceRoles.description": "Ustvarite vloge in določite, kaj lahko vsaka vloga počne v tem delovnem prostoru.",
   "role.workspaceRoles.title": "Vloge delovnega prostora",
-  "startFrom.action": "Izpolni iz obstoječih",
-  "startFrom.confirmDescription": "Izbrana dovoljenja bodo zamenjana z dovoljenji »{{name}}«.",
-  "startFrom.confirmTitle": "Zamenjati izbrana dovoljenja?"
+  "startFrom.permissionSet": "Začni z obstoječim naborom",
+  "startFrom.role": "Začni z obstoječo vlogo"
 }

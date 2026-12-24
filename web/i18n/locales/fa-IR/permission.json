@@ -111,7 +111,6 @@
   "role.tab": "نقش‌ها",
   "role.workspaceRoles.description": "نقش‌ها را ایجاد کنید و تعریف کنید هر نقش در این فضای کاری چه کاری می‌تواند انجام دهد.",
   "role.workspaceRoles.title": "نقش‌های فضای کاری",
-  "startFrom.action": "پر کردن از موارد موجود",
-  "startFrom.confirmDescription": "مجوزهای انتخاب‌شده با مجوزهای «{{name}}» جایگزین می‌شوند.",
-  "startFrom.confirmTitle": "مجوزهای انتخاب‌شده جایگزین شوند؟"
+  "startFrom.permissionSet": "شروع از یک مجموعه موجود",
+  "startFrom.role": "شروع از یک نقش موجود"
 }

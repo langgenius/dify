@@ -111,7 +111,6 @@
   "role.tab": "ບົດບາດ",
   "role.workspaceRoles.description": "ສ້າງບົດບາດ ແລະ ກຳນົດວ່າແຕ່ລະບົດບາດສາມາດເຮັດຫຍັງໄດ້ໃນພື້ນທີ່ເຮັດວຽກນີ້.",
   "role.workspaceRoles.title": "ບົດບາດໃນພື້ນທີ່ເຮັດວຽກ",
-  "startFrom.action": "ຕື່ມຈາກທີ່ມີຢູ່",
-  "startFrom.confirmDescription": "ສິດທີ່ເລືອກໄວ້ຈະຖືກແທນທີ່ດ້ວຍສິດຂອງ “{{name}}”.",
-  "startFrom.confirmTitle": "ແທນທີ່ສິດທີ່ເລືອກໄວ້ບໍ?"
+  "startFrom.permissionSet": "ເລີ່ມຈາກຊຸດສິດທີ່ມີຢູ່",
+  "startFrom.role": "ເລີ່ມຈາກບົດບາດທີ່ມີຢູ່"
 }

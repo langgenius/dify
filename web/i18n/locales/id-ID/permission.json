@@ -111,7 +111,6 @@
   "role.tab": "Peran",
   "role.workspaceRoles.description": "Buat peran dan tentukan apa yang dapat dilakukan setiap peran di ruang kerja ini.",
   "role.workspaceRoles.title": "Peran Ruang Kerja",
-  "startFrom.action": "Isi dari yang ada",
-  "startFrom.confirmDescription": "Izin yang dipilih akan diganti dengan izin “{{name}}”.",
-  "startFrom.confirmTitle": "Ganti izin yang dipilih?"
+  "startFrom.permissionSet": "Mulai dari set yang ada",
+  "startFrom.role": "Mulai dari peran yang ada"
 }

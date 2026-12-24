@@ -111,7 +111,6 @@
   "role.tab": "角色",
   "role.workspaceRoles.description": "建立角色並定義每個角色在此工作空間中可以執行的操作。",
   "role.workspaceRoles.title": "工作空間角色",
-  "startFrom.action": "從現有權限填入",
-  "startFrom.confirmDescription": "已選的權限會取代為「{{name}}」的權限。",
-  "startFrom.confirmTitle": "取代已選的權限？"
+  "startFrom.permissionSet": "從現有權限集開始",
+  "startFrom.role": "從現有角色開始"
 }
