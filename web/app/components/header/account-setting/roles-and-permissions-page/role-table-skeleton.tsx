@@ -15,14 +15,14 @@ export function RoleTableSkeleton() {
           <th
             scope="rowgroup"
             colSpan={ROLE_TABLE_COLUMNS}
-            className="pt-5 pb-1 text-start system-xs-semibold text-text-tertiary"
+            className="ps-3 pt-5 pb-1 text-start system-xs-semibold text-text-tertiary"
           >
             {t(($) => $['role.groups.builtin'])}
           </th>
         </tr>
         {Array.from({ length: BUILTIN_ROLE_COUNT }, (_, index) => (
           <tr key={index} className="border-b border-divider-subtle">
-            <td className="py-3 pe-4">
+            <td className="py-3 ps-3 pe-4">
               <SkeletonText className="w-20 system-sm-semibold" />
               <SkeletonText className="mt-0.5 w-44 system-xs-regular" />
             </td>

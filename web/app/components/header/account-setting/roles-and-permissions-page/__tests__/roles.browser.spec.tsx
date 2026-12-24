@@ -198,8 +198,8 @@ it('keeps IP policy grants that Enterprise does not show when saving a role', as
 })
 
 it.each([
-  { action: 'common.operation.skip', copyMembers: false },
-  { action: 'common.operation.copy', copyMembers: true },
+  { action: 'permission.role.copyPermissionsOnly', copyMembers: false },
+  { action: 'permission.role.copyWithMembers', copyMembers: true },
 ])('duplicates a role with $action', async ({ action, copyMembers }) => {
   const { screen } = await renderPage()
   await openMenu(screen, 'Support', 'permission.common.duplicateAction')
@@ -217,6 +217,22 @@ it.each([
       params: { role_id: customRole.id },
       body: { copy_member: copyMembers },
     }),
+  )
+})
+
+it('duplicates a role without members at once', async () => {
+  data.members = []
+  const { screen } = await renderPage()
+  await expect
+    .element(screen.getByRole('row', { name: /^Support/ }))
+    .toMatchTextContent('permission.role.memberCount:{"count":0}')
+  await openMenu(screen, 'Support', 'permission.common.duplicateAction')
+  await expect
+    .element(screen.getByRole('button', { name: 'Support copy', exact: true }))
+    .toBeVisible()
+  await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
+  expect(roles().byRoleId.copy.post).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ body: { copy_member: false } }),
   )
 })
 
@@ -266,8 +282,9 @@ it('does not state a member count it could not load', async () => {
   await expect
     .element(dialog.getByText(/permission.role.copyMembersDescription/))
     .not.toBeInTheDocument()
-  await dialog.getByRole('button', { name: 'common.operation.skip' }).click()
+  await dialog.getByRole('button', { name: 'common.operation.cancel' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
+  expect(roles().byRoleId.copy.post).not.toHaveBeenCalled()
 
   const sheet = await openRole(screen, 'Support')
   await sheet.getByRole('button', { name: /^permission.group.workspace/ }).click()

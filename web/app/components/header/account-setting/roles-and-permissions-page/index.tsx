@@ -17,7 +17,6 @@ import { consoleQuery } from '@/service/console'
 import { ACCOUNT_SETTING_TAB } from '../constants'
 import { RESOURCE_TYPES } from './access-levels'
 import { EditorSheet } from './editor-sheet'
-import { ExceptionExample } from './exception-example'
 import { PermissionSetEditor } from './permission-set-editor'
 import { PermissionSetList, PermissionSetListSkeleton } from './permission-set-list'
 import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
@@ -119,8 +118,21 @@ function PermissionSetsPanel() {
 
   return (
     <>
-      <ExceptionExample />
-      <div className="mt-5 mb-1 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <p className="min-w-0 py-1.5 system-sm-regular text-text-tertiary">
+          {t(($) => $['permissionSet.description'])}
+        </p>
+        <Button
+          ref={addSetRef}
+          variant="primary"
+          className="shrink-0"
+          onClick={() => editorHandle.openWithPayload({ resourceType })}
+        >
+          <span aria-hidden className="i-ri-add-line size-4" />
+          {t(($) => $['accessRule.newPermissionSet'])}
+        </Button>
+      </div>
+      <div className="mb-1">
         <SegmentedControl<RbacResourceType>
           aria-label={t(($) => $['permissionSet.resourceType'])}
           value={resourceType}
@@ -132,14 +144,6 @@ function PermissionSetsPanel() {
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
-        <Button
-          ref={addSetRef}
-          variant="primary"
-          onClick={() => editorHandle.openWithPayload({ resourceType })}
-        >
-          <span aria-hidden className="i-ri-add-line size-4" />
-          {t(($) => $['accessRule.newPermissionSet'])}
-        </Button>
       </div>
       <SettingsBoundary key={resourceType} fallback={<PermissionSetListSkeleton />}>
         <PermissionSetList

@@ -17,7 +17,7 @@ export function RoleTable({ children, isBusy }: { children: ReactNode; isBusy?: 
       <table className="w-full min-w-170 table-fixed border-collapse text-start">
         <thead>
           <tr className="border-b border-divider-regular text-start system-xs-medium text-text-tertiary">
-            <th scope="col" className="py-2 pe-4 text-start font-medium">
+            <th scope="col" className="py-2 ps-3 pe-4 text-start font-medium">
               {t(($) => $['role.columns.role'])}
             </th>
             {RESOURCE_TYPES.map((resourceType) => (
@@ -31,7 +31,7 @@ export function RoleTable({ children, isBusy }: { children: ReactNode; isBusy?: 
             <th scope="col" className="w-23 py-2 text-start font-medium">
               <span className="block truncate">{t(($) => $['role.columns.members'])}</span>
             </th>
-            <td className="w-9" />
+            <td className="w-14" />
           </tr>
         </thead>
         {children}
