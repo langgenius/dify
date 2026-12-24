@@ -17,9 +17,9 @@ A pull request downloads them from the latest successful merge queue run that ha
 | Function body | Test files that executed the function |
 | Constant, class, or import | Test files that executed code using the name, followed through imports |
 | Setting in `api/configs/` | Test files that executed code reading the setting, and the configuration tests |
-| Other module-level statement | Test files that executed the module or a direct importer |
-| Fixture in `conftest.py` | Test files below it that request the fixture; all of them if it applies implicitly |
-| Test support file | Test files that import it |
+| Other module-level statement, including a condition or loop | Test files that executed the module or a direct importer |
+| Fixture in `conftest.py` | Test files that request the fixture, below it or below a `conftest.py` that imports it; all of them if it applies implicitly |
+| Test support file or test module, also when deleted | Test files that import it |
 | Data, scripts, `docker/` | `_PATH_RULES`, then code that names the file |
 
 Integration tests have no record. They are skipped only when the change touches neither

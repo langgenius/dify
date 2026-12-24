@@ -85,6 +85,8 @@ class Definition:
     defines: frozenset[str] = frozenset()
     # The attribute that an annotated class-level assignment declares.
     attribute: str | None = None
+    # Whether running the statement can do more than bind the names in `defines`.
+    effects: bool = False
 
 
 @dataclass
@@ -123,6 +125,25 @@ def _blocks(node: ast.If | ast.Try | ast.With) -> list[list[ast.stmt]]:
     if isinstance(node, ast.If):
         return [node.body, node.orelse]
     return [node.body, node.orelse, node.finalbody, *(handler.body for handler in node.handlers)]
+
+
+def _outline(node: ast.If | ast.Try | ast.With) -> str:
+    """Everything about a block except the bodies of its definitions, which are compared on their own."""
+    headers: list[ast.AST] = []
+    if isinstance(node, ast.If):
+        headers.append(node.test)
+    elif isinstance(node, ast.With):
+        headers.extend(node.items)
+    else:
+        headers.extend(handler.type for handler in node.handlers if handler.type is not None)
+    contents = [
+        [
+            child.name if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) else ast.dump(child)
+            for child in block
+        ]
+        for block in _blocks(node)
+    ]
+    return f"{type(node).__name__} {[ast.dump(header) for header in headers]} {contents}"
 
 
 def _is_type_checking(node: ast.stmt) -> bool:
@@ -178,6 +199,11 @@ def parse_module(source: str, package: str = "") -> Module:
                 for child in ast.walk(node)
             ):
                 hidden = type_checking or _is_type_checking(node)
+                if not hidden:
+                    # Its condition decides which of the definitions below exist.
+                    module.statements[f"{prefix}{_outline(node)}"] = Definition(
+                        "", _names(node), owner, frozenset({owner}) if owner else frozenset(), effects=True
+                    )
                 for block in _blocks(node):
                     visit(block, prefix, owner, hidden if block is node.body else type_checking)
             else:
@@ -190,7 +216,15 @@ def parse_module(source: str, package: str = "") -> Module:
                 attribute = None
                 if owner and isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
                     attribute = node.target.id
-                module.statements[f"{prefix}{ast.dump(node)}"] = Definition("", _names(node), owner, defines, attribute)
+                module.statements[f"{prefix}{ast.dump(node)}"] = Definition(
+                    "",
+                    _names(node),
+                    owner,
+                    defines,
+                    attribute,
+                    effects=not defines
+                    or not isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign | ast.TypeAlias),
+                )
 
     tree = ast.parse(source)
     visit(tree.body, "", None, False)
@@ -337,13 +371,20 @@ class Selection:
 class Selector:
     """Explain each changed file as a set of test files, using the checkout with the change applied."""
 
-    def __init__(self, sources: Mapping[str, str], coverage_map: CoverageMap | None, tests: set[str]) -> None:
+    def __init__(
+        self,
+        sources: Mapping[str, str],
+        coverage_map: CoverageMap | None,
+        tests: set[str],
+        deleted: Iterable[str] = (),
+    ) -> None:
         self.sources = sources
         self.map = coverage_map
         self.tests = tests
         self._parsed: dict[str, Module] = {}
         self._traced: dict[tuple[str, str], set[str]] = {}
-        self.module_paths = {self._module_name(path): path for path in sources}
+        # Files that still import a deleted module have to be found through its old name.
+        self.module_paths = {self._module_name(path): path for path in [*deleted, *sources]}
 
     @staticmethod
     def _module_name(path: str) -> str:
@@ -467,7 +508,7 @@ class Selector:
             return found
         if _is_test_file(path):
             # Another test may import helpers from it.
-            return self._test_closure(path) if change.new is not None else set()
+            return self._test_closure(path)
         if name == "conftest.py":
             return self._conftest_change(change)
         return self._test_closure(path)
@@ -480,7 +521,8 @@ class Selector:
         while pending:
             current = pending.pop()
             if _is_test_file(current):
-                result.add(current)
+                if current in self.sources:
+                    result.add(current)
             elif current.endswith("/conftest.py"):
                 result |= self._below(current)
             for importer in self.test_references.get(current, ()):
@@ -496,18 +538,20 @@ class Selector:
     def _conftest_change(self, change: Change) -> set[str]:
         """Follow changed fixtures to the tests that request them by name."""
         path = change.path
-        below = self._below(path)
+        # Another conftest can import these fixtures, which offers them to the tests below it as well.
+        consumers = self._test_closure(path)
         if change.old is None or change.new is None:
-            return below
-        old, new = parse_module(change.old), parse_module(change.new)
+            return consumers
+        package = self._package(path)
+        old, new = parse_module(change.old, package), parse_module(change.new, package)
         if set(old.statements) != set(new.statements):
-            return below
+            return consumers
         names = {name for name in old.functions if new.functions.get(name) != old.functions[name]}
-        names |= {name for name in old.imports if new.imports.get(name, old.imports[name]) != old.imports[name]}
-        added = set(new.functions) - set(old.functions)
+        names |= {name for name, origin in old.imports.items() if new.imports.get(name) != origin}
+        added = (new.functions.keys() | new.imports.keys()) - old.functions.keys() - old.imports.keys()
 
         def applies_implicitly(name: str) -> bool:
-            definitions = [module.functions[name].source for module in (old, new) if name in module.functions]
+            definitions = [self._fixture_source(module, name) for module in (old, new)]
             return name.startswith("pytest_") or any("'autouse'" in source for source in definitions)
 
         # A new fixture matters without an edit elsewhere only if it overrides one or is implicit.
@@ -515,11 +559,14 @@ class Selector:
             name
             for name in added
             if applies_implicitly(name)
-            or any(name in self.module(other).functions for other in self._outer_conftests(path))
+            or any(
+                name in self.module(other).functions or name in self.module(other).imports
+                for other in self._outer_conftests(path)
+            )
         }
         while True:
             if any(applies_implicitly(name) for name in names):
-                return below
+                return consumers
             users = {name for name, item in new.functions.items() if _mentions(item.source, names)} - names
             if not users:
                 break
@@ -530,7 +577,18 @@ class Selector:
         for source, text in self.sources.items():
             if source != path and "/tests/" in source and _mentions(text, names):
                 result |= self._test_closure(source)
-        return result & below
+        return result & consumers
+
+    def _fixture_source(self, module: Module, name: str) -> str:
+        """The definition of a fixture that a conftest defines or imports."""
+        if name in module.functions:
+            return module.functions[name].source
+        target, original, _ = module.imports.get(name, ("", None, False))
+        path = self.module_paths.get(target)
+        if original is None or path not in self.sources or "/tests/" not in path:
+            return ""
+        function = self.module(path).functions.get(original)
+        return function.source if function else ""
 
     def _outer_conftests(self, path: str) -> list[str]:
         parents = Path(path).parent.parents
@@ -596,13 +654,14 @@ class Selector:
             defines = statement.defines
             if path.startswith("api/configs/") and statement.attribute:
                 result |= self._reading_setting(path, statement.attribute)
-            elif defines:
-                traced |= defines & known
-            else:
+                continue
+            traced |= defines & known
+            if statement.effects:
                 # A bare call, such as a registration, has effects that no name leads to.
                 result |= self._reaching_module(path)
         for name, origin in old.imports.items():
-            if not origin[2] and name in new.imports and new.imports[name] != origin:
+            # Code that still uses a removed import now fails.
+            if not origin[2] and new.imports.get(name) != origin:
                 traced.add(name)
         # A name that keeps its spelling but becomes something else.
         traced |= {name for name in new.functions if name in known and name not in old.functions}
@@ -686,7 +745,7 @@ class Selector:
                     if symbol in statement.names:
                         for defined in statement.defines:
                             follow(current, defined)
-                        if not statement.defines:
+                        if statement.effects:
                             result |= self._executing_module(current)
             for importer, original, bound in self.importers.get(current, ()):
                 if original not in (None, "*", symbol):
@@ -775,7 +834,9 @@ def main(arguments: Sequence[str] | None = None) -> None:
         sources = read_sources(root)
         tests = {path for path in sources if _is_test_file(path)}
         coverage_map = CoverageMap.load(parts) if parts else None
-        selection = Selector(sources, coverage_map, tests).select(read_changes(root, options.base))
+        changes = read_changes(root, options.base)
+        deleted = [change.path for change in changes if change.path.endswith(".py") and change.new is None]
+        selection = Selector(sources, coverage_map, tests, deleted).select(changes)
     except RunEverythingError as error:
         reason = str(error)
     except Exception as error:  # A defect here must cost time, never coverage.

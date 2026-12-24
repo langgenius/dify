@@ -122,6 +122,16 @@ def _names(selection: Selection) -> set[str]:
         ("api/libs/limits.py", "MAX = 1", "MAX = 5", {"test_capped.py", "test_double.py"}),
         # The same name now comes from another module.
         ("api/services/uses_max.py", "from libs.limits", "from libs.others", {"test_capped.py"}),
+        # Functions that still use a removed import now fail.
+        ("api/services/uses_max.py", "from libs.limits import MAX\n", "", {"test_capped.py"}),
+        # A condition decides which definitions exist, and a loop can do more than bind its variable.
+        ("api/services/optional.py", "except ImportError", "except ValueError", {"test_optional.py"}),
+        (
+            "api/services/loader.py",
+            "def load",
+            "for name in ():\n    register(name)\n\ndef load",
+            {"test_load.py"},
+        ),
         # A bare statement has effects that no name leads to.
         (
             "api/services/base.py",
@@ -223,6 +233,47 @@ def test_production_change_without_a_record_runs_everything() -> None:
     change = Change("api/libs/limits.py", "MAX = 1\n", "MAX = 2\n")
     with pytest.raises(RunEverythingError):
         Selector(SOURCES, None, set()).select([change])
+
+
+@pytest.fixture
+def shared_support() -> dict[str, str]:
+    """Another suite imports a fixture, and a test imports helpers from a test module."""
+    contracts = "api/tests/e2e_tests/contracts"
+    return {
+        **SOURCES,
+        f"{contracts}/conftest.py": "from tests.unit_tests.conftest import account, clean\n",
+        f"{contracts}/test_contract.py": "def test_contract(account): ...\n",
+        f"{UNIT}/test_free.py": "from tests.unit_tests.test_removed import build\n",
+    }
+
+
+@pytest.mark.parametrize(
+    ("old", "new"), [("def account():\n    return 1", "def account():\n    return 2"), ("yield", "yield 1")]
+)
+def test_fixture_change_reaches_tests_below_an_importing_conftest(
+    shared_support: dict[str, str], old: str, new: str
+) -> None:
+    path = f"{UNIT}/conftest.py"
+    before = shared_support[path]
+    sources = {**shared_support, path: before.replace(old, new)}
+    tests = {name for name in sources if _is_test_file(name)}
+    selected = Selector(sources, None, tests).select([Change(path, before, sources[path])]).tests
+    assert "api/tests/e2e_tests/contracts/test_contract.py" in selected
+
+
+def test_newly_imported_autouse_fixture_affects_every_test_below(shared_support: dict[str, str]) -> None:
+    path = "api/tests/e2e_tests/contracts/conftest.py"
+    before = "from tests.unit_tests.conftest import account\n"
+    tests = {name for name in shared_support if _is_test_file(name)}
+    selected = Selector(shared_support, None, tests).select([Change(path, before, shared_support[path])]).tests
+    assert selected == {name for name in tests if name.startswith("api/tests/e2e_tests/contracts/")}
+
+
+def test_deleted_test_module_selects_its_surviving_importers(shared_support: dict[str, str]) -> None:
+    path = f"{UNIT}/test_removed.py"
+    tests = {name for name in shared_support if _is_test_file(name)}
+    selection = Selector(shared_support, None, tests, [path]).select([Change(path, "def build(): ...\n", None)])
+    assert selection == Selection({f"{UNIT}/test_free.py"}, integration=False)
 
 
 def test_deleted_module_without_a_record_runs_everything() -> None:
