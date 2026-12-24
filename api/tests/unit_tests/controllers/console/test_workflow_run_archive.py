@@ -163,6 +163,30 @@ def test_workflow_run_archive_endpoints_reject_unsupported_edition_after_initial
         method(None, *args)
 
 
+def _record_check_access(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    allowed: bool,
+) -> list[tuple[str, str | None, str, str | None, str | None]]:
+    calls: list[tuple[str, str | None, str, str | None, str | None]] = []
+
+    def check(
+        tenant_id: str,
+        account_id: str | None,
+        *,
+        scene: str,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        language: str | None = None,
+    ) -> bool:
+        del language
+        calls.append((tenant_id, account_id, scene, resource_type, resource_id))
+        return allowed
+
+    monkeypatch.setattr(RBACService.CheckAccess, "check", check)
+    return calls
+
+
 @pytest.mark.parametrize(
     ("method", "args"),
     [
@@ -181,23 +205,21 @@ def test_workflow_run_archive_read_and_download_endpoints_reject_unauthorized_me
     apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
     account_with_tenant = AccountWithTenant(account=account, tenant_id="tenant-1")
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: account_with_tenant)
-    check_access = MagicMock(return_value=False)
-    monkeypatch.setattr(RBACService.CheckAccess, "check", check_access)
-    get_workspace_plan = MagicMock(return_value=CloudPlan.TEAM)
+    check_calls = _record_check_access(monkeypatch, allowed=False)
+    plan_calls: list[str] = []
+
+    def get_workspace_plan(tenant_id: str) -> CloudPlan:
+        plan_calls.append(tenant_id)
+        return CloudPlan.TEAM
+
     monkeypatch.setattr("controllers.console.wraps.FeatureService.get_workspace_plan", get_workspace_plan)
     app = Flask(__name__)
 
     with app.test_request_context(), pytest.raises(Forbidden):
         _admission_injector(method)(None, *args)
 
-    check_access.assert_called_once_with(
-        "tenant-1",
-        "account-1",
-        scene=RBACPermission.WORKSPACE_ROLE_MANAGE,
-        resource_type=None,
-        resource_id=None,
-    )
-    get_workspace_plan.assert_not_called()
+    assert check_calls == [("tenant-1", "account-1", RBACPermission.WORKSPACE_ROLE_MANAGE, None, None)]
+    assert plan_calls == []
 
 
 def test_workflow_run_archive_endpoint_allows_authorized_member_when_rbac_is_enabled(
@@ -208,8 +230,7 @@ def test_workflow_run_archive_endpoint_allows_authorized_member_when_rbac_is_ena
     account_with_tenant = AccountWithTenant(account=account, tenant_id="tenant-1")
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: account_with_tenant)
     monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: account_with_tenant)
-    check_access = MagicMock(return_value=True)
-    monkeypatch.setattr(RBACService.CheckAccess, "check", check_access)
+    check_calls = _record_check_access(monkeypatch, allowed=True)
 
     def get_workspace_plan(tenant_id: str) -> CloudPlan:
         assert tenant_id == "tenant-1"
@@ -229,13 +250,7 @@ def test_workflow_run_archive_endpoint_allows_authorized_member_when_rbac_is_ena
     with app.test_request_context():
         _admission_injector(WorkflowRunArchivesApi.get)(None)
 
-    check_access.assert_called_once_with(
-        "tenant-1",
-        "account-1",
-        scene=RBACPermission.WORKSPACE_ROLE_MANAGE,
-        resource_type=None,
-        resource_id=None,
-    )
+    assert check_calls == [("tenant-1", "account-1", RBACPermission.WORKSPACE_ROLE_MANAGE, None, None)]
     context = service.list_archives.call_args.args[0]
     assert context.account_id == "account-1"
     assert context.active_workspace_id == "tenant-1"
@@ -255,9 +270,13 @@ def test_workflow_run_archive_delete_stays_owner_only_when_rbac_is_enabled(
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
     monkeypatch.setattr(workflow_run_archive, "current_account_with_tenant", lambda: identity)
     monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: identity)
-    check_access = MagicMock(return_value=True)
-    monkeypatch.setattr(RBACService.CheckAccess, "check", check_access)
-    get_workspace_plan = MagicMock(return_value=CloudPlan.TEAM)
+    check_calls = _record_check_access(monkeypatch, allowed=True)
+    plan_calls: list[str] = []
+
+    def get_workspace_plan(tenant_id: str) -> CloudPlan:
+        plan_calls.append(tenant_id)
+        return CloudPlan.TEAM
+
     monkeypatch.setattr("controllers.console.wraps.FeatureService.get_workspace_plan", get_workspace_plan)
     task = object()
     monkeypatch.setattr(workflow_run_archive, "dump_response", lambda _model, value: value)
@@ -273,13 +292,14 @@ def test_workflow_run_archive_delete_stays_owner_only_when_rbac_is_enabled(
             assert context.account_id == "account-1"
             assert context.active_workspace_id == "tenant-1"
             delete_archive.assert_called_once_with(context, year=2025, month=3)
+            assert plan_calls == ["tenant-1"]
         else:
             with pytest.raises(ForbiddenError):
                 _admission_injector(WorkflowRunArchiveMonthApi.delete)(None, 2025, 3)
             delete_archive.assert_not_called()
-            get_workspace_plan.assert_not_called()
+            assert plan_calls == []
 
-    check_access.assert_not_called()
+    assert check_calls == []
 
 
 @pytest.mark.parametrize("role", [TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.NORMAL])

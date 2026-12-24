@@ -3,8 +3,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Iterator
 from inspect import unwrap
-from types import CodeType, SimpleNamespace
-from typing import Protocol, cast
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -33,16 +32,37 @@ from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks
 from tests.helpers.unit.model_factories import make_account
 
 
-class _WrappedEndpoint(Protocol):
-    __code__: CodeType
-    __wrapped__: _WrappedEndpoint
-
-
 def _admission_injector(method: Callable[..., object]) -> Callable[..., object]:
-    current = cast(_WrappedEndpoint, method)
+    current: Callable[..., object] = method
     while "inject_request_context" not in current.__code__.co_qualname:
-        current = current.__wrapped__
-    return cast(Callable[..., object], current)
+        wrapped = vars(current).get("__wrapped__")
+        assert callable(wrapped)
+        current = wrapped
+    return current
+
+
+def _record_check_access(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    allowed: bool,
+) -> list[tuple[str, str | None, str, str | None, str | None]]:
+    calls: list[tuple[str, str | None, str, str | None, str | None]] = []
+
+    def check(
+        tenant_id: str,
+        account_id: str | None,
+        *,
+        scene: str,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        language: str | None = None,
+    ) -> bool:
+        del language
+        calls.append((tenant_id, account_id, scene, resource_type, resource_id))
+        return allowed
+
+    monkeypatch.setattr(RBACService.CheckAccess, "check", check)
+    return calls
 
 
 class TestBillingPortal:
@@ -311,19 +331,12 @@ class TestBillingPortal:
             "current_account_with_tenant",
             lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
         )
-        check_access = MagicMock(return_value=False)
-        monkeypatch.setattr(RBACService.CheckAccess, "check", check_access)
+        check_calls = _record_check_access(monkeypatch, allowed=False)
 
         with app.test_request_context(path), pytest.raises(Forbidden):
             _admission_injector(method)(None)
 
-        check_access.assert_called_once_with(
-            "tenant-1",
-            "account-1",
-            scene=expected_scene,
-            resource_type=None,
-            resource_id=None,
-        )
+        assert check_calls == [("tenant-1", "account-1", expected_scene, None, None)]
         billing_portal.get_subscription.assert_not_called()
         billing_portal.get_invoices.assert_not_called()
 
@@ -361,8 +374,7 @@ class TestBillingPortal:
             "current_account_with_tenant",
             lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
         )
-        check_access = MagicMock(return_value=True)
-        monkeypatch.setattr(RBACService.CheckAccess, "check", check_access)
+        check_calls = _record_check_access(monkeypatch, allowed=True)
         billing_portal.get_subscription.return_value = billing.GetSubscriptionPaymentLinkReply(
             url="https://billing.example.com/checkout"
         )
@@ -371,12 +383,7 @@ class TestBillingPortal:
         with app.test_request_context(path):
             result = _admission_injector(resource_cls.get)(resource_cls())
 
-        check_access.assert_called_once_with(
-            "tenant-1",
-            "account-1",
-            scene=expected_scene,
-            resource_type=None,
-            resource_id=None,
-        )
+        assert check_calls == [("tenant-1", "account-1", expected_scene, None, None)]
         select_service_method(billing_portal).assert_called_once()
-        assert "url" in cast(dict[str, object], result)
+        assert isinstance(result, dict)
+        assert "url" in result
