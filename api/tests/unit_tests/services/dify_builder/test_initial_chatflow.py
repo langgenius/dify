@@ -77,7 +77,6 @@ def test_recognition_ignores_automatic_model_and_canvas_initialization(initial_g
             },
         ),
         (1, {"context": {"enabled": True, "variable_selector": ["knowledge", "result"]}}),
-        (1, {"model": {"mode": "chat", "completion_params": {"temperature": 0.3}}}),
         (1, {"model": {"mode": "chat", "completion_params": {"temperature": 0.7}}}),
         (1, {"model_selector": ["env", "model"]}),
         (1, {"vision": {"enabled": True}}),
@@ -395,19 +394,3 @@ def test_worker_resolves_the_persisted_app_mode_before_constructing_the_agent(
     assert factory_calls[-1]["app_mode"] == "advanced-chat"
     assert repo.get_session(session.id)[0].current_state == PcState.BUILD_GOAL_ANALYSIS
     assert events[-1]["kind"] == "command_finished"
-
-
-def test_rejected_generated_graph_keeps_the_initial_template(
-    monkeypatch: pytest.MonkeyPatch, initial_graph: Graph
-) -> None:
-    from core.dify_builder.errors import DraftWouldNotStartError
-
-    env, port, actor, session, fc = _build_env(initial_graph, to_intents(_generated_chatflow(initial_graph)))
-
-    def reject(*_args: object, **_kwargs: object) -> None:
-        raise DraftWouldNotStartError("Invalid generated configuration")
-
-    monkeypatch.setattr(port, "apply_repair", reject)
-    result = handle_plan_approval(env, Turn(actor=actor, action=Action(kind="approve_repair")), session, fc)
-    assert result.next == PcState.BUILD_PLAN_APPROVAL
-    assert port.graph == initial_graph

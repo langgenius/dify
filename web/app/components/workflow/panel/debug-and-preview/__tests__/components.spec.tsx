@@ -320,8 +320,14 @@ describe('debug-and-preview components', () => {
       expect(screen.getByText('workflow.common.previewPlaceholder')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'send-chat' }))
       sendChunk('A saved answer', 'answer-1')
+      await complete()
       expect(screen.getByRole('log', { name: 'Conversation' })).toHaveTextContent('A saved answer')
-      act(() => chatRef.current!.handleRestart())
+      await act(async () => chatRef.current!.handleRestart())
+      expect(mockRequest).not.toHaveBeenCalledWith(
+        ['apps', 'byAppId', 'chatMessages', 'byTaskId', 'stop', 'post'],
+        expect.anything(),
+        expect.anything(),
+      )
       expect(screen.getByRole('log', { name: 'Conversation' })).toBeEmptyDOMElement()
       expect(screen.getByLabelText('Response state')).toHaveTextContent('Idle')
       expect(screen.getByText('workflow.common.previewPlaceholder')).toBeInTheDocument()
@@ -368,11 +374,12 @@ describe('debug-and-preview components', () => {
       expect(screen.getByRole('checkbox', { name: /^Ready/ })).not.toBeChecked()
     })
 
-    it('disables sending when the active response pauses', async () => {
+    it('disables sending while paused and stops the pending task on restart', async () => {
       const user = userEvent.setup()
+      const chatRef = createChatWrapperRef()
       renderWorkflowFlowComponent(
         <ChatWrapper
-          ref={createChatWrapperRef()}
+          ref={chatRef}
           showConversationVariableModal={false}
           onConversationModalHide={vi.fn()}
           showInputsFieldsPanel={false}
@@ -405,6 +412,12 @@ describe('debug-and-preview components', () => {
       expect(screen.getByLabelText('Response state')).toHaveTextContent('Idle')
       await user.click(send)
       expect(screen.getByRole('log', { name: 'Conversation' })).toHaveTextContent('hello')
+      await act(async () => chatRef.current!.handleRestart())
+      expect(mockRequest).toHaveBeenCalledWith(
+        ['apps', 'byAppId', 'chatMessages', 'byTaskId', 'stop', 'post'],
+        { params: { app_id: 'app-1', task_id: envelope.task_id } },
+        expect.any(Object),
+      )
     })
 
     it('submits a streamed v2 human input form with its event version', async () => {

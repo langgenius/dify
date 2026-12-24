@@ -1,4 +1,3 @@
-'use client'
 import type { GeneratorType } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { memo, useCallback } from 'react'

@@ -1,7 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type {
   Credential,
-  CustomConfigurationModelFixedFields,
   CustomModelCredential,
   ModelCredential,
   ModelLoadBalancingConfig,
@@ -33,7 +32,6 @@ type ModelLoadBalancingConfigsProps = {
   setDraftConfig: Dispatch<SetStateAction<ModelLoadBalancingConfig | undefined>>
   provider: ModelProvider
   configurationMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
   withSwitch?: boolean
   className?: string
   modelCredential: ModelCredential
@@ -48,7 +46,6 @@ const ModelLoadBalancingConfigs = ({
   provider,
   model,
   configurationMethod,
-  currentCustomConfigurationModelFixedFields,
   withSwitch = false,
   className,
   modelCredential,
@@ -169,7 +166,7 @@ const ModelLoadBalancingConfigs = ({
     <>
       <div
         className={cn(
-          'relative min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
+          'relative isolate min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
           withSwitch || !draftConfig.enabled
             ? 'border-components-panel-border'
             : 'border-util-colors-blue-blue-600',
@@ -325,9 +322,6 @@ const ModelLoadBalancingConfigs = ({
               provider={provider}
               model={model}
               configurationMethod={configurationMethod}
-              currentCustomConfigurationModelFixedFields={
-                currentCustomConfigurationModelFixedFields
-              }
               modelCredential={modelCredential}
               onSelectCredential={addConfigEntry}
               onUpdate={onUpdate}

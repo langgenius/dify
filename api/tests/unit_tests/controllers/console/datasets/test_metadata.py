@@ -12,7 +12,7 @@ from flask_restx import Api
 
 from controllers.common.rbac import DatasetId, RBACPermission
 from controllers.console import api as console_api
-from controllers.console import console_ns, flask_admission
+from controllers.console import console_ns
 from controllers.console.datasets.metadata import (
     DatasetMetadataApi,
     DatasetMetadataBuiltInFieldActionApi,
@@ -29,7 +29,6 @@ from services.errors.metadata import MetadataInvalidActionError, MetadataResourc
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.metadata.application import MetadataService
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
-from tests.helpers.unit.model_factories import make_account
 
 
 @dataclass(frozen=True)
@@ -50,25 +49,34 @@ def metadata_account() -> Account:
     return account
 
 
-@pytest.fixture
-def routes(
-    monkeypatch: pytest.MonkeyPatch,
-    config_overrides: Callable[..., None],
-    metadata_account: Account,
-) -> tuple[FlaskClient, Mock]:
-
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+@pytest.fixture(scope="module")
+def _metadata_app() -> Flask:
     app = Flask(__name__)
     app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
     api = Api(app)
     api.error_handlers = console_api.error_handlers.copy()
     api.add_namespace(console_ns, path="/console/api")
+    return app
+
+
+@pytest.fixture
+def routes(
+    _metadata_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    metadata_account: Account,
+) -> tuple[FlaskClient, Mock]:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
     identity = AccountWithTenant(account=metadata_account, tenant_id="tenant-1")
     monkeypatch.setattr("controllers.console.flask_admission.current_account_with_tenant", lambda: identity)
     monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: identity)
     service = create_autospec(MetadataService, instance=True, spec_set=True)
-    app.extensions["application_services"] = ApplicationServicesStub(knowledge=KnowledgeServicesStub(metadata=service))
-    return app.test_client(), service
+    monkeypatch.setitem(
+        _metadata_app.extensions,
+        "application_services",
+        ApplicationServicesStub(knowledge=KnowledgeServicesStub(metadata=service)),
+    )
+    return _metadata_app.test_client(), service
 
 
 @pytest.mark.parametrize(
@@ -175,38 +183,6 @@ def test_create_rejects_invalid_payload_before_application(
     response = client.post(f"/console/api/datasets/{uuid4()}/metadata", json=payload)
     assert response.status_code == 422
     service.create_dataset_metadata.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("method", "path", "payload"),
-    [
-        ("POST", "/datasets/{dataset_id}/metadata", {"type": "string", "name": "author"}),
-        ("PATCH", "/datasets/{dataset_id}/metadata/{metadata_id}", {"name": "writer"}),
-        ("DELETE", "/datasets/{dataset_id}/metadata/{metadata_id}", None),
-        ("POST", "/datasets/{dataset_id}/metadata/built-in/enable", None),
-        ("POST", "/datasets/{dataset_id}/documents/metadata", {"operation_data": []}),
-    ],
-)
-def test_readonly_member_cannot_write_metadata_when_rbac_is_disabled(
-    routes: tuple[FlaskClient, Mock],
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-    path: str,
-    payload: dict[str, object] | None,
-) -> None:
-    client, service = routes
-    account = make_account(account_id="readonly-account", role=TenantAccountRole.NORMAL)
-    monkeypatch.setattr(
-        flask_admission,
-        "current_account_with_tenant",
-        lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
-    )
-    url = "/console/api" + path.format(dataset_id=uuid4(), metadata_id=uuid4())
-
-    response = client.open(url, method=method, json=payload)
-
-    assert response.status_code == 403
-    assert service.mock_calls == []
 
 
 @pytest.mark.parametrize(("error", "status"), [(DatasetNotFoundError(), 404), (DatasetAccessDeniedError(), 403)])

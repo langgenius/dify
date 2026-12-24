@@ -1,4 +1,3 @@
-'use client'
 import type { AppData } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useSuspenseQuery } from '@tanstack/react-query'

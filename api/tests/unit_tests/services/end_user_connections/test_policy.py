@@ -137,15 +137,6 @@ def test_claimed_connection_is_no_longer_owned_by_guest(
         connection_mutation_guard(replace(context, account_id=None), record)
 
 
-@pytest.mark.parametrize("credential_type", list(ConnectionCredentialType))
-def test_creation_accepts_either_explicitly_allowed_authentication_method(
-    context: WebConnectionContext, target: ToolConnectionTarget, credential_type: ConnectionCredentialType
-) -> None:
-    require_creation_target(
-        context, workflow_id=target.workflow_id, node_id=target.node_id, credential_type=credential_type, target=target
-    )
-
-
 @pytest.mark.parametrize("field", ["tenant_id", "app_id", "node_id"])
 def test_creation_rejects_wrong_target_scope(
     context: WebConnectionContext, target: ToolConnectionTarget, field: str

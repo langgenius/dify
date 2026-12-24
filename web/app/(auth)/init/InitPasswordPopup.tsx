@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -6,10 +5,10 @@ import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
 import { SecretInput } from '@/app/components/base/secret-input'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { leaveCompletedSetup } from '../leave-completed-setup'
@@ -22,7 +21,7 @@ const isIncorrectPasswordError = (error: Error | null) =>
   error instanceof ORPCError && error.code === 'init_validate_failed'
 
 const InitPasswordPopup = () => {
-  const router = useRouter()
+  const navigate = useNavigate()
   const { t } = useTranslation(['login', 'common'])
   const pageTitle = t(($) => $.adminInitPassword, { ns: 'login' })
   useDocumentTitle(pageTitle)
@@ -54,17 +53,17 @@ const InitPasswordPopup = () => {
       { body: { password } },
       {
         onSuccess: () => {
-          router.replace('/install')
+          void navigate('/install', { replace: true })
         },
-        onError: (error) => leaveCompletedSetup(error, router.replace),
+        onError: (error) => leaveCompletedSetup(error, navigate),
       },
     )
   }
 
   const wasFinishedOnArrival = isInitFinished && !validatePassword.isSuccess
   useEffect(() => {
-    if (wasFinishedOnArrival) router.replace('/install')
-  }, [wasFinishedOnArrival, router])
+    if (wasFinishedOnArrival) void navigate('/install', { replace: true })
+  }, [wasFinishedOnArrival, navigate])
 
   return (
     <Form<InitPasswordFormValues>

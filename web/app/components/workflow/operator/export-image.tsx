@@ -73,7 +73,7 @@ async function captureWorkflow(
 
 const ExportImage = memo(() => {
   const { t } = useTranslation(['workflow'] as const)
-  const { getNodesReadOnly } = useNodesReadOnly()
+  const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const reactFlow = useReactFlow()
 
   const [previewUrl, setPreviewUrl] = useState('')
@@ -86,7 +86,6 @@ const ExportImage = memo(() => {
       select: (app) => app.name,
     }),
   )
-  const isReadOnly = getNodesReadOnly()
 
   const handleExportImage = useCallback(
     async (type: 'png' | 'jpeg' | 'svg', currentWorkflow = false) => {
@@ -175,7 +174,7 @@ const ExportImage = memo(() => {
 
   return (
     <>
-      <Menu disabled={isReadOnly}>
+      <Menu disabled={nodesReadOnly}>
         <TipPopup title={t(($) => $['common.exportImage'], { ns: 'workflow' })}>
           {/* Tooltip also sets data-popup-open; Menu alone sets data-pressed for its open state. */}
           <MenuTrigger

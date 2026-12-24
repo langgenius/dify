@@ -111,6 +111,7 @@ describe('AccessRulesEditor', () => {
 
     expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
     expect(screen.queryByText('permission.accessRule.noUserAccessSettings')).not.toBeInTheDocument()
+    expect(screen.queryByText('0')).not.toBeInTheDocument()
   })
 
   it('should disable automatic inclusion before its value is available', () => {

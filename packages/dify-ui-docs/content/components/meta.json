@@ -43,6 +43,7 @@
     "select",
     "separator",
     "sheet",
+    "skeleton",
     "slider",
     "spinner",
     "status-dot",

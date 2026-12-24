@@ -116,9 +116,9 @@ describe('EvaluationConfigActions', () => {
       'answer_relevancy needs a default embedding model.',
     ],
     [
-      'the generic message without one',
+      'the network reason without a connection',
       new TypeError('Failed to fetch'),
-      'evaluation.config.saveFailed',
+      'requestErrors.generic.network',
     ],
   ])('reports a failed save with %s', async (_case, error, message) => {
     const user = userEvent.setup()

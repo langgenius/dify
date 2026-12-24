@@ -150,12 +150,12 @@ it('keeps initialization gated until the draft request completes', async () => {
   await waitFor(() => expect(result.current.isLoading).toBe(false))
 })
 
-it('keeps initialization gated on an unexpected draft failure', async () => {
+it('exposes an unexpected draft failure without opening the canvas', async () => {
   requests.draft.mockRejectedValue(new Error('unavailable'))
   const { result, store } = renderInit()
-  await waitFor(() => expect(requests.draft).toHaveBeenCalled())
+  await waitFor(() => expect(result.current.error).toEqual(new Error('unavailable')))
+  await waitFor(() => expect(result.current.isLoading).toBe(false))
   expect(result.current.data).toBeUndefined()
-  expect(result.current.isLoading).toBe(true)
   expect(store.getState().isWorkflowDataLoaded).toBe(false)
 })
 
@@ -169,7 +169,7 @@ it('reports an unexpected draft failure with the server message', async () => {
   )
   const { result } = renderInit()
   await waitFor(() => expect(toastError).toHaveBeenCalledExactlyOnceWith('Draft unavailable'))
-  expect(result.current.isLoading).toBe(true)
+  expect(result.current.data).toBeUndefined()
 })
 
 it('treats a missing draft as an empty one without reporting it', async () => {

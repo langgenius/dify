@@ -2,10 +2,13 @@ import type { InputVar } from '@/models/pipeline'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReactFlowProvider } from 'reactflow'
-import { renderWorkflowComponent as renderWithWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWithWorkflowStoreWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { PipelineInputVarType } from '@/models/pipeline'
+import { createRouterTestRenderer } from '@/test/navigation'
 import SnippetRunPanel from '../snippet-run-panel'
+
+const renderWithWorkflowStore = createRouterTestRenderer(renderWithWorkflowStoreWithoutRouter)
 
 const workflowHookMocks = vi.hoisted(() => ({
   handleRun: vi.fn(),

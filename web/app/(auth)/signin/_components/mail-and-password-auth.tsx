@@ -12,12 +12,11 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { emailRegex } from '@/config'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { encryptPassword } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
@@ -26,6 +25,8 @@ import { isEndUserSignIn } from '../_utils/end-user-login'
 import { resolvePostLoginRedirect } from '../_utils/post-login-redirect'
 
 type MailAndPasswordAuthProps = {
+  email: string
+  onEmailChange: (email: string) => void
   isInvite: boolean
   isEmailSetup: boolean
 }
@@ -34,13 +35,16 @@ function hasErrorCode(error: unknown, code: string) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
-export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndPasswordAuthProps) {
+export default function MailAndPasswordAuth({
+  email,
+  onEmailChange,
+  isInvite,
+  isEmailSetup,
+}: MailAndPasswordAuthProps) {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const searchParams = useSearchParams()
-  const emailFromLink = decodeURIComponent(searchParams.get('email') || '')
-  const [email, setEmail] = useState(emailFromLink)
+  const [searchParams] = useSearchParams()
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const { mutateAsync: login } = useMutation(consoleQuery.login.post.mutationOptions())
@@ -66,9 +70,9 @@ export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndP
 
         if (isInvite) {
           queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
-          router.replace(`/signin/invite-settings?${searchParams.toString()}`)
+          void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
         } else {
-          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
         }
       } else {
         toast.error(res.data)
@@ -101,7 +105,7 @@ export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndP
         <FieldLabel>{t(($) => $.email, { ns: 'login' })}</FieldLabel>
         <Input
           value={email}
-          onValueChange={setEmail}
+          onValueChange={onEmailChange}
           disabled={isInvite}
           type="email"
           required
@@ -130,7 +134,7 @@ export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndP
         </PasswordField>
         {isEmailSetup ? (
           <TextLink
-            render={<Link href={`/reset-password?${searchParams.toString()}`} />}
+            render={<Link to={`/reset-password?${searchParams.toString()}`} />}
             className="absolute inset-e-0 top-1 system-xs-regular"
           >
             {t(($) => $.forget, { ns: 'login' })}

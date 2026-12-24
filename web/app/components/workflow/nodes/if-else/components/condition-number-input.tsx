@@ -59,11 +59,7 @@ const ConditionNumberInput = ({
           {capitalize(numberVarType)}
           <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
         </MenuTrigger>
-        <MenuContent
-          align="start"
-          sideOffset={2}
-          className="w-28 rounded-xl border-[0.5px] bg-components-panel-bg-blur"
-        >
+        <MenuContent align="start" sideOffset={2} className="w-28">
           <MenuRadioGroup value={numberVarType} onValueChange={onNumberVarTypeChange}>
             {options.map((option) => (
               <MenuRadioItem

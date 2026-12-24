@@ -1,9 +1,12 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { PluginCategoryEnum } from '../../../types'
 import Installed from '../installed'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 it('closes without a navigation link when installation matches the current category', async () => {
   const user = userEvent.setup()

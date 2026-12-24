@@ -1,4 +1,3 @@
-'use client'
 import type { JSX } from 'react'
 import { memo, useCallback, useState } from 'react'
 import Base from './base'

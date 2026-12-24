@@ -9,17 +9,17 @@ import DebugConfigurationContext from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
-import { renderWithConfigurationModals } from '@/test/configuration-modals'
+import { renderWithConfigurationModals as renderWithConfigurationModalsWithoutRouter } from '@/test/configuration-modals'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
+import { createRouterTestRenderer } from '@/test/navigation'
 import ConfigVar, { ADD_EXTERNAL_DATA_TOOL } from '../index'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-}))
+const renderWithConfigurationModals = createRouterTestRenderer(
+  renderWithConfigurationModalsWithoutRouter,
+)
 
 const toastErrorSpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 const variable = (key: string, overrides: Partial<PromptVariable> = {}): PromptVariable => ({

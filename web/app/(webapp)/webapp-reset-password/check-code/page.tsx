@@ -1,21 +1,20 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
 import Countdown from '@/app/components/signin/countdown'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { webAppClient } from '@/service/webapp'
 
 export default function CheckCode() {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const email = decodeURIComponent(searchParams.get('email') as string)
   const token = decodeURIComponent(searchParams.get('token') as string)
   const [code, setVerifyCode] = useState('')
@@ -41,7 +40,7 @@ export default function CheckCode() {
       if (ret.is_valid) {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(ret.token))
-        router.push(`/webapp-reset-password/set-password?${params.toString()}`)
+        void navigate(`/webapp-reset-password/set-password?${params.toString()}`)
       }
     } catch (error) {
       reportRequestError(error)
@@ -58,7 +57,7 @@ export default function CheckCode() {
       if (res.result === 'success') {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(res.data))
-        router.replace(`/webapp-reset-password/check-code?${params.toString()}`)
+        void navigate(`/webapp-reset-password/check-code?${params.toString()}`, { replace: true })
       }
     } catch (error) {
       reportRequestError(error)
@@ -110,7 +109,7 @@ export default function CheckCode() {
       </div>
       <button
         type="button"
-        onClick={() => router.back()}
+        onClick={() => void navigate(-1)}
         className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="inline-block rounded-full p-1">

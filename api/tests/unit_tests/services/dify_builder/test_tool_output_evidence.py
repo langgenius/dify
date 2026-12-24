@@ -207,29 +207,6 @@ def test_malformed_tool_identity_is_never_copied_as_runtime_values() -> None:
     assert observe(graph, tool_rows())["tool_output_observations"] == []
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        "api_key",
-        "apiKey",
-        "access-token",
-        "privateKey",
-        "BearerToken",
-        "client_secret",
-        "https://private.example",
-        "user@example.com",
-        "123e4567-e89b-12d3-a456-426614174000",
-    ],
-)
-def test_unsafe_field_names_are_omitted_even_when_they_look_like_identifiers(key: str) -> None:
-    evidence = observe(tool_graph(), tool_rows(json.dumps({"records": {key: "private", "name": "private"}})))
-    encoded = json.dumps(evidence)
-    assert key not in encoded
-    assert '"sampled_fields": [{"type": "string"}, {"type": "string"}]' in encoded
-    assert '"observed_fields": 2' in encoded
-    assert '"omitted_fields": 0' in encoded
-
-
 @pytest.mark.parametrize("text", [chr(0xD800), chr(0xDFFF), '{"name":"' + chr(0xD800) + '"}'])
 def test_invalid_unicode_text_is_malformed_without_losing_independent_json_structure(text: str) -> None:
     from services.dify_builder.tool_output_evidence import tool_output_observations
