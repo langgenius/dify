@@ -93,8 +93,6 @@
   "role.groups.builtin": "सिस्टम भूमिकाएं",
   "role.groups.custom": "कस्टम भूमिकाएं",
   "role.loading": "भूमिकाएं लोड हो रही हैं...",
-  "role.memberCount_one": "{{count}} सदस्य",
-  "role.memberCount_other": "{{count}} सदस्य",
   "role.membersHint": "सेटिंग्स → सदस्य में भूमिकाएँ सौंपें। कई भूमिकाओं की अनुमतियाँ जुड़ जाती हैं।",
   "role.modal.create.description": "एक भूमिका बनाएं और अनुमतियां असाइन करें",
   "role.modal.create.title": "भूमिका बनाएं",

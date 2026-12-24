@@ -93,8 +93,6 @@
   "role.groups.builtin": "Sistemske vloge",
   "role.groups.custom": "Vloge po meri",
   "role.loading": "Nalaganje vlog...",
-  "role.memberCount_one": "{{count}} član",
-  "role.memberCount_other": "Člani: {{count}}",
   "role.membersHint": "Vloge dodelite v razdelku Nastavitve → Člani. Dovoljenja več vlog se seštevajo.",
   "role.modal.create.description": "Ustvarite vlogo in dodelite dovoljenja",
   "role.modal.create.title": "Ustvari vlogo",

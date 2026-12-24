@@ -93,8 +93,6 @@
   "role.groups.builtin": "Funções do Sistema",
   "role.groups.custom": "Funções Personalizadas",
   "role.loading": "Carregando funções...",
-  "role.memberCount_one": "{{count}} membro",
-  "role.memberCount_other": "{{count}} membros",
   "role.membersHint": "Atribua funções em Configurações → Membros. As permissões de várias funções se somam.",
   "role.modal.create.description": "Crie uma função e atribua permissões",
   "role.modal.create.title": "Criar Função",

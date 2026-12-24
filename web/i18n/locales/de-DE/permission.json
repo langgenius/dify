@@ -93,8 +93,6 @@
   "role.groups.builtin": "Systemrollen",
   "role.groups.custom": "Benutzerdefinierte Rollen",
   "role.loading": "Rollen werden geladen...",
-  "role.memberCount_one": "{{count}} Mitglied",
-  "role.memberCount_other": "{{count}} Mitglieder",
   "role.membersHint": "Weisen Sie Rollen unter Einstellungen → Mitglieder zu. Die Berechtigungen mehrerer Rollen werden addiert.",
   "role.modal.create.description": "Erstellen Sie eine Rolle und weisen Sie Berechtigungen zu",
   "role.modal.create.title": "Rolle erstellen",

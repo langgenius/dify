@@ -93,8 +93,6 @@
   "role.groups.builtin": "ບົດບາດລະບົບ",
   "role.groups.custom": "ບົດບາດທີ່ກຳນົດເອງ",
   "role.loading": "ກຳລັງໂຫລດບົດບາດ...",
-  "role.memberCount_one": "{{count}} ສະມາຊິກ",
-  "role.memberCount_other": "{{count}} ສະມາຊິກ",
   "role.membersHint": "ມອບໝາຍບົດບາດໄດ້ທີ່ ການຕັ້ງຄ່າ → ສະມາຊິກ. ສິດຂອງຫຼາຍບົດບາດຈະຖືກລວມເຂົ້າກັນ.",
   "role.modal.create.description": "ສ້າງບົດບາດ ແລະ ມອບໝາຍສິດ",
   "role.modal.create.title": "ສ້າງບົດບາດ",

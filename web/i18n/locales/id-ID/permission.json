@@ -93,8 +93,6 @@
   "role.groups.builtin": "Peran Sistem",
   "role.groups.custom": "Peran Kustom",
   "role.loading": "Memuat peran...",
-  "role.memberCount_one": "{{count}} anggota",
-  "role.memberCount_other": "{{count}} anggota",
   "role.membersHint": "Tetapkan peran di Pengaturan → Anggota. Izin dari beberapa peran digabungkan.",
   "role.modal.create.description": "Buat peran dan tetapkan izin",
   "role.modal.create.title": "Buat Peran",

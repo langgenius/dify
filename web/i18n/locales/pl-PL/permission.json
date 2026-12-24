@@ -93,8 +93,6 @@
   "role.groups.builtin": "Role systemowe",
   "role.groups.custom": "Role niestandardowe",
   "role.loading": "Ładowanie ról...",
-  "role.memberCount_one": "{{count}} członek",
-  "role.memberCount_other": "Członkowie: {{count}}",
   "role.membersHint": "Role przypiszesz w sekcji Ustawienia → Członkowie. Uprawnienia z wielu ról się sumują.",
   "role.modal.create.description": "Utwórz rolę i przypisz uprawnienia",
   "role.modal.create.title": "Utwórz rolę",

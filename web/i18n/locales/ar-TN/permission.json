@@ -93,8 +93,6 @@
   "role.groups.builtin": "أدوار النظام",
   "role.groups.custom": "الأدوار المخصصة",
   "role.loading": "جارٍ تحميل الأدوار...",
-  "role.memberCount_one": "{{count}} عضو",
-  "role.memberCount_other": "{{count}} أعضاء",
   "role.membersHint": "عيّن الأدوار من الإعدادات ← الأعضاء. تُجمع أذونات الأدوار المتعددة.",
   "role.modal.create.description": "إنشاء دور وتعيين الأذونات",
   "role.modal.create.title": "إنشاء دور",

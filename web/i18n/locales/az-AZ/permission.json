@@ -93,8 +93,6 @@
   "role.groups.builtin": "Sistem rolları",
   "role.groups.custom": "Fərdi rollar",
   "role.loading": "Rollar yüklənir...",
-  "role.memberCount_one": "{{count}} üzv",
-  "role.memberCount_other": "{{count}} üzv",
   "role.membersHint": "Rolları Parametrlər → Üzvlər bölməsində təyin edin. Bir neçə rolun icazələri birləşir.",
   "role.modal.create.description": "Rol yaradın və icazələr təyin edin",
   "role.modal.create.title": "Rolun yaradılması",

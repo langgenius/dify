@@ -93,8 +93,6 @@
   "role.groups.builtin": "Vai trò hệ thống",
   "role.groups.custom": "Vai trò tùy chỉnh",
   "role.loading": "Đang tải vai trò...",
-  "role.memberCount_one": "{{count}} thành viên",
-  "role.memberCount_other": "{{count}} thành viên",
   "role.membersHint": "Gán vai trò trong Cài đặt → Thành viên. Quyền từ nhiều vai trò được cộng gộp.",
   "role.modal.create.description": "Tạo một vai trò và gán quyền",
   "role.modal.create.title": "Tạo vai trò",
