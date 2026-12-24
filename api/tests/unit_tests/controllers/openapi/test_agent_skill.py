@@ -31,27 +31,33 @@ def _downloaded(app: Flask) -> tarfile.TarFile:
     return tarfile.open(fileobj=io.BytesIO(response.get_data()))
 
 
+def _files(folder: Path) -> dict[Path, bytes]:
+    files = (path for path in folder.rglob("*") if path.is_file() and not path.name.startswith("."))
+    return {path.relative_to(folder): path.read_bytes() for path in files}
+
+
 def test_anyone_can_download_the_whole_skill(openapi_app: Flask, tmp_path: Path) -> None:
     _downloaded(openapi_app).extractall(tmp_path, filter="data")
 
     assert [path.name for path in tmp_path.iterdir()] == ["difyctl"]
-    on_disk = {path.relative_to(_SKILL_DIR): path.read_bytes() for path in _SKILL_DIR.rglob("*.md")}
-    installed = tmp_path / "difyctl"
-    assert {path.relative_to(installed): path.read_bytes() for path in installed.rglob("*.md")} == on_disk
+    assert _files(tmp_path / "difyctl") == _files(_SKILL_DIR)
 
 
-def test_scripts_are_executable_and_hidden_files_stay_out(openapi_app: Flask, skill_dir: Path) -> None:
+def test_scripts_are_executable_and_hidden_files_and_links_stay_out(openapi_app: Flask, skill_dir: Path) -> None:
     (skill_dir / ".cache").mkdir(parents=True)
     for name, text in (("SKILL.md", "hi"), ("run.sh", "#!/bin/sh\n"), (".DS_Store", "x"), (".cache/a.md", "x")):
         (skill_dir / name).write_text(text)
+    (skill_dir.parent / "secret").write_text("x")
+    (skill_dir / "link.md").symlink_to(skill_dir.parent / "secret")
 
     modes = {member.name: member.mode for member in _downloaded(openapi_app).getmembers()}
 
     assert modes == {"difyctl/SKILL.md": 0o644, "difyctl/run.sh": 0o755}
 
 
-@pytest.mark.usefixtures("skill_dir")
-def test_a_server_without_the_skill_answers_404(openapi_app: Flask) -> None:
+def test_a_folder_without_its_first_page_is_not_offered(openapi_app: Flask, skill_dir: Path) -> None:
+    (skill_dir / "references").mkdir(parents=True)
+
     assert openapi_app.test_client().get(_URL).status_code == 404
 
 

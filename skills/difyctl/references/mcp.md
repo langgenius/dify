@@ -4,7 +4,7 @@ Read this when the tools `dify_find`, `dify_read`, `dify_write` and `dify_destru
 
 The server sent its usage rules when the tools connected, in its instructions and in each tool's description. Follow them. They match the server's version, so this page does not repeat them.
 
-The fifth tool, `dify_skill`, installs or updates this skill. Call it again when these pages and the server disagree.
+The fifth tool, `dify_skill`, says how to update this skill. Call it when these pages and the server disagree.
 
 ## Contents
 

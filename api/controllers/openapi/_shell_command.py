@@ -130,8 +130,8 @@ def _sh_hash(quoted_path: str) -> str:
 def _sh_zip_and_hash(folder: str) -> str:
     target = f'"$d/{_ZIP_NAME}"'
     return (
-        f"(d=$(mktemp -d) && {{ {_sh_zip(folder, target)} && {_sh_hash(target)}; }} || "
-        f"{{ {_sh_remove_temp_dir([_ZIP_NAME])}; false; }})"
+        f"(d=$(mktemp -d) && {{ {{ {_sh_zip(folder, target)} && {_sh_hash(target)}; }} || "
+        f"{{ {_sh_remove_temp_dir([_ZIP_NAME])}; false; }}; }})"
     )
 
 
@@ -168,10 +168,12 @@ def _sh_in_temp_dir(steps: Sequence[str], *, made: Sequence[str]) -> str:
 
 
 def _sh_remove_temp_dir(made: Sequence[str]) -> str:
-    """Postcondition: a step that removes the named files and then ``$d`` if nothing else is in it. Never a recursive
-    delete: agents refuse those, and a wrong path would cost the user's files."""
+    """Precondition: ``$d`` was made; when it is empty the names would point into the root folder.
+
+    Postcondition: a step that removes the named files and then ``$d`` if nothing else is in it, and never fails. Never
+    a recursive delete: agents refuse those, and a wrong path would cost the user's files."""
     files = " ".join(f'"$d/{name}"' for name in made)
-    return f'rm -f {files}; rmdir "$d"'
+    return f'rm -f {files} && rmdir "$d" || :'
 
 
 def _sh_form(file: SentFile) -> str:
@@ -206,7 +208,7 @@ def _powershell_remove_temp_dir(made: Sequence[str]) -> str:
     names = ", ".join(_powershell_quote(name) for name in made)
     return (
         f"foreach ($name in {names}) "
-        "{ Remove-Item -LiteralPath (Join-Path $d $name) -Force -ErrorAction SilentlyContinue }; "
+        "{ Remove-Item -LiteralPath (Join-Path $d $name) -Force -ErrorAction Ignore }; "
         "try { [IO.Directory]::Delete($d) } catch { }"
     )
 

@@ -25,6 +25,7 @@ SKILL_NAME: Final = "difyctl"
 _SKILL_ENDPOINT: Final = "openapi_agent_skill"
 # The repository's skills/difyctl/; the API image copies it to the same place beside api/.
 _SKILL_DIR: Final = Path(__file__).resolve().parents[3] / "skills" / SKILL_NAME
+_SKILL_FILE: Final = "SKILL.md"
 _HIDDEN_PREFIX: Final = "."
 # difyctl marks an embedded file executable by its shebang; the archive follows the same rule.
 _SHEBANG: Final = b"#!"
@@ -40,14 +41,15 @@ def _is_hidden(relative: Path) -> bool:
 @functools.cache
 def skill_archive() -> bytes | None:
     """Postcondition: a tar.gz of one folder, ``difyctl``, with every visible file of the skill, made on the first call
-    and kept for the process; None when this server has no such folder."""
-    if not _SKILL_DIR.is_dir():
+    and kept for the process. A link is left out: it could publish a file from elsewhere. None when this server has no
+    skill."""
+    if not (_SKILL_DIR / _SKILL_FILE).is_file():
         return None
     packed = BytesIO()
     with tarfile.open(fileobj=packed, mode="w:gz") as archive:
         for path in sorted(_SKILL_DIR.rglob("*")):
             relative = path.relative_to(_SKILL_DIR)
-            if path.is_file() and not _is_hidden(relative):
+            if path.is_file(follow_symlinks=False) and not _is_hidden(relative):
                 content = path.read_bytes()
                 member = tarfile.TarInfo(f"{SKILL_NAME}/{relative.as_posix()}")
                 member.size = len(content)

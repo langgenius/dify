@@ -50,8 +50,9 @@ FIND_TOOL: Final = "dify_find"
 SKILL_TOOL: Final = "dify_skill"
 _NO_SKILL_MESSAGE: Final = "This server does not hold the skill files."
 _SKILL_NOTE: Final = (
-    f"A tar.gz that holds one folder, {SKILL_NAME}. Download it and put that folder in your skills folder. If an older "
-    f"{SKILL_NAME} folder is there, replace the whole folder, and touch nothing else. Then read {SKILL_NAME}/SKILL.md "
+    f"Nothing is installed yet. Download this tar.gz and unpack it in a temporary folder: it holds one folder, "
+    f"{SKILL_NAME}. Put that at <your skills folder>/{SKILL_NAME}. If an older copy of this skill is at exactly that "
+    f"path, replace it; leave everything else in your skills folder as it is. Then read {SKILL_NAME}/SKILL.md there "
     "and follow it."
 )
 _CUT_NOTE: Final = (
@@ -325,9 +326,9 @@ FIND_DESCRIPTION: Final = (
     "versions."
 )
 SKILL_DESCRIPTION: Final = (
-    "Install or update Dify's own skill for agents: how to work with this server. Returns the address of one archive "
-    "and what to do with it. If you do not have the difyctl skill, call this before your first task. It does not list "
-    "workspace skills; those are operations, found with `dify_find`."
+    "How to install or update Dify's own skill for agents, which explains how to work with this server. Returns a "
+    "download address and what to do with it; you install it yourself. If you do not have the difyctl skill, call "
+    "this before your first task. It does not list workspace skills; those are operations, found with `dify_find`."
 )
 _CALL_DESCRIPTION: Final = (
     "Run a Dify operation whose effect is {effect}: {meaning}. op is an id from dify_find; input is that "
@@ -513,11 +514,12 @@ def _run_find(arguments: Mapping[str, Any], caller: McpCaller) -> mcp_types.Call
 
 
 def _run_skill(arguments: Mapping[str, Any], caller: McpCaller) -> mcp_types.CallToolResult:
-    """Postcondition: where to download Dify's skill and what to do with it; a server without skills/difyctl/ answers a
-    tool error. No command: what the agent deletes on its own disk stays its own decision."""
+    """Postcondition: where to download Dify's skill and what to do with it, never cut; a server without the skill
+    answers a tool error. No command: what the agent deletes on its own disk stays its own decision."""
     if skill_archive() is None:
         return _error(_NO_SKILL_MESSAGE)
-    return _json_result({"download": skill_url(), "note": _SKILL_NOTE}, protocol_version=caller.protocol_version)
+    text = _json_text({"download": skill_url(), "note": _SKILL_NOTE})
+    return mcp_types.CallToolResult(content=[mcp_types.TextContent(type=_TEXT_TYPE, text=text)])
 
 
 def _offset_argument(arguments: Mapping[str, Any]) -> int | None:

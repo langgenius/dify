@@ -720,7 +720,11 @@ def test_find_with_an_empty_op_searches_by_query(arguments: dict[str, object]) -
 # Dify's own skill.
 
 
-def test_dify_skill_answers_an_address_and_no_command(openapi_app: Flask) -> None:
+def test_dify_skill_answers_an_address_and_no_command(
+    openapi_app: Flask, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(OPENAPI_MCP_RESULT_MAX_CHARS=1)
+
     with openapi_app.test_request_context("/openapi/v1/mcp", method="POST"):
         result = _run(SKILL_TOOL, {})
 
@@ -728,7 +732,7 @@ def test_dify_skill_answers_an_address_and_no_command(openapi_app: Flask) -> Non
     body = json.loads(_text(result))
     assert body.keys() == {"download", "note"}
     assert body["download"].endswith("/openapi/v1/mcp/difyctl.tar.gz")
-    assert "touch nothing else" in body["note"]
+    assert "at <your skills folder>/difyctl." in body["note"]
 
 
 @pytest.fixture
