@@ -35,12 +35,19 @@ export function DeployedEnvironmentAccessPoints({
   )
   const isWorkflowApp = appInfo.mode === 'workflow'
   // Whether the serving version starts from triggers; the MCP card reads the same query.
-  const { data: servesTriggers = false } = useQuery(
+  const triggerMode = useQuery(
     consoleQuery.enterprise.appDeploy.accessService.getEnvironmentMcpServer.queryOptions({
       input: { params: { app_id: appId, environment_id: environmentId } },
       select: (server) => Boolean(server.trigger_workflow),
     }),
   )
+  const availability = !isWorkflowApp
+    ? 'available'
+    : triggerMode.isPending
+      ? 'loading'
+      : triggerMode.isError || triggerMode.data
+        ? 'unavailable'
+        : 'available'
   const paused = useEnvironmentSuspended(appId, environmentId)
 
   return (
@@ -58,7 +65,7 @@ export function DeployedEnvironmentAccessPoints({
           canManageAccessPoint={canManageAccessPoint}
           highlighted={highlightedAccessPoint === 'webApp'}
           paused={paused}
-          servesTriggers={servesTriggers}
+          availability={availability}
         />
         <EnvironmentServiceApiCard
           appId={appId}
@@ -66,7 +73,7 @@ export function DeployedEnvironmentAccessPoints({
           canManageAccessPoint={canManageAccessPoint}
           highlighted={highlightedAccessPoint === 'serviceApi'}
           paused={paused}
-          servesTriggers={servesTriggers}
+          availability={availability}
         />
         <EnvironmentMcpCard
           appId={appId}
@@ -87,7 +94,7 @@ export function DeployedEnvironmentAccessPoints({
         )}
       </div>
 
-      {servesTriggers && (
+      {triggerMode.isSuccess && triggerMode.data && (
         <div className="mt-2 flex min-h-10 items-center gap-2 rounded-xl bg-background-section-burn px-3 py-2 system-xs-regular text-text-tertiary">
           <span aria-hidden className="i-ri-information-line size-4 shrink-0" />
           <span>

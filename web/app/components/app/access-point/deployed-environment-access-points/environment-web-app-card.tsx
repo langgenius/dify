@@ -1,3 +1,4 @@
+import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -14,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { CustomizeDialog } from '@/app/components/app/overview/customize'
 import { SettingsDialog } from '@/app/components/app/overview/settings'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
+import { getAccessPointStatus } from '@/app/components/base/access-point/status'
 import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
@@ -43,8 +45,7 @@ type EnvironmentWebAppCardProps = {
   canManageAccessPoint: boolean
   highlighted?: boolean
   paused?: boolean
-  // The serving version starts from triggers, which rules this access point out, as in Built-in.
-  servesTriggers?: boolean
+  availability?: AccessPointAvailability
 }
 
 export function EnvironmentWebAppCard({
@@ -53,7 +54,7 @@ export function EnvironmentWebAppCard({
   canManageAccessPoint,
   highlighted,
   paused = false,
-  servesTriggers = false,
+  availability = 'available',
 }: EnvironmentWebAppCardProps) {
   const { t } = useTranslation([
     'agentV2',
@@ -137,18 +138,15 @@ export function EnvironmentWebAppCard({
   const pendingEnabled = siteMutation.variables?.body.enabled
   const optimisticEnabled =
     siteMutation.isPending && pendingEnabled !== undefined ? pendingEnabled : Boolean(site?.enabled)
-  const available = siteQuery.isSuccess && !servesTriggers
+  const siteAvailability = siteQuery.isPending
+    ? 'loading'
+    : siteQuery.isError
+      ? 'unavailable'
+      : availability
+  const available = siteAvailability === 'available'
+  const status = getAccessPointStatus(siteAvailability, optimisticEnabled, paused)
   const running = available && optimisticEnabled
   const actionsAvailable = running && !siteMutation.isPending
-  const status = siteQuery.isPending
-    ? 'loading'
-    : !available
-      ? 'unavailable'
-      : running
-        ? paused
-          ? 'paused'
-          : 'inService'
-        : 'disabled'
   const statusLabel = useAccessPointStatusLabel(status)
   const accessLabel =
     accessMode === AccessMode.ORGANIZATION
@@ -214,8 +212,8 @@ export function EnvironmentWebAppCard({
           label={t(($) => $['agentDetail.access.webApp.accessUrl'], { ns: 'agentV2' })}
           value={webAppUrl}
           enabled={running}
-          loading={siteQuery.isPending}
-          unavailable={!siteQuery.isPending && !available}
+          loading={siteAvailability === 'loading'}
+          unavailable={siteAvailability === 'unavailable'}
           unavailableLabel={t(($) => $['health.ENVIRONMENT_STATUS_FAILED'], {
             ns: 'deployments',
           })}
@@ -241,7 +239,7 @@ export function EnvironmentWebAppCard({
               onClick={() => setShowAccess(true)}
             />
           ) : (
-            <WebAppAccessControlEntrySkeleton loading={siteQuery.isPending} />
+            <WebAppAccessControlEntrySkeleton loading={siteAvailability === 'loading'} />
           ))}
       </AccessPointCard>
 
