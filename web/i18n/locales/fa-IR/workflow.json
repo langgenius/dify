@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "بوم تغییر کرده است. شاخه و ارجاع‌های آن را دوباره بررسی کنید.",
   "pointAndTalk.graphFailed": "تنظیمات، پیوندها و اتصال‌های گره‌ها را بررسی کنید.",
   "pointAndTalk.hint": "برای صحبت روی بوم فشار دهید و نگه دارید یا برای تایپ کلیک کنید.",
+  "pointAndTalk.holdToTalk": "برای صحبت نگه دارید",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "ویرایش رد شد. قفل ویرایش را بررسی کنید و دوباره تلاش کنید.",
   "pointAndTalk.readOnly": "بوم فقط خواندنی است. ویرایش را فعال کنید و دوباره تلاش کنید.",

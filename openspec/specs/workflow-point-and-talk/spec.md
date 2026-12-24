@@ -53,12 +53,13 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 
 - **WHEN** an author selects the AI sparkles icon in the left toolbar of an editable Workflow or Chatflow with speech recognition configured
 - **THEN** the location picker offers click to type and hold to speak
+- **AND** clicking the canvas opens a chat input box with a press-and-hold voice control on its right side
 
 #### Scenario: Type without speech recognition
 
 - **WHEN** the workspace has no default speech-to-text model or its availability is still unknown
 - **THEN** the AI sparkles entry remains available in both editors and a click on the canvas opens the text composer
-- **AND** the picker and composer offer only text input, including for clarifications, and holding never requests microphone access
+- **AND** the picker and composer hide voice controls and offer only text input, including for clarifications, and holding never requests microphone access
 
 #### Scenario: Follow speech and processing at the chosen point
 
@@ -267,8 +268,8 @@ Each canvas interaction SHALL start a fresh task. A clarification belongs to the
 #### Scenario: Clarify by voice or text
 
 - **WHEN** the model needs more information to perform an edit
-- **THEN** the author sees the submitted request and the model's explanation and can reply by text or, when configured, by voice in an empty composer without editing prior messages
-- **AND** the composer expands from the original chosen point, staying inside the canvas near its edges, and contracts back to the processing indicator there when the author sends text or stops recording
+- **THEN** the author sees the submitted request and the model's explanation above a chat input box where they can reply by text or, when speech recognition is configured, by pressing and holding the voice control on the right side of the input box, without editing prior messages
+- **AND** the composer expands from the original chosen point, staying inside the canvas near its edges, and contracts back to the processing indicator there when the author sends text or releases after speaking
 - **AND** the model receives the original intent and subsequent clarifications with the current draft
 - **AND** cancelling discards the conversation and pending changes
 

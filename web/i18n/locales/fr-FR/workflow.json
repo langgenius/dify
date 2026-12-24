@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Le canevas a changé. Revérifiez la branche et ses références.",
   "pointAndTalk.graphFailed": "Vérifiez les paramètres, liaisons et connexions des nœuds.",
   "pointAndTalk.hint": "Maintenez l’appui sur le canevas pour parler ou cliquez pour écrire.",
+  "pointAndTalk.holdToTalk": "Maintenir pour parler",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Modification refusée. Vérifiez le verrou d’édition et réessayez.",
   "pointAndTalk.readOnly": "Le canevas est en lecture seule. Réactivez la modification et réessayez.",

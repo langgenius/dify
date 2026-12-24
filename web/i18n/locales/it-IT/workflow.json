@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "L’area di lavoro è cambiata. Ricontrolla il ramo e i suoi riferimenti.",
   "pointAndTalk.graphFailed": "Controlla impostazioni, associazioni e connessioni dei nodi.",
   "pointAndTalk.hint": "Tieni premuto sull’area di lavoro per parlare o fai clic per scrivere.",
+  "pointAndTalk.holdToTalk": "Tieni premuto per parlare",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Modifica rifiutata. Controlla il blocco delle modifiche e riprova.",
   "pointAndTalk.readOnly": "L’area di lavoro è in sola lettura. Riattiva la modifica e riprova.",

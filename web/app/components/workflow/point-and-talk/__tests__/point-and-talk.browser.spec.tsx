@@ -91,11 +91,14 @@ it('keeps a long press and subsequent clarification text-only without a speech m
   await screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' }).click({ delay: 400 })
   expect(startVoiceRecorder).not.toHaveBeenCalled()
   const input = screen.getByRole('textbox')
+  await expect
+    .element(screen.getByRole('button', { name: 'workflow.pointAndTalk.holdToTalk' }))
+    .not.toBeInTheDocument()
   await input.fill('Move it')
   await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
   await expect.element(screen.getByText('Which node?')).toBeVisible()
   await expect
-    .element(screen.getByRole('button', { name: 'common.voiceInput.start' }))
+    .element(screen.getByRole('button', { name: 'workflow.pointAndTalk.holdToTalk' }))
     .not.toBeInTheDocument()
   await input.fill('Search')
   await expect.element(screen.getByRole('button', { name: 'common.operation.send' })).toBeEnabled()
@@ -132,6 +135,11 @@ it('keeps questions and replies separate and commits once after a typed and a sp
     .getByRole('button', { name: 'workflow.pointAndTalk.hint' })
     .click({ position: { x: 100, y: 440 } })
   const input = screen.getByRole('textbox')
+  const holdVoice = screen.getByRole('button', { name: 'workflow.pointAndTalk.holdToTalk' })
+  await expect.element(holdVoice).toBeVisible()
+  expect(holdVoice.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    input.element().getBoundingClientRect().right,
+  )
   await input.fill('Move it')
   await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
   await expect.element(screen.getByText('Which node?')).toBeVisible()
@@ -150,8 +158,9 @@ it('keeps questions and replies separate and commits once after a typed and a sp
   ).toBeTruthy()
   await expect.element(input).toHaveValue('')
   expect(screen.store.temporal.getState().pastStates).toHaveLength(0)
-  await screen.getByRole('button', { name: 'common.voiceInput.start' }).click()
-  await screen.getByRole('button', { name: 'common.voiceInput.stop' }).click()
+  await screen
+    .getByRole('button', { name: 'workflow.pointAndTalk.holdToTalk' })
+    .click({ delay: 200 })
   await expect.poll(() => close.mock.calls.length).toBe(1)
   expect(generate.mock.calls[2]?.[0].body).toMatchObject({
     instruction: 'Here',
@@ -203,8 +212,9 @@ it('discards a late voice reply when the author cancels clarification', async ()
   expect(rect.bottom).toBeLessThanOrEqual(bounds.bottom)
   expect(rect.right).toBeGreaterThan(bounds.left + 850)
   expect(rect.bottom).toBeGreaterThan(bounds.top + 600)
-  await screen.getByRole('button', { name: 'common.voiceInput.start' }).click()
-  await screen.getByRole('button', { name: 'common.voiceInput.stop' }).click()
+  await screen
+    .getByRole('button', { name: 'workflow.pointAndTalk.holdToTalk' })
+    .click({ delay: 200 })
   await expect.element(screen.getByText('common.voiceInput.converting')).toBeVisible()
   await expect.poll(() => panel.getBoundingClientRect().width).toBeLessThan(48)
   const dot = document

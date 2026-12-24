@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Kətan dəyişib. Budağı və istinadlarını yenidən yoxlayın.",
   "pointAndTalk.graphFailed": "Düyün parametrlərini, bağlamaları və bağlantıları yoxlayın.",
   "pointAndTalk.hint": "Danışmaq üçün kətanda basıb saxlayın, yazmaq üçün klikləyin.",
+  "pointAndTalk.holdToTalk": "Danışmaq üçün basıb saxlayın",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Redaktə rədd edildi. Redaktə kilidini yoxlayıb yenidən cəhd edin.",
   "pointAndTalk.readOnly": "Kətan yalnız oxunur. Redaktəni aktivləşdirib yenidən cəhd edin.",

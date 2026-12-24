@@ -82,8 +82,18 @@
 }
 
 .signal[data-inline] {
-  left: 50%;
-  top: 50%;
+  position: relative;
+  left: auto;
+  top: auto;
+  width: 100%;
+  translate: none;
+}
+
+.signal[data-inline] .capsule {
+  width: 100%;
+  height: 32px;
+  background: transparent;
+  box-shadow: none;
 }
 
 .capsule {

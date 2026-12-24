@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Platno se je spremenilo. Znova preverite vejo in njene sklice.",
   "pointAndTalk.graphFailed": "Preverite nastavitve, vezave in povezave vozlišč.",
   "pointAndTalk.hint": "Pridržite na platnu za govor ali kliknite za vnos besedila.",
+  "pointAndTalk.holdToTalk": "Pridržite za govor",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Urejanje zavrnjeno. Preverite zaklep urejanja in poskusite znova.",
   "pointAndTalk.readOnly": "Platno je samo za branje. Omogočite urejanje in poskusite znova.",

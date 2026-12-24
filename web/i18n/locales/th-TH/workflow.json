@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "แคนวาสเปลี่ยนไป ตรวจสอบสาขาและการอ้างอิงอีกครั้ง",
   "pointAndTalk.graphFailed": "ตรวจสอบการตั้งค่า การผูก และการเชื่อมต่อของโหนด",
   "pointAndTalk.hint": "กดค้างบนพื้นที่ทำงานเพื่อพูด หรือคลิกเพื่อพิมพ์",
+  "pointAndTalk.holdToTalk": "กดค้างเพื่อพูด",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "การแก้ไขถูกปฏิเสธ ตรวจสอบการล็อกการแก้ไขแล้วลองอีกครั้ง",
   "pointAndTalk.readOnly": "แคนวาสเป็นแบบอ่านอย่างเดียว เปิดการแก้ไขแล้วลองอีกครั้ง",

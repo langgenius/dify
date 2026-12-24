@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Obszar roboczy się zmienił. Sprawdź ponownie gałąź i jej odwołania.",
   "pointAndTalk.graphFailed": "Sprawdź ustawienia, powiązania i połączenia węzłów.",
   "pointAndTalk.hint": "Przytrzymaj na obszarze roboczym, aby mówić, lub kliknij, aby pisać.",
+  "pointAndTalk.holdToTalk": "Przytrzymaj, aby mówić",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Odrzucono edycję. Sprawdź blokadę edycji i spróbuj ponownie.",
   "pointAndTalk.readOnly": "Obszar roboczy jest tylko do odczytu. Włącz edycję i spróbuj ponownie.",

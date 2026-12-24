@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Kanvas berubah. Periksa kembali cabang dan referensinya.",
   "pointAndTalk.graphFailed": "Periksa pengaturan, pengikatan, dan koneksi simpul.",
   "pointAndTalk.hint": "Tekan lama pada kanvas untuk berbicara atau klik untuk mengetik.",
+  "pointAndTalk.holdToTalk": "Tahan untuk berbicara",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Pengeditan ditolak. Periksa kunci pengeditan dan coba lagi.",
   "pointAndTalk.readOnly": "Kanvas hanya dapat dibaca. Aktifkan pengeditan dan coba lagi.",

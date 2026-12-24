@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Die Arbeitsfläche wurde geändert. Prüfen Sie den Zweig und seine Verweise erneut.",
   "pointAndTalk.graphFailed": "Prüfen Sie Knoteneinstellungen, Bindungen und Verbindungen.",
   "pointAndTalk.hint": "Zum Sprechen auf der Arbeitsfläche gedrückt halten oder zum Tippen klicken.",
+  "pointAndTalk.holdToTalk": "Zum Sprechen gedrückt halten",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Bearbeitung abgelehnt. Prüfen Sie die Bearbeitungssperre und versuchen Sie es erneut.",
   "pointAndTalk.readOnly": "Die Arbeitsfläche ist schreibgeschützt. Aktivieren Sie die Bearbeitung und versuchen Sie es erneut.",

@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "ຜ້າໃບປ່ຽນແລ້ວ. ກວດສອບສາຂາ ແລະ ການອ້າງອີງອີກຄັ້ງ.",
   "pointAndTalk.graphFailed": "ກວດສອບການຕັ້ງຄ່າ, ການຜູກ ແລະ ການເຊື່ອມຕໍ່ໂນດ.",
   "pointAndTalk.hint": "ກົດຄ້າງໄວ້ເທິງຜ້າໃບເພື່ອເວົ້າ ຫຼື ຄລິກເພື່ອພິມ.",
+  "pointAndTalk.holdToTalk": "ກົດຄ້າງໄວ້ເພື່ອເວົ້າ",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "ການແກ້ໄຂຖືກປະຕິເສດ. ກວດສອບການລັອກແລ້ວລອງໃໝ່.",
   "pointAndTalk.readOnly": "ຜ້າໃບອ່ານໄດ້ຢ່າງດຽວ. ເປີດການແກ້ໄຂແລ້ວລອງໃໝ່.",

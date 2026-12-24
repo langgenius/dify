@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Tuval değişti. Dalı ve referanslarını yeniden kontrol edin.",
   "pointAndTalk.graphFailed": "Düğüm ayarlarını, bağlamaları ve bağlantıları kontrol edin.",
   "pointAndTalk.hint": "Konuşmak için tuvale basılı tutun veya yazmak için tıklayın.",
+  "pointAndTalk.holdToTalk": "Konuşmak için basılı tutun",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Düzenleme reddedildi. Düzenleme kilidini kontrol edip tekrar deneyin.",
   "pointAndTalk.readOnly": "Tuval salt okunur. Düzenlemeyi etkinleştirip tekrar deneyin.",

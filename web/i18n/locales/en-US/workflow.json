@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "The canvas changed. Recheck the branch and its references.",
   "pointAndTalk.graphFailed": "Check node settings, bindings and connections.",
   "pointAndTalk.hint": "Hold on the canvas to speak, or click to type.",
+  "pointAndTalk.holdToTalk": "Hold to talk",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Edit rejected. Check the edit lock and retry.",
   "pointAndTalk.readOnly": "The canvas is read-only. Restore editing and retry.",

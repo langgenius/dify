@@ -26,7 +26,7 @@ export default function PointAndTalk(props: Props) {
 function VoiceTask(props: Props & { offerInstall: (dependencies: FragmentDependency[]) => void }) {
   const { voiceEnabled } = props
   const session = useSession(props)
-  const { phase, marker, activity, followingUp, recorderRef, cancelTask } = session
+  const { phase, marker, activity, composerRecording, recorderRef, cancelTask } = session
   const { t } = useTranslation(['workflow', 'common'])
   const surfaceRef = useRef<HTMLDivElement>(null)
   // Safari can dispatch the dismissal key just after compositionend.
@@ -43,7 +43,7 @@ function VoiceTask(props: Props & { offerInstall: (dependencies: FragmentDepende
     { target: surfaceRef, ignoreInputs: false, preventDefault: false, stopPropagation: false },
   )
   const composing =
-    phase === 'review' || (followingUp && (phase === 'starting' || phase === 'speaking'))
+    phase === 'review' || (composerRecording && (phase === 'starting' || phase === 'speaking'))
   const processing = phase === 'planning' || phase === 'converting'
   const cancelRef = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {

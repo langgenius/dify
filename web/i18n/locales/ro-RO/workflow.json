@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Pânza s-a modificat. Verifică din nou ramura și referințele sale.",
   "pointAndTalk.graphFailed": "Verifică setările, asocierile și conexiunile nodurilor.",
   "pointAndTalk.hint": "Ține apăsat pe pânză pentru a vorbi sau fă clic pentru a scrie.",
+  "pointAndTalk.holdToTalk": "Ține apăsat pentru a vorbi",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Editare respinsă. Verifică blocarea editării și încearcă din nou.",
   "pointAndTalk.readOnly": "Pânza este doar pentru citire. Reactivează editarea și încearcă din nou.",

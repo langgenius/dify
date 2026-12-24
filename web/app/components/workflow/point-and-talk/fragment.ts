@@ -335,11 +335,7 @@ export function privateDraft(
   }
 }
 
-export function snapshotCanvas(
-  graph: Graph,
-  origin: XYPosition,
-  variables?: DraftVariableContext,
-) {
+export function snapshotCanvas(graph: Graph, origin: XYPosition, variables?: DraftVariableContext) {
   const { focus, ranked } = rankByTouch(graph.nodes, origin)
   const distances = new Map(ranked.map(({ node, distance }) => [node.id, distance]))
   const ordered = [

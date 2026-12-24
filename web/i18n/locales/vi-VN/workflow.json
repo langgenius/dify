@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Bảng vẽ đã thay đổi. Hãy kiểm tra lại nhánh và các tham chiếu.",
   "pointAndTalk.graphFailed": "Kiểm tra cài đặt, liên kết và kết nối của nút.",
   "pointAndTalk.hint": "Nhấn giữ trên bảng vẽ để nói hoặc nhấp để nhập văn bản.",
+  "pointAndTalk.holdToTalk": "Nhấn giữ để nói",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Chỉnh sửa bị từ chối. Hãy kiểm tra khóa chỉnh sửa và thử lại.",
   "pointAndTalk.readOnly": "Bảng vẽ ở chế độ chỉ đọc. Hãy bật chỉnh sửa và thử lại.",

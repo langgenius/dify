@@ -3,7 +3,7 @@ import type { XYPosition } from 'reactflow'
 import type { Phase } from './use-session'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { consoleClient } from '@/service/console'
@@ -12,7 +12,6 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 type RecordingOptions = {
   appId: string
   origin?: XYPosition
-  followingUp: boolean
   sessionRef: RefObject<AbortController | null>
   setPhase: (phase: Phase) => void
   setError: (error: string) => void
@@ -23,7 +22,6 @@ type RecordingOptions = {
 export function useRecording({
   appId,
   origin,
-  followingUp,
   sessionRef,
   setPhase,
   setError,
@@ -34,6 +32,7 @@ export function useRecording({
   const describeError = useRequestErrorDescriber()
   const recorderRef = useRef<VoiceRecorder | null>(null)
   const pointerRef = useRef<number | null>(null)
+  const [composerRecording, setComposerRecording] = useState(false)
   const hold = useTimeout()
   const limit = useTimeout()
   const params = { app_id: appId }
@@ -44,11 +43,23 @@ export function useRecording({
     },
     [],
   )
-  const finish = async (point = origin) => {
-    if (pointerRef.current === null && !followingUp) return
+  const cancelRecording = () => {
     pointerRef.current = null
     hold.clear()
     limit.clear()
+    setComposerRecording(false)
+    const active = recorderRef.current
+    recorderRef.current = null
+    void active?.cancel()
+    sessionRef.current?.abort()
+    setPhase('review')
+  }
+  const finish = async (point = origin) => {
+    if (pointerRef.current === null) return
+    pointerRef.current = null
+    hold.clear()
+    limit.clear()
+    setComposerRecording(false)
     const active = recorderRef.current
     const request = sessionRef.current
     if (!active || !request) {
@@ -87,7 +98,8 @@ export function useRecording({
     }
   }
 
-  const record = async (point: XYPosition) => {
+  const record = async (point: XYPosition, fromComposer = false) => {
+    setComposerRecording(fromComposer)
     setError('')
     const request = new AbortController()
     sessionRef.current = request
@@ -106,10 +118,19 @@ export function useRecording({
     } catch {
       if (request.signal.aborted) return
       pointerRef.current = null
+      setComposerRecording(false)
       setError(t(($) => $['voiceInput.notAllow'], { ns: 'common' }))
       setPhase('review')
     }
   }
 
-  return { record, finish, recorderRef, pointerRef, hold }
+  return {
+    record,
+    finish,
+    cancelRecording,
+    composerRecording,
+    recorderRef,
+    pointerRef,
+    hold,
+  }
 }

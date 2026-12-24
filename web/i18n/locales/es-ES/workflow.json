@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "El lienzo ha cambiado. Revise la rama y sus referencias.",
   "pointAndTalk.graphFailed": "Revise la configuración, los enlaces y las conexiones de los nodos.",
   "pointAndTalk.hint": "Mantén pulsado el lienzo para hablar o haz clic para escribir.",
+  "pointAndTalk.holdToTalk": "Mantén pulsado para hablar",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Edición rechazada. Revise el bloqueo de edición e inténtelo de nuevo.",
   "pointAndTalk.readOnly": "El lienzo es de solo lectura. Active la edición y vuelva a intentarlo.",

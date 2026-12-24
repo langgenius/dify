@@ -1294,10 +1294,14 @@ it('omits secret values from draft/snapshot metadata and validates added variabl
     environmentVariables,
     conversationVariables,
   })
-  const snapshot = snapshotCanvas(graph, { x: 0, y: 0 }, {
-    environmentVariables,
-    conversationVariables,
-  })
+  const snapshot = snapshotCanvas(
+    graph,
+    { x: 0, y: 0 },
+    {
+      environmentVariables,
+      conversationVariables,
+    },
+  )
   expect(JSON.stringify(draft)).not.toContain('super-secret-value')
   expect(JSON.stringify(snapshot)).not.toContain('super-secret-value')
   expect(draft.environment_variables).toEqual([
@@ -1313,7 +1317,13 @@ it('omits secret values from draft/snapshot metadata and validates added variabl
   const prepared = prepareAddedVariables(
     {
       environment_variables: [
-        { id: 'env-3', name: 'RETRIES', value_type: 'number', value: 3, description: 'Retry count' },
+        {
+          id: 'env-3',
+          name: 'RETRIES',
+          value_type: 'number',
+          value: 3,
+          description: 'Retry count',
+        },
       ],
       conversation_variables: [
         { id: 'conv-2', name: 'tags', value_type: 'array[string]', value: [], description: '' },

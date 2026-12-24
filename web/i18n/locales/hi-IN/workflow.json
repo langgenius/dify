@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "कैनवास बदल गया है। शाखा और उसके संदर्भ फिर से जाँचें।",
   "pointAndTalk.graphFailed": "नोड की सेटिंग, बाइंडिंग और कनेक्शन जाँचें।",
   "pointAndTalk.hint": "बोलने के लिए कैनवास पर दबाकर रखें या टाइप करने के लिए क्लिक करें।",
+  "pointAndTalk.holdToTalk": "बोलने के लिए दबाए रखें",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "संपादन अस्वीकार हुआ। संपादन लॉक जाँचकर फिर कोशिश करें।",
   "pointAndTalk.readOnly": "कैनवास केवल पढ़ने के लिए है। संपादन चालू करके फिर कोशिश करें।",

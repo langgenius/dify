@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "캔버스가 변경되었습니다. 분기와 참조를 다시 확인하세요.",
   "pointAndTalk.graphFailed": "노드 설정, 바인딩 및 연결을 확인하세요.",
   "pointAndTalk.hint": "캔버스를 길게 눌러 말하거나 클릭하여 입력하세요.",
+  "pointAndTalk.holdToTalk": "길게 눌러 말하기",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "편집이 거부되었습니다. 편집 잠금을 확인하고 다시 시도하세요.",
   "pointAndTalk.readOnly": "캔버스가 읽기 전용입니다. 편집을 활성화하고 다시 시도하세요.",

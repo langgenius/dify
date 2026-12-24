@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "تغيّرت اللوحة. راجع الفرع ومراجعه مجددًا.",
   "pointAndTalk.graphFailed": "تحقق من إعدادات العقد وارتباطاتها واتصالاتها.",
   "pointAndTalk.hint": "اضغط مطولًا على اللوحة للتحدث أو انقر للكتابة.",
+  "pointAndTalk.holdToTalk": "اضغط مطولاً للتحدث",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "رُفض التعديل. تحقق من قفل التحرير وأعد المحاولة.",
   "pointAndTalk.readOnly": "اللوحة للقراءة فقط. فعّل التحرير وأعد المحاولة.",

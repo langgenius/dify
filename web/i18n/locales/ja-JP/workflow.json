@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "キャンバスが変更されました。分岐と参照を再確認してください。",
   "pointAndTalk.graphFailed": "ノードの設定、バインド、接続を確認してください。",
   "pointAndTalk.hint": "キャンバスを長押しして話すか、クリックして文字を入力します。",
+  "pointAndTalk.holdToTalk": "長押しして話す",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "編集が拒否されました。編集ロックを確認して再試行してください。",
   "pointAndTalk.readOnly": "キャンバスは読み取り専用です。編集を有効にして再試行してください。",

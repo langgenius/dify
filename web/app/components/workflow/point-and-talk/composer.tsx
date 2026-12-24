@@ -1,10 +1,13 @@
 import type { Session } from './use-session'
 import { Button } from '@langgenius/dify-ui/button'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
-import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useLayoutEffect, useRef } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { decode } from 'html-entities'
+import { useId, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import TextareaAutosize from 'react-textarea-autosize'
 import { isImeComposing } from '@/utils/ime'
+import TipPopup from '../operator/tip-popup'
 import EffortSelect from './effort-select'
 import Signal from './signal'
 import styles from './signal.module.css'
@@ -34,6 +37,8 @@ export default function Composer({
     plan,
     record,
     finish,
+    cancelRecording,
+    pointerRef,
     recorderRef,
   } = session
   const { t } = useTranslation([
@@ -43,17 +48,31 @@ export default function Composer({
     'workflowComments',
     'difyBuilder',
   ])
+  const textareaId = useId()
+  const descriptionId = useId()
+  const errorId = useId()
   const dictating = phase === 'starting' || phase === 'speaking'
   const replyLabel = t(($) => $['comments.placeholder.reply'], { ns: 'workflowComments' })
+  const instructionLabel = t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })
+  const holdToTalkLabel = t(($) => $['pointAndTalk.holdToTalk'], { ns: 'workflow' })
+  const sendLabel = followingUp
+    ? t(($) => $['operation.send'], { ns: 'common' })
+    : t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })
   const failed = t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' })
   const threadRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const voiceRef = useRef<HTMLButtonElement>(null)
+  const holdKeyRef = useRef<string | null>(null)
   useLayoutEffect(() => {
     const thread = threadRef.current
     if (thread && turns.length) thread.scrollTop = thread.scrollHeight
-    const target = dictating || applyError ? cancelRef.current : inputRef.current
-    target?.focus({ preventScroll: true })
+    if (applyError) {
+      cancelRef.current?.focus({ preventScroll: true })
+      return
+    }
+    if (!dictating && document.activeElement !== voiceRef.current)
+      inputRef.current?.focus({ preventScroll: true })
   }, [turns, dictating, applyError])
   return (
     <form
@@ -63,7 +82,7 @@ export default function Composer({
       }}
       className={`${styles.composer} absolute flex w-96 flex-col gap-3 overflow-auto rounded-2xl border border-divider-subtle bg-components-panel-bg p-3 text-text-primary shadow-lg`}
     >
-      <Field invalid={!!error} className="flex min-h-0 flex-col gap-3">
+      <div className="flex min-h-0 flex-col gap-3">
         <div className="flex items-center gap-2 system-sm-medium">
           <span
             className={`${dictating ? 'i-ri-mic-line' : 'i-ri-sparkling-2-fill'} size-5 text-text-accent`}
@@ -74,11 +93,9 @@ export default function Composer({
           ) : dictating ? (
             t(($) => $[`voiceInput.${phase}`], { ns: 'common' })
           ) : (
-            <FieldLabel>
-              {followingUp
-                ? replyLabel
-                : t(($) => $['workflowGenerator.instruction'], { ns: 'workflowGenerator' })}
-            </FieldLabel>
+            <label htmlFor={textareaId} className="cursor-default">
+              {followingUp ? replyLabel : instructionLabel}
+            </label>
           )}
           {origin && phase === 'review' && !followingUp && (
             <span className="ms-auto system-xs-regular text-text-tertiary">
@@ -127,91 +144,164 @@ export default function Composer({
               </Button>
             )}
           </>
-        ) : dictating ? (
-          <div className="relative min-h-16">
-            <Signal inline phase={phase} recorderRef={recorderRef} />
-          </div>
         ) : (
-          <Textarea
-            ref={inputRef}
-            className="min-h-16"
-            placeholder={followingUp ? replyLabel : undefined}
-            onKeyDown={(event) => {
-              if (
-                followingUp &&
-                event.key === 'Enter' &&
-                !event.shiftKey &&
-                !isImeComposing(event) &&
-                !imePending()
-              ) {
-                event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
-              }
-            }}
-            maxLength={3000}
-            value={text}
-            onValueChange={(value) => {
-              setText(value)
-              setError('')
-            }}
-          />
+          <div
+            className={cn(
+              'flex items-end gap-1.5 rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur py-1.5 ps-2.5 pe-1.5 shadow-xs transition-colors focus-within:border-components-input-border-active',
+              error &&
+                'border-components-input-border-destructive focus-within:border-components-input-border-destructive',
+            )}
+          >
+            {dictating ? (
+              <div className="flex min-h-8 min-w-0 flex-1 items-center">
+                <Signal inline phase={phase} recorderRef={recorderRef} />
+              </div>
+            ) : (
+              <TextareaAutosize
+                id={textareaId}
+                ref={inputRef}
+                minRows={1}
+                maxRows={5}
+                aria-invalid={!!error || undefined}
+                aria-describedby={error ? `${descriptionId} ${errorId}` : descriptionId}
+                className="max-h-32 min-h-6 w-full min-w-0 flex-1 resize-none bg-transparent py-1 system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder"
+                placeholder={
+                  followingUp
+                    ? replyLabel
+                    : decode(
+                        t(($) => $['chat.inputPlaceholder'], { ns: 'common', botName: '' }),
+                      ).trim()
+                }
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.shiftKey &&
+                    !isImeComposing(event) &&
+                    !imePending()
+                  ) {
+                    event.preventDefault()
+                    event.currentTarget.form?.requestSubmit()
+                  }
+                }}
+                maxLength={3000}
+                value={text}
+                onChange={(event) => {
+                  setText(event.target.value)
+                  setError('')
+                }}
+              />
+            )}
+            <div className="flex shrink-0 items-center gap-1">
+              {(voiceEnabled || dictating) && (
+                <TipPopup title={holdToTalkLabel}>
+                  <IconButton
+                    ref={voiceRef}
+                    type="button"
+                    size="lg"
+                    variant={dictating ? 'secondary-accent' : 'default'}
+                    aria-label={holdToTalkLabel}
+                    aria-pressed={dictating}
+                    className="shrink-0 touch-none select-none"
+                    onContextMenu={(event) => event.preventDefault()}
+                    onPointerDown={(event) => {
+                      if (
+                        phase !== 'review' ||
+                        !origin ||
+                        event.button !== 0 ||
+                        !event.isPrimary ||
+                        pointerRef.current !== null
+                      )
+                        return
+                      event.preventDefault()
+                      pointerRef.current = event.pointerId
+                      event.currentTarget.setPointerCapture(event.pointerId)
+                      void record(origin, true)
+                    }}
+                    onPointerUp={(event) => {
+                      if (pointerRef.current === event.pointerId) void finish(origin)
+                    }}
+                    onPointerCancel={(event) => {
+                      if (pointerRef.current === event.pointerId) cancelRecording()
+                    }}
+                    onLostPointerCapture={(event) => {
+                      if (pointerRef.current === event.pointerId) void finish(origin)
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        (event.key === ' ' || event.key === 'Enter') &&
+                        !event.repeat &&
+                        phase === 'review' &&
+                        origin &&
+                        pointerRef.current === null
+                      ) {
+                        event.preventDefault()
+                        holdKeyRef.current = event.key
+                        pointerRef.current = -1
+                        void record(origin, true)
+                      }
+                    }}
+                    onKeyUp={(event) => {
+                      if (holdKeyRef.current === event.key) {
+                        event.preventDefault()
+                        holdKeyRef.current = null
+                        void finish(origin)
+                      }
+                    }}
+                    onBlur={() => {
+                      if (holdKeyRef.current !== null) {
+                        holdKeyRef.current = null
+                        cancelRecording()
+                      }
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={dictating ? 'i-ri-mic-fill size-4' : 'i-ri-mic-line size-4'}
+                    />
+                  </IconButton>
+                </TipPopup>
+              )}
+              <IconButton
+                size="lg"
+                variant="primary"
+                aria-label={sendLabel}
+                className="shrink-0"
+                disabled={dictating || !text.trim()}
+                type="submit"
+              >
+                <span aria-hidden="true" className="i-ri-send-plane-2-fill size-4" />
+              </IconButton>
+            </div>
+          </div>
         )}
         {error && (
-          <FieldError match role="alert">
+          <p id={errorId} role="alert" className="system-xs-regular text-text-destructive">
             {error}
-          </FieldError>
+          </p>
         )}
         {!dictating && !applyError && (
-          <FieldDescription className="sr-only">
+          <span id={descriptionId} className="sr-only">
             {t(($) => $['validation.maxLength'], { ns: 'difyBuilder', limit: 3000 })}
-          </FieldDescription>
+          </span>
         )}
-      </Field>
+      </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {phase === 'review' && !followingUp && !applyError && (
+        {!followingUp && !applyError && (
           <EffortSelect className="me-auto w-auto text-text-secondary" />
-        )}
-        {followingUp && !applyError && (voiceEnabled || dictating) && (
-          <Button
-            type="button"
-            size="sm"
-            className="me-auto"
-            disabled={phase === 'starting' || !!text.trim()}
-            onClick={() => {
-              if (phase === 'speaking') void finish()
-              else if (phase === 'review' && origin) void record(origin)
-            }}
-          >
-            <span
-              aria-hidden
-              className={
-                phase === 'speaking'
-                  ? 'i-ri-stop-circle-fill size-4 text-text-destructive'
-                  : 'i-ri-mic-line size-4'
-              }
-            />
-            {phase === 'speaking'
-              ? t(($) => $['voiceInput.stop'], { ns: 'common' })
-              : t(($) => $['voiceInput.start'], { ns: 'common' })}
-          </Button>
         )}
         <Button ref={cancelRef} type="button" size="sm" onClick={cancelTask}>
           {applyError
             ? t(($) => $['pointAndTalk.stop'], { ns: 'workflow' })
             : t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
-        {!dictating && (
+        {applyError && (
           <Button
             size="sm"
             variant={suggestion ? 'secondary' : 'primary'}
             disabled={!text.trim()}
             type="submit"
           >
-            {applyError
-              ? t(($) => $['pointAndTalk.repair'], { ns: 'workflow' })
-              : followingUp
-                ? t(($) => $['operation.send'], { ns: 'common' })
-                : t(($) => $['workflowGenerator.generate'], { ns: 'workflowGenerator' })}
+            {t(($) => $['pointAndTalk.repair'], { ns: 'workflow' })}
           </Button>
         )}
       </div>

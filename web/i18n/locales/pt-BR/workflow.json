@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "A tela mudou. Confira o ramo e suas referências novamente.",
   "pointAndTalk.graphFailed": "Verifique as configurações, vinculações e conexões dos nós.",
   "pointAndTalk.hint": "Pressione e segure na tela para falar ou clique para digitar.",
+  "pointAndTalk.holdToTalk": "Segure para falar",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Edição recusada. Verifique o bloqueio de edição e tente novamente.",
   "pointAndTalk.readOnly": "A tela está em modo somente leitura. Ative a edição e tente novamente.",

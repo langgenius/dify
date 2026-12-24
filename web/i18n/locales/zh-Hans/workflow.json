@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "画布已更改。请重新检查分支及其引用。",
   "pointAndTalk.graphFailed": "请检查节点设置、绑定和连接。",
   "pointAndTalk.hint": "在画布上按住说话，松开生成；单击可输入文字。",
+  "pointAndTalk.holdToTalk": "按住说话",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "编辑被拒绝。请检查编辑锁后重试。",
   "pointAndTalk.readOnly": "画布为只读。请恢复编辑权限后重试。",

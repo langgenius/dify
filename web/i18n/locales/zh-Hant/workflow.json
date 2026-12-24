@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "畫布已變更。請重新檢查分支及其參照。",
   "pointAndTalk.graphFailed": "請檢查節點設定、繫結和連線。",
   "pointAndTalk.hint": "在畫布上按住說話，放開生成；點一下可輸入文字。",
+  "pointAndTalk.holdToTalk": "按住說話",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "編輯遭拒。請檢查編輯鎖定後再試。",
   "pointAndTalk.readOnly": "畫布為唯讀。請恢復編輯權限後再試。",

@@ -68,7 +68,6 @@ export function useSession({
   const recording = useRecording({
     appId,
     origin,
-    followingUp,
     sessionRef,
     setPhase,
     setError,
@@ -164,10 +163,10 @@ export function useSession({
           const delta = frame.plan.changes
           const hasGraphDelta = Boolean(
             delta.nodes.length ||
-              delta.removed.length ||
-              delta.links.length ||
-              delta.unlinked.length ||
-              delta.placements.length,
+            delta.removed.length ||
+            delta.links.length ||
+            delta.unlinked.length ||
+            delta.placements.length,
           )
           const hasVarDelta = Boolean(
             delta.environment_variables?.length || delta.conversation_variables?.length,

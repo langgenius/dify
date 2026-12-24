@@ -712,6 +712,7 @@
   "pointAndTalk.changed": "Het canvas is gewijzigd. Controleer de vertakking en de verwijzingen opnieuw.",
   "pointAndTalk.graphFailed": "Controleer de instellingen, bindingen en verbindingen van de knooppunten.",
   "pointAndTalk.hint": "Houd het canvas ingedrukt om te spreken of klik om te typen.",
+  "pointAndTalk.holdToTalk": "Ingedrukt houden om te spreken",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "Bewerking geweigerd. Controleer de bewerkingsvergrendeling en probeer het opnieuw.",
   "pointAndTalk.readOnly": "Het canvas is alleen-lezen. Schakel bewerken in en probeer het opnieuw.",
