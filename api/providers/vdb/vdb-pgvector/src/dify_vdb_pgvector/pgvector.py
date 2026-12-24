@@ -228,9 +228,9 @@ class PGVector(BaseVector):
             if self.pg_bigm:
                 cur.execute("SET pg_bigm.similarity_limit TO 0.000001")
                 cur.execute(
-                    f"""SELECT meta, text, bigm_similarity(unistr(%s), coalesce(text, '')) AS score
+                    f"""SELECT meta, text, bigm_similarity(%s, coalesce(text, '')) AS score
                     FROM {self.table_name}
-                    WHERE text =%% unistr(%s)
+                    WHERE text =%% %s
                     {where_clause}
                     ORDER BY score DESC
                     LIMIT {top_k}""",
