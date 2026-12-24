@@ -3,6 +3,7 @@ import type { TestNavigation } from '@/test/next-navigation'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { ThemeProvider } from '@/features/theme/provider'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createTestNavigation } from '@/test/next-navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -46,8 +47,12 @@ async function renderCard(
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: edition },
   })
-  navigation = createTestNavigation({ url: window.location.pathname + window.location.search })
-  const { NavigationProvider } = navigation
+  const url = window.location.pathname + window.location.search
+  navigation = createTestNavigation({ url })
+  // An opened template shows its own URL, which only the real router writes.
+  const NavigationProvider = routed
+    ? createBrowserRouterWrapper(url).wrapper
+    : navigation.NavigationProvider
   const card = <TemplateCard partnerText="Verified by a Dify partner" template={data} />
   return render(
     <NavigationProvider>
