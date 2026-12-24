@@ -42,7 +42,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
     emoji_icon_adapter,
 )
-from core.tools.errors import ToolProviderNotFoundError
+from core.tools.errors import BuiltinToolNotFoundError, ToolNotFoundError, ToolProviderNotFoundError
 from core.tools.mcp_tool.provider import MCPToolProviderController
 from core.tools.mcp_tool.tool import MCPTool
 from core.tools.plugin_tool.provider import PluginToolProviderController
@@ -58,6 +58,7 @@ from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import convert_template
 from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
+from services.agent.tool_parameters import AgentToolParameterError, ToolProblem, resolve_settings
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tools_transform_service import ToolTransformService
 
@@ -249,12 +250,12 @@ class ToolManager:
         :return: the tool
         """
         match provider_type:
-            case ToolProviderType.BUILT_IN:
+            case ToolProviderType.BUILT_IN | ToolProviderType.PLUGIN:
                 provider_controller = cls.get_builtin_provider(provider_id, tenant_id)
 
                 builtin_tool = provider_controller.get_tool(tool_name)
                 if not builtin_tool:
-                    raise ToolProviderNotFoundError(f"builtin tool {tool_name} not found")
+                    raise BuiltinToolNotFoundError(f"builtin tool {tool_name} not found")
 
                 if not provider_controller.need_credentials:
                     return builtin_tool.fork_tool_runtime(
@@ -343,14 +344,6 @@ class ToolManager:
                 return workflow_tool
             case ToolProviderType.APP:
                 raise NotImplementedError("app provider not implemented")
-            case ToolProviderType.PLUGIN:
-                plugin_tool = cls.get_plugin_provider(provider_id, tenant_id).get_tool(tool_name)
-                runtime = getattr(plugin_tool, "runtime", None)
-                if runtime is not None:
-                    runtime.user_id = user_id
-                    runtime.invoke_from = invoke_from
-                    runtime.tool_invoke_from = tool_invoke_from
-                return plugin_tool
             case ToolProviderType.MCP:
                 mcp_tool = cls.get_mcp_provider_controller(tenant_id, provider_id).get_tool(tool_name)
                 runtime = getattr(mcp_tool, "runtime", None)
@@ -393,7 +386,12 @@ class ToolManager:
             execution_driver=execution_driver,
             knowledge_retrieval=knowledge_retrieval,
         )
-        runtime_parameters: dict[str, Any] = {}
+        if (
+            use_default_for_missing_form_parameters
+            and agent_tool.provider_type == ToolProviderType.WORKFLOW
+            and tool_entity.entity.identity.name != agent_tool.tool_name
+        ):
+            raise ToolNotFoundError("The workflow tool was renamed.")
         parameters = tool_entity.get_merged_runtime_parameters()
         runtime_parameters = cls._convert_tool_parameters_type(
             parameters,
@@ -1118,6 +1116,21 @@ class ToolManager:
         """
         from graphon.nodes.tool.entities import ToolNodeData
         from graphon.nodes.tool.exc import ToolParameterError
+
+        if (
+            typ == "agent"
+            and use_default_for_missing_form_parameters
+            and variable_pool is None
+            and allow_file_parameters
+        ):
+            values, issues = resolve_settings(parameters, tool_configurations)
+            for issue in issues:
+                # Providers can prepopulate hidden values. The builder checks the final merged runtime.
+                if issue.code == ToolProblem.MISSING and tool_configurations.get(issue.parameter) is None:
+                    continue
+                if issue.code != ToolProblem.DYNAMIC:
+                    raise AgentToolParameterError(issue)
+            return values
 
         runtime_parameters: dict[str, Any] = {}
         for parameter in parameters:

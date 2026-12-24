@@ -24,6 +24,7 @@ from services.entities.dsl_entities import (
 from services.entities.dsl_import_status import ImportStatus
 from services.workflow.draft_structure import DraftStructureIssue
 from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
+from services.workflow_variable_reference_validator import VariableReferenceIssue
 
 
 class FolderIssueCode(StrEnum):
@@ -44,6 +45,7 @@ class FolderIssueCode(StrEnum):
     OUTPUT_UNKNOWN = ("output_unknown", IssueSeverity.WARNING, False)
     KEY_MISSING = ("key_missing", IssueSeverity.ERROR, False)
     SECRET_VISIBLE = ("secret_visible", IssueSeverity.WARNING, False)
+    OUTPUT_SKIPPABLE = ("output_skippable", IssueSeverity.WARNING, False)
     STEP_UNREACHABLE = ("step_unreachable", IssueSeverity.WARNING, False)
     PLUGIN_MISSING = ("plugin_missing", IssueSeverity.ERROR, False)
     PLUGINS_UNKNOWN = ("plugins_unknown", IssueSeverity.WARNING, False)
@@ -108,6 +110,14 @@ class FolderIssue:
     @classmethod
     def of_graph(cls, issue: GraphIssue) -> FolderIssue:
         return cls(code=issue.code, message=issue.message, path=APP_FILE, node_id=issue.node_id, loc=issue.loc)
+
+    @classmethod
+    def of_reference(cls, issue: VariableReferenceIssue) -> FolderIssue:
+        message = (
+            f"It reads step {issue.referenced_node_title!r}, which another branch can skip. The value is then empty: "
+            "handle that, or join the branches with a variable-aggregator step"
+        )
+        return cls.of_step(FolderIssueCode.OUTPUT_SKIPPABLE, message, issue.node_id)
 
     @classmethod
     def of_draft(cls, issue: DraftStructureIssue) -> FolderIssue:

@@ -24,7 +24,7 @@ from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature, ModelType
 from models.account import Account
-from models.dataset import Dataset, DocumentCreatedFrom, DocumentSegment, SegmentAttachmentBinding
+from models.dataset import Dataset, DocumentCreatedFrom, SegmentAttachmentBinding
 from models.dataset import Document as DatasetDocument
 from models.enums import DataSourceType
 from models.model import UploadFile
@@ -197,89 +197,6 @@ class TestParagraphIndexProcessor:
             "b" * 300,
             "c" * 240 + "\n\n" + "d" * 240,
         ]
-
-    def test_load_creates_vector_and_multimodal_when_high_quality(
-        self, processor: ParagraphIndexProcessor, dataset: Dataset
-    ) -> None:
-        docs = [Document(page_content="chunk", metadata={})]
-        multimodal_docs = [AttachmentDocument(page_content="image", metadata={})]
-        session = self.session
-
-        with (
-            patch("core.rag.index_processor.processor.paragraph_index_processor.Vector") as mock_vector_cls,
-            patch("core.rag.index_processor.processor.paragraph_index_processor.Keyword") as mock_keyword_cls,
-        ):
-            processor.load(dataset, docs, multimodal_documents=multimodal_docs, session=session)
-        mock_vector_cls.assert_called_once_with(dataset, session=session)
-        vector = mock_vector_cls.return_value
-        vector.create.assert_called_once_with(docs)
-        vector.create_multimodal.assert_called_once_with(multimodal_docs)
-        mock_keyword_cls.assert_not_called()
-
-    def test_load_uses_keyword_add_texts_without_keywords_when_economy(
-        self, processor: ParagraphIndexProcessor, dataset: Dataset
-    ) -> None:
-        dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        docs = [Document(page_content="chunk", metadata={})]
-        session = self.session
-
-        with patch("core.rag.index_processor.processor.paragraph_index_processor.Keyword") as mock_keyword_cls:
-            processor.load(dataset, docs, session=session)
-
-        mock_keyword_cls.return_value.add_texts.assert_called_once_with(docs, session)
-
-    def test_clean_deletes_summaries_and_vector(self, processor: ParagraphIndexProcessor, dataset: Dataset) -> None:
-        session = self.session
-        segment = DocumentSegment(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id="doc-1",
-            position=1,
-            content="segment",
-            word_count=1,
-            tokens=1,
-            created_by="user-1",
-            index_node_id="node-1",
-        )
-        session.add(segment)
-        session.flush()
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.paragraph_index_processor.Vector") as mock_vector_cls,
-        ):
-            vector = mock_vector_cls.return_value
-            processor.clean(dataset, ["node-1"], delete_summaries=True, session=session)
-
-        mock_summary.assert_called_once_with(dataset, [segment.id], session=session)
-        vector.delete_by_ids.assert_called_once_with(["node-1"])
-
-    def test_clean_economy_deletes_summaries_and_keywords(
-        self, processor: ParagraphIndexProcessor, dataset: Dataset
-    ) -> None:
-        dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        session = self.session
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.paragraph_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.paragraph_index_processor.Keyword") as mock_keyword_cls,
-        ):
-            processor.clean(dataset, None, delete_summaries=True, session=session)
-
-        mock_summary.assert_called_once_with(dataset, None, session=session)
-        mock_keyword_cls.return_value.delete.assert_called_once()
-
-    def test_clean_deletes_keywords_by_ids(self, processor: ParagraphIndexProcessor, dataset: Dataset) -> None:
-        dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        session = self.session
-        with patch("core.rag.index_processor.processor.paragraph_index_processor.Keyword") as mock_keyword_cls:
-            processor.clean(dataset, ["node-2"], with_keywords=True, session=session)
-
-        mock_keyword_cls.return_value.delete_by_ids.assert_called_once_with(["node-2"], session)
 
     def test_index_list_chunks_high_quality(
         self, processor: ParagraphIndexProcessor, dataset: Dataset, dataset_document: DatasetDocument

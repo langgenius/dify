@@ -80,6 +80,7 @@ class RosterAgentPackageUpdater:
         store: EditedAgentStore,
         resources: AgentPackageResourceStore,
         authorize_knowledge: KnowledgeAuthorization,
+        require_app_access: Callable[[str, AgentSoulConfig], None],
         storage_backend: PackageStorageBackend,
         notify_updated: Callable[[str, str], None],
     ) -> None:
@@ -87,6 +88,7 @@ class RosterAgentPackageUpdater:
         self._store = store
         self._resources = resources
         self._authorize_knowledge = authorize_knowledge
+        self._require_app_access = require_app_access
         self._storage = storage_backend
         self._notify_updated = notify_updated
 
@@ -97,7 +99,7 @@ class RosterAgentPackageUpdater:
         A listener that fails is a warning, as the save stands.
 
         Accounts, secrets, approvals and the shared skills stay. Raises InvalidRosterAgentPackageError and
-        InvalidComposerConfigError for a package or knowledge that is refused, and what the store raises.
+        InvalidComposerConfigError for a package, knowledge or App that is refused, and what the store raises.
         """
         with source_errors(), RosterAgentPackageReader().read(io.BytesIO(package)) as prepared:
             saved = self._sources.load_editing_source(tenant_id=tenant_id, app_id=app_id)
@@ -105,6 +107,7 @@ class RosterAgentPackageUpdater:
                 raise DraftChangedError()
             [app] = prepared.apps.values()
             self._authorize_knowledge(tenant_id=tenant_id, account_id=account_id, soul=app.package.soul)
+            self._require_app_access(tenant_id, app.package.soul)
             warnings = self._store.save_edited_agent(
                 tenant_id=tenant_id,
                 app_id=app_id,

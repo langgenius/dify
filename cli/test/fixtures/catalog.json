@@ -1356,18 +1356,22 @@
       "summary": "List runs of a workflow or advanced-chat app, newest first"
     },
     "get.run.node": {
-      "bind": { "app_id": "path", "run_id": "path" },
+      "bind": { "app_id": "path", "run_id": "path",
+        "node_id": "query",
+        "brief": "query" },
       "deprecated": false,
       "input": {
         "type": "object",
-        "properties": { "app_id": {}, "run_id": {} },
+        "properties": { "app_id": {}, "run_id": {},
+          "node_id": {},
+          "brief": { "type": "boolean" } },
         "required": ["app_id", "run_id"]
       },
       "internal": false,
       "kind": "object",
       "method": "GET",
       "path": "/openapi/v1/apps/{app_id}/runs/{run_id}/nodes",
-      "summary": "Each node step of a run, to find the one that failed"
+      "summary": "Each node step of a run, to find the one that failed and read what a step answered"
     },
     "publish.console_app": {
       "bind": { "app_id": "path", "marked_comment": "body", "marked_name": "body" },

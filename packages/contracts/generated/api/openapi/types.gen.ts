@@ -4265,11 +4265,15 @@ export type GetAppsByAppIdRunsByRunIdNodesData = {
     app_id: string
     run_id: string
   }
-  query?: never
+  query?: {
+    brief?: boolean
+    node_id?: string
+  }
   url: '/apps/{app_id}/runs/{run_id}/nodes'
 }
 
 export type GetAppsByAppIdRunsByRunIdNodesErrors = {
+  422: ErrorBody
   default: ErrorBody
 }
 

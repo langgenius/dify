@@ -6,6 +6,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
+import { MemoryRouter } from 'react-router'
 import { toast } from '@/app/notifications'
 import {
   appAccessErrorAtom,
@@ -56,6 +57,7 @@ it('shows the unified error inside a dismissible trial dialog, retaining the par
         <TryApp handle={handle} onOpenChange={onOpenChange} onCreate={vi.fn()} />
       </I18nextProvider>
     </QueryClientProvider>,
+    { wrapper: MemoryRouter },
   )
   act(() =>
     handle.openWithPayload(zRecommendedAppResponse.parse({ app_id: 'missing', can_trial: true })),

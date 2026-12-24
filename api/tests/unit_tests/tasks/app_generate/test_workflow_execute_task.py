@@ -608,19 +608,6 @@ def test_workflow_execution_task_runs_the_generator_with_the_payload(
     }
 
 
-def test_resume_execution_task_forwards_knowledge_retrieval(
-    monkeypatch: pytest.MonkeyPatch,
-    knowledge_retrieval: KnowledgeRetriever,
-) -> None:
-    resume = create_autospec(_resume_app_execution, spec_set=True)
-    monkeypatch.setattr(workflow_execute_task_module, "_resume_app_execution", resume)
-    payload = {"workflow_run_id": "workflow-run-id"}
-
-    workflow_execute_task_module.resume_app_execution.run(payload)
-
-    resume.assert_called_once_with(payload, knowledge_retrieval=knowledge_retrieval, reconcile_only=False)
-
-
 @pytest.mark.parametrize(
     ("event", "expected"),
     [

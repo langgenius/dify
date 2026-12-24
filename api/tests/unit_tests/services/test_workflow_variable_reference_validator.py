@@ -210,10 +210,26 @@ class TestValidateVariableReferences:
             ("input_check", {"prompt": "Use {{#input_check.text#}} here"}, True),
             ("input-check", {"prompt": "Use {{#input-check.text#}} here"}, True),
             ("a", {"parameters": [{"type": "variable", "value": ["a", "text"]}]}, True),
+            ("a", {"items": [{"input_type": "variable", "value": ["a", "text"]}]}, True),
+            ("a", {"variable": ["a", "files"]}, True),
+            ("a", {"query": ["a", "text"]}, True),
+            ("a", {"inputs": [{"default": {"type": "variable", "selector": ["a", "text"]}}]}, True),
+            ("a", {"inputs": [{"default": {"type": "constant", "selector": ["a", "text"]}}]}, False),
             ("a", {"prompt": "see #a.text# (not a placeholder)"}, False),
             ("a", {"query_selector": ["sys", "query"], "prompt": "{{#conversation.foo#}} {{#env.bar#}}"}, False),
         ],
-        ids=["template", "template-dashed-id", "variable-parameter", "bare-hash-text", "reserved-heads"],
+        ids=[
+            "template",
+            "template-dashed-id",
+            "variable-parameter",
+            "assigned-variable",
+            "list-input",
+            "extractor-input",
+            "form-default",
+            "unused-form-default",
+            "bare-hash-text",
+            "reserved-heads",
+        ],
     )
     def test_references_are_read_from_templates_and_typed_parameters(
         self, producer_id: str, consumer: dict[str, object], flagged: bool
@@ -268,8 +284,18 @@ class TestValidateVariableReferences:
         }
         assert validate_variable_references(graph) == []
 
+    @pytest.mark.parametrize("container", ["loop", "iteration"])
+    def test_a_step_inside_a_container_reads_when_the_container_runs(self, container: str) -> None:
+        inside = {**_node("inside", "llm", selector=["prod", "text"]), "parentId": "box"}
+        nodes = [_node("start", "start"), _node("router", "if-else"), _node("prod", "tool"), _node("box", container)]
+        edges = [_edge("start", "router"), _edge("router", "prod", "true"), _edge("prod", "box")]
+        skipping = _edge("router", "box", "false")
+
+        assert _issue_ids({"nodes": [*nodes, inside], "edges": edges}) == []
+        assert _issue_ids({"nodes": [*nodes, inside], "edges": [*edges, skipping]}) == [("inside", "prod")]
+
     def test_nested_parent_nodes_are_not_root_references(self) -> None:
-        """Nodes inside a nested graph are neither consumers nor producers of the root check."""
+        """A step inside a container that never runs reads nothing, and what one produces is read by the container."""
         nested_prod = _node("nested-prod", "tool", "Nested producer")
         nested_prod["parentId"] = "loop-1"
         nested_cons = _node("nested-cons", "llm", "Nested consumer", selector=["prod", "text"])

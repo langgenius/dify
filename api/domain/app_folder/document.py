@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Final, Self
 
 from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY, iter_agent_v2_nodes
+from graphon.variables.types import SegmentType
 
 type JsonMapping = Mapping[str, Any]
 
@@ -43,6 +44,11 @@ _ID_KEY: Final = "id"
 _DATA_KEY: Final = "data"
 _VALUE_KEY: Final = "value"
 _VALUE_TYPE_KEY: Final = "value_type"
+_NUMBER_TYPES: Final = frozenset({SegmentType.NUMBER, SegmentType.INTEGER, SegmentType.FLOAT})
+_STORED_NUMBER_TYPES: Final[Mapping[type, str]] = {
+    int: SegmentType.INTEGER.value,
+    float: SegmentType.FLOAT.value,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,9 +184,19 @@ def _with_kept_variables(sent: object, saved: list[Any]) -> object:
 
 
 def _with_kept_variable(sent: JsonMapping, saved: JsonMapping) -> JsonMapping:
-    same_type = sent.get(_VALUE_TYPE_KEY, saved.get(_VALUE_TYPE_KEY)) == saved.get(_VALUE_TYPE_KEY)
+    """A number gets the type a save stores for its value: ``number`` is only what the editor calls both."""
+    sent_type = sent.get(_VALUE_TYPE_KEY, saved.get(_VALUE_TYPE_KEY))
+    saved_type = saved.get(_VALUE_TYPE_KEY)
+    same_type = sent_type == saved_type or (_is_number(sent_type) and _is_number(saved_type))
     kept = saved if same_type else {key: value for key, value in saved.items() if key != _VALUE_KEY}
-    return {**kept, **sent}
+    variable = {**kept, **sent}
+    if not _is_number(sent_type):
+        return variable
+    return {**variable, _VALUE_TYPE_KEY: _STORED_NUMBER_TYPES.get(type(variable.get(_VALUE_KEY)), sent_type)}
+
+
+def _is_number(value_type: object) -> bool:
+    return isinstance(value_type, str) and value_type in _NUMBER_TYPES
 
 
 def _is_step(node: object) -> bool:

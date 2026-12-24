@@ -1,7 +1,10 @@
+import type { FormInputConfig } from '@dify/contracts/api/web/types.gen'
+import type { FormInputItem, HumanInputSharedNodeType } from '../nodes/human-input/shared/types'
 import type { IfElseNodeType } from '../nodes/if-else/types'
 import type { IterationNodeType } from '../nodes/iteration/types'
 import type { KnowledgeBaseNodeType } from '../nodes/knowledge-base/types'
 import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/types'
+import type { ListFilterNodeType } from '../nodes/list-operator/types'
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { LoopNodeType } from '../nodes/loop/types'
 import type { ParameterExtractorNodeType } from '../nodes/parameter-extractor/types'
@@ -25,12 +28,33 @@ import {
   NODE_WIDTH_X_OFFSET,
   START_INITIAL_POSITION,
 } from '../constants'
+import { normalizeHumanInputFormInput } from '../nodes/human-input/shared/types'
 import { LogicalOperator } from '../nodes/if-else/types'
 import { branchNameCorrect } from '../nodes/if-else/utils'
 import { CUSTOM_ITERATION_START_NODE } from '../nodes/iteration-start/constants'
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
-import { BlockEnum, ErrorHandleMode } from '../types'
+import { BlockEnum, ErrorHandleMode, InputVarType } from '../types'
 import { getIterationStartNode, getLoopStartNode } from './node-start'
+
+const FORM_INPUT_TYPES = new Set<unknown>([
+  InputVarType.paragraph,
+  InputVarType.select,
+  InputVarType.singleFile,
+  InputVarType.multiFiles,
+])
+
+// A field of another kind, such as one an older version saved, stays as it is.
+const fillFormInput = (input: FormInputConfig) =>
+  FORM_INPUT_TYPES.has(input.type)
+    ? { ...input, ...normalizeHumanInputFormInput(input) }
+    : (input as unknown as FormInputItem)
+
+const fillNestedConditions = (
+  conditions?: { sub_variable_condition?: { conditions?: unknown[] } }[],
+) =>
+  conditions?.forEach(({ sub_variable_condition: nested }) => {
+    if (nested) nested.conditions ??= []
+  })
 
 const normalizeModelProvider = (provider: unknown) =>
   typeof provider === 'string' ? correctModelProvider(provider) : ''
@@ -256,6 +280,7 @@ export const initialNodes = (originNodes: Node[], originEdges: Edge[]) => {
           },
         ]
       }
+      nodeData.cases.forEach((item) => fillNestedConditions(item.conditions))
       nodeData._targetBranches = branchNameCorrect([
         ...nodeData.cases.map((item) => ({ id: item.case_id, name: '' })),
         { id: 'false', name: '' },
@@ -276,6 +301,27 @@ export const initialNodes = (originNodes: Node[], originEdges: Edge[]) => {
     if (node.data.type === BlockEnum.ParameterExtractor) {
       const nodeData = node.data as ParameterExtractorNodeType
       if (!Array.isArray(nodeData.query)) nodeData.query = []
+    }
+
+    if (
+      node.data.type === BlockEnum.KnowledgeRetrieval ||
+      node.data.type === BlockEnum.KnowledgeRetrievalV2
+    ) {
+      const nodeData = node.data as KnowledgeRetrievalNodeType
+      nodeData.query_variable_selector ??= []
+      nodeData.query_attachment_selector ??= []
+    }
+
+    if (node.data.type === BlockEnum.ListFilter) {
+      const nodeData = node.data as ListFilterNodeType
+      nodeData.variable ??= []
+      nodeData.extract_by ??= { enabled: false, serial: '1' }
+    }
+
+    if (node.data.type === BlockEnum.HumanInput) {
+      const { inputs } = node.data as { inputs?: FormInputConfig[] }
+      const nodeData = node.data as HumanInputSharedNodeType
+      nodeData.inputs = (inputs ?? []).map(fillFormInput)
     }
 
     if (node.data.type === BlockEnum.KnowledgeBase) {
@@ -303,6 +349,7 @@ export const initialNodes = (originNodes: Node[], originEdges: Edge[]) => {
     // TODO: loop error handle mode
     if (node.data.type === BlockEnum.Loop) {
       const loopNodeData = node.data as LoopNodeType
+      fillNestedConditions(loopNodeData.break_conditions)
       loopNodeData._children = iterationOrLoopNodeMap[node.id] || []
       loopNodeData.error_handle_mode = loopNodeData.error_handle_mode || ErrorHandleMode.Terminated
     }

@@ -1,7 +1,7 @@
 import json
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from io import BytesIO
 from typing import Final, Protocol, cast, runtime_checkable
@@ -39,6 +39,7 @@ from controllers.openapi._models import (
     PublishResponse,
     RestoreResponse,
     RunListQuery,
+    RunNodeListQuery,
     VersionListQuery,
     VersionListResponse,
 )
@@ -57,11 +58,12 @@ from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from core.helper import encrypter
 from extensions.ext_application_services import ApplicationServices
+from fields.workflow_run_fields import WorkflowRunNodeExecutionListResponse
 from graphon.variables import SecretVariable, StringVariable, VariableBase
 from models.account import Account, Tenant
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
-from models.workflow import Workflow, WorkflowType
+from models.workflow import Workflow, WorkflowRun, WorkflowType
 from services.entities.upload_file import FileUploadActor
 from services.errors.evaluation import EvaluationDisabledError, EvaluationPlanRequiredError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -398,6 +400,11 @@ def test_restore_returns_the_hash_an_import_checks(
     assert cast(RestoreResponse, response).draft_hash == draft_token(restored)
 
 
+def _run_nodes(ctx: Context, run_id: str, query: RunNodeListQuery) -> object:
+    api = AppRunNodeListApi()
+    return cast(_EndpointView, api.get).__handler__(api, ctx, "app-1", run_id, query=query)
+
+
 def test_run_node_list_is_not_found_for_a_run_of_another_app(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
@@ -415,12 +422,52 @@ def test_run_node_list_is_not_found_for_a_run_of_another_app(
     run_id = "11111111-1111-4111-8111-111111111111"
     ctx = _app_context(sqlite_session, run_id=run_id)
 
-    api = AppRunNodeListApi()
     with app.test_request_context(f"/openapi/v1/apps/app-1/runs/{run_id}/nodes"):
         with pytest.raises(RunNotFound):
-            cast(_EndpointView, api.get).__handler__(api, ctx, "app-1", run_id)
+            _run_nodes(ctx, run_id, RunNodeListQuery())
 
     assert step_reads == []
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        pytest.param({}, [("ask", {"q": "a"}, None), ("send", {"q": "b"}, None)], id="everything"),
+        pytest.param({"node_id": "send"}, [("send", {"q": "b"}, None)], id="one step"),
+        pytest.param({"brief": True}, [("ask", None, True), ("send", None, True)], id="brief"),
+        pytest.param({"node_id": "other"}, [], id="a step that did not run"),
+    ],
+)
+def test_run_node_list_narrows_a_long_run(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    account_application_services: ApplicationServices,
+    query: dict[str, object],
+    expected: list[tuple[str, dict[str, str] | None, bool | None]],
+) -> None:
+    @dataclass
+    class _Step:
+        id: str
+        node_id: str
+        inputs_dict: dict[str, str]
+        status: str = "succeeded"
+
+    steps = [_Step("1", "ask", {"q": "a"}), _Step("2", "send", {"q": "b"})]
+    monkeypatch.setattr(app_workflow, "application_services", lambda: account_application_services)
+    monkeypatch.setattr(app_workflow, "_require_run", lambda _ctx, _run_id: WorkflowRun(id="run-1"))
+    monkeypatch.setattr(
+        account_application_services.workflow_runs, "get_workflow_run_node_executions", lambda *_args, **_kwargs: steps
+    )
+    ctx = _app_context(sqlite_session, run_id="run-1")
+
+    with app.test_request_context("/openapi/v1/apps/app-1/runs/run-1/nodes"):
+        response = _run_nodes(ctx, "run-1", RunNodeListQuery.model_validate(query))
+
+    assert isinstance(response, WorkflowRunNodeExecutionListResponse)
+    rows = response.data
+    assert [(row.node_id, row.inputs, row.inputs_truncated) for row in rows] == expected
+    assert {row.status for row in rows} <= {"succeeded"}
 
 
 @pytest.mark.parametrize("payload_cls", [NodeRunPayload, AdvancedChatNodeRunPayload])

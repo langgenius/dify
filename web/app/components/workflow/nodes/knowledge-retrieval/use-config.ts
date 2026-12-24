@@ -95,7 +95,13 @@ const useConfig = (id: string, payload: KnowledgeRetrievalNodeType) => {
   useEffect(() => {
     const currentInputs = inputRef.current
     let nextQueryVariableSelector: ValueSelector = currentInputs.query_variable_selector
-    if (isChatflow && currentInputs.query_variable_selector.length === 0 && startNodeId)
+    const searchesByFileOnly = !!currentInputs.query_attachment_selector?.length
+    if (
+      isChatflow &&
+      !searchesByFileOnly &&
+      currentInputs.query_variable_selector.length === 0 &&
+      startNodeId
+    )
       nextQueryVariableSelector = [startNodeId, 'sys.query']
 
     setInputs(

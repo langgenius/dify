@@ -91,6 +91,7 @@ import {
   zGetAppsByAppIdRunsByRunIdEventsQuery,
   zGetAppsByAppIdRunsByRunIdEventsResponse,
   zGetAppsByAppIdRunsByRunIdNodesPath,
+  zGetAppsByAppIdRunsByRunIdNodesQuery,
   zGetAppsByAppIdRunsByRunIdNodesResponse,
   zGetAppsByAppIdRunsByRunIdPath,
   zGetAppsByAppIdRunsByRunIdResponse,
@@ -1636,7 +1637,12 @@ export const get24 = oc
     path: '/apps/{app_id}/runs/{run_id}/nodes',
     tags: ['openapi'],
   })
-  .input(z.object({ params: zGetAppsByAppIdRunsByRunIdNodesPath }))
+  .input(
+    z.object({
+      params: zGetAppsByAppIdRunsByRunIdNodesPath,
+      query: zGetAppsByAppIdRunsByRunIdNodesQuery.optional(),
+    }),
+  )
   .output(zGetAppsByAppIdRunsByRunIdNodesResponse)
 
 export const nodes4 = {

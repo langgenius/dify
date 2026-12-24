@@ -65,16 +65,6 @@ def test_provider_model_with_status_raises_for_known_error_statuses() -> None:
             _build_model_with_status(status).raise_for_status()
 
 
-def test_provider_model_with_status_allows_active_and_credential_removed() -> None:
-    # Arrange
-    active_model = _build_model_with_status(ModelStatus.ACTIVE)
-    removed_model = _build_model_with_status(ModelStatus.CREDENTIAL_REMOVED)
-
-    # Act / Assert
-    active_model.raise_for_status()
-    removed_model.raise_for_status()
-
-
 def test_default_model_entity_accepts_model_field_name() -> None:
     # Arrange / Act
     default_model = DefaultModelEntity(

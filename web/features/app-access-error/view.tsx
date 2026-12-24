@@ -6,6 +6,7 @@ import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
+import { useOptimisticSearchParams } from 'nuqs/adapters/react-router/v8'
 import { Suspense, useEffect, useState } from 'react'
 import { I18nextProvider, Trans, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder, StartupPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -14,7 +15,7 @@ import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
 import { ThemeSelector } from '@/features/theme/theme-selector'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
-import { usePathname, useSearchParams } from '@/next/navigation'
+import { usePathname } from '@/next/navigation'
 import { getAvatarInitial } from '@/utils/avatar'
 import { registerActiveClientDocumentTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
@@ -37,8 +38,7 @@ type AppNotAccessibleProps = {
 function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
   const { t, i18n } = useTranslation(['share', 'login'])
   const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const query = searchParams.toString()
+  const query = useOptimisticSearchParams().toString()
   const returnTo = `${pathname}${query ? `?${query}` : ''}`
   const signInHref = `${basePath}/signin?${new URLSearchParams({ redirect_url: returnTo })}`
   const [copyrightYear] = useState(() => new Date().getFullYear())

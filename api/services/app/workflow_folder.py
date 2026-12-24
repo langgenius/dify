@@ -53,6 +53,7 @@ from services.entities.app_entities import AppExportOptions
 from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphReport
+from services.workflow_variable_reference_validator import advisory_variable_references
 
 _PACKAGE_EXTENSION = ".ifpkg"
 _EXPORT_OPTIONS = AppExportOptions(
@@ -254,6 +255,7 @@ class WorkflowFolder(FolderKind):
         return [
             *(FolderIssue.of_graph(issue) for issue in report.issues),
             *(FolderIssue.of_draft(issue) for issue in draft_structure_issues(sent.graph)),
+            *(FolderIssue.of_reference(issue) for issue in advisory_variable_references(sent.graph)),
             *rules,
         ]
 

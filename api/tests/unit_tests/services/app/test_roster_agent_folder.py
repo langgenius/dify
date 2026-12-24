@@ -36,12 +36,14 @@ from repositories.agent.agent_package_resources import (
 )
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.edited_agent_repository import EditedAgentRepository
+from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.errors import InvalidComposerConfigError
 from services.agent.package_resource import AgentPackageResourceImporter
 from services.agent.package_store import AgentEditingFacts
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_update import RosterAgentPackageUpdater
+from services.agent.tool_catalog_gateway import AgentToolCatalog
 from services.app.package_folder import dump_yaml
 from services.app.package_folder_issues import FolderIssueCode
 from services.app.package_folder_service import AppPackageFolderService, FolderCheck, FolderImport, FolderLimits
@@ -152,10 +154,12 @@ class _Desk:
         self.listener_fails = False
         roster = SQLAlchemyAgentRosterRepository(session_factory=sessions)
         self.facts = _Facts(roster)
+        tool_catalog = AgentToolCatalog(AgentToolCatalogRepository(sessions))
         composer = AgentAppComposer(
             store=build_agent_app_repository(database_client=sessions),
             authorize_knowledge=_allow_knowledge,
             workspace_tools=lambda **_arguments: [],
+            tool_catalog=tool_catalog,
             authorize_publication_bindings=_allow_knowledge,
         )
         self.folders = AppPackageFolderService(
@@ -173,6 +177,7 @@ class _Desk:
                     store=EditedAgentRepository(session_factory=sessions),
                     resources=SQLAlchemyAgentPackageResourceRepository(sessions, storage_type=StorageType.LOCAL),
                     authorize_knowledge=_allow_knowledge,
+                    require_app_access=tool_catalog.require_app_access,
                     storage_backend=self.storage,
                     notify_updated=self._notify,
                 ),
@@ -627,3 +632,36 @@ def test_knowledge_the_caller_may_not_use_stops_the_save(desk: _Desk) -> None:
     assert not result.saved
     assert FolderIssueCode.KNOWLEDGE_REFUSED in _codes(result.check)
     assert desk.soul(app_id) == before
+
+
+def _with_tool(folder: Mapping[str, bytes], settings: Mapping[str, object]) -> dict[str, bytes]:
+    tool = {
+        "provider_type": "api",
+        "provider_id": "bd2d8b55-5f78-4c31-a8bc-84b2947a1231",
+        "tool_name": "call",
+        "runtime_parameters": settings,
+    }
+    return _with_soul(folder, tools={"dify_tools": [tool]})
+
+
+def test_a_tool_that_does_not_exist_is_saved_and_reported_as_not_publishable(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+
+    result = desk.save(app_id, _with_tool(desk.export(app_id), {}))
+
+    assert result.saved
+    problems = [issue.message for issue in result.check.issues if issue.code == FolderIssueCode.NOT_PUBLISHABLE]
+    assert any("agent_tool_declaration_not_found" in problem for problem in problems)
+
+
+def test_a_tool_setting_naming_an_app_of_another_workspace_stops_the_save(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    before = desk.soul(app_id)
+    exported = desk.export(app_id)
+
+    refused = desk.save(app_id, _with_tool(exported, {"app": {"app_id": "0d4a7a50-2f0c-4f0a-9e0f-5a5b0c3f7e11"}}))
+
+    assert not refused.saved
+    assert FolderIssueCode.DRAFT_REFUSED in _codes(refused.check)
+    assert desk.soul(app_id) == before
+    assert desk.save(app_id, _with_tool(exported, {"app": {"app_id": app_id}})).saved

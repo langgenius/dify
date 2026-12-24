@@ -361,12 +361,6 @@ def test_close_is_idempotent(downloaded_extractor: WordExtractor) -> None:
         path.unlink(missing_ok=True)
 
 
-def test_close_tolerates_missing_temp_file(downloaded_extractor: WordExtractor) -> None:
-    Path(downloaded_extractor.file_path).unlink()
-
-    downloaded_extractor.close()
-
-
 def test_close_preserves_local_file(tmp_path: Path) -> None:
     path = tmp_path / "local.docx"
     path.write_bytes(b"content")

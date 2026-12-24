@@ -890,6 +890,19 @@ class HumanInputFormDefinitionResponse(BaseModel):
     expiration_time: int | None = None
 
 
+class RunNodeListQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: str | None = Field(
+        None, description="Only this step; an iteration or loop runs its inner steps repeatedly"
+    )
+    brief: bool = Field(
+        False,
+        description="Which steps ran and how each ended, without what they read and answered; "
+        "*_truncated is true where something was left out",
+    )
+
+
 class RunListQuery(BaseModel):
     last_id: UUIDStr | None = Field(None, description="Cursor: id of the last run on the previous page")
     limit: int = Field(20, ge=1, le=MAX_PAGE_LIMIT)

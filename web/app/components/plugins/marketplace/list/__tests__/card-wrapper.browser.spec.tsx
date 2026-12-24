@@ -111,6 +111,14 @@ describe('CardWrapper', () => {
       .toHaveFocus()
   })
 
+  it('opens details when the user clicks the plugin icon', async () => {
+    const screen = await renderCardWrapper({ showInstallButton: true })
+    const card = screen.getByRole('button', { name: 'Plugin A', exact: true })
+    const { x, y } = card.element().getBoundingClientRect()
+    await page.elementLocator(document.body).click({ position: { x: x + 36, y: y + 36 } })
+    await expect.element(screen.getByRole('dialog', { name: detailTitle })).toBeVisible()
+  })
+
   it('keeps direct installation separate from details and closes the real installer', async () => {
     const screen = await renderCardWrapper({ showInstallButton: true })
     await screen

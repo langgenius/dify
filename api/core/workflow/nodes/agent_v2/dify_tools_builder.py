@@ -22,17 +22,31 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
+from core.plugin.impl.exc import PluginDaemonError
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
+from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict, ToolProviderType, emoji_icon_adapter
-from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
+from core.tools.errors import (
+    BuiltinToolNotFoundError,
+    ToolNotFoundError,
+    ToolProviderCredentialValidationError,
+    ToolProviderNotFoundError,
+)
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
 from models.tools import WorkflowToolProvider
+from services.agent.tool_parameters import (
+    REMEDIATION,
+    AgentToolParameterError,
+    ToolProblem,
+    is_missing_setting,
+    visible_parameters,
+)
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 
 _CORE_TOOL_PROVIDER_TYPES: Final[dict[ToolProviderType, DifyCoreToolProviderType]] = {
@@ -341,7 +355,11 @@ class WorkflowAgentDifyToolsBuilder:
             except ToolProviderNotFoundError as exc:
                 raise WorkflowAgentDifyToolsBuildError(
                     "agent_tool_declaration_not_found",
-                    f"Dify Tool provider {provider_id!r} declaration not found: {exc}",
+                    f"Dify Tool provider {provider_id!r} declaration not found.",
+                ) from exc
+            except (PluginDaemonError, ConnectionError, TimeoutError) as exc:
+                raise WorkflowAgentDifyToolsBuildError(
+                    ToolProblem.UNAVAILABLE, REMEDIATION[ToolProblem.UNAVAILABLE]
                 ) from exc
             if not tool_names:
                 raise WorkflowAgentDifyToolsBuildError(
@@ -376,7 +394,12 @@ class WorkflowAgentDifyToolsBuilder:
     ) -> AgentSoulDifyToolConfig:
         if tool_config.provider_type is not ToolProviderType.MCP:
             return tool_config
-        provider_id = self._mcp_provider_id_resolver(tenant_id=tenant_id, provider_id=self._provider_id(tool_config))
+        try:
+            provider_id = self._mcp_provider_id_resolver(
+                tenant_id=tenant_id, provider_id=self._provider_id(tool_config)
+            )
+        except ToolProviderNotFoundError as exc:
+            raise WorkflowAgentDifyToolsBuildError(ToolProblem.PROVIDER, REMEDIATION[ToolProblem.PROVIDER]) from exc
         return tool_config.model_copy(update={"provider_id": provider_id, "plugin_id": None, "provider": None})
 
     def _fetch_tool_runtime(
@@ -401,20 +424,29 @@ class WorkflowAgentDifyToolsBuilder:
                 allow_file_parameters=True,
                 use_default_for_missing_form_parameters=True,
             )
-        except ToolProviderNotFoundError as exc:
+        except AgentToolParameterError as exc:
             raise WorkflowAgentDifyToolsBuildError(
-                "agent_tool_declaration_not_found",
-                f"Dify Tool {tool_config.tool_name!r} declaration not found: {exc}",
+                exc.issue.code, f"Dify Tool {tool_config.tool_name!r}: {exc}"
+            ) from exc
+        except (BuiltinToolNotFoundError, ToolNotFoundError) as exc:
+            raise WorkflowAgentDifyToolsBuildError(
+                ToolProblem.ACTION, f"Dify Tool {tool_config.tool_name!r}: {REMEDIATION[ToolProblem.ACTION]}"
+            ) from exc
+        except ToolProviderNotFoundError as exc:
+            raise WorkflowAgentDifyToolsBuildError(ToolProblem.PROVIDER, REMEDIATION[ToolProblem.PROVIDER]) from exc
+        except (PluginDaemonError, ConnectionError, TimeoutError) as exc:
+            raise WorkflowAgentDifyToolsBuildError(
+                ToolProblem.UNAVAILABLE, REMEDIATION[ToolProblem.UNAVAILABLE]
             ) from exc
         except ToolProviderCredentialValidationError as exc:
             raise WorkflowAgentDifyToolsBuildError(
                 "agent_tool_credential_invalid",
-                f"Dify Tool {tool_config.tool_name!r} credential validation failed: {exc}",
+                f"Dify Tool {tool_config.tool_name!r} credential validation failed. Reauthorize the provider.",
             ) from exc
         except ValueError as exc:
             raise WorkflowAgentDifyToolsBuildError(
                 "agent_tool_config_invalid",
-                f"Dify Tool {tool_config.tool_name!r} runtime construction failed: {exc}",
+                f"Dify Tool {tool_config.tool_name!r} runtime construction failed. Check the tool settings.",
             ) from exc
 
     @staticmethod
@@ -422,13 +454,11 @@ class WorkflowAgentDifyToolsBuilder:
         tool_config: AgentSoulDifyToolConfig,
         knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...],
     ) -> tuple[AgentKnowledgeSpaceConfig | None, ...]:
-        if (
-            tool_config.provider_type is ToolProviderType.BUILT_IN
-            and WorkflowAgentDifyToolsBuilder._provider_id(tool_config) == "knowledge_fs"
-            and tool_config.tool_name == "create_research_task"
-        ):
+        if tool_config.is_research_tool(tool_config.tool_name):
             spaces = tuple(space for space in knowledge_fs_spaces if not space.is_missing)
-            return spaces or (None,)
+            if not spaces:
+                raise WorkflowAgentDifyToolsBuildError(ToolProblem.KNOWLEDGE, REMEDIATION[ToolProblem.KNOWLEDGE])
+            return spaces
         return (None,)
 
     @staticmethod
@@ -437,12 +467,9 @@ class WorkflowAgentDifyToolsBuilder:
     ) -> AgentToolEntity:
         assert tool_config.tool_name is not None
         tool_parameters: dict[str, Any] = dict(tool_config.runtime_parameters)
-        if (
-            tool_config.provider_type is ToolProviderType.BUILT_IN
-            and WorkflowAgentDifyToolsBuilder._provider_id(tool_config) == "knowledge_fs"
-            and tool_config.tool_name == "create_research_task"
-            and knowledge_fs_space_id is not None
-        ):
+        if tool_config.is_research_tool(tool_config.tool_name):
+            if knowledge_fs_space_id is None:
+                raise WorkflowAgentDifyToolsBuildError(ToolProblem.KNOWLEDGE, REMEDIATION[ToolProblem.KNOWLEDGE])
             # The selected Agent Knowledge Base supplies the hidden form
             # parameter. The model still sees only query and mode.
             tool_parameters["resource"] = {
@@ -480,11 +507,7 @@ class WorkflowAgentDifyToolsBuilder:
 
     @staticmethod
     def _provider_id(tool_config: AgentSoulDifyToolConfig) -> str:
-        if tool_config.provider_id:
-            return tool_config.provider_id
-        assert tool_config.plugin_id is not None
-        assert tool_config.provider is not None
-        return f"{tool_config.plugin_id}/{tool_config.provider}"
+        return tool_config.resolved_provider_id()
 
     @staticmethod
     def _provider_key(tool_config: AgentSoulDifyToolConfig) -> tuple[ToolProviderType, str]:
@@ -543,7 +566,7 @@ class WorkflowAgentDifyToolsBuilder:
             plugin_unique_identifier=tool_runtime.plugin_unique_identifier,
             provider=provider,
             tool_name=exposed_name,
-            credential_type=self._credential_type(tool_config, runtime.credentials),
+            credential_type=self._credential_type(tool_config, runtime),
             name=exposed_name,
             description=description,
             credentials=self._normalize_credentials(runtime.credentials, tool_name=exposed_name),
@@ -577,17 +600,21 @@ class WorkflowAgentDifyToolsBuilder:
     @staticmethod
     def _credential_type(
         tool_config: AgentSoulDifyToolConfig,
-        credentials: Mapping[str, Any],
+        runtime: ToolRuntime,
     ) -> DifyPluginToolCredentialType:
-        if not credentials and tool_config.credential_type == "unauthorized":
-            return "unauthorized"
+        """The type of the account that was found: a tool that names none runs with the workspace's default one."""
+        if runtime.credentials:
+            return runtime.credential_type.value
         return tool_config.credential_type
 
     @staticmethod
     def _prepared_parameters(tool_runtime: Tool) -> list[DifyPluginToolParameter]:
         return [
             DifyPluginToolParameter.model_validate(parameter.model_dump(mode="json"))
-            for parameter in tool_runtime.get_merged_runtime_parameters()
+            for parameter in visible_parameters(
+                tool_runtime.get_merged_runtime_parameters(),
+                tool_runtime.runtime.runtime_parameters if tool_runtime.runtime else {},
+            )
         ]
 
     @staticmethod
@@ -644,8 +671,7 @@ class WorkflowAgentDifyToolsBuilder:
             for parameter in parameters
             if parameter.form is not DifyPluginToolParameterForm.LLM
             and parameter.required
-            and parameter.default is None
-            and parameter.name not in runtime_parameters
+            and is_missing_setting(runtime_parameters.get(parameter.name, parameter.default))
         ]
         if missing:
             names = ", ".join(sorted(missing))

@@ -58,10 +58,10 @@ For a standalone Agent, test as [`agent/standalone.md`](agent/standalone.md) say
 
 ## When something fails
 
-For a standalone Agent, read the error in its answer. In a workflow or chatflow, find the node that failed and what it received:
+For a standalone Agent, read the error in its answer. Otherwise find the failed node, then read it with `--node-id` instead of `--brief`:
 
 ```bash
-difyctl get run node --app-id <app_id> --run-id <run_id> --json
+difyctl get run node --app-id <app_id> --run-id <run_id> --brief --json
 ```
 
 A fix that changes the plan or spec follows the next section.
