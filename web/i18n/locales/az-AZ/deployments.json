@@ -143,8 +143,6 @@
   "studio.pausedFromDashboard": "İdarəçi panelindən dayandırılıb · {{time}}",
   "studio.precheck.description": "Burada hələ dəstəklənməyən düyün növləri var:",
   "studio.precheck.from": "Mənbə",
-  "studio.precheck.legacyHumanInputDescription": "Burada köçürülməsi tələb olunan köhnə İnsan girişi qovşaqları var:",
-  "studio.precheck.legacyHumanInputMessage": "İş axını redaktorunda köhnə İnsan girişi qovşaqlarını yeni versiyaya köçürün, sonra yenidən dərc edin.",
   "studio.precheck.nodeCount_one": "{{count}} düyün",
   "studio.precheck.nodeCount_other": "{{count}} düyün",
   "studio.precheck.supportMessage": "Bu düyün növləri gələcək buraxılışda dəstəklənəcək.",

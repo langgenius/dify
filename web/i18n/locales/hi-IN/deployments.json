@@ -143,8 +143,6 @@
   "studio.pausedFromDashboard": "एडमिन डैशबोर्ड से रोका गया · {{time}}",
   "studio.precheck.description": "इसमें ऐसे नोड प्रकार हैं जो अभी समर्थित नहीं हैं:",
   "studio.precheck.from": "से",
-  "studio.precheck.legacyHumanInputDescription": "इसमें पुराने मानव इनपुट नोड हैं जिन्हें माइग्रेट करना आवश्यक है:",
-  "studio.precheck.legacyHumanInputMessage": "वर्कफ़्लो संपादक में पुराने मानव इनपुट नोड्स को नए संस्करण में माइग्रेट करें, फिर दोबारा प्रकाशित करें।",
   "studio.precheck.nodeCount_one": "{{count}} नोड",
   "studio.precheck.nodeCount_other": "{{count}} नोड",
   "studio.precheck.supportMessage": "इन नोड प्रकारों के लिए समर्थन भविष्य के रिलीज़ में उपलब्ध होगा।",

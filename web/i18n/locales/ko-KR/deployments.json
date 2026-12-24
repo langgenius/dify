@@ -143,8 +143,6 @@
   "studio.pausedFromDashboard": "관리 대시보드에서 일시 중지 · {{time}}",
   "studio.precheck.description": "아직 지원되지 않는 노드 유형이 포함되어 있습니다:",
   "studio.precheck.from": "출처",
-  "studio.precheck.legacyHumanInputDescription": "마이그레이션이 필요한 이전 사람 입력 노드가 포함되어 있습니다:",
-  "studio.precheck.legacyHumanInputMessage": "워크플로 편집기에서 이전 사람 입력 노드를 새 버전으로 마이그레이션한 후 다시 게시하세요.",
   "studio.precheck.nodeCount_one": "노드 {{count}}개",
   "studio.precheck.nodeCount_other": "노드 {{count}}개",
   "studio.precheck.supportMessage": "이러한 노드 유형은 향후 릴리스에서 지원될 예정입니다.",

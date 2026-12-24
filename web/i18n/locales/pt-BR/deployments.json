@@ -145,8 +145,6 @@
   "studio.pausedFromDashboard": "Pausado pelo painel administrativo · {{time}}",
   "studio.precheck.description": "Ela contém tipos de nós que ainda não são compatíveis:",
   "studio.precheck.from": "De",
-  "studio.precheck.legacyHumanInputDescription": "Ela contém nós antigos de Entrada Humana que precisam ser migrados:",
-  "studio.precheck.legacyHumanInputMessage": "Migre os nós antigos de Entrada Humana para a nova versão no editor de fluxo de trabalho e publique novamente.",
   "studio.precheck.nodeCount_many": "{{count}} nós",
   "studio.precheck.nodeCount_one": "{{count}} nó",
   "studio.precheck.nodeCount_other": "{{count}} nós",

@@ -143,8 +143,6 @@
   "studio.pausedFromDashboard": "Yönetici panelinden duraklatıldı · {{time}}",
   "studio.precheck.description": "Henüz desteklenmeyen düğüm türleri içeriyor:",
   "studio.precheck.from": "Kaynak",
-  "studio.precheck.legacyHumanInputDescription": "Taşınması gereken eski İnsan Girdisi düğümleri içeriyor:",
-  "studio.precheck.legacyHumanInputMessage": "İş akışı düzenleyicisinde eski İnsan Girdisi düğümlerini yeni sürüme taşıyın, ardından yeniden yayınlayın.",
   "studio.precheck.nodeCount_one": "{{count}} düğüm",
   "studio.precheck.nodeCount_other": "{{count}} düğüm",
   "studio.precheck.supportMessage": "Bu düğüm türleri gelecek bir sürümde desteklenecektir.",

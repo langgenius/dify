@@ -143,8 +143,6 @@
   "studio.pausedFromDashboard": "从管理后台暂停 · {{time}}",
   "studio.precheck.description": "它包含尚不支持的节点类型：",
   "studio.precheck.from": "来自",
-  "studio.precheck.legacyHumanInputDescription": "它包含需要迁移的旧版人工介入节点：",
-  "studio.precheck.legacyHumanInputMessage": "请在工作流编辑器中将旧版人工介入节点迁移至新版，然后重新发布。",
   "studio.precheck.nodeCount_one": "{{count}} 个节点",
   "studio.precheck.nodeCount_other": "{{count}} 个节点",
   "studio.precheck.supportMessage": "未来版本将支持这些节点类型。",

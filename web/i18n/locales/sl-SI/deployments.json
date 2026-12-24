@@ -147,8 +147,6 @@
   "studio.pausedFromDashboard": "Začasno ustavljeno na skrbniški plošči · {{time}}",
   "studio.precheck.description": "Vsebuje vrste vozlišč, ki še niso podprte:",
   "studio.precheck.from": "Iz",
-  "studio.precheck.legacyHumanInputDescription": "Vsebuje stara vozlišča človeškega vnosa, ki jih je treba preseliti:",
-  "studio.precheck.legacyHumanInputMessage": "V urejevalniku delovnega toka preselite stara vozlišča človeškega vnosa v novo različico in nato znova objavite.",
   "studio.precheck.nodeCount_few": "{{count}} vozlišča",
   "studio.precheck.nodeCount_one": "{{count}} vozlišče",
   "studio.precheck.nodeCount_other": "{{count}} vozlišč",

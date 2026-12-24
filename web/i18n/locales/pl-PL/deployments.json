@@ -147,8 +147,6 @@
   "studio.pausedFromDashboard": "Wstrzymane w panelu administratora · {{time}}",
   "studio.precheck.description": "Zawiera ona typy węzłów, które nie są jeszcze obsługiwane:",
   "studio.precheck.from": "Z",
-  "studio.precheck.legacyHumanInputDescription": "Zawiera stare węzły danych wprowadzanych przez człowieka wymagające migracji:",
-  "studio.precheck.legacyHumanInputMessage": "Przeprowadź migrację starych węzłów danych wprowadzanych przez człowieka do nowej wersji w edytorze przepływu pracy, a następnie opublikuj ponownie.",
   "studio.precheck.nodeCount_few": "{{count}} węzły",
   "studio.precheck.nodeCount_many": "{{count}} węzłów",
   "studio.precheck.nodeCount_one": "{{count}} węzeł",

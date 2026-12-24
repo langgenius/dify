@@ -143,8 +143,6 @@
   "studio.pausedFromDashboard": "從管理後台暫停 · {{time}}",
   "studio.precheck.description": "它包含尚未支援的節點類型：",
   "studio.precheck.from": "來自",
-  "studio.precheck.legacyHumanInputDescription": "它包含需要遷移的舊版人工輸入節點：",
-  "studio.precheck.legacyHumanInputMessage": "請在工作流程編輯器中將舊版人工輸入節點遷移至新版，然後重新發布。",
   "studio.precheck.nodeCount_one": "{{count}} 個節點",
   "studio.precheck.nodeCount_other": "{{count}} 個節點",
   "studio.precheck.supportMessage": "未來版本將支援這些節點類型。",
