@@ -22,6 +22,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 
 const mockAppResponse = vi.fn()
 let mockIsRbacEnabled = true
+let mockAppDeployEnabled = true
 let permissionsPending = false
 let resolvePermissions: (() => void) | undefined
 
@@ -38,6 +39,7 @@ const render = (
     workspacePermissionKeys: permissionsPending ? null : [],
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      enable_app_deploy: mockAppDeployEnabled,
     },
   })
 }
@@ -64,6 +66,7 @@ describe('AppDetailLayout', () => {
     document.title = ''
     navigation.navigate('/app/app-1/workflow', { params: { appId: 'app-1' } })
     mockIsRbacEnabled = true
+    mockAppDeployEnabled = true
     permissionsPending = false
     resolvePermissions = undefined
     mockAppResponse.mockResolvedValue(createAppDetail())
@@ -371,6 +374,21 @@ describe('AppDetailLayout', () => {
     await waitFor(() => {
       expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+  })
+
+  it('redirects deploy-only users away from a disabled Deploy page without a loop', async () => {
+    mockAppDeployEnabled = false
+    navigation.navigate('/app/app-1/deploy')
+    mockAppResponse.mockResolvedValue(
+      createAppDetail({ permission_keys: [AppACLPermission.Deploy] }),
+    )
+    render(
+      <AppDetailLayout appId="app-1">
+        <div>App page content</div>
+      </AppDetailLayout>,
+    )
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/apps'))
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 

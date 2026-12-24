@@ -22,12 +22,14 @@ import AppDetailSection from '../app-detail-section'
 async function renderSection({
   mode = 'chat',
   permissions = [],
+  appDeployEnabled = false,
   rbacEnabled = true,
   evaluation = 'unavailable',
   publishedWorkflow = false,
 }: {
   mode?: AppDetailWithSite['mode']
   permissions?: string[]
+  appDeployEnabled?: boolean
   rbacEnabled?: boolean
   evaluation?: 'enabled' | 'upgrade' | 'unavailable'
   publishedWorkflow?: boolean
@@ -35,8 +37,8 @@ async function renderSection({
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
   seedSystemFeatures(queryClient, {
+    enable_app_deploy: appDeployEnabled,
     rbac_enabled: rbacEnabled,
-    enable_app_deploy: false,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluation === 'enabled',
@@ -83,7 +85,6 @@ async function renderPrefetchSection({
   seedSystemFeatures(queryClient, {
     deployment_edition: 'COMMUNITY',
     rbac_enabled: true,
-    enable_app_deploy: false,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluationEnabled,
@@ -149,14 +150,27 @@ describe('AppDetailSection', () => {
     }
   })
 
+  const workflowPermissions = [
+    AppACLPermission.ViewLayout,
+    AppACLPermission.Deploy,
+    AppACLPermission.LogAndAnnotation,
+  ]
+
+  it('hides Deploy when RBAC grants deployment but Enterprise does not advertise it', async () => {
+    const screen = await renderSection({ mode: 'workflow', permissions: workflowPermissions })
+    await expect
+      .element(screen.getByRole('link', { name: 'common.appMenus.promptEng' }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('link', { name: 'common.appMenus.deploy' }))
+      .not.toBeInTheDocument()
+  })
+
   it('uses workflow routes while omitting unsupported annotations', async () => {
     const screen = await renderSection({
       mode: 'workflow',
-      permissions: [
-        AppACLPermission.ViewLayout,
-        AppACLPermission.Deploy,
-        AppACLPermission.LogAndAnnotation,
-      ],
+      appDeployEnabled: true,
+      permissions: workflowPermissions,
     })
 
     await expect
@@ -176,6 +190,7 @@ describe('AppDetailSection', () => {
   it('does not grant destinations from an unrelated permission or app mode', async () => {
     const screen = await renderSection({
       mode: 'agent',
+      appDeployEnabled: true,
       permissions: [AppACLPermission.Deploy, AppACLPermission.AccessConfig],
     })
 

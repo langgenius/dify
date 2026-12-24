@@ -16,6 +16,7 @@ import {
 import { getInitialOverviewPeriodQuery } from '@/app/components/app/overview/app-chart-utils'
 import { getOverviewChartQueryOptions } from '@/app/components/app/overview/chart-queries'
 import { getInitialWorkflowLogListQueryOptions } from '@/app/components/app/workflow-log/list-query'
+import { isWorkflowAppMode, supportsAppDeploy } from '@/app/components/apps/app-type'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { APP_PAGE_LIMIT } from '@/config'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -149,11 +150,15 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
     })
   }, [appDetail, currentUserId, isRbacEnabled, workspacePermissionKeys])
 
+  const supportsEnvironments =
+    !!appDetail && supportsAppDeploy(appDetail.mode, systemFeatures?.enable_app_deploy)
+  const canAccessDeploy = supportsEnvironments && appACLCapabilities?.canDeploy
+
   const navigation = useMemo<AppDetailNavItem[]>(() => {
     if (!appDetail || !systemFeatures || !appACLCapabilities) return []
 
     const resolvedAppId = appDetail.id
-    const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
+    const isWorkflowApp = isWorkflowAppMode(appDetail.mode)
     const supportsAnnotations = appDetail.mode !== 'workflow' && appDetail.mode !== 'completion'
     const supportsResourceAccess = appDetail.mode !== 'agent'
 
@@ -191,7 +196,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             },
           ]
         : []),
-      ...(isWorkflowApp && appACLCapabilities.canDeploy
+      ...(canAccessDeploy
         ? [
             {
               id: 'deploy' as const,
@@ -247,14 +252,14 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           ]
         : []),
     ]
-  }, [appACLCapabilities, appDetail, isEvaluationVisible, systemFeatures, t])
+  }, [appACLCapabilities, appDetail, canAccessDeploy, isEvaluationVisible, systemFeatures, t])
 
   const getTabQueries = (tabId: AppDetailTabId): PrefetchQuery[] => {
     if (!appDetail || !systemFeatures || !appACLCapabilities) return []
 
     const resolvedAppId = appDetail.id
     const input = { params: { app_id: resolvedAppId } }
-    const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
+    const isWorkflowApp = isWorkflowAppMode(appDetail.mode)
     const planState = getCloudSandboxPlanState(
       systemFeatures.deployment_edition,
       workspaceFeatures?.subscriptionPlan,
@@ -285,7 +290,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
         return [
           consoleQuery.apps.byAppId.server.get.queryOptions({ input }),
-          ...(isWorkflowApp && systemFeatures.deployment_edition === 'ENTERPRISE'
+          ...(supportsEnvironments
             ? [deploymentService.listAppEnvironments.queryOptions({ input })]
             : []),
           ...(isWorkflowApp && canReadWorkflow ? [appWorkflowQueryOptions(resolvedAppId)] : []),
@@ -295,7 +300,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
         ]
       }
       case 'deploy':
-        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return []
+        if (!canAccessDeploy) return []
         return [
           appWorkflowQueryOptions(resolvedAppId),
           deploymentService.listAppEnvironments.queryOptions({ input }),

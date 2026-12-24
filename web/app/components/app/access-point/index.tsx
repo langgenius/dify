@@ -10,10 +10,11 @@ import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useTranslation } from 'react-i18next'
+import { supportsAppDeploy } from '@/app/components/apps/app-type'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
-import { deploymentEditionAtom } from '@/features/system-features/state'
+import { appDeployEnabledAtom } from '@/features/system-features/state'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -185,24 +186,22 @@ export default function AccessPoint({ appId }: AccessPointProps) {
       userProfileQueryOptions(),
     ],
   })
-  const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const appDeployEnabled = useAtomValue(appDeployEnabledAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const capabilities = getAppACLCapabilities(appDetail?.permission_keys, {
     currentUserId: userProfile.profile.id,
     resourceMaintainer: appDetail?.maintainer,
     workspacePermissionKeys,
   })
-  const showEnvironmentTabs =
-    deploymentEdition === 'ENTERPRISE' &&
-    (appDetail?.mode === 'workflow' || appDetail?.mode === 'advanced-chat') &&
-    capabilities.canViewAccessPoint
+  const supportsEnvironments = supportsAppDeploy(appDetail.mode, appDeployEnabled)
+  const showEnvironmentTabs = supportsEnvironments && capabilities.canViewAccessPoint
 
   return (
     <AccessPointStateBoundary appId={appId} environmentQueryEnabled={showEnvironmentTabs}>
       <AccessPointContent
         appId={appId}
         canViewLayout={capabilities.canViewLayout}
-        canDeploy={capabilities.canDeploy}
+        canDeploy={supportsEnvironments && capabilities.canDeploy}
         canManageAccessPoint={capabilities.canManageAccessPoint}
         canReleaseAndVersion={capabilities.canReleaseAndVersion}
         showEnvironmentTabs={showEnvironmentTabs}

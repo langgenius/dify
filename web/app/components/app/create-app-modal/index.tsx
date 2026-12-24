@@ -170,6 +170,7 @@ function CreateApp({
       // shows the list underneath while the new app loads.
       void navigate(
         getRedirectionPath(app, {
+          appDeployEnabled: systemFeatures.enable_app_deploy,
           currentUserId,
           resourceMaintainer: app.maintainer,
           workspacePermissionKeys,
@@ -197,6 +198,7 @@ function CreateApp({
     navigate,
     workspacePermissionKeys,
     isRbacEnabled,
+    systemFeatures.enable_app_deploy,
     createApp,
   ])
 

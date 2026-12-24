@@ -1,12 +1,13 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
-import type { ResourceMaintainerPermissionOptions } from '@/utils/permission'
+import type { AppRedirectionOptions } from '@/utils/app-redirection'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation } from 'react-router'
+import { supportsAppDeploy } from '@/app/components/apps/app-type'
 import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   workspacePermissionKeysAtom,
@@ -46,13 +47,15 @@ const appDetailPageTitle = (pathname: string, t: ReturnType<typeof useTranslatio
 const getAppDetailRedirectPath = (
   appDetail: AppDetailWithSite,
   pathname: string,
-  permissionOptions: ResourceMaintainerPermissionOptions,
+  permissionOptions: AppRedirectionOptions,
 ) => {
   if (appDetail.mode === 'agent' && pathname.endsWith('/access-point'))
     return appDetail.bound_agent_id ? `/agents/${appDetail.bound_agent_id}/access` : '/agents'
 
   const appACLCapabilities = getAppACLCapabilities(appDetail.permission_keys, permissionOptions)
-  const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
+  const canAccessDeploy =
+    supportsAppDeploy(appDetail.mode, permissionOptions.appDeployEnabled) &&
+    appACLCapabilities.canDeploy
   const isLayoutPath = pathname.endsWith('configuration') || pathname.endsWith('workflow')
   const isLogsPath = pathname.endsWith('logs')
   const isAnnotationsPath = pathname.endsWith('annotations')
@@ -69,7 +72,7 @@ const getAppDetailRedirectPath = (
     (isAccessConfigPath && (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig)) ||
     (isAccessPointPath && !appACLCapabilities.canViewAccessPoint) ||
     (isEvaluationPath && (appDetail.mode !== 'workflow' || !appACLCapabilities.canViewLayout)) ||
-    (isDeployPath && (!isWorkflowApp || !appACLCapabilities.canDeploy))
+    (isDeployPath && !canAccessDeploy)
   )
     return getRedirectionPath(appDetail, permissionOptions)
 
@@ -109,6 +112,7 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
           resourceMaintainer: appDetail.maintainer,
           workspacePermissionKeys,
           isRbacEnabled,
+          appDeployEnabled: systemFeatures.enable_app_deploy,
         })
       : undefined
 

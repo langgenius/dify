@@ -72,6 +72,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   const appModeLabel = t(($) => $[appModeLabelKeys[app.mode]], { ns: 'app' })
   const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
   const href = getRedirectionPath(app, {
+    appDeployEnabled: systemFeatures.enable_app_deploy,
     currentUserId,
     resourceMaintainer: app.maintainer,
     workspacePermissionKeys,

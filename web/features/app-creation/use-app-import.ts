@@ -141,6 +141,7 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
     const [redirectionTarget, systemFeatures, { profile }] = redirection
     void navigate(
       getRedirectionPath(redirectionTarget, {
+        appDeployEnabled: systemFeatures.enable_app_deploy,
         currentUserId: profile.id,
         resourceMaintainer: profile.id,
         workspacePermissionKeys,

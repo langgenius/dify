@@ -163,14 +163,19 @@ describe('app-redirection', () => {
       expect(getRedirectionPath(app)).toBe('/app/app-123/logs')
     })
 
-    it('returns deploy path when a workflow app ACL can only deploy', () => {
-      const app = {
-        id: 'app-123',
-        mode: 'workflow' as const,
-        permission_keys: [AppACLPermission.Deploy],
-      }
+    it.each(['workflow', 'advanced-chat'] as const)(
+      'only routes deploy-only users to an enabled %s deployment',
+      (mode) => {
+        const app = {
+          id: 'app-123',
+          mode,
+          permission_keys: [AppACLPermission.Deploy],
+        }
 
-      expect(getRedirectionPath(app)).toBe('/app/app-123/deploy')
-    })
+        expect(getRedirectionPath(app)).toBe('/apps')
+        expect(getRedirectionPath(app, { appDeployEnabled: false })).toBe('/apps')
+        expect(getRedirectionPath(app, { appDeployEnabled: true })).toBe('/app/app-123/deploy')
+      },
+    )
   })
 })

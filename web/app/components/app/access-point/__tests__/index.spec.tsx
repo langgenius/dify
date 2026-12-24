@@ -90,7 +90,10 @@ const renderAccessPoint = ({
   seedAccessPointQueries(queryClient, 'app-1', ['staging', 'canary'])
   seedAccountProfileQuery(queryClient, mockConsoleState.userProfile)
   seedCurrentWorkspaceQuery(queryClient)
-  seedSystemFeatures(queryClient, { deployment_edition: edition })
+  seedSystemFeatures(queryClient, {
+    deployment_edition: edition,
+    enable_app_deploy: edition === 'ENTERPRISE',
+  })
   if (edition === 'CLOUD') {
     seedNetworkAccessGroups(queryClient, { groups: [createNetworkAccessGroupFixture()] })
     seedAppNetworkAccessGroup(queryClient, 'app-1')

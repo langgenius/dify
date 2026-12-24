@@ -133,7 +133,10 @@ export const AppCard = memo(
         (user) => user.id,
       )
     }, [app.id, onlineUsers])
-    const appHref = getRedirectionPath(app, maintainerPermissionOptions)
+    const appHref = getRedirectionPath(app, {
+      ...maintainerPermissionOptions,
+      appDeployEnabled: systemFeatures.enable_app_deploy,
+    })
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])

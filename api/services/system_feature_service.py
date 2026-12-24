@@ -211,7 +211,12 @@ class SystemFeatureService:
 
     @classmethod
     def _fulfill_params_from_enterprise(cls, features: feature_entities.SystemFeatureModel) -> None:
+        """Apply Enterprise policy to the bootstrap snapshot, propagating info lookup failures.
+
+        Only an explicit capability declaration enables the Console on a mixed-version deployment.
+        """
         enterprise_info = EnterpriseService.get_info()
+        features.enable_app_deploy = enterprise_info.get("EnableAppDeploy") is True
 
         if "SSOEnforcedForSignin" in enterprise_info:
             features.sso_enforced_for_signin = enterprise_info["SSOEnforcedForSignin"]
@@ -229,9 +234,6 @@ class SystemFeatureService:
 
         if "IsAllowRegister" in enterprise_info:
             features.is_allow_register = enterprise_info["IsAllowRegister"]
-
-        if "EnableAppDeploy" in enterprise_info:
-            features.enable_app_deploy = enterprise_info["EnableAppDeploy"]
 
         if "Branding" in enterprise_info:
             features.branding.application_title = enterprise_info["Branding"].get("applicationTitle", "")

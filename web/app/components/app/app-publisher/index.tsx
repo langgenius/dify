@@ -4,8 +4,10 @@ import { useSuspenseQueries } from '@tanstack/react-query'
 import { useAtom, useAtomValue } from 'jotai'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
+import { supportsAppDeploy } from '@/app/components/apps/app-type'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { appDeployEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { PublisherContent } from './publisher-content'
@@ -43,8 +45,8 @@ function AppPublisherContent(props: AppPublisherProps) {
     resourceMaintainer: appDetail.maintainer,
     workspacePermissionKeys,
   })
-  const supportsMultiEnvironment =
-    (appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat') && canDeploy
+  const appDeployEnabled = useAtomValue(appDeployEnabledAtom)
+  const supportsMultiEnvironment = supportsAppDeploy(appDetail.mode, appDeployEnabled) && canDeploy
 
   return (
     <AppPublisherStateBoundary

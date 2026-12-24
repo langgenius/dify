@@ -797,7 +797,7 @@ function render(
     }),
   )
 
-  return renderWithConsoleQuery(ui, { queryClient })
+  return renderWithConsoleQuery(ui, { queryClient, systemFeatures: { enable_app_deploy: true } })
 }
 
 function environmentTableProps(

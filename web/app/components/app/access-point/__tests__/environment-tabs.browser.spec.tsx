@@ -36,7 +36,10 @@ async function renderAccessPoint(names = ['test-1'], edition: DeploymentEdition 
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient)
   seedCurrentWorkspaceQuery(queryClient)
-  seedSystemFeatures(queryClient, { deployment_edition: edition })
+  seedSystemFeatures(queryClient, {
+    deployment_edition: edition,
+    enable_app_deploy: edition === 'ENTERPRISE',
+  })
   if (edition === 'CLOUD') {
     seedNetworkAccessGroups(queryClient)
     seedAppNetworkAccessGroup(queryClient, TEST_APP_ID)

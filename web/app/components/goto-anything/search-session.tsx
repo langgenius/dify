@@ -33,6 +33,7 @@ import { useGetLanguage } from '@/context/i18n'
 import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { useMarketplace, useMarketplacePluginSearch } from '@/features/marketplace/client'
+import { appDeployEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { isImeComposing } from '@/utils/ime'
 import { createActions, getActionSearchTerm, matchAction } from './actions'
@@ -257,8 +258,9 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     remoteSearchEnabled &&
     agentsAvailable &&
     (!debouncedAction || debouncedAction.key === '@agents')
+  const appDeployEnabled = useAtomValue(appDeployEnabledAtom)
   const appSearchQuery = useQuery(
-    appSearchQueryOptions(debouncedSearchTerm, {
+    appSearchQueryOptions(debouncedSearchTerm, appDeployEnabled, {
       enabled: appSearchEnabled,
       placeholderData: keepPreviousData,
     }),

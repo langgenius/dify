@@ -310,6 +310,7 @@ describe('CreateFromDSLDialog', () => {
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
       { id: 'app-1', mode: 'chat', permission_keys: ['app.acl.view_layout'] },
       {
+        appDeployEnabled: false,
         currentUserId: 'user-1',
         resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
@@ -335,6 +336,7 @@ describe('CreateFromDSLDialog', () => {
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
       { id: 'app-no-permissions', mode: 'workflow' as const, permission_keys: undefined },
       {
+        appDeployEnabled: false,
         currentUserId: 'user-1',
         resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
@@ -504,6 +506,7 @@ describe('CreateFromDSLDialog', () => {
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
       { id: 'app-3', mode: 'workflow' as const, permission_keys: ['app.acl.view_layout'] },
       {
+        appDeployEnabled: false,
         currentUserId: 'user-1',
         resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
