@@ -18,11 +18,12 @@ from enums.creator import CreatorUserRole
 from enums.knowledge import IndexTechniqueType
 from extensions.application_services.knowledge import build_index_maintenance
 from extensions.storage.storage_type import StorageType
+from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature, ModelType
 from models.account import Account
-from models.dataset import Dataset, DocumentCreatedFrom
+from models.dataset import Dataset, DatasetProcessRule, DocumentCreatedFrom
 from models.dataset import Document as DatasetDocument
 from models.enums import DataSourceType
 from models.model import UploadFile
@@ -120,10 +121,6 @@ class TestParagraphIndexProcessor:
             "rules": {"segmentation": {"max_tokens": 256, "chunk_overlap": 10, "separator": "\n"}},
         }
 
-    def _rules(self) -> SimpleNamespace:
-        segmentation = SimpleNamespace(max_tokens=256, chunk_overlap=10, separator="\n")
-        return SimpleNamespace(segmentation=segmentation)
-
     def _llm_result(self, content: str = "summary") -> LLMResult:
         return LLMResult(
             model="llm-model",
@@ -168,10 +165,6 @@ class TestParagraphIndexProcessor:
         on_file_created = Mock()
 
         with (
-            patch(
-                "services.knowledge.indexing.adapters.paragraph_index_processor.Rule.model_validate",
-                return_value=self._rules(),
-            ),
             patch.object(processor, "_get_splitter", return_value=splitter),
             patch(
                 "services.knowledge.indexing.adapters.paragraph_index_processor.CleanProcessor.clean",
@@ -208,11 +201,7 @@ class TestParagraphIndexProcessor:
         splitter.split_documents.return_value = [Document(page_content="text", metadata={})]
 
         with (
-            patch(
-                "services.knowledge.indexing.adapters.paragraph_index_processor.Rule.model_validate",
-                return_value=self._rules(),
-            ) as mock_validate,
-            patch.object(processor, "_get_splitter", return_value=splitter),
+            patch.object(processor, "_get_splitter", return_value=splitter) as get_splitter,
             patch(
                 "services.knowledge.indexing.adapters.paragraph_index_processor.CleanProcessor.clean",
                 side_effect=lambda text, _: text,
@@ -235,7 +224,13 @@ class TestParagraphIndexProcessor:
                 uploads=UploadFileRepository(session_factory=sessionmaker()),
             )
 
-        assert mock_validate.call_count == 1
+        defaults = DatasetProcessRule.AUTOMATIC_RULES["segmentation"]
+        get_splitter.assert_called_once_with(
+            processing_rule_mode="automatic",
+            max_tokens=defaults["max_tokens"],
+            chunk_overlap=defaults["chunk_overlap"],
+            separator=defaults["delimiter"],
+        )
 
     def test_load_creates_vector_and_multimodal_when_high_quality(
         self, processor: ParagraphIndexProcessor, dataset: Dataset
@@ -388,21 +383,18 @@ class TestParagraphIndexProcessor:
         monkeypatch.setattr("configs.dify_config.VECTOR_STORE", "qdrant")
         segments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
 
-        chunk_with_files = SimpleNamespace(
-            content="content-1",
-            files=[SimpleNamespace(id="file-1", filename="image.png")],
+        image = File(
+            file_id="file-1",
+            filename="image.png",
+            file_type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference="file-1",
         )
-        chunk_without_files = SimpleNamespace(content="content-2", files=None)
-        structure = SimpleNamespace(general_chunks=[chunk_with_files, chunk_without_files])
         loaded_account = Account(name="User", email="user@example.com")
         load_user = Mock(return_value=loaded_account)
 
         with (
             patch("services.knowledge.indexing.adapters.paragraph_index_processor.load_account", new=load_user),
-            patch(
-                "services.knowledge.indexing.adapters.paragraph_index_processor.MultimodalGeneralStructureChunk.model_validate",
-                return_value=structure,
-            ),
             patch(
                 "services.knowledge.indexing.adapters.paragraph_index_processor.helper.generate_text_hash",
                 return_value="hash",
@@ -422,7 +414,7 @@ class TestParagraphIndexProcessor:
             processor.index(
                 dataset,
                 dataset_document,
-                {"general_chunks": []},
+                {"general_chunks": [{"content": "content-1", "files": [image]}, {"content": "content-2"}]},
                 segments,
                 uploads=UploadFileRepository(session_factory=sqlite_session_factory),
             )
@@ -443,13 +435,7 @@ class TestParagraphIndexProcessor:
         monkeypatch.setattr("configs.dify_config.VECTOR_STORE", "qdrant")
         segments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
 
-        structure = SimpleNamespace(general_chunks=[SimpleNamespace(content="content", files=None)])
-
         with (
-            patch(
-                "services.knowledge.indexing.adapters.paragraph_index_processor.MultimodalGeneralStructureChunk.model_validate",
-                return_value=structure,
-            ),
             patch(
                 "services.knowledge.indexing.adapters.paragraph_index_processor.helper.generate_text_hash",
                 return_value="hash",
@@ -460,7 +446,7 @@ class TestParagraphIndexProcessor:
                 processor.index(
                     dataset,
                     dataset_document,
-                    {"general_chunks": []},
+                    {"general_chunks": [{"content": "content"}]},
                     segments,
                     uploads=UploadFileRepository(session_factory=sqlite_session_factory),
                 )

@@ -2,7 +2,6 @@ import logging
 from collections.abc import Callable
 from itertools import pairwise
 from threading import Event
-from types import SimpleNamespace
 from typing import Any, override
 from unittest.mock import ANY, patch
 
@@ -134,10 +133,6 @@ class TestQAIndexProcessor:
 
         return transform
 
-    def _rules(self) -> SimpleNamespace:
-        segmentation = SimpleNamespace(max_tokens=256, chunk_overlap=10, separator="\n")
-        return SimpleNamespace(segmentation=segmentation)
-
     def test_transform_preview_calls_formatter_once(
         self, processor: QAIndexProcessor, process_rule: dict[str, Any], app: Flask
     ) -> None:
@@ -155,10 +150,6 @@ class TestQAIndexProcessor:
             all_qa_documents.append(Document(page_content="Q1", metadata={"answer": "A1"}))
 
         with (
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.Rule.model_validate",
-                return_value=self._rules(),
-            ),
             patch.object(processor, "_get_splitter", return_value=splitter),
             patch(
                 "services.knowledge.indexing.adapters.qa_index_processor.CleanProcessor.clean",
@@ -208,10 +199,6 @@ class TestQAIndexProcessor:
             all_qa_documents.append(Document(page_content=f"Q-{document_node.page_content}", metadata={"answer": "A"}))
 
         with (
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.Rule.model_validate",
-                return_value=self._rules(),
-            ),
             patch.object(processor, "_get_splitter", return_value=splitter),
             patch(
                 "services.knowledge.indexing.adapters.qa_index_processor.CleanProcessor.clean",
@@ -359,18 +346,7 @@ class TestQAIndexProcessor:
 
         phase_events: list[str] = []
         event.listen(sqlite_session_factory, "after_commit", lambda _session: phase_events.append("commit"))
-        qa_chunks = SimpleNamespace(
-            qa_chunks=[
-                SimpleNamespace(question="Q1", answer="A1"),
-                SimpleNamespace(question="Q2", answer="A2"),
-            ]
-        )
-
         with (
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.QAStructureChunk.model_validate",
-                return_value=qa_chunks,
-            ),
             patch(
                 "services.knowledge.indexing.adapters.qa_index_processor.helper.generate_text_hash", return_value="hash"
             ),
@@ -386,7 +362,7 @@ class TestQAIndexProcessor:
             processor.index(
                 dataset,
                 dataset_document,
-                {"qa_chunks": []},
+                {"qa_chunks": [{"question": "Q1", "answer": "A1"}, {"question": "Q2", "answer": "A2"}]},
                 segments,
                 uploads=UploadFileRepository(session_factory=sqlite_session_factory),
             )
@@ -415,13 +391,7 @@ class TestQAIndexProcessor:
         segments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
 
         dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        qa_chunks = SimpleNamespace(qa_chunks=[SimpleNamespace(question="Q1", answer="A1")])
-
         with (
-            patch(
-                "services.knowledge.indexing.adapters.qa_index_processor.QAStructureChunk.model_validate",
-                return_value=qa_chunks,
-            ),
             patch(
                 "services.knowledge.indexing.adapters.qa_index_processor.helper.generate_text_hash", return_value="hash"
             ),
@@ -435,19 +405,13 @@ class TestQAIndexProcessor:
                 processor.index(
                     dataset,
                     dataset_document,
-                    {"qa_chunks": []},
+                    {"qa_chunks": [{"question": "Q1", "answer": "A1"}]},
                     segments,
                     uploads=UploadFileRepository(session_factory=sqlite_session_factory),
                 )
 
     def test_format_preview_returns_qa_preview(self, processor: QAIndexProcessor) -> None:
-        qa_chunks = SimpleNamespace(qa_chunks=[SimpleNamespace(question="Q1", answer="A1")])
-
-        with patch(
-            "services.knowledge.indexing.adapters.qa_index_processor.QAStructureChunk.model_validate",
-            return_value=qa_chunks,
-        ):
-            preview = processor.format_preview({"qa_chunks": []})
+        preview = processor.format_preview({"qa_chunks": [{"question": "Q1", "answer": "A1"}]})
 
         assert preview["chunk_structure"] == "qa_model"
         assert preview["total_segments"] == 1

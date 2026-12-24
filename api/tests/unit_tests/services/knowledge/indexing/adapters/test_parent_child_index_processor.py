@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from unittest.mock import ANY, Mock, patch
 
 import pytest
@@ -7,6 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.knowledge import IndexTechniqueType
 from extensions.application_services.knowledge import build_index_maintenance
+from graphon.file import File, FileTransferMethod, FileType
 from models.account import Account
 from models.dataset import ChildChunk, Dataset, DatasetProcessRule, DocumentCreatedFrom, DocumentSegment
 from models.dataset import Document as DatasetDocument
@@ -75,22 +75,17 @@ class TestParentChildIndexProcessor:
         self.session.commit()
         return document
 
-    def _segmentation(self) -> SimpleNamespace:
-        return SimpleNamespace(max_tokens=200, chunk_overlap=10, separator="\n")
+    @pytest.fixture
+    def paragraph_rule(self) -> dict[str, object]:
+        segmentation = {"max_tokens": 200, "chunk_overlap": 10, "separator": "\n"}
+        return {
+            "mode": "custom",
+            "rules": {"parent_mode": "paragraph", "segmentation": segmentation, "subchunk_segmentation": segmentation},
+        }
 
-    def _paragraph_rules(self) -> SimpleNamespace:
-        return SimpleNamespace(
-            parent_mode=ParentMode.PARAGRAPH,
-            segmentation=self._segmentation(),
-            subchunk_segmentation=self._segmentation(),
-        )
-
-    def _full_doc_rules(self) -> SimpleNamespace:
-        return SimpleNamespace(
-            parent_mode=ParentMode.FULL_DOC, segmentation=None, subchunk_segmentation=self._segmentation()
-        )
-
-    def test_transform_paragraph_builds_parent_and_child_docs(self, processor: ParentChildIndexProcessor) -> None:
+    def test_transform_paragraph_builds_parent_and_child_docs(
+        self, processor: ParentChildIndexProcessor, paragraph_rule: dict[str, object]
+    ) -> None:
         splitter = Mock()
         splitter.split_documents.return_value = [
             Document(page_content=".parent", metadata={}),
@@ -101,10 +96,6 @@ class TestParentChildIndexProcessor:
         on_file_created = Mock()
 
         with (
-            patch(
-                "services.knowledge.indexing.adapters.parent_child_index_processor.Rule.model_validate",
-                return_value=self._paragraph_rules(),
-            ),
             patch.object(processor, "_get_splitter", return_value=splitter),
             patch(
                 "services.knowledge.indexing.adapters.parent_child_index_processor.CleanProcessor.clean",
@@ -121,7 +112,7 @@ class TestParentChildIndexProcessor:
         ):
             result = processor.transform(
                 [parent_document],
-                process_rule={"mode": "custom", "rules": {"enabled": True}},
+                process_rule=paragraph_rule,
                 preview=False,
                 tenant_id="tenant-1",
                 uploads=UploadFileRepository(session_factory=sessionmaker()),
@@ -134,7 +125,9 @@ class TestParentChildIndexProcessor:
         assert result[0].attachments is not None
         assert get_content_files.call_args.kwargs["on_upload_file_created"] is on_file_created
 
-    def test_transform_preview_returns_after_ten_parent_chunks(self, processor: ParentChildIndexProcessor) -> None:
+    def test_transform_preview_returns_after_ten_parent_chunks(
+        self, processor: ParentChildIndexProcessor, paragraph_rule: dict[str, object]
+    ) -> None:
         splitter = Mock()
         splitter.split_documents.return_value = [Document(page_content=f"chunk-{i}", metadata={}) for i in range(10)]
         documents = [
@@ -143,10 +136,6 @@ class TestParentChildIndexProcessor:
         ]
 
         with (
-            patch(
-                "services.knowledge.indexing.adapters.parent_child_index_processor.Rule.model_validate",
-                return_value=self._paragraph_rules(),
-            ),
             patch.object(processor, "_get_splitter", return_value=splitter),
             patch(
                 "services.knowledge.indexing.adapters.parent_child_index_processor.CleanProcessor.clean",
@@ -161,7 +150,7 @@ class TestParentChildIndexProcessor:
         ):
             result = processor.transform(
                 documents,
-                process_rule={"mode": "custom", "rules": {"enabled": True}},
+                process_rule=paragraph_rule,
                 preview=True,
                 tenant_id="tenant-1",
                 on_upload_file_created=_ignore_created_file,
@@ -179,10 +168,6 @@ class TestParentChildIndexProcessor:
         on_file_created = _ignore_created_file
 
         with (
-            patch(
-                "services.knowledge.indexing.adapters.parent_child_index_processor.Rule.model_validate",
-                return_value=self._full_doc_rules(),
-            ),
             patch.object(
                 processor, "_get_content_files", return_value=[AttachmentDocument(page_content="image", metadata={})]
             ) as get_content_files,
@@ -195,7 +180,13 @@ class TestParentChildIndexProcessor:
         ):
             result = processor.transform(
                 docs,
-                process_rule={"mode": "hierarchical", "rules": {"enabled": True}},
+                process_rule={
+                    "mode": "hierarchical",
+                    "rules": {
+                        "parent_mode": "full-doc",
+                        "subchunk_segmentation": {"max_tokens": 200, "chunk_overlap": 10},
+                    },
+                },
                 preview=True,
                 tenant_id="tenant-1",
                 uploads=UploadFileRepository(session_factory=sessionmaker()),
@@ -349,25 +340,18 @@ class TestParentChildIndexProcessor:
         monkeypatch.setattr("configs.dify_config.VECTOR_STORE", "qdrant")
         segments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
 
-        parent_childs = SimpleNamespace(
-            parent_mode=ParentMode.PARAGRAPH,
-            parent_child_chunks=[
-                SimpleNamespace(
-                    parent_content="parent text",
-                    child_contents=["child-1", "child-2"],
-                    files=[SimpleNamespace(id="file-1", filename="image.png")],
-                )
-            ],
+        image = File(
+            file_id="file-1",
+            filename="image.png",
+            file_type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference="file-1",
         )
         session = self.session
         phase_events: list[str] = []
         event.listen(sqlite_session_factory, "after_commit", lambda _session: phase_events.append("commit"))
 
         with (
-            patch(
-                "services.knowledge.indexing.adapters.parent_child_index_processor.ParentChildStructureChunk.model_validate",
-                return_value=parent_childs,
-            ),
             patch(
                 "services.knowledge.indexing.adapters.parent_child_index_processor.helper.generate_text_hash",
                 side_effect=lambda text: f"hash-{text}",
@@ -384,7 +368,11 @@ class TestParentChildIndexProcessor:
             processor.index(
                 dataset,
                 dataset_document,
-                {"parent_child_chunks": []},
+                {
+                    "parent_child_chunks": [
+                        {"parent_content": "parent text", "child_contents": ["child-1", "child-2"], "files": [image]}
+                    ]
+                },
                 segments,
                 uploads=UploadFileRepository(session_factory=sqlite_session_factory),
             )
@@ -417,19 +405,11 @@ class TestParentChildIndexProcessor:
         monkeypatch.setattr("configs.dify_config.VECTOR_STORE", "qdrant")
         segments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
 
-        parent_childs = SimpleNamespace(
-            parent_mode=ParentMode.PARAGRAPH,
-            parent_child_chunks=[SimpleNamespace(parent_content="parent", child_contents=["child"], files=None)],
-        )
         loaded_account = Account(name="User", email="user@example.com")
         load_user = Mock(return_value=loaded_account)
 
         with (
             patch("services.knowledge.indexing.adapters.parent_child_index_processor.load_account", new=load_user),
-            patch(
-                "services.knowledge.indexing.adapters.parent_child_index_processor.ParentChildStructureChunk.model_validate",
-                return_value=parent_childs,
-            ),
             patch(
                 "services.knowledge.indexing.adapters.parent_child_index_processor.helper.generate_text_hash",
                 return_value="hash",
@@ -449,7 +429,7 @@ class TestParentChildIndexProcessor:
             processor.index(
                 dataset,
                 dataset_document,
-                {"parent_child_chunks": []},
+                {"parent_child_chunks": [{"parent_content": "parent", "child_contents": ["child"]}]},
                 segments,
                 uploads=UploadFileRepository(session_factory=sqlite_session_factory),
             )
@@ -470,16 +450,7 @@ class TestParentChildIndexProcessor:
         monkeypatch.setattr("configs.dify_config.VECTOR_STORE", "qdrant")
         segments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
 
-        parent_childs = SimpleNamespace(
-            parent_mode=ParentMode.PARAGRAPH,
-            parent_child_chunks=[SimpleNamespace(parent_content="parent", child_contents=["child"], files=None)],
-        )
-
         with (
-            patch(
-                "services.knowledge.indexing.adapters.parent_child_index_processor.ParentChildStructureChunk.model_validate",
-                return_value=parent_childs,
-            ),
             patch(
                 "services.knowledge.indexing.adapters.parent_child_index_processor.helper.generate_text_hash",
                 return_value="hash",
@@ -490,22 +461,15 @@ class TestParentChildIndexProcessor:
                 processor.index(
                     dataset,
                     dataset_document,
-                    {"parent_child_chunks": []},
+                    {"parent_child_chunks": [{"parent_content": "parent", "child_contents": ["child"]}]},
                     segments,
                     uploads=UploadFileRepository(session_factory=sqlite_session_factory),
                 )
 
     def test_format_preview_returns_parent_child_structure(self, processor: ParentChildIndexProcessor) -> None:
-        parent_childs = SimpleNamespace(
-            parent_mode=ParentMode.PARAGRAPH,
-            parent_child_chunks=[SimpleNamespace(parent_content="parent", child_contents=["child-1", "child-2"])],
+        preview = processor.format_preview(
+            {"parent_child_chunks": [{"parent_content": "parent", "child_contents": ["child-1", "child-2"]}]}
         )
-
-        with patch(
-            "services.knowledge.indexing.adapters.parent_child_index_processor.ParentChildStructureChunk.model_validate",
-            return_value=parent_childs,
-        ):
-            preview = processor.format_preview({"parent_child_chunks": []})
 
         assert preview["chunk_structure"] == "hierarchical_model"
         assert preview["parent_mode"] == ParentMode.PARAGRAPH
