@@ -295,6 +295,16 @@ class TestDynamicToolRouting:
         assert len(text.splitlines()) == 80
         assert model.invoke_llm.call_count == 1
 
+    def test_router_json_parser_exception_falls_back_to_legacy_prompt(self):
+        model = MagicMock()
+        model.invoke_llm.return_value = _llm_result("invalid")
+        entries = [_tool_entry("provider", f"tool_{index:03d}") for index in range(100)]
+
+        with patch("services.workflow_generator_response.json_repair.loads", side_effect=ValueError("bad JSON")):
+            text = self._resolve(model, entries)
+
+        assert len(text.splitlines()) == 80
+
     def test_unmatched_router_query_logs_capped_omitted_tool_preview(self, caplog: pytest.LogCaptureFixture):
         model = MagicMock()
         model.invoke_llm.return_value = _llm_result(
@@ -3049,6 +3059,26 @@ class TestPostprocessGraphNormalizers:
 
         # two items stay two items -- the validator rejects, nothing guesses
         assert _data(out, "node4")["body"]["data"] == [{**item, "type": "text"} for item in items]
+
+
+@pytest.mark.parametrize(
+    ("class_ids", "edges", "expected"),
+    [
+        (["1", "2"], [{"source": "qc", "target": "a"}, {"source": "qc", "target": "b"}], ["1", "2"]),
+        (["c1"], [{"source": "qc", "target": "a", "sourceHandle": ""}], ["c1"]),
+    ],
+)
+def test_question_classifier_edges_without_a_handle_get_class_ids(
+    class_ids: list[str], edges: list[dict[str, Any]], expected: list[str]
+):
+    edges = deepcopy(edges)
+    classes = [{"id": class_id, "name": class_id} for class_id in class_ids]
+
+    WorkflowGenerator._repair_branch_edge_handles(
+        nodes=[_node("qc", "question-classifier", classes=classes)], edges=edges
+    )
+
+    assert [edge["sourceHandle"] for edge in edges] == expected
 
 
 class TestValidateStructureBranchHandlesAndHttpBodies:
