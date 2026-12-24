@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -246,6 +247,19 @@ def test_powershell_doubles_every_quote_it_knows() -> None:
     )
 
     assert "'it''s \u2018\u2018odd\u2019\u2019; rm'" in lines.powershell
+
+
+def test_no_line_deletes_a_folder_with_what_is_in_it() -> None:
+    address = CallAddress(url="https://dify.example/x", secret="s")
+    files = [SentFile(part="p0", path="app", zip_first=True)]
+
+    for lines in (
+        run_lines(address, files, save_as=None),
+        run_lines(address, files, save_as="out.zip"),
+        fingerprint_lines("app", folder=True),
+    ):
+        assert "rm -r" not in lines.sh
+        assert not re.search(r"Remove-Item[^;}]*-Recurse", lines.powershell)
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="needs PowerShell")
