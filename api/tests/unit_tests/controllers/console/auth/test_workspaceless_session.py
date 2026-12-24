@@ -15,7 +15,7 @@ from controllers.console import bp
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices, build_application_services
-from extensions.ext_login import bind_account_loader, bind_account_only_loader, login_manager
+from extensions.ext_login import login_manager
 from extensions.ext_redis import RedisClientWrapper
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
@@ -37,8 +37,18 @@ def account_id(sqlite_session_factory: sessionmaker[Session]) -> str:
     return account.id
 
 
+@pytest.fixture(scope="module")
+def _workspaceless_app() -> DifyApp:
+    app = DifyApp(__name__)
+    app.config["TESTING"] = True
+    login_manager.init_app(app)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def browser(
+    _workspaceless_app: DifyApp,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     account_application_services: ApplicationServices,
@@ -56,25 +66,33 @@ def browser(
         CONSOLE_WEB_URL="http://localhost",
         CONSOLE_API_URL="http://localhost",
     )
-    app = DifyApp(__name__)
-    app.config["TESTING"] = True
-    login_manager.init_app(app)
-    bind_account_loader(app, account_application_services.accounts.identity.load_user)
-    bind_account_only_loader(app, account_application_services.accounts.identity.load_account)
+    monkeypatch.setitem(
+        _workspaceless_app.extensions,
+        "account_identity_loader",
+        account_application_services.accounts.identity.load_user,
+    )
+    monkeypatch.setitem(
+        _workspaceless_app.extensions,
+        "account_only_identity_loader",
+        account_application_services.accounts.identity.load_account,
+    )
     services = build_application_services(
         database_client=sqlite_session_factory,
         deployment_edition=DeploymentEdition.COMMUNITY,
         initialization_password="",
         redis=redis_transport[0],
     )
-    app.extensions["application_services"] = replace(
-        services,
-        accounts=replace(account_application_services.accounts, activation=services.accounts.activation),
-        workspaces=account_application_services.workspaces,
+    monkeypatch.setitem(
+        _workspaceless_app.extensions,
+        "application_services",
+        replace(
+            services,
+            accounts=replace(account_application_services.accounts, activation=services.accounts.activation),
+            workspaces=account_application_services.workspaces,
+        ),
     )
-    app.register_blueprint(bp)
 
-    with app.test_client() as client:
+    with _workspaceless_app.test_client() as client:
         client.set_cookie("access_token", PassportService().issue({"user_id": account_id}))
         csrf = generate_csrf_token(account_id)
         client.set_cookie("csrf_token", csrf)

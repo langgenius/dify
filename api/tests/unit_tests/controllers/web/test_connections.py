@@ -23,9 +23,20 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> ConnectionHarness:
     return make_harness(sqlite_session_factory)
 
 
+@pytest.fixture(scope="module")
+def _web_connections_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def client(
-    harness: ConnectionHarness, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+    _web_connections_app: Flask,
+    harness: ConnectionHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
 ) -> Iterator[FlaskClient]:
     def identity() -> tuple[App, EndUser]:
         with harness.sessions() as session:
@@ -41,10 +52,7 @@ def client(
         "application_services",
         lambda: replace(application_service_graph, end_user_connections=harness.service),
     )
-    app = Flask(__name__)
-    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-    app.register_blueprint(bp)
-    with app.test_client() as client:
+    with _web_connections_app.test_client() as client:
         yield client
 
 
