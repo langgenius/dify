@@ -82,7 +82,6 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   const [agreements, setAgreements] = useState<string[]>([])
   const [hasSubmittedEducation, setHasSubmittedEducation] = useState(false)
   const [isOpeningBillingPortal, setIsOpeningBillingPortal] = useState(false)
-  const [isRetryingPermissions, setIsRetryingPermissions] = useState(false)
   const queryClient = useQueryClient()
   const {
     error: submitError,
@@ -193,17 +192,10 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
     }
   }
 
-  const handleRetryPermissions = async () => {
-    if (isRetryingPermissions) return
-
-    setIsRetryingPermissions(true)
-    try {
-      await queryClient.refetchQueries({
-        queryKey: consoleQuery.workspaces.current.rbac.myPermissions.get.queryKey(),
-      })
-    } finally {
-      setIsRetryingPermissions(false)
-    }
+  const handleRetryPermissions = () => {
+    void queryClient.refetchQueries({
+      queryKey: consoleQuery.workspaces.current.rbac.myPermissions.get.queryKey(),
+    })
   }
 
   const renderAppliedEducationAction = () => {
@@ -226,13 +218,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
               )}
             </AlertTitle>
             <AlertActions>
-              <Button
-                size="sm"
-                loading={isRetryingPermissions}
-                onClick={() => {
-                  void handleRetryPermissions()
-                }}
-              >
+              <Button size="sm" onClick={handleRetryPermissions}>
                 {t(($) => $['operation.retry'], { ns: 'common' })}
               </Button>
             </AlertActions>

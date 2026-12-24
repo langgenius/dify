@@ -486,7 +486,7 @@ describe('WorkspaceCard', () => {
 
   it('opens account settings from workspace menu actions', async () => {
     const user = userEvent.setup()
-    renderWorkspaceCard()
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'CLOUD' } })
 
     await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
     await user.click(
@@ -603,7 +603,7 @@ describe('WorkspaceCard', () => {
     })
     mockWorkspacePermissionKeys([])
 
-    renderWorkspaceCard()
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'CLOUD' } })
 
     await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
     await user.click(

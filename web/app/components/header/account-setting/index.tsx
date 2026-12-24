@@ -103,15 +103,12 @@ function AccountSettingContent({
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
-  const canViewBillingPermission = useAtomValue(canViewBillingAtom)
-  const canViewWorkflowLogArchivesPermission = useAtomValue(canViewWorkflowLogArchivesAtom)
+  const canViewBilling = useAtomValue(canViewBillingAtom)
+  const canViewWorkflowLogArchives = useAtomValue(canViewWorkflowLogArchivesAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
   const canViewAccessTokens = env.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN && isCurrentWorkspaceOwner
   const canManageWorkspaceRoles =
     isRbacEnabled && hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-  const canViewBilling = systemFeatures.deployment_edition === 'CLOUD' && canViewBillingPermission
-  const canViewWorkflowLogArchives =
-    systemFeatures.deployment_edition === 'CLOUD' && canViewWorkflowLogArchivesPermission
   const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
     canManageChannels &&
