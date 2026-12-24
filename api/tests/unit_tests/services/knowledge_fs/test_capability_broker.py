@@ -959,9 +959,24 @@ def test_uncutover_workspace_rejects_service_and_app_capabilities_before_issuanc
 @pytest.mark.parametrize("caller", ["interactive", "service", "agent", "workflow"])
 @pytest.mark.parametrize(
     "operation_id",
-    ["createQuery", "retrieveEvidence", "createResearchTask", "createQualityReplay", "matchGoldenQuestionEvidence"],
+    [
+        "createQuery",
+        "retrieveEvidence",
+        "createResearchTask",
+        "createQualityReplay",
+        "matchGoldenQuestionEvidence",
+        "listKnowledgeFs",
+        "treeKnowledgeFs",
+        "grepKnowledgeFs",
+        "findKnowledgeFs",
+        "diffKnowledgeFs",
+        "catKnowledgeFs",
+        "statKnowledgeFs",
+        "openNodeKnowledgeFs",
+    ],
 )
 @pytest.mark.parametrize("job_status", list(KnowledgeFSUpgradeJobStatus))
+# spec: knowledge-upgrade/disabled-document-processing-is-still-running
 def test_upgrade_retrieval_waits_for_disabled_documents_across_all_callers(
     sqlite_session: Session, caller: str, job_status: KnowledgeFSUpgradeJobStatus, operation_id: str
 ) -> None:

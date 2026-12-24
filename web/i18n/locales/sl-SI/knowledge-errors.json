@@ -8,6 +8,7 @@
   "taskFailure.conflict": "Vsebina se je med izvajanjem opravila spremenila. Preveri najnovejše stanje in poskusi znova.",
   "taskFailure.documentCountQuotaExceeded": "Dosežena je omejitev števila dokumentov v delovnem prostoru. Pred dodajanjem novih izbrišite dokumente ali nadgradite paket.",
   "taskFailure.documentCountQuotaUnavailable": "Kvote dokumentov v delovnem prostoru ni bilo mogoče preveriti. Poskusite znova pozneje.",
+  "taskFailure.documentDisabled": "Dokument je onemogočen.",
   "taskFailure.documentProcessing": "Obdelava dokumenta ni uspela, preden je bila ustvarjena uporabna različica. Ponovite opravilo; če znova ne uspe, se obrnite na skrbnika.",
   "taskFailure.documentSourceMissing": "Izvirna datoteka ni več na voljo. Znova naložite dokument.",
   "taskFailure.embeddingDimension": "Velikost vektorja modela za vdelave se ne ujema več z indeksom te zbirke znanja Agent. Obnovite prejšnji model za vdelave ali ponovno zgradite indeks za novi model.",

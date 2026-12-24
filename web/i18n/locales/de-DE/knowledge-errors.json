@@ -8,6 +8,7 @@
   "taskFailure.conflict": "Der Inhalt wurde während der Ausführung geändert. Prüfe den aktuellen Stand und versuche es erneut.",
   "taskFailure.documentCountQuotaExceeded": "Das Dokumentlimit des Arbeitsbereichs wurde erreicht. Lösche Dokumente oder wechsle zu einem höheren Tarif, bevor du weitere hinzufügst.",
   "taskFailure.documentCountQuotaUnavailable": "Das Dokumentkontingent des Arbeitsbereichs konnte nicht überprüft werden. Versuche es später erneut.",
+  "taskFailure.documentDisabled": "Das Dokument ist deaktiviert.",
   "taskFailure.documentProcessing": "Die Dokumentverarbeitung ist fehlgeschlagen, bevor eine nutzbare Revision erstellt wurde. Wiederhole die Aufgabe. Falls sie erneut fehlschlägt, wende dich an die Administration.",
   "taskFailure.documentSourceMissing": "Die Originaldatei ist nicht mehr verfügbar. Laden Sie das Dokument erneut hoch.",
   "taskFailure.embeddingDimension": "Die Vektorgröße des Embedding-Modells passt nicht mehr zum Index dieser Agent-Wissensdatenbank. Stellen Sie das vorherige Embedding-Modell wieder her oder bauen Sie den Index für das neue Modell neu auf.",
