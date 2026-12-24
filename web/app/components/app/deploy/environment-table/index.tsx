@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { DeploymentDialogRequest, OpenDeploymentDialog } from '../types'
 import type { OpenUndeployDialog, UndeployHandler } from './types'

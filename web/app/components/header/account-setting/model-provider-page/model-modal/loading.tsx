@@ -1,8 +1,8 @@
 import type { CredentialDialogPayload } from './handle'
 import { DialogBody } from '@langgenius/dify-ui/dialog'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import { AuthFormSkeleton } from '@/app/components/base/form/form-scenarios/auth/skeleton'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { CredentialFooter } from './footer'
 import { useCredentialFields } from './use-credential-fields'
 
@@ -11,7 +11,7 @@ export function CredentialSelectorSkeleton() {
 
   return (
     <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      <SkeletonRectangle className="my-0 h-8 rounded-lg" />
+      <Skeleton className="h-8 rounded-lg" />
     </div>
   )
 }

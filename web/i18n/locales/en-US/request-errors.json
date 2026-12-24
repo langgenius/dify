@@ -190,6 +190,7 @@
   "generic.server": "The server ran into a problem. Try again later.",
   "generic.timeout": "The request timed out. Try again.",
   "generic.unknown": "Something went wrong. Try again.",
+  "offline.paused": "You're offline. This will continue when you're back online.",
   "planLimit.annotation": "The annotation quota of your plan has been reached. Upgrade your plan to add more.",
   "planLimit.apps": "Your plan's app limit has been reached. Upgrade your plan to create more apps.",
   "planLimit.documents": "Your plan's document limit has been reached. Upgrade your plan to upload more documents.",

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 import type { ActionItem, SearchResult } from './actions/types'

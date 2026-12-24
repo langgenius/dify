@@ -1,5 +1,3 @@
-'use client'
-
 import type { PostAgentByAgentIdConfigSkillsUploadResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { PostAppsByAppIdAgentConfigSkillsUploadResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'

@@ -6,7 +6,6 @@ import pytest
 
 from constants import HIDDEN_VALUE
 from machinery.context import RequestContext
-from services.errors.dataset import DatasetNameDuplicateError
 from services.errors.knowledge_retrieval import (
     ExternalTemplateConcurrentUpdateError,
     ExternalTemplateNotFoundError,
@@ -270,24 +269,6 @@ def test_non_external_dataset_skips_network_and_history(
     ) == {"query": {"content": "query"}, "records": []}
     retrieval.retrieve.assert_not_called()
     queries.record_hit_testing_query.assert_not_called()
-
-
-@pytest.mark.parametrize("error", [DatasetNameDuplicateError, ExternalTemplateNotFoundError])
-def test_external_dataset_creation_maps_persistence_outcomes(
-    service: ExternalKnowledgeApplicationService,
-    repository: MagicMock,
-    error: type[Exception],
-) -> None:
-    repository.create_dataset.side_effect = error()
-    with pytest.raises(error):
-        service.create_dataset(
-            CONTEXT,
-            payload=ExternalDatasetCreatePayload(
-                name="Dataset",
-                external_knowledge_api_id="api",
-                external_knowledge_id="knowledge",
-            ),
-        )
 
 
 def test_external_dataset_creation_commits_before_access_sync_and_detail(

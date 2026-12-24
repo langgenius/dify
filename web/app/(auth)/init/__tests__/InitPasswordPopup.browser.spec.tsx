@@ -101,14 +101,14 @@ it('reports other failures inside the form until the password is edited', async 
   await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
 })
 
-it('falls back to a generic message when the failure carries no server message', async () => {
+it('explains a failed connection', async () => {
   fake.console.init.post.mockRejectedValue(networkError())
   const screen = await renderPopup()
 
   await userEvent.fill(screen.getByLabelText('login.adminInitPassword'), 'secret')
   await userEvent.keyboard('{Enter}')
 
-  await expect.element(screen.getByRole('alert')).toHaveTextContent('common.api.actionFailed')
+  await expect.element(screen.getByRole('alert')).toHaveTextContent('requestErrors.generic.network')
 })
 
 it('continues to install once after a correct password', async () => {

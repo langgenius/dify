@@ -373,7 +373,7 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'apps',
-        ...pageDataLoader('/apps', { wait: true }),
+        ...pageDataLoader('/apps', { waitAtStartup: true }),
         ...lazyPage(() => import('./(console)/apps/page')),
       },
       {
@@ -547,7 +547,7 @@ const rootChildren: RouteObject[] = [
         children: [
           {
             index: true,
-            ...pageDataLoader('/agents', { wait: true }),
+            ...pageDataLoader('/agents', { waitAtStartup: true }),
             ...lazyPage(() => import('./(console)/agents/page')),
           },
           {

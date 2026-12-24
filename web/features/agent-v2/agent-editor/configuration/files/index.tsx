@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { MouseEvent, ReactNode } from 'react'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'

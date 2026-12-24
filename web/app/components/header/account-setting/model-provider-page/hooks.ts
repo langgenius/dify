@@ -1,6 +1,5 @@
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
 import type { DefaultModel } from './declarations'
-import { ORPCError } from '@orpc/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useState } from 'react'
@@ -143,9 +142,7 @@ export const useLazyModelProviderDetail = (providerName: string) => {
       if (!detail) toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
       return detail
     } catch (error) {
-      // An HTTP failure carries the server's reason; a request that got no response does not.
-      if (error instanceof ORPCError) reportRequestError(error)
-      else toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
+      reportRequestError(error)
       return undefined
     }
   }, [providerName, queryClient, t])

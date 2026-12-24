@@ -1,4 +1,3 @@
-'use client'
 import type { Timeout as TimeoutPayloadType } from '../../types'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'

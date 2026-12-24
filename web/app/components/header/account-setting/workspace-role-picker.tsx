@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComboboxProps } from '@langgenius/dify-ui/combobox'
 import type { Ref } from 'react'
 import type { Role } from '@/models/access-control'

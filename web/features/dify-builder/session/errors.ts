@@ -1,5 +1,7 @@
 import type { DifyBuilderStreamEventResponse } from '@dify/contracts/api/console/dify-builder/types.gen'
 import { zBuilderErrorCode } from '@dify/contracts/api/console/dify-builder/zod.gen'
+import { isUnansweredRequest } from '@/service/client-error'
+import { getErrorMessage } from '@/utils/error-message'
 
 export const UNEXPECTED_EOF_ERROR = 'Builder stream ended before a terminal event.'
 
@@ -31,6 +33,8 @@ export const requestErrorCode = async (error: unknown) => {
 }
 
 export const requestErrorMessage = async (error: unknown, fallback?: string): Promise<string> => {
+  const unanswered = isUnansweredRequest(error) && getErrorMessage(error)
+  if (unanswered) return unanswered
   const status = requestErrorStatus(error)
   let body: unknown = error
   if (error instanceof Response) {

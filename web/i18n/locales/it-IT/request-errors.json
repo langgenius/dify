@@ -190,6 +190,7 @@
   "generic.server": "Si è verificato un problema sul server. Riprova più tardi.",
   "generic.timeout": "La richiesta è scaduta. Riprova.",
   "generic.unknown": "Si è verificato un errore. Riprova.",
+  "offline.paused": "Sei offline. L'operazione riprenderà quando tornerai online.",
   "planLimit.annotation": "La quota di annotazioni del tuo piano è stata raggiunta. Aggiorna il piano per aggiungerne altre.",
   "planLimit.apps": "Il limite di app del tuo piano è stato raggiunto. Aggiorna il piano per crearne altre.",
   "planLimit.documents": "Il limite di documenti del tuo piano è stato raggiunto. Aggiorna il piano per caricarne altri.",

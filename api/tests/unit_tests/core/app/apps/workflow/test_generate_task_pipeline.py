@@ -47,6 +47,7 @@ from core.app.entities.task_entities import (
     MessageAudioStreamResponse,
     PingStreamResponse,
     ReasoningChunkStreamResponse,
+    WorkflowAppBlockingResponse,
     WorkflowAppPausedBlockingResponse,
     WorkflowFinishStreamResponse,
     WorkflowStartStreamResponse,
@@ -164,8 +165,8 @@ def _workflow() -> Workflow:
     return make_workflow(workflow_id="workflow-id", tenant_id="tenant", app_id="app", graph="{}", created_by="user")
 
 
-def _end_user(*, end_user_id: str = "user", session_id: str = "session") -> EndUser:
-    return make_end_user(end_user_id=end_user_id, tenant_id="tenant", app_id="app", session_id=session_id)
+def _end_user() -> EndUser:
+    return make_end_user(end_user_id="user", tenant_id="tenant", app_id="app", session_id="session")
 
 
 def _make_pipeline():
@@ -280,7 +281,22 @@ class TestGenerateTaskPipelineCoreCases:
 
             response = pipeline._to_blocking_response(_gen())
 
-            assert response.data.outputs == {"ok": True}
+            assert response == WorkflowAppBlockingResponse(
+                task_id="task",
+                workflow_run_id="run",
+                data=WorkflowAppBlockingResponse.Data(
+                    id="run",
+                    workflow_id="workflow-id",
+                    status=WorkflowExecutionStatus.SUCCEEDED,
+                    outputs={"ok": True},
+                    error=None,
+                    elapsed_time=1.0,
+                    total_tokens=5,
+                    total_steps=2,
+                    created_at=1,
+                    finished_at=2,
+                ),
+            )
 
         def test_listen_audio_msg_returns_audio_stream(self):
             pipeline = _make_pipeline()
@@ -613,42 +629,11 @@ class TestGenerateTaskPipelineCoreCases:
             assert any(isinstance(item, MessageAudioEndStreamResponse) for item in responses)
 
         def test_init_with_end_user_sets_role_and_system_user(self):
-            app_config = WorkflowUIBasedAppConfig(
-                tenant_id="tenant",
-                app_id="app",
-                app_mode=AppMode.WORKFLOW,
-                additional_features=AppAdditionalFeatures(),
-                variables=[],
-                workflow_id="workflow-id",
-            )
-            application_generate_entity = WorkflowAppGenerateEntity.model_construct(
-                task_id="task",
-                app_config=app_config,
-                inputs={},
-                files=[],
-                user_id="end-user-id",
-                stream=False,
-                invoke_from=InvokeFrom.WEB_APP,
-                trace_scope=None,
-                workflow_execution_id="run-id",
-                extras={},
-                call_depth=0,
-            )
-            workflow = _workflow()
-            queue_manager = SimpleNamespace(invoke_from=InvokeFrom.WEB_APP, graph_runtime_state=None)
-            end_user = _end_user(end_user_id="end-user-id", session_id="session-id")
-
-            pipeline = WorkflowAppGenerateTaskPipeline(
-                application_generate_entity=application_generate_entity,
-                workflow=workflow,
-                queue_manager=queue_manager,
-                user=end_user,
-                stream=False,
-                draft_var_saver_factory=lambda **kwargs: None,
-            )
+            # The end user's id is "user" and their session id is "session".
+            pipeline = _make_pipeline()
 
             assert pipeline._created_by_role == CreatorUserRole.END_USER
-            assert system_variables_to_mapping(pipeline._workflow_system_variables)["user_id"] == "session-id"
+            assert system_variables_to_mapping(pipeline._workflow_system_variables)["user_id"] == "session"
 
         def test_process_returns_stream_and_blocking_variants(self):
             pipeline = _make_pipeline()

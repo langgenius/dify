@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowProps } from '@/app/components/workflow'
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import type { InputVar } from '@/models/pipeline'
@@ -140,8 +138,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
   const fileSettings = useFileSettings()
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const {
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -149,7 +145,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -339,8 +334,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
       handleWorkflowStartRunInWorkflow,
       availableNodesMetaData,
       fetchInspectVars,
-      hasNodeInspectVars,
-      hasSetInspectVar,
       fetchInspectVarValue,
       editInspectVarValue,
       renameInspectVarName,
@@ -348,7 +341,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
       deleteInspectVar,
       deleteNodeInspectorVars,
       deleteAllInspectorVars,
-      isInspectVarEdited,
       resetToLastRunVar,
       invalidateSysVarValues,
       resetConversationVar,
@@ -382,11 +374,8 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     handleStartWorkflowRun,
     handleStopRun,
     handleWorkflowStartRunInWorkflow,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     invalidateConversationVarValues,
     invalidateSysVarValues,
-    isInspectVarEdited,
     renameInspectVarName,
     resetConversationVar,
     resetToLastRunVar,

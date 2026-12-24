@@ -1,4 +1,3 @@
-'use client'
 import type { ChangeEvent } from 'react'
 import type { PluginPageContentInset } from '../content-inset'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'

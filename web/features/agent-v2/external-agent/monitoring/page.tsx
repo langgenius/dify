@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentMonitoringPeriod } from '../../agent-detail/monitoring/time-range-picker'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'

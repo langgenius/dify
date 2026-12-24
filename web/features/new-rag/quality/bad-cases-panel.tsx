@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsBadCaseResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import type { GoldenQuestionDraft } from './types'

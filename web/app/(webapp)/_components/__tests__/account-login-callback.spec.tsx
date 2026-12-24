@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { StrictMode, useSyncExternalStore } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
+import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import {
   getAuthenticatedWebAppPassport,
   getWebAppAccessToken,
@@ -64,7 +66,9 @@ describe('App user callback owner', () => {
     target = window.location.href
     await beginWebAppAccountLogin('/signin', target)
     setCallback(target)
+    vi.mocked(toast.error).mockClear()
     queryClient = new QueryClient({
+      ...createErrorToastCaches(),
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     })
   })
@@ -173,7 +177,8 @@ describe('App user callback owner', () => {
       ),
     )
     render(content())
-    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Expired login code')
+    expect(toast.error).not.toHaveBeenCalled()
     expect(getWebAppAccessToken()).toBe('')
     await user.click(screen.getByRole('button', { name: 'share.login.backToHome' }))
     expect(replace).toHaveBeenCalledWith(target)
@@ -227,7 +232,7 @@ describe('App user callback owner', () => {
         </QueryClientProvider>,
       )
 
-      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
       await user.click(screen.getByRole('button', { name: 'share.login.backToHome' }))
 
       expect(replace).toHaveBeenCalledWith('/')

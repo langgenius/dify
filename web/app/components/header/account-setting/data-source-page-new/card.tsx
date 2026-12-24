@@ -2,9 +2,11 @@ import type {
   DatasourceCredentialResponse,
   DatasourceProviderAuthResponse,
 } from '@dify/contracts/api/console/auth/types.gen'
+import type { ReactNode } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -28,6 +30,45 @@ import { providerConfigToFormSchema } from './utils'
 
 const getPluginVersion = (uniqueIdentifier?: string) => {
   return uniqueIdentifier?.match(/:([^:@]+)@/)?.[1]
+}
+
+function CardHeader({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 overflow-hidden px-3 pt-3 pb-2">
+      {children}
+    </div>
+  )
+}
+
+function CredentialsHeading() {
+  const { t } = useTranslation(['plugin'])
+
+  return (
+    <div className="flex h-4 items-center ps-3 system-xs-medium text-text-tertiary">
+      {t(($) => $['auth.connectedWorkspace'], { ns: 'plugin' })}
+      <div className="ms-3 h-px grow bg-divider-subtle"></div>
+    </div>
+  )
+}
+
+export function CardSkeleton() {
+  return (
+    <div aria-hidden className="rounded-xl bg-background-section-burn">
+      <CardHeader>
+        <Skeleton className="size-8 rounded-lg" />
+        <div className="min-w-0 grow basis-40">
+          <SkeletonText className="w-32 system-md-medium" />
+        </div>
+        <Skeleton className="h-8 w-28 rounded-lg" />
+      </CardHeader>
+      <CredentialsHeading />
+      <div className="p-3 pt-2">
+        <div className="flex h-10 items-center rounded-lg bg-components-panel-on-panel-item-bg ps-3 pe-1 shadow-xs">
+          <SkeletonText className="w-28 system-sm-medium" />
+        </div>
+      </div>
+    </div>
+  )
 }
 
 type CardProps = {
@@ -118,7 +159,7 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
 
   return (
     <div className="rounded-xl bg-background-section-burn">
-      <div className="flex flex-wrap items-center gap-3 overflow-hidden px-3 pt-3 pb-2">
+      <CardHeader>
         <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border-[0.5px] border-divider-regular bg-text-primary-on-surface p-1 shadow-xs backdrop-blur-sm">
           <PluginIdentityArtwork size={20} src={icon} className="size-5" category="datasource" />
         </div>
@@ -145,11 +186,8 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
             disabled={disabled || !canCreateCredential}
           />
         </div>
-      </div>
-      <div className="flex h-4 items-center ps-3 system-xs-medium text-text-tertiary">
-        {t(($) => $['auth.connectedWorkspace'], { ns: 'plugin' })}
-        <div className="ms-3 h-px grow bg-divider-subtle"></div>
-      </div>
+      </CardHeader>
+      <CredentialsHeading />
       {!!credentials_list.length && (
         <div className="space-y-1 p-3 pt-2">
           {credentials_list.map((credentialItem) => (

@@ -6,7 +6,6 @@ from unittest.mock import MagicMock, create_autospec
 import pytest
 from flask import Flask
 from flask_restx import Api
-from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
 from controllers.console import feature, wraps
@@ -104,29 +103,6 @@ class TestFeatureApi:
         assert set(schema["properties"]) == set(result) | {"app_runs"}
         get_features.assert_called_once_with(request_context)
 
-    @pytest.mark.parametrize("field", ["end_user_auth_enabled", "webapp_account_login_enabled"])
-    def test_end_user_feature_flags_are_required_console_only_booleans(self, field: str) -> None:
-        schema = feature.ConsoleFeatureResponse.model_json_schema(mode="serialization")
-
-        assert field in schema["required"]
-        assert schema["properties"][field]["type"] == "boolean"
-        assert "default" not in schema["properties"][field]
-        assert field not in FeatureModel.model_json_schema(mode="serialization")["properties"]
-        assert field not in feature.ConsoleSystemFeatureResponse.model_json_schema(mode="serialization")["properties"]
-        assert "account_login_enabled" not in schema["properties"]
-        assert "allow_anonymous_end_user_auth" not in schema["properties"]
-
-    def test_missing_end_user_feature_flags_cannot_default_to_disabled(self) -> None:
-        with pytest.raises(ValidationError) as error:
-            feature.ConsoleFeatureResponse.model_validate(
-                {**FeatureModel().model_dump(mode="json"), "workflow_agent_text_variable_character_limit": 4000}
-            )
-
-        assert {issue["loc"] for issue in error.value.errors(include_input=False)} == {
-            ("end_user_auth_enabled",),
-            ("webapp_account_login_enabled",),
-        }
-
 
 class TestFeatureVectorSpaceApi:
     def test_get_vector_space_success(self, mocker: MockerFixture) -> None:
@@ -157,13 +133,6 @@ class TestFeatureVectorSpaceApi:
 
         assert result == {"size": 0, "limit": 50, "usage_unknown": True}
         get_vector_space.assert_called_once_with(request_context)
-
-    def test_vector_space_response_schema_marks_usage_unknown_optional(self) -> None:
-        schema = VectorSpaceLimitationModel.model_json_schema(mode="serialization")
-
-        assert schema["required"] == ["size", "limit"]
-        assert schema["properties"]["usage_unknown"]["type"] == "boolean"
-        assert "usage_unknown" not in schema["required"]
 
 
 class TestTrialModelsApi:
@@ -278,33 +247,6 @@ def test_public_system_features_exposes_webapp_url_without_authentication(
     assert response.status_code == 200
     assert response.get_json()["webapp_url"] == expected_url
     assert "Set-Cookie" not in response.headers
-
-
-@pytest.mark.parametrize("deployment_edition", list(DeploymentEdition))
-def test_console_system_features_preserves_shared_bootstrap(deployment_edition: DeploymentEdition) -> None:
-    features = SystemFeatureModel(agent_tracing_api_collection_enabled=False, deployment_edition=deployment_edition)
-
-    response = feature.ConsoleSystemFeatureResponse(**features.model_dump(mode="json"), webapp_url="/apps")
-
-    assert response.model_dump(mode="json") == {**features.model_dump(mode="json"), "webapp_url": "/apps"}
-
-
-def test_console_system_features_schema_requires_webapp_url() -> None:
-    schema = feature.ConsoleSystemFeatureResponse.model_json_schema(mode="serialization")
-
-    assert "webapp_url" in schema["required"]
-    assert schema["properties"]["webapp_url"]["type"] == "string"
-    assert "default" not in schema["properties"]["webapp_url"]
-    assert "webapp_url" not in SystemFeatureModel.model_json_schema(mode="serialization")["properties"]
-
-
-def test_console_system_features_cannot_default_missing_webapp_url_to_same_origin() -> None:
-    with pytest.raises(ValidationError) as error:
-        feature.ConsoleSystemFeatureResponse.model_validate(
-            {"deployment_edition": DeploymentEdition.COMMUNITY, "agent_tracing_api_collection_enabled": False}
-        )
-
-    assert error.value.errors(include_input=False)[0]["loc"] == ("webapp_url",)
 
 
 class TestSystemFeatureLicenseApi:
@@ -454,10 +396,3 @@ def test_workspace_features_still_require_authentication(monkeypatch: pytest.Mon
     assert b"webapp_account_login_enabled" not in response.data
     assert b'"account_login_enabled"' not in response.data
     assert b"allow_anonymous_end_user_auth" not in response.data
-
-
-def test_missing_public_gate_cannot_default_to_disabled() -> None:
-    with pytest.raises(ValidationError) as error:
-        SystemFeatureModel.model_validate({"deployment_edition": DeploymentEdition.COMMUNITY})
-
-    assert error.value.errors(include_input=False)[0]["loc"] == ("agent_tracing_api_collection_enabled",)

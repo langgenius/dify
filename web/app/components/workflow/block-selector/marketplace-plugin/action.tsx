@@ -1,4 +1,3 @@
-'use client'
 import type { MenuProps } from '@langgenius/dify-ui/menu'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

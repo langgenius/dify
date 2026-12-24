@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasetCardItem } from './types'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'

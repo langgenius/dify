@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPublishedReferenceResponse } from '@dify/contracts/api/console/agent/types.gen'
 import {
   Menu,

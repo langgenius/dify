@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Menu,
@@ -16,6 +14,7 @@ import {
 } from '@/app/components/step-by-step-tour/menu'
 
 type CreateAppMenuProps = {
+  disabled?: boolean
   onCreateBlank?: () => void
   onCreateTemplate?: () => void
   onImportDSL?: () => void
@@ -25,6 +24,7 @@ type CreateAppMenuProps = {
 }
 
 export function CreateAppMenu({
+  disabled,
   onCreateBlank,
   onCreateTemplate,
   onImportDSL,
@@ -40,6 +40,7 @@ export function CreateAppMenu({
   return (
     <Menu modal={false} open={menu.open} onOpenChange={menu.onOpenChange}>
       <MenuTrigger
+        disabled={disabled}
         render={
           <Button
             data-step-by-step-tour-target={stepByStepTourTarget}

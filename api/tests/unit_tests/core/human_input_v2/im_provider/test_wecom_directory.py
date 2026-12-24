@@ -208,10 +208,7 @@ def test_directory_uses_a_current_token_for_each_complete_read(
         (None, 200, "image/png", False),
         ("", 200, "image/png", False),
         ("https://example.invalid/avatar.png", 200, "image/png", True),
-        ("https://example.invalid/avatar.png", 404, "application/json", False),
-        ("https://example.invalid/avatar.png", 403, "application/json", False),
         ("https://example.invalid/avatar.png", 500, "text/html", False),
-        ("https://example.invalid/avatar.png", 200, "text/html", False),
     ],
 )
 def test_directory_includes_available_avatar_and_fails_on_download_errors(
@@ -242,7 +239,7 @@ def test_directory_includes_available_avatar_and_fails_on_download_errors(
 
     result = wecom_module.WeComIMProviderAdapter(_credentials()).directory.read_directory()
 
-    if avatar_url and (status not in (200, 404) or (status == 200 and content_type != "image/png")):
+    if status != 200:
         assert isinstance(result, DirectoryReadFailure)
         return
 

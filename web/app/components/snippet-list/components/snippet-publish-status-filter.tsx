@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetPublishStatus } from '../query-params'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
