@@ -111,7 +111,6 @@
   "role.tab": "역할",
   "role.workspaceRoles.description": "역할을 생성하고 각 역할이 이 작업 공간에서 할 수 있는 작업을 정의합니다.",
   "role.workspaceRoles.title": "작업 공간 역할",
-  "startFrom.action": "기존 권한에서 채우기",
-  "startFrom.confirmDescription": "선택한 권한이 “{{name}}”의 권한으로 바뀝니다.",
-  "startFrom.confirmTitle": "선택한 권한을 바꾸시겠습니까?"
+  "startFrom.permissionSet": "기존 권한 집합에서 시작",
+  "startFrom.role": "기존 역할에서 시작"
 }

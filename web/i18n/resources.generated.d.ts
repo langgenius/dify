@@ -6080,9 +6080,8 @@ export default interface Resources {
     'role.tab': 'Roles'
     'role.workspaceRoles.description': 'Create roles and define what each role can do in this workspace.'
     'role.workspaceRoles.title': 'Workspace Roles'
-    'startFrom.action': 'Fill from existing'
-    'startFrom.confirmDescription': 'The permissions you selected will be replaced with those of “{{name}}”.'
-    'startFrom.confirmTitle': 'Replace selected permissions?'
+    'startFrom.permissionSet': 'Start from an existing set'
+    'startFrom.role': 'Start from an existing role'
   }
   permissionDescriptions: {
     'agent.acl.access_config': 'Decide who can access the agent'

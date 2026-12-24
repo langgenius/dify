@@ -111,7 +111,6 @@
   "role.tab": "ロール",
   "role.workspaceRoles.description": "ロールを作成し、このワークスペースで各ロールが実行できる操作を定義します。",
   "role.workspaceRoles.title": "ワークスペースロール",
-  "startFrom.action": "既存の権限から入力",
-  "startFrom.confirmDescription": "選択した権限は「{{name}}」の権限に置き換えられます。",
-  "startFrom.confirmTitle": "選択した権限を置き換えますか？"
+  "startFrom.permissionSet": "既存の権限セットから始める",
+  "startFrom.role": "既存のロールから始める"
 }

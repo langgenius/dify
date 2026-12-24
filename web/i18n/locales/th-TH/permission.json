@@ -111,7 +111,6 @@
   "role.tab": "บทบาท",
   "role.workspaceRoles.description": "สร้างบทบาทและกําหนดว่าแต่ละบทบาททําอะไรได้บ้างในพื้นที่ทํางานนี้",
   "role.workspaceRoles.title": "บทบาทของพื้นที่ทํางาน",
-  "startFrom.action": "เติมจากที่มีอยู่",
-  "startFrom.confirmDescription": "สิทธิ์ที่เลือกไว้จะถูกแทนที่ด้วยสิทธิ์ของ “{{name}}”",
-  "startFrom.confirmTitle": "แทนที่สิทธิ์ที่เลือกไว้หรือไม่"
+  "startFrom.permissionSet": "เริ่มจากชุดสิทธิ์ที่มีอยู่",
+  "startFrom.role": "เริ่มจากบทบาทที่มีอยู่"
 }

@@ -111,7 +111,6 @@
   "role.tab": "Rollen",
   "role.workspaceRoles.description": "Maak rollen en bepaal wat elke rol in deze werkruimte kan doen.",
   "role.workspaceRoles.title": "Werkruimterollen",
-  "startFrom.action": "Invullen vanuit bestaande",
-  "startFrom.confirmDescription": "De geselecteerde rechten worden vervangen door die van “{{name}}”.",
-  "startFrom.confirmTitle": "Geselecteerde rechten vervangen?"
+  "startFrom.permissionSet": "Beginnen met een bestaande set",
+  "startFrom.role": "Beginnen met een bestaande rol"
 }

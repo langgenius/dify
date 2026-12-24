@@ -119,8 +119,8 @@ function NewRolePermissions({
           {t(($) => $['permissionSet.permissions'])}
         </h3>
         <FillPermissionsMenu
+          label={t(($) => $['startFrom.role'])}
           sources={roles}
-          hasSelection={keys.size > 0}
           onFill={(role) =>
             onFill([
               ...(role.permission_keys ?? []),

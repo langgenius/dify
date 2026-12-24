@@ -111,7 +111,6 @@
   "role.tab": "Role",
   "role.workspaceRoles.description": "Twórz role i definiuj, co każda rola może robić w tej przestrzeni roboczej.",
   "role.workspaceRoles.title": "Role przestrzeni roboczej",
-  "startFrom.action": "Wypełnij z istniejących",
-  "startFrom.confirmDescription": "Wybrane uprawnienia zostaną zastąpione uprawnieniami „{{name}}”.",
-  "startFrom.confirmTitle": "Zastąpić wybrane uprawnienia?"
+  "startFrom.permissionSet": "Zacznij od istniejącego zestawu",
+  "startFrom.role": "Zacznij od istniejącej roli"
 }
