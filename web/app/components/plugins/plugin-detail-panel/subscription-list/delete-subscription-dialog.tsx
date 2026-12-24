@@ -33,7 +33,7 @@ type DeleteSubscriptionDialogContentProps = {
 export function DeleteSubscriptionDialogContent(props: DeleteSubscriptionDialogContentProps) {
   return (
     <AlertDialogContent>
-      <DeleteSubscriptionForm {...props} />
+      <DeleteSubscriptionForm key={props.subscription.id} {...props} />
     </AlertDialogContent>
   )
 }
@@ -50,19 +50,17 @@ function DeleteSubscriptionForm({
   const subscriptionsQuery = useQuery({
     ...triggerSubscriptionsQueryOptions(provider),
     refetchOnMount: 'always',
-    meta: { errorToast: false },
   })
   // Deleting stops the published workflows that use the subscription, and anyone can publish one,
-  // so the confirmation is based on a read made after the dialog opened. It then stays as it is,
-  // also when the deleted subscription leaves the list.
+  // so the confirmation needs a read made after the dialog opened.
+  const isFresh = subscriptionsQuery.isFetchedAfterMount && subscriptionsQuery.isSuccess
+  const current = isFresh ? subscriptionsQuery.data.find((item) => item.id === id) : undefined
+  // Follows later reads, and stays when a successful deletion takes the subscription off the list.
   const [workflowsInUse, setWorkflowsInUse] = useState<number>()
-  if (
-    workflowsInUse === undefined &&
-    subscriptionsQuery.isFetchedAfterMount &&
-    subscriptionsQuery.isSuccess
-  )
-    setWorkflowsInUse(subscriptionsQuery.data.find((item) => item.id === id)?.workflows_in_use ?? 0)
+  if (current && current.workflows_in_use !== workflowsInUse)
+    setWorkflowsInUse(current.workflows_in_use)
   const isUsageKnown = workflowsInUse !== undefined
+  const isRemoved = isFresh && !current && !isUsageKnown
   const hasLoadError =
     !isUsageKnown && subscriptionsQuery.isFetchedAfterMount && subscriptionsQuery.isError
 
@@ -105,8 +103,13 @@ function DeleteSubscriptionForm({
               : t(($) => $[`${tPrefix}.content`], { ns: 'pluginTrigger' })}
           </AlertDialogDescription>
         )}
+        {isRemoved && (
+          <AlertDialogDescription>
+            {t(($) => $['subscription.subscriptionRemoved'], { ns: 'pluginTrigger' })}
+          </AlertDialogDescription>
+        )}
       </AlertDialogHeader>
-      {!isUsageKnown && (
+      {!isUsageKnown && !isRemoved && (
         <AlertDialogBody>
           {hasLoadError ? (
             <LoadError

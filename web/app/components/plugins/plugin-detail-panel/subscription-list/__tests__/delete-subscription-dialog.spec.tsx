@@ -47,7 +47,11 @@ beforeEach(() => {
   respondWithUsage(0)
 })
 
-function DeleteDialog() {
+function DeleteDialog({
+  subscription = cachedSubscription,
+}: {
+  subscription?: TriggerSubscription
+}) {
   const actionsRef = useRef<AlertDialogActions>(null)
   const { mutate, isPending } = useMutation(
     deleteTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
@@ -55,7 +59,7 @@ function DeleteDialog() {
   return (
     <AlertDialog defaultOpen actionsRef={actionsRef}>
       <DeleteSubscriptionDialogContent
-        subscription={cachedSubscription}
+        subscription={subscription}
         deleteSubscription={mutate}
         isDeleting={isPending}
         onDeleted={() => actionsRef.current?.close()}
@@ -135,4 +139,38 @@ it('offers a retry instead of deleting when the usage cannot be read', async () 
   await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
   await waitFor(async () => expect(await confirm()).toBeEnabled())
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('uses the usage of the subscription it shows when another one is opened in the same dialog', async () => {
+  const second = {
+    ...cachedSubscription,
+    id: 'sub-2',
+    name: 'Subscription Two',
+    workflows_in_use: 3,
+  }
+  requests.list.mockResolvedValue([cachedSubscription, second])
+  const user = userEvent.setup()
+  const { rerender } = renderWithConsoleQuery(<DeleteDialog />)
+  await waitFor(async () => expect(await confirm()).toBeEnabled())
+
+  rerender(<DeleteDialog subscription={second} />)
+  await waitFor(async () => expect(await confirm()).toBeEnabled())
+  await user.click(await confirm())
+  expect(requests.remove).not.toHaveBeenCalled()
+  expect(screen.getByRole('textbox', { name: /confirmInputTip/ })).toBeVisible()
+})
+
+it('asks for the name once a later read finds a workflow using the subscription', async () => {
+  const { queryClient } = renderWithConsoleQuery(<DeleteDialog />)
+  await waitFor(async () => expect(await confirm()).toBeEnabled())
+  respondWithUsage(1)
+  await queryClient.refetchQueries({ queryKey: listKey })
+  expect(await screen.findByRole('textbox', { name: /confirmInputTip/ })).toBeVisible()
+})
+
+it('says that the subscription is gone instead of offering to delete it', async () => {
+  requests.list.mockResolvedValue([])
+  renderWithConsoleQuery(<DeleteDialog />, { queryClient: seedCachedList() })
+  expect(await screen.findByText('pluginTrigger.subscription.subscriptionRemoved')).toBeVisible()
+  expect(await confirm()).toBeDisabled()
 })
