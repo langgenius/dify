@@ -185,7 +185,7 @@ function PermissionArea({
             </span>
           </span>
         </span>
-        <span className="flex h-5 w-14 shrink-0 items-center justify-end gap-1 system-xs-regular text-text-tertiary tabular-nums">
+        <span className="flex w-14 shrink-0 items-center justify-end gap-1 system-xs-regular text-text-tertiary tabular-nums">
           {held.length}/{group.permissions.length}
           <span
             aria-hidden
