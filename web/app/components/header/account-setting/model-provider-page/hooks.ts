@@ -1,11 +1,5 @@
-import type { ModelType } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
-import type {
-  CustomConfigurationModelFixedFields,
-  DefaultModel,
-  ModelProvider,
-} from './declarations'
-import { ORPCError } from '@orpc/client'
+import type { DefaultModel } from './declarations'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useState } from 'react'
@@ -21,9 +15,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { getModelLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { useExpandModelProviderList } from './atoms'
-import { CustomConfigurationStatusEnum, ModelStatusEnum, ModelTypeEnum } from './declarations'
+import { ModelStatusEnum, ModelTypeEnum } from './declarations'
 import { modelProviderDetailsQueryOptions } from './utils'
 
 export const useLanguage = () => {
@@ -128,40 +120,6 @@ export const useModelListAndDefaultModelAndCurrentProviderAndModel = (type: Mode
   }
 }
 
-export const useUpdateModelList = () => {
-  const queryClient = useQueryClient()
-
-  const updateModelList = useCallback(
-    (type: ModelTypeEnum | ModelType) => {
-      void invalidateQueryKeys(queryClient, [
-        consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
-          input: {
-            params: {
-              model_type: type,
-            },
-          },
-        }),
-      ])
-    },
-    [queryClient],
-  )
-
-  return updateModelList
-}
-
-export const useUpdateModelProviders = () => {
-  const queryClient = useQueryClient()
-
-  const updateModelProviders = useCallback(() => {
-    void invalidateQueryKeys(queryClient, [
-      consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-      consoleQuery.workspaces.current.modelProviders.get.key(),
-    ])
-  }, [queryClient])
-
-  return updateModelProviders
-}
-
 /** Loads the provider's details on demand and reports a failed load once, itself. */
 export const useLazyModelProviderDetail = (providerName: string) => {
   const { t } = useTranslation(['common'])
@@ -184,9 +142,7 @@ export const useLazyModelProviderDetail = (providerName: string) => {
       if (!detail) toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
       return detail
     } catch (error) {
-      // An HTTP failure carries the server's reason; a request that got no response does not.
-      if (error instanceof ORPCError) reportRequestError(error)
-      else toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
+      reportRequestError(error)
       return undefined
     }
   }, [providerName, queryClient, t])
@@ -270,38 +226,5 @@ export const useMarketplaceAllPlugins = (
         ? plugins?.filter((plugin) => !exclude.includes(plugin.plugin_id))
         : allPlugins,
     isLoading: enabled && (isCollectionLoading || pluginsQuery.isLoading),
-  }
-}
-
-export const useRefreshModel = () => {
-  const expandModelProviderList = useExpandModelProviderList()
-  const updateModelList = useUpdateModelList()
-  // Runs after a model provider write. That write already refreshes its own domain (the
-  // provider lists and the provider's model list); the per-model-type lists belong to another.
-  const handleRefreshModel = useCallback(
-    (
-      provider: ModelProvider,
-      CustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields,
-      refreshModelList?: boolean,
-    ) => {
-      provider.supported_model_types.forEach((type) => {
-        updateModelList(type)
-      })
-
-      if (
-        refreshModelList &&
-        provider.custom_configuration.status === CustomConfigurationStatusEnum.active
-      ) {
-        expandModelProviderList(provider.provider)
-
-        if (CustomConfigurationModelFixedFields?.__model_type)
-          updateModelList(CustomConfigurationModelFixedFields.__model_type)
-      }
-    },
-    [expandModelProviderList, updateModelList],
-  )
-
-  return {
-    handleRefreshModel,
   }
 }

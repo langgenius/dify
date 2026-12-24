@@ -6,7 +6,6 @@ import io
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from functools import partial
 from typing import Final, Protocol
 
 from pydantic import TypeAdapter
@@ -59,13 +58,12 @@ class EditedAgentStore(Protocol):
         app_id: str,
         account_id: str,
         kept_token: str,
-        prepare: Callable[[AgentPackageResourceStore], EditedAgent],
+        edited: EditedAgent,
     ) -> list[DslImportWarning]:
-        """Commit the edited Agent and its new file records together, or nothing.
+        """Commit the edited Agent whole, or nothing.
 
-        ``prepare`` stores the files and registers them with the store it is given. Raises DraftChangedError when
-        ``kept_token`` no longer names what is saved, AgentPackageSourceMissingError when the Agent is gone and
-        AgentAppNameConflictError for a name in use; the stored files are then deleted.
+        Raises DraftChangedError when ``kept_token`` no longer names what is saved, AgentPackageSourceMissingError
+        when the Agent is gone and AgentAppNameConflictError for a name in use.
         """
         ...
 
@@ -80,12 +78,14 @@ class RosterAgentPackageUpdater:
         *,
         sources: AgentEditingSources,
         store: EditedAgentStore,
+        resources: AgentPackageResourceStore,
         authorize_knowledge: KnowledgeAuthorization,
         storage_backend: PackageStorageBackend,
         notify_updated: Callable[[str, str], None],
     ) -> None:
         self._sources = sources
         self._store = store
+        self._resources = resources
         self._authorize_knowledge = authorize_knowledge
         self._storage = storage_backend
         self._notify_updated = notify_updated
@@ -110,7 +110,7 @@ class RosterAgentPackageUpdater:
                 app_id=app_id,
                 account_id=account_id,
                 kept_token=kept_token,
-                prepare=partial(self._prepare, prepared, app, saved.source, account_id),
+                edited=self._prepare(prepared, app, saved.source, account_id),
             )
         try:
             self._notify_updated(tenant_id, app_id)
@@ -126,9 +126,8 @@ class RosterAgentPackageUpdater:
         app: AgentAppDsl,
         saved: RosterAgentPackageSource,
         account_id: str,
-        records: AgentPackageResourceStore,
     ) -> EditedAgent:
-        importer = AgentPackageResourceImporter(store=records, storage_backend=self._storage)
+        importer = AgentPackageResourceImporter(store=self._resources, storage_backend=self._storage)
         importer.validate(resources=prepared.manifest, agent_package=app.package)
         package, warnings = importer.materialize(
             archive=prepared,

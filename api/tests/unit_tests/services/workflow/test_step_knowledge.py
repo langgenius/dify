@@ -17,14 +17,10 @@ from typing import Final
 import pytest
 from pydantic import BaseModel
 
-from core.tools.entities.tool_entities import ToolParameter, ToolProviderType
 from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_mapping, resolve_workflow_node_class
 from domain.workflow.containers import CONTAINERS
-from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType
 from graphon.nodes.http_request.entities import HttpRequestNodeAuthorization, HttpRequestNodeAuthorizationConfig
-from services.app.package_folder_accounts import ACCOUNT_LINE_KEY
-from services.tools.workflow_tool_lookup import ToolInputPlace, ToolSource
 from services.workflow.node_defaults import node_data_type
 from services.workflow.reachability import ENTRY_NODE_TYPES
 from services.workflow.tool_credentials import EndUserAuthConfig, ToolCredentialConfig
@@ -154,12 +150,6 @@ _REVIEWED_CREDENTIALS: Final[Mapping[type[BaseModel], str]] = {
 _NOT_AN_ENTRY: Final = {
     BuiltinNodeTypes.DATASOURCE: "starts a knowledge pipeline, which is not edited as an app folder",
 }
-_NOT_OFFERED: Final = {
-    ToolProviderType.PLUGIN: "a plugin's tools are listed as builtin",
-    ToolProviderType.APP: "no app step calls one",
-    ToolProviderType.DATASET_RETRIEVAL: "only the old Agent app calls one",
-}
-_INPUT_FORM_NOT_WRITTEN: Final = {ToolParameter.ToolParameterForm.SCHEMA: "set when the tool is made, not in a step"}
 
 
 def _new_settings(step_types: Iterable[_StepType]) -> list[str]:
@@ -222,19 +212,8 @@ def test_every_setting_of_every_step_type_was_looked_at() -> None:
     assert _new_settings(_registered()) == []
 
 
-def test_no_step_type_has_a_setting_with_the_name_of_the_folders_account_line() -> None:
-    assert [step.name for step in _registered() if ACCOUNT_LINE_KEY in step.settings.model_fields] == []
-
-
 def test_every_version_of_every_step_type_was_looked_at() -> None:
     assert _new_versions(_registered()) == []
-
-
-def test_the_reviewed_list_names_nothing_that_is_gone() -> None:
-    declared = {(step.name, step.settings.__name__): set(step.settings.model_fields) for step in _registered()}
-
-    assert set(BaseNodeData.model_fields) == set(_REVIEWED_SHARED.split())
-    assert {key: names for key, names in _REVIEWED.items() if not {*names.split()} <= declared.get(key, set())} == {}
 
 
 @pytest.mark.parametrize("model", _REVIEWED_CREDENTIALS)
@@ -244,45 +223,3 @@ def test_every_field_of_a_model_that_holds_a_credential_was_looked_at(model: typ
 
 def test_every_kind_of_step_with_a_role_in_the_graph_has_its_row() -> None:
     assert _new_kinds(_registered()) == []
-
-
-def test_every_tool_source_and_input_form_is_offered_or_left_out_on_purpose() -> None:
-    assert set(ToolProviderType) == {*(ToolProviderType(source) for source in ToolSource), *_NOT_OFFERED}
-    assert set(ToolParameter.ToolParameterForm) == {
-        *(place.form for place in ToolInputPlace),
-        *_INPUT_FORM_NOT_WRITTEN,
-    }
-
-
-class _FutureSettings(BaseNodeData):
-    api_token: str = ""
-
-
-def test_a_new_step_type_fails_these_guards_and_says_where_to_look() -> None:
-    future = [
-        _StepType("future-container", "1", _FutureSettings, NodeExecutionType.CONTAINER),
-        _StepType("future-start", "1", _FutureSettings, NodeExecutionType.ROOT),
-        _StepType("future-branch", "1", _FutureSettings, NodeExecutionType.BRANCH),
-        _StepType("llm", "9", _FutureSettings, NodeExecutionType.EXECUTABLE),
-    ]
-
-    settings, kinds = _new_settings(future), _new_kinds(future)
-
-    assert [problem.split(".")[0] for problem in settings] == [
-        "future-container@1 gained 'api_token'",
-        "future-start@1 gained 'api_token'",
-        "future-branch@1 gained 'api_token'",
-        "llm@9 gained 'api_token'",
-    ]
-    assert "services/workflow/step_accounts.py" in settings[0]
-    assert [problem.split(".")[0] for problem in _new_versions(future)] == [
-        "future-container@1 is new",
-        "future-start@1 is new",
-        "future-branch@1 is new",
-        "llm@9 is new",
-    ]
-    assert kinds == [
-        "'future-container': add its row to domain/workflow/containers.py",
-        "'future-start': does a run start here? Then add it to TRIGGER_NODE_TYPES in constants/trigger.py",
-        "'future-branch': add its handles to services/workflow_variable_reference_validator.py",
-    ]

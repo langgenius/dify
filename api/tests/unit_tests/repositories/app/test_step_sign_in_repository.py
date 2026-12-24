@@ -3,25 +3,14 @@ import json
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.plugin.entities.plugin_daemon import CredentialType
 from machinery.context import RequestContext
 from models.model import App, AppMode
-from models.tools import BuiltinToolProvider
-from models.trigger import TriggerSubscription
 from models.workflow import Workflow, WorkflowType
 from repositories.app.step_sign_in_repository import StepSignInRepository
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app.package_folder_rules import StepAccount
 from services.workflow.kept_values import step_identity
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
-
-
-def _account(session: Session, name: str, *, workspace_id: str = "workspace-1") -> str:
-    row = BuiltinToolProvider(tenant_id=workspace_id, user_id="account-1", provider="google", name=name)
-    session.add(row)
-    session.commit()
-    return row.id
 
 
 def _tool(step_id: str, credential_id: str | None) -> dict[str, object]:
@@ -50,22 +39,17 @@ def _app(session: Session, nodes: list[dict[str, object]], *, workspace_id: str 
     session.commit()
 
 
-def test_each_step_with_its_own_account_is_named(
+def test_each_step_with_its_own_account_is_found(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    work = _account(sqlite_session, "Work")
-    foreign = _account(sqlite_session, "Foreign", workspace_id="workspace-2")
+    trigger = {"type": "trigger-plugin", "provider_id": "acme/github/github", "subscription_id": "s-1"}
     start: dict[str, object] = {"id": "start", "data": {"type": "start"}}
-    _app(
-        sqlite_session,
-        [start, _tool("search", work), _tool("default", None), _tool("gone", "deleted"), _tool("other", foreign)],
-    )
+    search = _tool("search", "c-1")
+    _app(sqlite_session, [start, search, _tool("default", None), {"id": "issue", "data": trigger}])
 
     sign_ins = StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1")
 
-    assert sign_ins.accounts == {
-        "search": StepAccount(name="Work", short_id=work[-8:], identity=step_identity(_tool("search", work)["data"]))
-    }
+    assert sign_ins.accounts == {"search": step_identity(search["data"]), "issue": step_identity(trigger)}
     assert sign_ins.typed_keys == {}
 
 
@@ -94,46 +78,3 @@ def test_an_app_of_another_workspace_is_not_found(
 
     with pytest.raises(ConsoleAppNotFoundError):
         StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1")
-
-
-def test_a_step_that_names_the_account_of_something_else_shows_none(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    subscription = TriggerSubscription(
-        name="Private trigger",
-        tenant_id="workspace-1",
-        user_id="account-2",
-        provider_id="google/google/google",
-        endpoint_id="e-1",
-        parameters={},
-        properties={},
-        credentials={},
-        credential_type=CredentialType.API_KEY,
-    )
-    sqlite_session.add(subscription)
-    work = _account(sqlite_session, "Work")
-
-    def trigger(step_id: str, provider_id: str) -> dict[str, object]:
-        data = {"type": "trigger-plugin", "provider_id": provider_id, "subscription_id": subscription.id}
-        return {"id": step_id, "data": data}
-
-    other = _tool("other", work)
-    other["data"] = {"type": "tool", "provider_type": "builtin", "provider_id": "acme/bing/bing", "credential_id": work}
-    long_name = {"type": "tool", "provider_id": "langgenius/google/google", "credential_id": work}
-    _app(
-        sqlite_session,
-        [
-            _tool("borrows a trigger", subscription.id),
-            other,
-            {"id": "same provider, long name", "data": long_name},
-            trigger("trigger", "google/google/google"),
-            trigger("other trigger", "acme/github/github"),
-        ],
-    )
-
-    accounts = StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1").accounts
-
-    assert {step_id: account.name for step_id, account in accounts.items()} == {
-        "same provider, long name": "Work",
-        "trigger": "Private trigger",
-    }

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { DeleteTokenParams, DialogState } from './types'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
@@ -200,7 +198,7 @@ export default function ResourceAccessTokenPage() {
       </AlertDialog>
 
       {!hasLoadError && !isEmptyList && (
-        <div className="flex items-center gap-4 system-xs-regular text-text-tertiary">
+        <div className="flex min-h-8 items-center gap-4 system-xs-regular text-text-tertiary">
           <span className="shrink-0">
             {t(($) => $['resourceAccessToken.total'], { ns: 'accountSettings', total })}
           </span>

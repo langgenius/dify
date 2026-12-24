@@ -324,17 +324,6 @@ it('tells once about an import that a tab finds when the user comes back to it',
   expect(notice).toHaveBeenCalledOnce()
 })
 
-it('shows an import when the page is told to refresh only its stamp', async () => {
-  const { current, shownIds } = openEditor()
-  server.import(graphOf('imported'))
-
-  await act(async () => {
-    await current().refresh.handleRefreshWorkflowDraft(true)
-  })
-
-  await waitFor(() => expect(shownIds()).toEqual(['imported']))
-})
-
 it('has the shared graph loaded again when a restored version replaced it', async () => {
   const reload = vi.spyOn(collaborationManager, 'requireGraphReload').mockReturnValue(true)
   const notice = vi.spyOn(toast, 'info')

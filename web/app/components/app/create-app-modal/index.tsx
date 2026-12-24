@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { AppType } from '@/app/components/apps/app-type'
@@ -40,6 +38,7 @@ import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getRedirection } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
+import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 
@@ -181,11 +180,7 @@ function CreateApp({
       onCreatingChangeRef.current?.(false)
       if (!mountedRef.current) return
       setIsCreating(false)
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['newApp.appCreateFailed'], { ns: 'app' }))
     }
   }, [
     isAppQuotaUnavailable,

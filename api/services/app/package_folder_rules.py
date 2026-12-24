@@ -36,32 +36,19 @@ _START_ID_KEY: Final = "start_node_id"
 
 
 @dataclass(frozen=True)
-class StepAccount:
-    """The connected account a saved step uses. ``identity`` is the ``step_identity`` a step needs to keep it.
+class SavedSignIns:
+    """What the saved steps sign in with and a folder never shows, by step id.
 
-    ``short_id`` is the end of its id, since two accounts of one provider may share a name.
+    ``accounts`` has the ``step_identity`` a step needs to keep its connected account.
     """
 
-    name: str
-    short_id: str
-    identity: tuple[object, ...]
-
-    @property
-    def label(self) -> str:
-        return f"{self.name} ({self.short_id})"
-
-
-@dataclass(frozen=True)
-class SavedSignIns:
-    """What the saved steps sign in with and a folder never shows, by step id."""
-
-    accounts: Mapping[str, StepAccount]
+    accounts: Mapping[str, tuple[object, ...]]
     typed_keys: Mapping[str, TypedKey]
 
 
 class StepSignIns(Protocol):
     def saved(self, context: RequestContext, app_id: str) -> SavedSignIns:
-        """The account of each draft step that has one of its own, and each API key typed into an HTTP step."""
+        """The draft steps with an account of their own, and each API key typed into an HTTP step."""
         ...
 
 
@@ -128,26 +115,24 @@ def _read_issue(node: GraphNode, name: str, source_id: str, code: FolderIssueCod
 
 def _lost_accounts(edit: _Edit) -> Iterable[FolderIssue]:
     nodes = edit.graph.nodes
-    for saved_id, account in edit.sign_ins.accounts.items():
+    for saved_id, identity in edit.sign_ins.accounts.items():
         same_step = nodes.get(saved_id)
-        if same_step is not None and step_identity(same_step.data) == account.identity:
+        if same_step is not None and step_identity(same_step.data) == identity:
             continue
         renamed = [
-            node
-            for node in nodes.values()
-            if node.id not in edit.shown_ids and step_identity(node.data) == account.identity
+            node for node in nodes.values() if node.id not in edit.shown_ids and step_identity(node.data) == identity
         ]
         for node in renamed:
             yield _issue(
                 FolderIssueCode.ACCOUNT_LOST,
-                f"Step {node.id!r} does the work of the saved step {saved_id!r} but does not get its account "
-                f"{account.name!r}; keep the id {saved_id!r} to keep the account, or connect one in Dify",
+                f"Step {node.id!r} does the work of the saved step {saved_id!r} but does not get its account; "
+                f"keep the id {saved_id!r} to keep the account, or connect one in Dify",
                 node.id,
             )
         if same_step is not None and not renamed:
             yield _issue(
                 FolderIssueCode.ACCOUNT_LOST,
-                f"Step {saved_id!r} now uses something else, so it no longer has the account {account.name!r}",
+                f"Step {saved_id!r} now uses something else, so it no longer has its account",
                 saved_id,
             )
 
@@ -214,19 +199,6 @@ def _unreadable_part(graph: Mapping[str, Any], loc: tuple[str | int, ...], messa
     return GraphIssue(
         IssueCode.GRAPH_INVALID, f"{place}: {message}", node_id, (section, index if node_id is None else node_id, *path)
     )
-
-
-def kept_setting_issues(kept: Mapping[str, Sequence[str]]) -> list[FolderIssue]:
-    """One warning for each changed step that left saved settings out; the reader knows whether they still fit."""
-    return [
-        _issue(
-            FolderIssueCode.SETTINGS_KEPT,
-            f"Step {node_id!r} was changed and leaves out {', '.join(names)}; the saved values were kept. "
-            "Check that they still fit, or write them",
-            node_id,
-        )
-        for node_id, names in kept.items()
-    ]
 
 
 def unconnected_issues(unconnected: Mapping[str, Sequence[str]]) -> list[FolderIssue]:

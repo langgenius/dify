@@ -94,13 +94,6 @@ type CommonHooksFnMap = {
     passedInAllPluginInfoList?: WorkflowPluginCatalogs
     passedInSchemaTypeDefinitions?: SchemaDefinitionItemResponse[]
   }) => Promise<void>
-  hasNodeInspectVars: (nodeId: string) => boolean
-  hasSetInspectVar: (
-    nodeId: string,
-    name: string,
-    sysVars: VarInInspect[],
-    conversationVars: VarInInspect[],
-  ) => boolean
   fetchInspectVarValue: (
     selector: ValueSelector,
     schemaTypeDefinitions: SchemaDefinitionItemResponse[],
@@ -111,7 +104,6 @@ type CommonHooksFnMap = {
   deleteInspectVar: (nodeId: string, varId: string) => Promise<void>
   deleteNodeInspectorVars: (nodeId: string) => Promise<void>
   deleteAllInspectorVars: () => Promise<void>
-  isInspectVarEdited: (nodeId: string, name: string) => boolean
   resetToLastRunVar: (nodeId: string, varId: string) => Promise<void>
   invalidateSysVarValues: () => void
   resetConversationVar: (varId: string) => Promise<void>
@@ -147,8 +139,6 @@ export const createHooksStore = ({
     nodes: [],
   },
   fetchInspectVars = async () => noop(),
-  hasNodeInspectVars = () => false,
-  hasSetInspectVar = () => false,
   fetchInspectVarValue = async () => noop(),
   editInspectVarValue = async () => noop(),
   renameInspectVarName = async () => noop(),
@@ -156,7 +146,6 @@ export const createHooksStore = ({
   deleteInspectVar = async () => noop(),
   deleteNodeInspectorVars = async () => noop(),
   deleteAllInspectorVars = async () => noop(),
-  isInspectVarEdited = () => false,
   resetToLastRunVar = async () => noop(),
   invalidateSysVarValues = noop,
   resetConversationVar = async () => noop(),
@@ -186,8 +175,6 @@ export const createHooksStore = ({
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
     fetchInspectVars,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -195,7 +182,6 @@ export const createHooksStore = ({
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,

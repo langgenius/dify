@@ -6,7 +6,7 @@
 - [Settings under soul](#settings-under-soul)
 - [Shared skills](#shared-skills): for a standalone Agent, look there before you write a skill.
 - [`agent/step.md`](agent/step.md): an Agent as a step of a Workflow or Chatflow.
-- [`agent/standalone.md`](agent/standalone.md): test, hand over and restore a standalone Agent.
+- [`agent/standalone.md`](agent/standalone.md): test and hand over a standalone Agent, and go back.
 
 ## Where they are
 

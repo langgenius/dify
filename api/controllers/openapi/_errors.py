@@ -114,7 +114,6 @@ class OpenApiErrorCode(StrEnum):
     WEBAPP_ACCESS_UNAVAILABLE = "webapp_access_unavailable"
     NODE_TYPE_NOT_FOUND = "node_type_not_found"
     NODE_NOT_FOUND = "node_not_found"
-    TRACING_NOT_SET_UP = "tracing_not_set_up"
     WEBAPP_PUBLIC_ACCESS_DISABLED = "webapp_public_access_disabled"
     SECRET_MASK_NOT_SECRET = "secret_mask_not_secret"
     MARKETPLACE_DISABLED = "marketplace_disabled"
@@ -150,7 +149,6 @@ class OpenApiErrorCode(StrEnum):
     UPLOAD_ARCHIVE_INVALID = "upload_archive_invalid"
     TRANSFERS_BUSY = "transfers_busy"
     ONE_SHOT_CALL_GONE = "one_shot_call_gone"
-    ONE_SHOT_CALL_UNFINISHED = "one_shot_call_unfinished"
     ONE_SHOT_CALL_OUTDATED = "one_shot_call_outdated"
     ONE_SHOT_CALL_FILES_DIFFER = "one_shot_call_files_differ"
     APP_TRIGGER_NOT_FOUND = "app_trigger_not_found"
@@ -543,13 +541,6 @@ class NodeNotFound(OpenApiError):  # noqa: N818
     description = "The draft has no node with this id."
 
 
-class TracingNotSetUp(OpenApiError):  # noqa: N818
-    code = 409
-    error_code = OpenApiErrorCode.TRACING_NOT_SET_UP
-    description = "This app has no working keys for that tracing service."
-    hint = "A person enters them in Dify, on the app's Monitoring page. Then turn tracing on."
-
-
 class WebAppPublicAccessDisabled(OpenApiError):  # noqa: N818
     code = 403
     error_code = OpenApiErrorCode.WEBAPP_PUBLIC_ACCESS_DISABLED
@@ -850,12 +841,6 @@ class OneShotCallGone(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.ONE_SHOT_CALL_GONE
     description = "This command has expired or was used. An earlier try may have run. Look before you try again."
-
-
-class OneShotCallUnfinished(OpenApiError):  # noqa: N818
-    code = 409
-    error_code = OpenApiErrorCode.ONE_SHOT_CALL_UNFINISHED
-    description = "This command started and has not finished here. Look at the current state before you try again."
 
 
 class OneShotCallOutdated(OpenApiError):  # noqa: N818

@@ -1,40 +1,30 @@
 """Write an edited standalone Agent over its draft and identity in one transaction."""
 
-from collections.abc import Callable
 from typing import override
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.storage.storage_type import StorageType
 from models.agent import AgentConfigDraftType
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App
 from repositories.agent.agent_app_queries import lock_app_with_agent
 from repositories.agent.agent_drafts import agent_soul_matches_active_config, save_agent_draft
 from repositories.agent.agent_editing_state import agent_editing_token
-from repositories.agent.agent_package_resources import SessionAgentPackageResourceRecords, load_package_soul_facts
+from repositories.agent.agent_package_resources import load_package_soul_facts
 from repositories.app.console_repository import ConsoleAppRepository
 from services.agent.agent_app_contracts import AgentAppNameConflictError
 from services.agent.package_soul import resolve_package_soul
-from services.agent.package_store import AgentPackageResourceStore, AgentPackageSourceMissingError
+from services.agent.package_store import AgentPackageSourceMissingError
 from services.agent.roster_package_update import EditedAgent, EditedAgentStore
 from services.entities.dsl_entities import DslImportWarning
 from services.errors.app import DraftChangedError
 
 
 class EditedAgentRepository(EditedAgentStore):
-    def __init__(
-        self,
-        *,
-        session_factory: sessionmaker[Session],
-        storage_type: StorageType,
-        delete_blob: Callable[[str], None],
-    ) -> None:
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
-        self._storage_type = storage_type
-        self._delete_blob = delete_blob
 
     @override
     def save_edited_agent(
@@ -44,16 +34,10 @@ class EditedAgentRepository(EditedAgentStore):
         app_id: str,
         account_id: str,
         kept_token: str,
-        prepare: Callable[[AgentPackageResourceStore], EditedAgent],
+        edited: EditedAgent,
     ) -> list[DslImportWarning]:
         try:
             with self._session_factory.begin() as session:
-                # Files are stored before the first statement, so no transaction waits for the storage.
-                edited = prepare(
-                    SessionAgentPackageResourceRecords(
-                        session, storage_type=self._storage_type, delete_blob=self._delete_blob
-                    )
-                )
                 return self._write(
                     session,
                     edited,

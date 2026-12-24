@@ -29,6 +29,7 @@ export type ViewHistoryProps = {
 const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) => {
   const { t } = useTranslation(['common', 'workflow'])
   const resource = useAtomValue(editorResourceAtom)
+  const isApp = resource.kind === 'app'
   const isChatflow = useAtomValue(isChatflowAtom)
   const [open, setOpen] = useState(false)
   const { formatTimeFromNow } = useFormatTimeFromNow()
@@ -156,10 +157,12 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                       })
                       onWorkflowHistoryOpen()
                       closeAllInputFieldPanels()
+                      // Exclude the active app run's node and edge status from the draft snapshot.
+                      if (isApp) handleCancelDebugAndPreviewPanel()
                       handleBackupDraft()
                       setOpen(false)
                       handleNodesCancelSelected()
-                      handleCancelDebugAndPreviewPanel()
+                      if (!isApp) handleCancelDebugAndPreviewPanel()
                       setControlMode(ControlMode.Hand)
                     }}
                   >

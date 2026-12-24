@@ -55,6 +55,12 @@ def without_accounts(data: Mapping[str, Any], step_type: object = None) -> dict[
     return dict(data) if hide is None else hide(data)
 
 
+def account_of(data: Mapping[str, Any]) -> object:
+    """The id of the account the step runs with; None when none was chosen or its type has none."""
+    key = STEP_ACCOUNT_KEYS.get(str(data.get("type")))
+    return None if key is None else data.get(key)
+
+
 def with_account(data: Mapping[str, Any], account_id: str | None) -> dict[str, Any]:
     """The step running with ``account_id``, or with none chosen. Its type must be one of ``STEP_ACCOUNT_KEYS``."""
     bare = without_accounts(data)

@@ -1,5 +1,3 @@
-'use client'
-
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState, LexicalEditor } from 'lexical'
 import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'

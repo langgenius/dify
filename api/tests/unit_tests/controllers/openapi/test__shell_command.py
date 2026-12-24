@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -151,7 +152,7 @@ def test_a_change_goes_from_the_printed_sha256_to_the_saved_folder(
     first, second = machine.run(line), machine.run(line)
 
     assert json.loads(first.stdout)["saved"] is True
-    assert json.loads(second.stdout) == json.loads(first.stdout)
+    assert "one_shot_call_gone" in second.stdout + second.stderr
     assert world.folders.imported == [FOLDER]
 
 
@@ -246,6 +247,45 @@ def test_powershell_doubles_every_quote_it_knows() -> None:
     )
 
     assert "'it''s \u2018\u2018odd\u2019\u2019; rm'" in lines.powershell
+
+
+def test_without_a_temporary_folder_nothing_is_deleted(machine: Machine) -> None:
+    machine.folder("app")
+    machine.tools.mkdir()
+    deleted = machine.home / "deleted"
+    for name, script in (("mktemp", "exit 1"), ("rm", f'echo "$@" >> {deleted}'), ("rmdir", f'echo "$@" >> {deleted}')):
+        (machine.tools / name).write_text(f"#!/bin/sh\n{script}\n")
+        (machine.tools / name).chmod(0o755)
+    address = CallAddress(url="http://127.0.0.1:9/x", secret="s")
+    files = [SentFile(part="p0", path="app", zip_first=True)]
+
+    for lines in (fingerprint_lines("app", folder=True), run_lines(address, files, save_as="out.zip")):
+        assert machine.run(lines.sh).returncode != 0
+
+    assert not deleted.exists()
+
+
+@pytest.mark.usefixtures("on_a_port")
+def test_a_failed_cleanup_does_not_hide_that_the_call_worked(world: World, machine: Machine) -> None:  # noqa: F811
+    machine.tools.mkdir()
+    (machine.tools / "rmdir").write_text("#!/bin/sh\nexit 1\n")
+    (machine.tools / "rmdir").chmod(0o755)
+    line = _line(world, CallTool.READ, CHECK, files={"folder": machine.folder("app")})
+
+    assert machine.run(f"set -e; {line}").returncode == 0
+
+
+def test_no_line_deletes_a_folder_with_what_is_in_it() -> None:
+    address = CallAddress(url="https://dify.example/x", secret="s")
+    files = [SentFile(part="p0", path="app", zip_first=True)]
+
+    for lines in (
+        run_lines(address, files, save_as=None),
+        run_lines(address, files, save_as="out.zip"),
+        fingerprint_lines("app", folder=True),
+    ):
+        assert not re.search(r"rm -\w*[rR]", lines.sh)
+        assert not re.search(r"Remove-Item[^;}]*-Recurse", lines.powershell)
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="needs PowerShell")

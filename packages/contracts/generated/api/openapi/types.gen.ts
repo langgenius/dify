@@ -316,25 +316,6 @@ export type AppListRow = {
   workspace_name?: string | null
 }
 
-export type AppMcpServerPatch = {
-  description?: string | null
-  enabled: boolean
-  parameters?: {
-    [key: string]: string
-  } | null
-}
-
-export type AppMcpServerResponse = {
-  description?: string
-  enabled: boolean
-  parameters?:
-    | {
-        [key: string]: unknown
-      }
-    | Array<unknown>
-    | string
-}
-
 export type AppMode =
   | 'advanced-chat'
   | 'agent'
@@ -369,20 +350,6 @@ export type AppSettingsInfo = {
   icon_type?: string | null
   max_active_requests?: number | null
   name: string
-}
-
-export type AppTracing = {
-  capture_agent: boolean
-  capture_content: boolean
-  enabled: boolean
-  tracing_provider: string | null
-}
-
-export type AppTracingPatch = {
-  capture_agent?: boolean
-  capture_content?: boolean
-  enabled: boolean
-  tracing_provider?: string
 }
 
 export type AppTriggerListResponse = {
@@ -1711,7 +1678,6 @@ export type OpenApiErrorCode =
   | 'one_shot_call_files_differ'
   | 'one_shot_call_gone'
   | 'one_shot_call_outdated'
-  | 'one_shot_call_unfinished'
   | 'plugin_install_forbidden'
   | 'plugin_not_installed'
   | 'plugin_service_unavailable'
@@ -1738,7 +1704,6 @@ export type OpenApiErrorCode =
   | 'too_many_files'
   | 'too_many_requests'
   | 'tool_not_found'
-  | 'tracing_not_set_up'
   | 'transfers_busy'
   | 'trigger_subscription_conflict'
   | 'trigger_subscription_limit_exceeded'
@@ -1816,17 +1781,6 @@ export type PluginDependencyPackage = {
 
 export type PluginDependencyType = 'github' | 'marketplace' | 'package'
 
-export type PluginGithubPayload = {
-  package: string
-  repo: string
-  version: string
-}
-
-export type PluginInstallForbiddenError = ErrorBody & {
-  code: 'plugin_install_forbidden'
-  status: 403
-}
-
 export type PluginInstallPayload = {
   identifiers: Array<string>
 }
@@ -1840,10 +1794,6 @@ export type PluginListQuery = {
 export type PluginListResponse = {
   data: Array<PluginRow>
   hints?: Array<Hint>
-}
-
-export type PluginPackagePayload = {
-  package: Blob | File
 }
 
 export type PluginParameterAutoGenerate = {
@@ -1967,10 +1917,6 @@ export type RestoreResponse = {
   result: 'success'
 }
 
-export type RestoredRosterAgentResponse = {
-  version_id: string
-}
-
 export type RevokeResponse = {
   status: string
 }
@@ -2019,23 +1965,6 @@ export type RosterAgentSkillsPayload = {
 
 export type RosterAgentSkillsResponse = {
   data: Array<SkillRow>
-}
-
-export type RosterAgentVersionListResponse = {
-  data: Array<RosterAgentVersionRow>
-  has_more: boolean
-  hints?: Array<Hint>
-  limit: number
-  page: number
-  total: number
-}
-
-export type RosterAgentVersionRow = {
-  created_at: number | null
-  created_by: string | null
-  id: string
-  version: number
-  version_note: string | null
 }
 
 export type RunListQuery = {
@@ -3286,58 +3215,6 @@ export type PutAppsByAppIdAgentSkillsResponses = {
 export type PutAppsByAppIdAgentSkillsResponse =
   PutAppsByAppIdAgentSkillsResponses[keyof PutAppsByAppIdAgentSkillsResponses]
 
-export type GetAppsByAppIdAgentVersionsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    limit?: number
-    page?: number
-  }
-  url: '/apps/{app_id}/agent/versions'
-}
-
-export type GetAppsByAppIdAgentVersionsErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetAppsByAppIdAgentVersionsError =
-  GetAppsByAppIdAgentVersionsErrors[keyof GetAppsByAppIdAgentVersionsErrors]
-
-export type GetAppsByAppIdAgentVersionsResponses = {
-  200: RosterAgentVersionListResponse
-}
-
-export type GetAppsByAppIdAgentVersionsResponse =
-  GetAppsByAppIdAgentVersionsResponses[keyof GetAppsByAppIdAgentVersionsResponses]
-
-export type PostAppsByAppIdAgentVersionsByVersionIdRestoreData = {
-  body?: never
-  path: {
-    app_id: string
-    version_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/agent/versions/{version_id}:restore'
-}
-
-export type PostAppsByAppIdAgentVersionsByVersionIdRestoreErrors = {
-  403: PaidPlanRequiredError | ErrorBody
-  default: ErrorBody
-}
-
-export type PostAppsByAppIdAgentVersionsByVersionIdRestoreError =
-  PostAppsByAppIdAgentVersionsByVersionIdRestoreErrors[keyof PostAppsByAppIdAgentVersionsByVersionIdRestoreErrors]
-
-export type PostAppsByAppIdAgentVersionsByVersionIdRestoreResponses = {
-  200: RestoredRosterAgentResponse
-}
-
-export type PostAppsByAppIdAgentVersionsByVersionIdRestoreResponse =
-  PostAppsByAppIdAgentVersionsByVersionIdRestoreResponses[keyof PostAppsByAppIdAgentVersionsByVersionIdRestoreResponses]
-
 export type PostAppsByAppIdAgentPublishData = {
   body: PublishRosterAgentPayload
   path: {
@@ -4158,53 +4035,6 @@ export type GetAppsByAppIdJobsByJobIdWaitResponses = {
 export type GetAppsByAppIdJobsByJobIdWaitResponse =
   GetAppsByAppIdJobsByJobIdWaitResponses[keyof GetAppsByAppIdJobsByJobIdWaitResponses]
 
-export type GetAppsByAppIdMcpServerData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/mcp-server'
-}
-
-export type GetAppsByAppIdMcpServerErrors = {
-  default: ErrorBody
-}
-
-export type GetAppsByAppIdMcpServerError =
-  GetAppsByAppIdMcpServerErrors[keyof GetAppsByAppIdMcpServerErrors]
-
-export type GetAppsByAppIdMcpServerResponses = {
-  200: AppMcpServerResponse
-}
-
-export type GetAppsByAppIdMcpServerResponse =
-  GetAppsByAppIdMcpServerResponses[keyof GetAppsByAppIdMcpServerResponses]
-
-export type PatchAppsByAppIdMcpServerData = {
-  body: AppMcpServerPatch
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/mcp-server'
-}
-
-export type PatchAppsByAppIdMcpServerErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type PatchAppsByAppIdMcpServerError =
-  PatchAppsByAppIdMcpServerErrors[keyof PatchAppsByAppIdMcpServerErrors]
-
-export type PatchAppsByAppIdMcpServerResponses = {
-  200: AppMcpServerResponse
-}
-
-export type PatchAppsByAppIdMcpServerResponse =
-  PatchAppsByAppIdMcpServerResponses[keyof PatchAppsByAppIdMcpServerResponses]
-
 export type PutAppsByAppIdNodesByNodeIdCredentialData = {
   body: StepCredentialPayload
   path: {
@@ -4594,100 +4424,6 @@ export type PostAppsByAppIdTasksByTaskIdStopResponses = {
 
 export type PostAppsByAppIdTasksByTaskIdStopResponse =
   PostAppsByAppIdTasksByTaskIdStopResponses[keyof PostAppsByAppIdTasksByTaskIdStopResponses]
-
-export type GetAppsByAppIdTracingData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/tracing'
-}
-
-export type GetAppsByAppIdTracingErrors = {
-  default: ErrorBody
-}
-
-export type GetAppsByAppIdTracingError =
-  GetAppsByAppIdTracingErrors[keyof GetAppsByAppIdTracingErrors]
-
-export type GetAppsByAppIdTracingResponses = {
-  200: AppTracing
-}
-
-export type GetAppsByAppIdTracingResponse =
-  GetAppsByAppIdTracingResponses[keyof GetAppsByAppIdTracingResponses]
-
-export type PatchAppsByAppIdTracingData = {
-  body: AppTracingPatch
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/tracing'
-}
-
-export type PatchAppsByAppIdTracingErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type PatchAppsByAppIdTracingError =
-  PatchAppsByAppIdTracingErrors[keyof PatchAppsByAppIdTracingErrors]
-
-export type PatchAppsByAppIdTracingResponses = {
-  200: AppTracing
-}
-
-export type PatchAppsByAppIdTracingResponse =
-  PatchAppsByAppIdTracingResponses[keyof PatchAppsByAppIdTracingResponses]
-
-export type GetAppsByAppIdTracingAgentData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/tracing/agent'
-}
-
-export type GetAppsByAppIdTracingAgentErrors = {
-  default: ErrorBody
-}
-
-export type GetAppsByAppIdTracingAgentError =
-  GetAppsByAppIdTracingAgentErrors[keyof GetAppsByAppIdTracingAgentErrors]
-
-export type GetAppsByAppIdTracingAgentResponses = {
-  200: AppTracing
-}
-
-export type GetAppsByAppIdTracingAgentResponse =
-  GetAppsByAppIdTracingAgentResponses[keyof GetAppsByAppIdTracingAgentResponses]
-
-export type PatchAppsByAppIdTracingAgentData = {
-  body: AppTracingPatch
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/tracing/agent'
-}
-
-export type PatchAppsByAppIdTracingAgentErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type PatchAppsByAppIdTracingAgentError =
-  PatchAppsByAppIdTracingAgentErrors[keyof PatchAppsByAppIdTracingAgentErrors]
-
-export type PatchAppsByAppIdTracingAgentResponses = {
-  200: AppTracing
-}
-
-export type PatchAppsByAppIdTracingAgentResponse =
-  PatchAppsByAppIdTracingAgentResponses[keyof PatchAppsByAppIdTracingAgentResponses]
 
 export type GetAppsByAppIdTriggersData = {
   body?: never
@@ -7156,56 +6892,6 @@ export type PostWorkspacesByWorkspaceIdPluginsInstallResponses = {
 
 export type PostWorkspacesByWorkspaceIdPluginsInstallResponse =
   PostWorkspacesByWorkspaceIdPluginsInstallResponses[keyof PostWorkspacesByWorkspaceIdPluginsInstallResponses]
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallGithubData = {
-  body: PluginGithubPayload
-  path: {
-    workspace_id: string
-  }
-  query?: never
-  url: '/workspaces/{workspace_id}/plugins:install-github'
-}
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallGithubErrors = {
-  403: PaidPlanRequiredError | PluginInstallForbiddenError | ErrorBody
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallGithubError =
-  PostWorkspacesByWorkspaceIdPluginsInstallGithubErrors[keyof PostWorkspacesByWorkspaceIdPluginsInstallGithubErrors]
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallGithubResponses = {
-  200: PluginTaskStartResponse
-}
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallGithubResponse =
-  PostWorkspacesByWorkspaceIdPluginsInstallGithubResponses[keyof PostWorkspacesByWorkspaceIdPluginsInstallGithubResponses]
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallPackageData = {
-  body: PluginPackagePayload
-  path: {
-    workspace_id: string
-  }
-  query?: never
-  url: '/workspaces/{workspace_id}/plugins:install-package'
-}
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallPackageErrors = {
-  403: PaidPlanRequiredError | PluginInstallForbiddenError | ErrorBody
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallPackageError =
-  PostWorkspacesByWorkspaceIdPluginsInstallPackageErrors[keyof PostWorkspacesByWorkspaceIdPluginsInstallPackageErrors]
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallPackageResponses = {
-  200: PluginTaskStartResponse
-}
-
-export type PostWorkspacesByWorkspaceIdPluginsInstallPackageResponse =
-  PostWorkspacesByWorkspaceIdPluginsInstallPackageResponses[keyof PostWorkspacesByWorkspaceIdPluginsInstallPackageResponses]
 
 export type GetWorkspacesByWorkspaceIdSkillsData = {
   body?: never

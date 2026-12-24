@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { Ref } from 'react'

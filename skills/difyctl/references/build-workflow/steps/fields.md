@@ -10,7 +10,7 @@
 
 ## Any step
 
-- `difyctl describe node_type --node-type <type>` gives a step type's fields and its `version`. Follow its `schema`, not the names in `default_config`. A field it calls required can still be left out when it has a default: the check says what is really missing.
+- Start from an example: [`steps.md`](../steps.md#example), [`examples.md`](examples.md) or the page of the step. Only when no example has the setting you need, `difyctl describe node_type --node-type <type>` gives that type's fields and its `version`; its answer is long, so ask for one type at a time. Follow its `schema`, not the names in `default_config`. A field it calls required can still be left out when it has a default: the check says what is really missing.
 - Read another step's output as `{{#<node_id>.<var>#}}` in text, and `[<node_id>, <var>]` in a selector. [All placeholders](../placeholders.md).
 - A setting the step type does not know is ignored, and nothing says so. A reference to an output that does not exist gives empty text, and the run still succeeds: read the outputs.
 - End output names must be unique across all End steps.

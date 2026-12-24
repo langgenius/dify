@@ -18,7 +18,6 @@ from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.tool_providers import (
     ToolApi,
     ToolProviderCredentialApi,
-    ToolsApi,
     _credential_write_errors,
     tool_row,
     tool_rows,
@@ -322,13 +321,6 @@ def _describe(session: Session, provider: str, name: str) -> ToolDetailResponse:
     return result
 
 
-def _list(session: Session, query: ToolListQuery) -> ToolListResponse:
-    api = ToolsApi()
-    result = _handler(api.get)(api, _context(session), "ws", query=query)
-    assert isinstance(result, ToolListResponse)
-    return result
-
-
 @pytest.mark.usefixtures("workspace_tools")
 def test_describe_gives_inputs_outputs_and_a_step_to_paste(sqlite_session: Session) -> None:
     tool = _describe(sqlite_session, "github", "get_issues")
@@ -417,40 +409,3 @@ def test_describe_suggests_plugins_for_a_provider_that_is_not_installed(
         _describe(sqlite_session, "langgenius/wikipedia/wikipedia", "search")
 
     assert [(hint.op, hint.input) for hint in caught.value.hints or []] == hinted
-
-
-@pytest.mark.usefixtures("workspace_tools")
-def test_brief_lists_names_and_one_line_and_leaves_the_rest_out(sqlite_session: Session) -> None:
-    page = _list(sqlite_session, ToolListQuery(brief=True)).model_dump(mode="json")
-
-    assert page["data"] == [
-        {
-            "provider": "langgenius/github/github",
-            "provider_type": "builtin",
-            "provider_label": "Github",
-            "configured": False,
-            "name": "get_issues",
-            "label": "Get_Issues",
-            "description": "List issues",
-        }
-    ]
-
-
-@pytest.mark.usefixtures("workspace_tools")
-def test_the_normal_list_still_carries_the_whole_tool(sqlite_session: Session) -> None:
-    [row] = _list(sqlite_session, ToolListQuery(provider="github")).model_dump(mode="json")["data"]
-
-    assert row["description"] == "List issues\nNewest first"
-    assert row["node_data"]["tool_parameters"]["cursor"] == {"type": "constant", "value": None}
-    assert len(row["parameters"]) == 5
-
-
-@pytest.mark.usefixtures("workspace_tools")
-def test_an_empty_list_points_at_the_marketplace(
-    sqlite_session: Session, config_overrides: Callable[..., None]
-) -> None:
-    config_overrides(MARKETPLACE_ENABLED=True)
-
-    [hint] = _list(sqlite_session, ToolListQuery(query="wikipedia")).hints
-
-    assert (hint.op, hint.input["query"]) == ("get.marketplace.plugin", "wikipedia")

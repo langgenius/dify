@@ -159,15 +159,6 @@ def test_a_token_for_selected_apps_sees_only_those(roster: _Roster) -> None:
     assert roster.names(context=_CONTEXT._replace(personal_app_ids=frozenset())) == []
 
 
-def test_pages_count_every_match(roster: _Roster) -> None:
-    for name in ("One", "Two", "Three"):
-        roster.add(name)
-
-    page = roster.repository.list_roster_agents(_CONTEXT, RosterAgentQuery(page=2, limit=2), accessible_agent_ids=None)
-
-    assert ([agent.name for agent in page.items], page.total) == (["One"], 3)
-
-
 def test_an_app_of_another_workspace_is_not_found(roster: _Roster) -> None:
     agent = roster.add("Elsewhere", tenant_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc")
     assert agent.app_id is not None

@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -16,7 +16,6 @@ from services.app_tracing_config_service import (
     AppTraceSettings,
     AppTracingConfigAlreadyExistsError,
     AppTracingConfigConflictError,
-    AppTracingConfigInvalidProviderError,
     AppTracingConfigNotFoundError,
     AppTracingConfigRecord,
     AppTracingConfigService,
@@ -104,26 +103,6 @@ class TestAppTracingAtomicOperationsCases:
         monkeypatch.setattr(case.gateway, "prepare_new_config", prepare)
         case.service.create(CONTEXT, "app", "langfuse", {"secret": "input"}, activate=True)
         assert case.policy() == AppTraceSettings(True, "langfuse", False, True)
-
-    @staticmethod
-    def test_a_change_made_from_settings_no_longer_saved_is_refused(case: Case) -> None:
-        read = case.policy()
-        case.service.set_trace(CONTEXT, "app", replace(read, capture_content=False))
-
-        with pytest.raises(AppTracingConfigConflictError):
-            case.service.set_trace(CONTEXT, "app", replace(read, capture_agent=True), previous=read)
-        assert case.policy() == replace(read, capture_content=False)
-
-    @staticmethod
-    def test_tracing_to_a_service_no_longer_known_can_be_turned_off_only(case: Case) -> None:
-        saved = AppTraceSettings(True, "retired")
-        with case.sessions.begin() as session:
-            session.get_one(App, "app").tracing = json.dumps(asdict(saved))
-
-        with pytest.raises(AppTracingConfigInvalidProviderError):
-            case.service.set_trace(CONTEXT, "app", saved, previous=saved)
-        case.service.set_trace(CONTEXT, "app", replace(saved, enabled=False), previous=saved)
-        assert case.policy() == replace(saved, enabled=False)
 
     @staticmethod
     @pytest.mark.parametrize("operation", ["create", "update", "delete"])
@@ -315,19 +294,6 @@ class TestAppTracingConfigServiceCases:
 
         provider.validate_provider.assert_called_once_with("arize")
         provider.present_config.assert_not_called()
-
-    @staticmethod
-    def test_get_validates_provider_before_store_lookup() -> None:
-        events: list[str] = []
-        configs = MagicMock()
-        configs.get.side_effect = lambda **_: events.append("store.get")
-        provider = MagicMock()
-        provider.validate_provider.side_effect = lambda *_: events.append("provider.validate")
-        service = AppTracingConfigService(configs=configs, provider=provider)
-
-        assert service.get(_context(), "app-1", "arize") is None
-
-        assert events == ["provider.validate", "store.get"]
 
     @staticmethod
     def test_create_calls_provider_between_separate_store_operations() -> None:

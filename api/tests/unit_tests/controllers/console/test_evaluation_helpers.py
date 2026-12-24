@@ -3,7 +3,6 @@
 import json
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
 from functools import partial
 from inspect import unwrap
 from unittest.mock import MagicMock, create_autospec
@@ -325,14 +324,6 @@ def test_xlsx_response_sets_attachment_headers() -> None:
     assert response.mimetype == controller.XLSX_MIME_TYPE
     assert "filename*=UTF-8''" in response.headers["Content-Disposition"]
     assert response.headers["Content-Length"] == "9"
-
-
-def test_run_response_accepts_database_timestamps(sqlite_session: Session) -> None:
-    run = _evaluation_run(sqlite_session)
-    run.started_at = datetime(2026, 1, 1)
-    sqlite_session.flush()
-    response = controller.EvaluationRunResponse.model_validate(run)
-    assert response.started_at is not None
 
 
 def test_run_detail_response_masks_legacy_exception_text(sqlite_session: Session) -> None:

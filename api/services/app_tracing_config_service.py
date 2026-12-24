@@ -73,16 +73,8 @@ class AppTracingConfigStore(Protocol):
     ) -> bool: ...
 
     def set_trace(
-        self,
-        *,
-        workspace_id: str,
-        app_id: str,
-        settings: AppTraceSettings,
-        expected: AppTracingConfigRecord | None,
-        previous: AppTraceSettings | None = None,
-    ) -> None:
-        """Raise ``AppTracingConfigConflictError`` when ``previous`` is given and no longer what is saved."""
-        ...
+        self, *, workspace_id: str, app_id: str, settings: AppTraceSettings, expected: AppTracingConfigRecord | None
+    ) -> None: ...
 
 
 class TracingConfigProviderGateway(Protocol):
@@ -281,20 +273,10 @@ class AppTracingConfigService:
         if not deleted:
             raise AppTracingConfigNotFoundError
 
-    def set_trace(
-        self,
-        context: RequestContext,
-        app_id: str,
-        settings: AppTraceSettings,
-        *,
-        previous: AppTraceSettings | None = None,
-    ) -> None:
-        """``previous`` is what the caller changed ``settings`` from; the save is refused if that changed meanwhile."""
+    def set_trace(self, context: RequestContext, app_id: str, settings: AppTraceSettings) -> None:
         expected = None
         provider = settings.tracing_provider
-        # Tracing to a service this Dify no longer knows can still be turned off.
-        is_kept = previous is not None and provider == previous.tracing_provider
-        if provider is not None and (settings.enabled or not is_kept):
+        if provider is not None:
             self._provider.validate_provider(provider)
         if settings.enabled:
             if provider is None:
@@ -310,9 +292,5 @@ class AppTracingConfigService:
                 tracing_config=expected.tracing_config,
             )
         self._configs.set_trace(
-            workspace_id=context.active_workspace_id,
-            app_id=app_id,
-            settings=settings,
-            expected=expected,
-            previous=previous,
+            workspace_id=context.active_workspace_id, app_id=app_id, settings=settings, expected=expected
         )

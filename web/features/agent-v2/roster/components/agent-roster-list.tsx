@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, RefObject } from 'react'

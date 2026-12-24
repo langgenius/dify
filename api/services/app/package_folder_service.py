@@ -13,19 +13,16 @@ Invariants:
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Final, Protocol
+from typing import Protocol
 
 from domain.app_folder.comparison import FolderChange
 from domain.app_folder.document import APP_FILE, FolderProblem
 from machinery.context import RequestContext
 from services.app.package_folder import Folder, path_problems, zip_folder
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
-from services.errors.app import DraftChangedError
 from services.workflow.graph_check import IssueSeverity
 
 _FOLDER_EXTENSION = ".zip"
-# A save is bound to the draft its folder was completed from; another save landing in between makes it start again.
-_SAVE_ATTEMPTS: Final = 3
 
 
 @dataclass(frozen=True)
@@ -121,7 +118,7 @@ class FolderKind(Protocol):
 
 
 class AppPackageFolderService:
-    """The flow every kind of folder shares: export, check, import, and starting again after another save."""
+    """The flow every kind of folder shares: export, check and import."""
 
     def __init__(self, *, kind: FolderKind, limits: FolderLimits) -> None:
         self._kind = kind
@@ -172,23 +169,13 @@ class AppPackageFolderService:
         example on a skill the import cannot read, leaves the draft as it was and adds a ``save_failed`` error. A
         step after the save that fails, such as archiving Agents the draft no longer uses, keeps ``saved`` true and
         adds a ``save_unfinished`` warning.
-        When another save lands while this one runs, the sent folder is checked again over the new draft, up to
-        ``_SAVE_ATTEMPTS`` times in all, and then DraftChangedError is raised. Raises what the kind raises for the
-        app.
+        Raises DraftChangedError when another save landed while this one ran, and what the kind raises for the app.
         """
-        return self._import(context, app_id, folder, attempts=_SAVE_ATTEMPTS)
-
-    def _import(self, context: RequestContext, app_id: str, folder: Folder, *, attempts: int) -> FolderImport:
         checked = self._kind.checked(context, app_id, folder)
         check = checked.check
         if checked.package is None or not check.savable or not check.changes:
             return FolderImport(check=check, saved=False)
-        try:
-            result = self._kind.save(context, app_id, checked.package, token=checked.token)
-        except DraftChangedError:
-            if attempts <= 1:
-                raise
-            return self._import(context, app_id, folder, attempts=attempts - 1)
+        result = self._kind.save(context, app_id, checked.package, token=checked.token)
         failed = [] if result.error is None else [FolderIssue(FolderIssueCode.SAVE_FAILED, result.error, None)]
         saved_check = replace(check, issues=[*check.issues, *failed, *result.warnings])
         return FolderImport(check=saved_check, saved=result.error is None)

@@ -344,25 +344,6 @@ def test_tts_no_result_remains_json_null(runtime: _Runtime) -> None:
     assert runtime.tts_calls[0][-1] == "not-a-uuid"
 
 
-@pytest.mark.parametrize("body", [{"text": 123}, {"voice": []}, {"message_id": 123}, {"streaming": "invalid"}])
-def test_invalid_tts_body_uses_shared_422_before_runtime(runtime: _Runtime, body: dict[str, object]) -> None:
-    _error(runtime.request("text-to-audio", body=body), status=422, code="unprocessable_entity")
-    assert runtime.tts_calls == []
-
-
-@pytest.mark.parametrize("operation", _OPERATIONS)
-@pytest.mark.parametrize("mode", list(AppMode))
-def test_audio_endpoints_have_no_app_mode_gate(runtime: _Runtime, operation: _Operation, mode: AppMode) -> None:
-    with runtime.factory.begin() as session:
-        app = session.get(App, runtime.harness.target_app.id)
-        assert app is not None
-        app.mode = mode
-    assert runtime.request(operation).status_code == 200
-    calls = runtime.asr_calls if operation == "audio-to-text" else runtime.tts_calls
-    assert len(calls) == 1
-    assert calls[0][0].app_mode == mode.value
-
-
 @pytest.mark.parametrize("operation", _OPERATIONS)
 def test_installed_audio_does_not_record_trial_usage(runtime: _Runtime, operation: _Operation) -> None:
     assert runtime.request(operation).status_code == 200

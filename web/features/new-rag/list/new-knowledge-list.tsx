@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeUpgrade } from '../upgrade/knowledge-upgrade-context-value'
 import {
   AlertDialog,

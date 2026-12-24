@@ -38,7 +38,6 @@ A new app starts with the web app and the Service API on. Ask the human about ea
 - **Web app:** `difyctl set webapp <mode> --app-id <app_id> --enabled`. When it stays on, give the human the `url` from `difyctl describe webapp <mode> --app-id <app_id>`.
 - **Who may open it**, on Enterprise only: `difyctl set webapp_access`.
 - **Service API** (needs an admin): `difyctl set service_api --app-id <app_id> --enabled`. While it is off, you can still change, test and publish the app, but `difyctl run` fails with `service_api_disabled`. Tell the human that first, and turn it off only after the smoke test.
-- **Tracing**, only when the human asks: `difyctl set tracing`. `tracing_not_set_up` means a person must first enter that service's keys in Dify, on the app's **Monitoring** page.
 
 ## Close
 

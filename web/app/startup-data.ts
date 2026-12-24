@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs, RouteObject } from 'react-router'
+import type { RouteObject } from 'react-router'
 import type { PageDataRoute } from './components/main-nav/route-prefetch'
 import type { Locale } from '@/i18n/locale'
 import type { Namespace } from '@/i18n/resources'
@@ -102,39 +102,35 @@ export const consoleLoader = loadOnce(() => {
  * Requests a page's own data next to that of `consoleLoader`, instead of after the first render. The
  * page reads the same queries, and shows its own loading and error states.
  *
- * With `wait`, for a page that reads its main content with Suspense, the page usually opens
- * complete. It then accepts cached content at any age, because the page refreshes it after it
- * opens, and following the link to the open page again retries content that failed to load.
+ * Navigation inside the app never waits for this data. With `waitAtStartup`, for a page that reads its
+ * main content with Suspense, the startup screen stays until that content is ready, and following the
+ * link to the open page again retries content that failed to load.
  */
-export const pageDataLoader = (route: PageDataRoute, { wait = false } = {}): RouteLoader => {
-  const requestData = async ({ request, params }: LoaderFunctionArgs) => {
-    // Part of the navigation's chunk. A static import would add every list's code to the entry.
-    const { requestPageQueries } = await import('./components/main-nav/route-prefetch')
-    const requests = requestPageQueries(
-      getQueryClient(),
-      route,
-      {
+export const pageDataLoader = (
+  route: PageDataRoute,
+  { waitAtStartup = false } = {},
+): RouteLoader => ({
+  loader: async ({ request, params }) => {
+    try {
+      // Part of the navigation's chunk. A static import would add every list's code to the entry.
+      const { requestPageQueries } = await import('./components/main-nav/route-prefetch')
+      // Started before the page renders, which would throw an old error that is still in the cache.
+      const requests = requestPageQueries(getQueryClient(), route, {
         params,
         searchParams: new URL(request.url).searchParams,
         locale: getRootI18n().language as Locale,
-      },
-      wait ? { staleTime: 'static' } : undefined,
-    )
-    await (wait ? settleSoon(requests) : requests)
-  }
-
-  return {
-    loader: async (args) => {
-      const loading = requestData(args).catch(reportClientError)
-      if (wait) await loading
-      return null
-    },
-    // Another app, agent or dataset is another page. New filters are up to the page.
-    ...(!wait && {
-      shouldRevalidate: ({ currentParams, nextParams }) => !isEqual(currentParams, nextParams),
-    }),
-  }
-}
+      }).catch(reportClientError)
+      if (waitAtStartup && isStartingUp()) await settleSoon(requests)
+    } catch (error) {
+      reportClientError(error)
+    }
+    return null
+  },
+  // Another app, agent or dataset is another page. New filters are up to the page.
+  ...(!waitAtStartup && {
+    shouldRevalidate: ({ currentParams, nextParams }) => !isEqual(currentParams, nextParams),
+  }),
+})
 
 /** For routes that need only a few namespaces, not every translation. */
 export const namespacesLoader = (...namespaces: Namespace[]) =>

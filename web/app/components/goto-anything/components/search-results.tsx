@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResultListProps } from '../results'
 import type { EmptyStateProps } from './empty-state'
 import { useTranslation } from 'react-i18next'

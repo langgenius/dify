@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasourceProviderAuthListResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { InstalledSourceProviderOption, SourceProviderOption } from '../setup/provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from '../setup/source-draft'

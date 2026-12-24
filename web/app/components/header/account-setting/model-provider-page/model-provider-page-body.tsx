@@ -1,16 +1,17 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ModelProviderPluginSummary } from './index'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 import { TextLink } from '@/app/components/base/text-link'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import InstallFromMarketplace from './install-from-marketplace'
 import ProviderAddedCard from './provider-added-card'
 import QuotaPanel from './provider-added-card/quota-panel'
+import SystemQuotaCard from './provider-added-card/system-quota-card'
 
 type ModelProviderPageBodyProps = {
   providers: ModelProviderSummaryResponse[]
@@ -30,24 +31,26 @@ function ModelProviderCardSkeleton() {
     <div className="rounded-xl border-[0.5px] border-divider-regular bg-third-party-model-bg-default shadow-xs">
       <div className="flex py-2 ps-3 pe-2">
         <div className="grow px-1 pt-1 pb-0.5">
-          <SkeletonRow className="mb-2 h-6">
-            <SkeletonRectangle className="my-0 size-6 rounded-md" />
-            <SkeletonRectangle className="my-0 h-4 w-28" />
-          </SkeletonRow>
-          <SkeletonRow className="h-4.5 gap-0.5">
-            <SkeletonRectangle className="my-0 h-4.5 w-8 rounded-[5px]" />
-            <SkeletonRectangle className="my-0 h-4.5 w-24 rounded-[5px]" />
-          </SkeletonRow>
+          <div className="mb-2 flex h-6 items-center gap-2">
+            <Skeleton className="size-6 rounded-md" />
+            <Skeleton className="h-4 w-28" />
+          </div>
+          <div className="flex gap-0.5">
+            <Skeleton className="h-4.5 w-8 rounded-[5px]" />
+            <Skeleton className="h-4.5 w-24 rounded-[5px]" />
+          </div>
         </div>
-        <SkeletonContainer className="ms-1 w-32 shrink-0 justify-between rounded-lg border-[0.5px] border-components-panel-border p-1">
-          <SkeletonRectangle className="mx-1.5 mt-1.5 mb-0 h-3 w-16" />
-          <SkeletonRectangle className="my-0 h-6 w-full rounded-md" />
-        </SkeletonContainer>
+        <SystemQuotaCard>
+          <SystemQuotaCard.Label>
+            <SkeletonText className="w-16 system-xs-medium" />
+          </SystemQuotaCard.Label>
+          <Skeleton className="h-6 rounded-md" />
+        </SystemQuotaCard>
       </div>
-      <SkeletonRow className="justify-between border-t border-t-divider-subtle py-1.5 ps-3 pe-2.75">
-        <SkeletonRectangle className="h-4 w-16" />
-        <SkeletonRectangle className="h-4 w-32" />
-      </SkeletonRow>
+      <div className="flex h-9.25 items-center justify-between border-t border-t-divider-subtle ps-3 pe-2.75">
+        <SkeletonText className="w-16 system-xs-medium" />
+        <SkeletonText className="w-32 system-xs-medium" />
+      </div>
     </div>
   )
 }
@@ -59,7 +62,7 @@ function ModelProviderListSkeleton() {
     <div
       role="status"
       aria-label={t(($) => $.loading, { ns: 'common' })}
-      className="flex flex-col gap-2 motion-safe:animate-pulse"
+      className="flex flex-col gap-2"
     >
       {Array.from({ length: 3 }, (_, index) => (
         <ModelProviderCardSkeleton key={index} />

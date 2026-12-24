@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SkillPlaceholderActions } from './empty-state'
 import {
@@ -8,16 +6,14 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ResourceCardGrid, ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { ResourceCardGrid } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { DeleteSkillDialogContent } from '../delete-dialog'
 import { SkillCard } from './card'
 import { SkillPlaceholderState } from './empty-state'
-import { SKILL_GRID_CLASS_NAME } from './layout'
-import { SkillCardSkeleton } from './skeleton'
+import { SkillGridSkeleton } from './skeleton'
 
 type SkillGridRetryState = { status: 'error'; isRetrying: boolean; onRetry: () => void }
 
@@ -81,19 +77,10 @@ function SkillGridPagination({
     { kind: 'list' }
   >['pagination']
 }) {
-  const { t } = useTranslation(['common'])
-
   if (state.status === 'none') return null
   if (state.status === 'error') return <SkillGridRetryStatus state={state} />
 
-  return (
-    <div role="status" className={cn('mt-2.5', SKILL_GRID_CLASS_NAME)}>
-      <span className="sr-only col-span-full">{t(($) => $.loading)}</span>
-      <div aria-hidden="true" className="contents">
-        <ResourceCardSkeleton count={3} subtitle />
-      </div>
-    </div>
-  )
+  return <SkillGridSkeleton className="mt-2.5" />
 }
 
 export function SkillGrid({ state }: SkillGridProps) {
@@ -115,11 +102,7 @@ export function SkillGrid({ state }: SkillGridProps) {
       aria-label={t(($) => $['skillManagement.listLabel'])}
       aria-busy={isBusy}
     >
-      {state.status === 'pending' && (
-        <div className={SKILL_GRID_CLASS_NAME}>
-          <SkillCardSkeleton />
-        </div>
-      )}
+      {state.status === 'pending' && <SkillGridSkeleton />}
       {state.status === 'error' && (
         <SkillPlaceholderState
           isRetrying={state.isRetrying}

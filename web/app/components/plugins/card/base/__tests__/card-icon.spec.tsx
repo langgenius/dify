@@ -1,20 +1,25 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useSyncExternalStore } from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createStore } from 'zustand'
 import PluginIdentityIcon, {
   PluginIdentityArtwork,
 } from '../../../marketplace/plugin-identity-icon'
 import { getDarkIconUrl } from '../../../marketplace/plugin-identity-icon/asset-url'
 import Icon from '../card-icon'
 
-const theme = vi.hoisted(() => ({ current: 'light' }))
+const themeStore = createStore(() => ({ current: 'light' }))
+const readTheme = () => themeStore.getState().current
 // boundary: control the resolved theme across server rendering and client hydration.
-vi.mock('@/features/theme/hooks', () => ({ useResolvedTheme: () => theme.current }))
+vi.mock('@/features/theme/hooks', () => ({
+  useResolvedTheme: () => useSyncExternalStore(themeStore.subscribe, readTheme, readTheme),
+}))
 
 describe('Plugin card icon', () => {
   afterEach(() => {
     vi.restoreAllMocks()
-    theme.current = 'light'
+    themeStore.setState({ current: 'light' })
   })
 
   it('lazy-loads URL icons and hides a failed image', () => {
@@ -55,7 +60,7 @@ describe('Plugin card icon', () => {
       <PluginIdentityIcon size={24} src={null} darkSrc="/single.svg" category="tool" />,
     )
     expect(container.querySelector('img')).toHaveAttribute('src', '/single.svg')
-    theme.current = 'dark'
+    themeStore.setState({ current: 'dark' })
     rerender(<PluginIdentityIcon size={24} src={null} darkSrc="/single.svg" category="tool" />)
     expect(container.querySelector('img')).toHaveAttribute('src', '/single.svg')
     rerender(<PluginIdentityIcon size={24} src={null} darkSrc={null} category="tool" />)
@@ -78,7 +83,7 @@ describe('Plugin card icon', () => {
 
   it('hydrates a saved dark preference and retries a failed brand image after switching sources', () => {
     vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false)
-    theme.current = 'dark'
+    themeStore.setState({ current: 'dark' })
     const darkSrc = getDarkIconUrl('/plugins/org/brand/icon', './_assets/brand_assets/dark.svg')
     const icon = () => <Icon src="/brand.svg" category="model" darkSrc={darkSrc} />
     const container = document.createElement('div')
@@ -86,7 +91,7 @@ describe('Plugin card icon', () => {
     container.innerHTML = renderToString(icon())
     expect(container.querySelector('img')).toHaveAttribute('src', '/brand.svg')
 
-    const { rerender } = render(icon(), { container, hydrate: true })
+    render(icon(), { container, hydrate: true })
     expect(container.querySelector('img')).toHaveAttribute(
       'src',
       '/plugins/org/brand/_assets/brand_assets/dark.svg',
@@ -100,11 +105,9 @@ describe('Plugin card icon', () => {
     expect(fallback).toBeVisible()
     expect(fallback?.parentElement).toBe(tile)
 
-    theme.current = 'light'
-    rerender(icon())
+    act(() => themeStore.setState({ current: 'light' }))
     expect(container.querySelector('img')).toHaveAttribute('src', '/brand.svg')
-    theme.current = 'dark'
-    rerender(icon())
+    act(() => themeStore.setState({ current: 'dark' }))
     expect(container.querySelector('img')).toHaveAttribute('src', darkSrc)
   })
 })

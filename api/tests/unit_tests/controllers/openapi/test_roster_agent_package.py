@@ -5,14 +5,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import pytest
-from flask import Flask, Response
+from flask import Flask
 from flask_restx import Resource
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import NotFound
 
 from controllers.openapi import roster_agent_package
 from controllers.openapi._errors import DraftChanged
-from controllers.openapi._models import AppFolderPayload, AppPackageCheckResponse, AppPackageImportResponse
+from controllers.openapi._models import AppFolderPayload
 from controllers.openapi.roster_agent_package import (
     RosterAgentPackageCheckApi,
     RosterAgentPackageExportApi,
@@ -94,36 +94,6 @@ def _check(app: Flask) -> object:
 
 def _import(app: Flask) -> object:
     return _call(app, RosterAgentPackageImportApi(), RosterAgentPackageImportApi.post, body=_payload())
-
-
-@pytest.mark.usefixtures("folders")
-def test_export_sends_the_agents_folder_as_a_zip(app: Flask) -> None:
-    response = _export(app)
-
-    assert isinstance(response, Response)
-    assert response.mimetype == "application/zip"
-    assert response.headers["Content-Disposition"] == "attachment; filename=market-watch.zip"
-
-
-def test_check_reports_an_unfinished_agent_as_savable_and_not_valid(app: Flask, folders: _Folders) -> None:
-    result = _check(app)
-
-    assert isinstance(result, tuple)
-    response = result[0]
-    assert isinstance(response, AppPackageCheckResponse)
-    assert folders.seen == [_FOLDER]
-    assert (response.valid, response.savable) == (False, True)
-    assert [issue.code for issue in response.issues] == ["not_publishable"]
-
-
-def test_import_says_whether_it_saved(app: Flask, folders: _Folders) -> None:
-    result = _import(app)
-
-    assert isinstance(result, tuple)
-    response = result[0]
-    assert isinstance(response, AppPackageImportResponse)
-    assert folders.seen == [_FOLDER]
-    assert response.saved
 
 
 @pytest.mark.parametrize("call", [_export, _check, _import])

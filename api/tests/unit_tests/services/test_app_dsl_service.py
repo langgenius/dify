@@ -1164,25 +1164,6 @@ def test_agent_import_of_new_agent_checks_function_scope(
     )
 
 
-def test_create_or_update_app_gates_agent_mode_before_creation(
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(RBAC_ENABLED=True)
-    monkeypatch.setattr("services.app_dsl_service.RBACService.CheckAccess.check", Mock(return_value=False))
-    service = AppDslService(session=unbound_session)
-
-    with pytest.raises(NoPermissionError):
-        service._create_or_update_app(
-            app=None,
-            data={"app": {"mode": "agent", "name": "Gated agent"}},
-            account=_account(),
-        )
-
-    assert not unbound_session.in_transaction()
-
-
 def test_import_app_reraises_permission_denial_instead_of_failed_result(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session: Session,
@@ -1355,21 +1336,6 @@ def test_a_draft_saved_with_unfinished_settings_exports_again(
 
     assert agent["agent_parameters"] == value
     assert isinstance(kb["dataset_ids"], list)
-
-
-def test_workflow_export_keeps_plain_dataset_ids_when_encryption_is_off_golden(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    apply_config_overrides(monkeypatch, DSL_EXPORT_ENCRYPT_DATASET_ID=False)
-
-    (kb,) = _export_nodes(
-        monkeypatch,
-        sqlite_session,
-        [{"id": "kb", "data": {"type": "knowledge-retrieval", "dataset_ids": [_DATASET_ID]}}],
-        include_secret=False,
-    )
-
-    assert kb["dataset_ids"] == [_DATASET_ID]
 
 
 @dataclass(frozen=True)

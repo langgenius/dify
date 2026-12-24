@@ -1,9 +1,11 @@
-import { render, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { act, render as renderWithoutRouter, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
+import { useQueryState } from 'nuqs'
 import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
-import { useSearchParams } from '@/next/navigation'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
 
 const { mockConsent, mockRememberRegistrationSuccess, mockSendGAEvent } = vi.hoisted(() => ({
   mockConsent: { value: 'granted' },
@@ -15,10 +17,6 @@ vi.mock('@/utils/gtag', () => ({
   sendGAEvent: (...args: unknown[]) => mockSendGAEvent(...args),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: vi.fn(),
-}))
-
 vi.mock('../base/analytics-consent/consent-store', () => ({
   useAnalyticsConsent: () => mockConsent.value,
 }))
@@ -28,14 +26,14 @@ vi.mock('../base/amplitude/registration-tracking', async (importOriginal) => ({
   rememberRegistrationSuccess: (...args: unknown[]) => mockRememberRegistrationSuccess(...args),
 }))
 
-const mockUseSearchParams = vi.mocked(useSearchParams)
+let url = '/signin'
 
 const setSearchParams = (searchParams = '') => {
-  mockUseSearchParams.mockReturnValue(
-    new URLSearchParams(searchParams) as ReturnType<typeof useSearchParams>,
-  )
-  window.history.replaceState(null, '', `/signin${searchParams ? `?${searchParams}` : ''}`)
+  url = `/signin${searchParams ? `?${searchParams}` : ''}`
 }
+
+const render = (ui: ReactNode) =>
+  renderWithoutRouter(ui, { wrapper: createBrowserRouterWrapper(url).wrapper })
 
 describe('OAuthRegistrationAnalytics', () => {
   beforeEach(() => {
@@ -50,7 +48,6 @@ describe('OAuthRegistrationAnalytics', () => {
   afterEach(() => {
     Cookies.remove('utm_info')
     window.sessionStorage.removeItem('oauth_registration_ga_sent')
-    window.history.replaceState(null, '', '/')
     vi.restoreAllMocks()
   })
 
@@ -69,7 +66,7 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
     expect(Cookies.get('utm_info')).toBeUndefined()
-    expect(window.location.search).toBe('?source=signin')
+    await waitFor(() => expect(window.location.search).toBe('?source=signin'))
   })
 
   it('keeps the recoverable OAuth signal when marker persistence fails', () => {
@@ -103,6 +100,34 @@ describe('OAuthRegistrationAnalytics', () => {
     expect(Cookies.get('utm_info')).toBeUndefined()
   })
 
+  it('keeps a filter chosen while consent was still unknown', async () => {
+    mockConsent.value = 'unknown'
+    mockRememberRegistrationSuccess.mockReturnValue(false)
+    setSearchParams('oauth_new_user=true&source=signin')
+    let chooseFilter!: (value: string) => Promise<URLSearchParams>
+    function Filter() {
+      const [filter, setFilter] = useQueryState('filter')
+      chooseFilter = setFilter
+      return <output>{filter}</output>
+    }
+    const content = () => (
+      <>
+        <OAuthRegistrationAnalytics />
+        <Filter />
+      </>
+    )
+    const { rerender } = render(content())
+    await act(() => chooseFilter('failed'))
+    await waitFor(() =>
+      expect(window.location.search).toBe('?oauth_new_user=true&source=signin&filter=failed'),
+    )
+
+    mockConsent.value = 'denied'
+    rerender(content())
+
+    await waitFor(() => expect(window.location.search).toBe('?source=signin&filter=failed'))
+  })
+
   it('queues immediately with pre-granted consent and keeps only allowlisted UTM fields', async () => {
     Cookies.set(
       'utm_info',
@@ -130,7 +155,7 @@ describe('OAuthRegistrationAnalytics', () => {
       slug: 'agent-launch',
     })
     expect(Cookies.get('utm_info')).toBeUndefined()
-    expect(window.location.search).toBe('?source=signin')
+    await waitFor(() => expect(window.location.search).toBe('?source=signin'))
   })
 
   it('reads marketplace utm_source from the landing URL when the utm cookie is missing', async () => {
@@ -149,7 +174,9 @@ describe('OAuthRegistrationAnalytics', () => {
       entry_mode: 'console',
       utm_source: 'dify_marketplace',
     })
-    expect(window.location.search).toBe('?utm_source=dify_marketplace&client_id=marketplace')
+    await waitFor(() =>
+      expect(window.location.search).toBe('?utm_source=dify_marketplace&client_id=marketplace'),
+    )
   })
 
   it('lets the current URL overwrite a stale utm cookie so marketplace last-touch wins', async () => {
@@ -218,8 +245,9 @@ describe('OAuthRegistrationAnalytics', () => {
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
   })
 
-  it('tracks GA once across an unknown-consent remount that simulates reload', async () => {
+  it('tracks GA once across a reload that still carries the marker', async () => {
     mockConsent.value = 'unknown'
+    mockRememberRegistrationSuccess.mockReturnValue(false)
     setSearchParams('oauth_new_user=true')
 
     const firstRender = render(<OAuthRegistrationAnalytics />)
@@ -227,6 +255,7 @@ describe('OAuthRegistrationAnalytics', () => {
     firstRender.unmount()
     render(<OAuthRegistrationAnalytics />)
 
+    await waitFor(() => expect(mockRememberRegistrationSuccess).toHaveBeenCalledTimes(2))
     expect(mockSendGAEvent).toHaveBeenCalledTimes(1)
   })
 

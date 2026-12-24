@@ -84,10 +84,8 @@ class AppMCPServerRepository(AppMCPServerStore):
         with self._session_factory.begin() as session:
             server = self._require_server(session, workspace_id=workspace_id, app_id=app_id, server_id=server_id)
             server.name = update.name
-            if update.description is not None:
-                server.description = update.description
-            if update.parameters is not None:
-                server.parameters = json.dumps(update.parameters, ensure_ascii=False)
+            server.description = update.description
+            server.parameters = json.dumps(update.parameters, ensure_ascii=False)
             if update.status is not None:
                 server.status = update.status.value
             session.flush()

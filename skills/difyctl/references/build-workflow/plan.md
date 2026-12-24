@@ -9,7 +9,7 @@ Start only when the human has approved `spec.md`. The plan phase ends when the h
 
 ## How to plan
 
-1. Turn each spec step into nodes. Use only node types `difyctl get node_type` lists. [`steps.md`](steps.md) has a working example, and leads to each type's fields and outputs.
+1. Turn each spec step into nodes. Use only node types `difyctl get node_type` lists. [`steps.md`](steps.md) has a working example, and leads to the page of each type.
 2. Settle every config in full, so the build only changes format:
    - LLM: model, prompt text and outputs.
    - If-else: conditions, and where each branch goes.

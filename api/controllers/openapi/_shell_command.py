@@ -31,6 +31,8 @@ _WINDOWS_ABSOLUTE: Final = re.compile(r"^([A-Za-z]:|\\\\)")
 _POWERSHELL_QUOTES: Final = re.compile("['\u2018\u2019\u201a\u201b]")
 _NOT_SAVED: Final = "Nothing ran: this path exists already, or its folder does not:"
 _ZIP_NAME: Final = "folder.zip"
+_ANSWER_NAME: Final = "out"
+_EMPTY_NAME: Final = "empty"
 
 
 class UnusablePathError(ValueError):
@@ -127,17 +129,21 @@ def _sh_hash(quoted_path: str) -> str:
 
 def _sh_zip_and_hash(folder: str) -> str:
     target = f'"$d/{_ZIP_NAME}"'
-    return f'(d=$(mktemp -d) && {{ {_sh_zip(folder, target)} && {_sh_hash(target)}; }} || {{ rm -rf "$d"; false; }})'
+    return (
+        f"(d=$(mktemp -d) && {{ {{ {_sh_zip(folder, target)} && {_sh_hash(target)}; }} || "
+        f"{{ {_sh_remove_temp_dir([_ZIP_NAME])}; false; }}; }})"
+    )
 
 
 def _sh_run(address: CallAddress, files: Sequence[SentFile], save_as: str | None) -> str:
+    zips = [f"{file.part}.zip" for file in files if file.zip_first]
     steps = [_sh_zip(file.path, f'"$d/{file.part}.zip"') for file in files if file.zip_first]
     forms = "".join(f" -F {_sh_form(file)}" for file in files) or " -d ''"
     curl = f"curl -sS -H {shlex.quote(address.header)}{forms} {shlex.quote(address.url)}"
     if save_as is None:
         if not steps:
             return curl
-        return _sh_in_temp_dir([*steps, curl])
+        return _sh_in_temp_dir([*steps, curl], made=zips)
     target = _sh_path(save_as)
     free = f'[ ! -e {target} ] && [ ! -L {target} ] && [ -d "$(dirname {target})" ]'
     return _sh_in_temp_dir(
@@ -149,13 +155,25 @@ def _sh_run(address: CallAddress, files: Sequence[SentFile], save_as: str | None
             f"(set -C; : > {target})",
             f"""{{ cat "$d/out" > {target} || {{ rm -f {target}; false; }}; }}""",
             f"printf 'Saved %s\\n' {target}",
-        ]
+        ],
+        made=[*zips, _ANSWER_NAME],
     )
 
 
-def _sh_in_temp_dir(steps: Sequence[str]) -> str:
-    """Postcondition: the steps joined so the first failure stops them, with a fresh ``$d`` that is removed after."""
-    return " && ".join(["(d=$(mktemp -d)", """trap 'rm -rf "$d"' EXIT""", *steps]) + ")"
+def _sh_in_temp_dir(steps: Sequence[str], *, made: Sequence[str]) -> str:
+    """Precondition: ``made`` names every file the steps leave in ``$d``.
+
+    Postcondition: the steps joined so the first failure stops them, with a fresh ``$d`` that is removed after."""
+    return " && ".join(["(d=$(mktemp -d)", f"trap '{_sh_remove_temp_dir(made)}' EXIT", *steps]) + ")"
+
+
+def _sh_remove_temp_dir(made: Sequence[str]) -> str:
+    """Precondition: ``$d`` was made; when it is empty the names would point into the root folder.
+
+    Postcondition: a step that removes the named files and then ``$d`` if nothing else is in it, and never fails. Never
+    a recursive delete: agents refuse those, and a wrong path would cost the user's files."""
+    files = " ".join(f'"$d/{name}"' for name in made)
+    return f'rm -f {files} && rmdir "$d" || :'
 
 
 def _sh_form(file: SentFile) -> str:
@@ -185,6 +203,16 @@ _POWERSHELL_CURL_CHECK: Final = (
 )
 
 
+def _powershell_remove_temp_dir(made: Sequence[str]) -> str:
+    """Postcondition: as ``_sh_remove_temp_dir``. ``Delete`` refuses a folder that still holds something."""
+    names = ", ".join(_powershell_quote(name) for name in made)
+    return (
+        f"foreach ($name in {names}) "
+        "{ Remove-Item -LiteralPath (Join-Path $d $name) -Force -ErrorAction Ignore }; "
+        "try { [IO.Directory]::Delete($d) } catch { }"
+    )
+
+
 def _powershell_zip(folder: str, name: str) -> str:
     return (
         f"$from = (Resolve-Path -LiteralPath {_powershell_quote(folder)}).ProviderPath; "
@@ -200,7 +228,7 @@ def _powershell_zip_and_hash(folder: str) -> str:
     return (
         f"{_POWERSHELL_START}try {{ {_powershell_zip(folder, _ZIP_NAME)}$zip = Join-Path $d '{_ZIP_NAME}'; $zip; "
         "(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower() } "
-        "catch { Remove-Item -LiteralPath $d -Recurse -Force; throw } }"
+        f"catch {{ {_powershell_remove_temp_dir([_ZIP_NAME])}; throw }} }}"
     )
 
 
@@ -234,5 +262,5 @@ def _powershell_run(address: CallAddress, files: Sequence[SentFile], save_as: st
     return (
         f"{_POWERSHELL_START}try {{ {check}{gather}Push-Location -LiteralPath $d; "
         f"try {{ {curl}; {_POWERSHELL_CURL_CHECK} }} finally {{ Pop-Location }}; {finish}}} "
-        "finally { Remove-Item -LiteralPath $d -Recurse -Force } }"
+        f"finally {{ {_powershell_remove_temp_dir([*(file.part for file in files), _EMPTY_NAME, _ANSWER_NAME])} }} }}"
     )

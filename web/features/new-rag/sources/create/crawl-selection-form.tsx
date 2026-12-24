@@ -1,5 +1,3 @@
-'use client'
-
 import type { SyncPolicyValue } from '../setup/sync-policy-field'
 import type { CrawlPreviewPage as PreviewPage, Source, SourceWorkflowRun } from '../source-models'
 import { Button } from '@langgenius/dify-ui/button'

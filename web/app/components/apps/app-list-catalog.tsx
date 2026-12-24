@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
@@ -33,6 +31,7 @@ import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-d
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { retryUnlessRefused } from '@/service/prefetch-query'
+import { getErrorMessage } from '@/utils/error-message'
 import { AppCard } from './app-card'
 import { AppListDialogs } from './app-list-dialogs'
 import { supportsPublishStatusFilter } from './app-type'
@@ -89,7 +88,7 @@ function CatalogSkeleton() {
 
   return (
     <div className="relative grow" role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      <div aria-hidden className={APP_LIST_GRID_CLASS_NAME}>
+      <div className={APP_LIST_GRID_CLASS_NAME}>
         <ResourceCardSkeleton subtitle />
       </div>
     </div>
@@ -352,7 +351,7 @@ function AppListCatalogContent({
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
-                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${deletion.error.message}`
+                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${getErrorMessage(deletion.error) ?? ''}`
                     : undefined
                 }
                 onSubmit={() => {

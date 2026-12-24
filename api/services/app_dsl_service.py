@@ -40,8 +40,6 @@ from enums import DeploymentEdition
 from events.app_event import app_draft_workflow_was_synced, app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
-from extensions.ext_storage import storage
-from extensions.storage.storage_type import StorageType
 from factories import variable_factory
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import ModelConfig
@@ -55,7 +53,6 @@ from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
 from repositories.agent.agent_package_resources import (
-    SessionAgentPackageResourceRecords,
     SQLAlchemyAgentAppYamlImportStore,
     read_agent_app_yaml_source,
 )
@@ -67,7 +64,7 @@ from services.agent.dependency_service import extract_agent_soul_dependencies, e
 from services.agent.dsl_entities import AgentPackage, make_agent_yaml_dsl, parse_agent_node_graph
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.package_resource import AgentPackageResourceExporter
-from services.agent.package_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError, AgentsInPlace
+from services.agent.package_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError
 from services.agent.roster_package import import_agent_app_yaml_package
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
@@ -465,15 +462,11 @@ class AppDslService:
                         if target is None:
                             raise ValueError("App not found")
                         self._validate_workflow_overwrite(target, data)
-                in_place = self._agents_in_place(saved_app, data["workflow"]) if saved_app is not None else None
-                package.materialize_icons(
-                    data=data,
+                package.materialize_icons(data=data, tenant_id=tenant_id, account_id=account.id)
+                agents, package_warnings = package.materialize_agents(
                     tenant_id=tenant_id,
                     account_id=account.id,
-                    records=in_place.records if in_place is not None else None,
-                )
-                agents, package_warnings = package.materialize_agents(
-                    tenant_id=tenant_id, account_id=account.id, in_place=in_place
+                    saved=saved_app.agents_by_package_ref(data["workflow"]) if saved_app is not None else None,
                 )
                 self._warnings.extend(package_warnings)
                 if agents:
@@ -812,19 +805,6 @@ class AppDslService:
         except Exception:
             logger.exception("A step after a committed draft import failed")
             self._warnings.append(DslImportWarning(code=DRAFT_FOLLOW_UP_FAILED, path="workflow", message=failure))
-
-    def _agents_in_place(self, saved_app: SavedApp, workflow: Mapping[str, Any]) -> AgentsInPlace:
-        """What the Agents of ``workflow`` keep from ``saved_app``, with their new file records in this Session.
-
-        Postconditions: file records join this service's transaction, and a blob stored for them is deleted
-        when that transaction ends without a commit.
-        """
-        return AgentsInPlace(
-            saved=saved_app.agents_by_package_ref(workflow),
-            records=SessionAgentPackageResourceRecords(
-                self._session, storage_type=StorageType(dify_config.STORAGE_TYPE), delete_blob=storage.delete
-            ),
-        )
 
     def _lock_draft_matching(self, *, app: App | None, draft_hash: str | None, kept_token: str | None) -> Workflow:
         """Lock the draft the caller exported, or raise DraftChangedError when it has moved on.

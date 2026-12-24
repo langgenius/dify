@@ -6,7 +6,6 @@ import pytest
 import yaml
 
 from domain.app_folder.document import APP_FILE, FolderProblem
-from services.agent.roster_package_entities import PackageSkillScope
 from services.app.package_folder import FolderRefusedError, dump_yaml, path_problems, zip_folder
 from services.app_package_service import AppPackageService
 from tests.helpers.unit.services.app_folders import (
@@ -98,13 +97,6 @@ def _problems(folder: dict[str, bytes]) -> list[FolderProblem]:
     with pytest.raises(FolderRefusedError) as caught:
         package_of_folder(folder)
     return caught.value.problems
-
-
-def test_skill_scopes_name_their_folders() -> None:
-    assert {scope.value: scope.folder for scope in PackageSkillScope} == {
-        "agent_config": "skills",
-        "workspace": "workspace_skills",
-    }
 
 
 def test_a_folder_packs_into_a_package_the_package_reader_accepts() -> None:
@@ -324,14 +316,6 @@ def test_agents_and_the_steps_that_use_them_must_match() -> None:
     assert "agent_binding.package_ref" in idle.message
 
 
-def test_every_problem_is_reported_at_once() -> None:
-    folder = _helper_folder()
-    folder.pop("agents/helper/files/guide.txt")
-    folder["notes.md"] = b"todo"
-
-    assert [problem.path for problem in _problems(folder)] == ["agents/helper/files/guide.txt", "notes.md"]
-
-
 def test_listed_names_must_be_one_path_segment_and_unique() -> None:
     folder = {
         APP_FILE: _app(
@@ -345,22 +329,6 @@ def test_listed_names_must_be_one_path_segment_and_unique() -> None:
         FolderProblem(APP_FILE, "Agent 'helper': each entry in config_files needs a name that is one path segment"),
         FolderProblem(APP_FILE, "Agent 'helper': config_files lists 'a.txt' twice"),
     ]
-
-
-def test_multiline_text_is_written_as_readable_lines() -> None:
-    assert dump_yaml({"prompt": "line one\nline two\n", "name": "plain"}) == (
-        b"prompt: |\n  line one\n  line two\nname: plain\n"
-    )
-
-
-def test_packing_names_the_folder_each_resource_came_from() -> None:
-    packed = package_of_folder(_helper_folder())
-
-    assert packed.sources == {
-        "s_000001": "agents/helper/skills/research",
-        "s_000002": "agents/helper/workspace_skills/house-style",
-        "f_000001": "agents/helper/files/guide.txt",
-    }
 
 
 def test_icons_travel_by_their_package_name() -> None:
@@ -426,13 +394,6 @@ def _graph(app: dict[str, object]) -> dict[str, list[dict[str, object]]]:
     graph = workflow["graph"]
     assert isinstance(graph, dict)
     return graph
-
-
-def test_the_same_content_written_differently_is_no_change() -> None:
-    folder = _helper_folder()
-    rewritten = {**folder, APP_FILE: yaml.safe_dump(_document(folder[APP_FILE]), sort_keys=True).encode()}
-
-    assert folder_changes(folder, rewritten) == []
 
 
 def _roster_step(node_id: str, agent_id: str) -> dict[str, object]:

@@ -14,6 +14,7 @@ from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     ImagePromptMessageContent,
+    PromptMessage,
     PromptMessageTool,
     TextPromptMessageContent,
     UserPromptMessage,
@@ -80,15 +81,8 @@ class DummyRunner(CotCompletionAgentRunner):
 
 
 @pytest.fixture
-def runner(mocker: MockerFixture) -> DummyRunner:
-    runner = DummyRunner()
-
-    mocker.patch(
-        "core.agent.cot_completion_agent_runner.jsonable_encoder",
-        side_effect=lambda tools: [{"name": t.name} for t in tools],
-    )
-
-    return runner
+def runner() -> DummyRunner:
+    return DummyRunner()
 
 
 # ======================================================
@@ -101,16 +95,16 @@ class TestOrganizeInstructionPrompt:
         template = (
             "{{instruction}} | {{tools}} | {{tool_names}} | {{historic_messages}} | {{agent_scratchpad}} | {{query}}"
         )
-
         runner.app_config = _app_config(agent=_agent(template))
+        tools: list[dict[str, object]] = [
+            {"name": "toolA", "description": "", "parameters": {"properties": {}, "required": []}},
+            {"name": "toolB", "description": "", "parameters": {"properties": {}, "required": []}},
+        ]
 
-        result = runner._organize_instruction_prompt()
-
-        assert "Test instruction" in result
-        assert "toolA" in result
-        assert "toolB" in result
-        tools_payload = json.loads(result.split(" | ")[1])
-        assert {item["name"] for item in tools_payload} == {"toolA", "toolB"}
+        assert runner._organize_instruction_prompt() == (
+            f"Test instruction | {json.dumps(tools)} | toolA, toolB"
+            " | {{historic_messages}} | {{agent_scratchpad}} | {{query}}"
+        )
 
     def test_agent_none_raises(self, runner: CotCompletionAgentRunner) -> None:
         runner.app_config = _app_config(agent=None)
@@ -129,59 +123,33 @@ class TestOrganizeInstructionPrompt:
 
 
 class TestOrganizeHistoricPrompt:
-    def test_with_user_and_assistant_string(self, runner: CotCompletionAgentRunner, mocker: MockerFixture) -> None:
-        user_msg = UserPromptMessage(content="Hello")
-        assistant_msg = AssistantPromptMessage(content="Hi there")
-
-        mocker.patch.object(
-            runner,
-            "_organize_historic_prompt_messages",
-            return_value=[user_msg, assistant_msg],
-        )
-
-        result = runner._organize_historic_prompt()
-
-        assert "Question: Hello" in result
-        assert "Hi there" in result
-
-    def test_assistant_list_with_text_content(self, runner: CotCompletionAgentRunner, mocker: MockerFixture) -> None:
-        text_content = TextPromptMessageContent(data="Partial answer")
-        assistant_msg = AssistantPromptMessage(content=[text_content])
-
-        mocker.patch.object(
-            runner,
-            "_organize_historic_prompt_messages",
-            return_value=[assistant_msg],
-        )
-
-        result = runner._organize_historic_prompt()
-
-        assert "Partial answer" in result
-
-    def test_assistant_list_with_non_text_content_ignored(
-        self, runner: CotCompletionAgentRunner, mocker: MockerFixture
+    @pytest.mark.parametrize(
+        ("messages", "expected"),
+        [
+            pytest.param(
+                [UserPromptMessage(content="Hello"), AssistantPromptMessage(content="Hi there")],
+                "Question: Hello\n\nHi there\n\n",
+                id="user-and-assistant-string",
+            ),
+            pytest.param(
+                [AssistantPromptMessage(content=[TextPromptMessageContent(data="Partial answer")])],
+                "Partial answer",
+                id="assistant-text-content",
+            ),
+            pytest.param(
+                [AssistantPromptMessage(content=[ImagePromptMessageContent(format="url", mime_type="image/png")])],
+                "",
+                id="assistant-non-text-content",
+            ),
+            pytest.param([], "", id="empty"),
+        ],
+    )
+    def test_formats_history(
+        self, runner: CotCompletionAgentRunner, mocker: MockerFixture, messages: list[PromptMessage], expected: str
     ) -> None:
-        non_text_content = ImagePromptMessageContent(format="url", mime_type="image/png")
-        assistant_msg = AssistantPromptMessage(content=[non_text_content])
+        mocker.patch.object(runner, "_organize_historic_prompt_messages", return_value=messages)
 
-        mocker.patch.object(
-            runner,
-            "_organize_historic_prompt_messages",
-            return_value=[assistant_msg],
-        )
-
-        result = runner._organize_historic_prompt()
-        assert result == ""
-
-    def test_empty_history(self, runner: CotCompletionAgentRunner, mocker: MockerFixture) -> None:
-        mocker.patch.object(
-            runner,
-            "_organize_historic_prompt_messages",
-            return_value=[],
-        )
-
-        result = runner._organize_historic_prompt()
-        assert result == ""
+        assert runner._organize_historic_prompt() == expected
 
 
 # ======================================================
@@ -190,88 +158,50 @@ class TestOrganizeHistoricPrompt:
 
 
 class TestOrganizePromptMessages:
-    def test_full_flow_with_scratchpad(
-        self,
-        runner: CotCompletionAgentRunner,
-        mocker: MockerFixture,
-    ) -> None:
-        template = "SYS {{historic_messages}} {{agent_scratchpad}} {{query}}"
-
-        runner.app_config = _app_config(agent=_agent(template))
-
-        mocker.patch.object(runner, "_organize_historic_prompt", return_value="History\n")
-
-        runner._agent_scratchpad = [
-            _working_unit(thought="Thinking", action_str="Act", observation="Obs"),
-            AgentScratchpadUnit(agent_response="Done"),
-        ]
-
-        result = runner._organize_prompt_messages()
-
-        assert len(result) == 1
-        assert isinstance(result[0], UserPromptMessage)
-
-        content = result[0].content
-        assert isinstance(content, str)
-
-        assert "History" in content
-        assert "Thought: Thinking" in content
-        assert "Action: Act" in content
-        assert "Observation: Obs" in content
-        assert "Final Answer: Done" in content
-        assert "Question: What is Python?" in content
-
-    def test_no_scratchpad(
-        self,
-        runner: CotCompletionAgentRunner,
-        mocker: MockerFixture,
-    ) -> None:
-        template = "SYS {{historic_messages}} {{agent_scratchpad}} {{query}}"
-
-        runner.app_config = _app_config(agent=_agent(template))
-
-        mocker.patch.object(runner, "_organize_historic_prompt", return_value="")
-
-        runner._agent_scratchpad = []
-
-        result = runner._organize_prompt_messages()
-
-        content = result[0].content
-        assert isinstance(content, str)
-        assert "Question: What is Python?" in content
-
     @pytest.mark.parametrize(
-        ("thought", "action", "observation"),
+        ("history", "scratchpad", "expected"),
         [
-            ("T", None, None),
-            ("T", "A", None),
-            ("T", None, "O"),
+            pytest.param(
+                "History\n",
+                [
+                    _working_unit(thought="Thinking", action_str="Act", observation="Obs"),
+                    AgentScratchpadUnit(agent_response="Done"),
+                ],
+                "SYS History\n Thought: Thinking\n\nAction: Act\n\nObservation: Obs\n\nFinal Answer: Done"
+                " Question: What is Python?",
+                id="history-and-full-scratchpad",
+            ),
+            pytest.param("", [], "SYS   Question: What is Python?", id="no-scratchpad"),
+            pytest.param(
+                "",
+                [_working_unit(thought="T", action_str=None, observation=None)],
+                "SYS  Thought: T\n\n Question: What is Python?",
+                id="thought-only",
+            ),
+            pytest.param(
+                "",
+                [_working_unit(thought="T", action_str="A", observation=None)],
+                "SYS  Thought: T\n\nAction: A\n\n Question: What is Python?",
+                id="thought-and-action",
+            ),
+            pytest.param(
+                "",
+                [_working_unit(thought="T", action_str=None, observation="O")],
+                "SYS  Thought: T\n\nObservation: O\n\n Question: What is Python?",
+                id="thought-and-observation",
+            ),
         ],
     )
-    def test_partial_scratchpad_units(
+    def test_fills_prompt_template(
         self,
         runner: CotCompletionAgentRunner,
         mocker: MockerFixture,
-        thought: str,
-        action: str | None,
-        observation: str | None,
+        history: str,
+        scratchpad: list[AgentScratchpadUnit],
+        expected: str,
     ) -> None:
-        template = "SYS {{historic_messages}} {{agent_scratchpad}} {{query}}"
+        runner.app_config = _app_config(agent=_agent("SYS {{historic_messages}} {{agent_scratchpad}} {{query}}"))
+        mocker.patch.object(runner, "_organize_historic_prompt", return_value=history)
+        runner._agent_scratchpad = scratchpad
 
-        runner.app_config = _app_config(agent=_agent(template))
-
-        mocker.patch.object(runner, "_organize_historic_prompt", return_value="")
-
-        runner._agent_scratchpad = [
-            _working_unit(thought=thought, action_str=action, observation=observation),
-        ]
-
-        result = runner._organize_prompt_messages()
-        content = result[0].content
-        assert isinstance(content, str)
-
-        assert "Thought:" in content
-        if action:
-            assert "Action:" in content
-        if observation:
-            assert "Observation:" in content
+        assert runner._organize_prompt_messages() == [UserPromptMessage(content=expected)]

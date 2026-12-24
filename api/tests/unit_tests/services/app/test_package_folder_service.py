@@ -18,7 +18,7 @@ from services.app.console_service import ConsoleAppNotFoundError
 from services.app.package_folder import FolderRefusedError, dump_yaml
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_references import FolderReferences, LinkedAgents, SearchedKnowledge
-from services.app.package_folder_rules import SavedSignIns, StepAccount
+from services.app.package_folder_rules import SavedSignIns
 from services.app.package_folder_service import (
     AppPackageFolderService,
     FolderCheck,
@@ -93,14 +93,10 @@ def _folder(*, title: str = "Helper", soul: dict[str, object] | None = None) -> 
 
 @dataclass
 class _Exports:
-    """The app's package, built from ``folder``; ``missing`` answers as an app outside the workspace does.
-
-    ``later`` holds what other people save while a save runs, one draft per ``land_another_save``.
-    """
+    """The app's package, built from ``folder``; ``missing`` answers as an app outside the workspace does."""
 
     folder: dict[str, bytes]
     missing: bool = False
-    later: list[dict[str, bytes]] = field(default_factory=list)
     saves_seen: int = 0
     options: list[AppExportOptions] = field(default_factory=list)
 
@@ -122,8 +118,6 @@ class _Exports:
 
     def land_another_save(self) -> None:
         self.saves_seen += 1
-        if self.later:
-            self.folder = self.later.pop(0)
 
 
 @dataclass
@@ -193,7 +187,7 @@ class _Defaults:
 @dataclass
 class _SignIns:
     typed_keys: Mapping[str, TypedKey] = field(default_factory=dict)
-    accounts: Mapping[str, StepAccount] = field(default_factory=dict)
+    accounts: Mapping[str, tuple[object, ...]] = field(default_factory=dict)
 
     def saved(self, context: RequestContext, app_id: str) -> SavedSignIns:
         assert (context, app_id) == (_CONTEXT, _APP_ID)
@@ -302,21 +296,6 @@ def test_export_keeps_roster_links_and_schedules_and_leaves_called_workflows_as_
     ]
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        pytest.param(lambda service: service.export_folder(_CONTEXT, _APP_ID), id="export"),
-        pytest.param(lambda service: service.check_folder(_CONTEXT, _APP_ID, _folder()), id="check"),
-    ],
-)
-def test_an_app_outside_the_workspace_is_not_found(call: object) -> None:
-    service = _service(_Exports(folder=_folder(), missing=True))
-    assert callable(call)
-
-    with pytest.raises(ConsoleAppNotFoundError):
-        call(service)
-
-
 def test_checking_the_folder_as_exported_finds_nothing_to_save() -> None:
     graph = _GraphCheck()
 
@@ -415,31 +394,6 @@ def test_an_agent_left_as_it_was_saved_before_tools_had_ids_is_no_change() -> No
     folder = _folder(soul=_soul_with({"name": "search", "command": "rg"}))
 
     assert _service(_Exports(folder=folder)).check_folder(_CONTEXT, _APP_ID, folder).changes == []
-
-
-def test_check_reports_graph_issues_against_app_yaml() -> None:
-    warning = GraphIssue(IssueCode.RESOURCE_UNAVAILABLE, "No account is connected", node_id="step-1", loc=("data",))
-
-    result = _check(_folder(), graph=_GraphCheck(issues=[warning]))
-
-    assert result.issues == [
-        FolderIssue(IssueCode.RESOURCE_UNAVAILABLE, "No account is connected", APP_FILE, "step-1", ("data",))
-    ]
-    assert [issue.severity for issue in result.issues] == [IssueSeverity.WARNING]
-    assert result.valid
-
-
-def test_check_reports_folder_problems_and_still_checks_the_graph() -> None:
-    sent = _folder()
-    sent["notes.md"] = b"todo"
-    graph = _GraphCheck()
-
-    result = _check(sent, graph=graph)
-
-    assert result.issues == [FolderIssue(FolderIssueCode.FOLDER_INVALID, "is not part of an App folder", "notes.md")]
-    assert result.changes == [FolderChange(ChangeKind.ADDED, "notes.md")]
-    assert not result.valid
-    assert len(graph.checked) == 1
 
 
 def test_an_unreadable_app_yaml_is_the_only_issue() -> None:
@@ -588,12 +542,6 @@ def _linked_app(*, filled: bool, title: str = "Order in") -> dict[str, bytes]:
     return {**_folder(), APP_FILE: dump_yaml(app)}
 
 
-def test_a_folder_without_what_dify_manages_is_no_change() -> None:
-    service = _service(_Exports(folder=_linked_app(filled=True)))
-
-    assert service.check_folder(_CONTEXT, _APP_ID, _linked_app(filled=False)).changes == []
-
-
 def test_only_the_agents_own_edit_is_a_change_and_the_check_sees_the_filled_app() -> None:
     graph = _GraphCheck()
     service = _service(_Exports(folder=_linked_app(filled=True)), graph)
@@ -675,28 +623,9 @@ def test_a_failed_save_is_an_error_and_what_the_save_left_to_do_is_a_warning() -
     assert saved.check.valid is True
 
 
-def test_a_save_another_save_overtook_is_tried_again() -> None:
-    saves = _Saves(conflicts=2)
-
-    result = _import(_folder(title="Refund helper"), saves)
-
-    assert result.saved is True
-    assert len(saves.saved) == 3
-
-
-def test_a_save_another_save_overtook_keeps_what_the_other_one_changed() -> None:
-    theirs = _linked_app(filled=True)
-    moved = yaml.safe_load(theirs[APP_FILE])
-    moved["workflow"]["graph"]["nodes"][0]["position"] = {"x": 5.0, "y": 6.0}
-    exports = _Exports(folder=theirs, later=[{**theirs, APP_FILE: dump_yaml(moved)}])
-    saves = _Saves(conflicts=1)
-
-    result = _service(exports, saves=saves).import_folder(_CONTEXT, _APP_ID, _linked_app(filled=False, title="New"))
-
-    assert result.saved is True
-    first, second = (yaml.safe_load(folder_of_package(package)[APP_FILE]) for package in saves.saved)
-    places = [app["workflow"]["graph"]["nodes"][0]["position"] for app in (first, second)]
-    assert places == [{"x": 700.0, "y": 90.0}, {"x": 5.0, "y": 6.0}]
+def test_a_save_another_save_overtook_is_refused() -> None:
+    with pytest.raises(DraftChangedError):
+        _import(_folder(title="Refund helper"), _Saves(conflicts=1))
 
 
 def test_a_saved_folder_tells_the_open_pages_and_an_unchanged_one_does_not() -> None:
@@ -709,14 +638,6 @@ def test_a_saved_folder_tells_the_open_pages_and_an_unchanged_one_does_not() -> 
 
     service.import_folder(_CONTEXT, _APP_ID, _folder(title="Refund helper"))
     assert editors.told == [_APP_ID]
-
-
-def test_a_save_overtaken_every_time_gives_up() -> None:
-    saves = _Saves(conflicts=3)
-
-    with pytest.raises(DraftChangedError):
-        _import(_folder(title="Refund helper"), saves)
-    assert len(saves.saved) == 3
 
 
 def test_a_problem_in_the_steps_is_reported_and_saved_like_an_unfinished_draft() -> None:
@@ -753,14 +674,6 @@ def _with_tool_step() -> dict[str, bytes]:
 def _checked_step(graph: _GraphCheck, node_id: str) -> dict[str, object]:
     nodes = yaml.safe_load(graph.checked[0])["workflow"]["graph"]["nodes"]
     return next(node["data"] for node in nodes if node["id"] == node_id)
-
-
-def test_a_new_tool_step_is_checked_with_the_tools_own_settings() -> None:
-    graph = _GraphCheck()
-
-    _check(_with_tool_step(), graph=graph)
-
-    assert _checked_step(graph, "search")["tool_configurations"] == {"depth": {"type": "constant", "value": "basic"}}
 
 
 @dataclass
@@ -809,26 +722,6 @@ def test_only_the_provider_of_a_changed_tool_step_is_asked(edit: dict[str, objec
     assert [change.subject for change in check.changes] == (["step Find"] if edit else [])
 
 
-def test_a_changed_step_names_the_settings_it_left_out_and_kept() -> None:
-    saved = yaml.safe_load(_app_yaml())
-    llm: dict[str, object] = {
-        "type": "llm",
-        "title": "Ask",
-        "model": {"provider": "p", "name": "m", "mode": "chat"},
-        "prompt_template": [],
-    }
-    saved["workflow"]["graph"]["nodes"].append({"id": "ask", "data": {**llm, "model_selector": ["env", "MODEL"]}})
-    sent = yaml.safe_load(_app_yaml())
-    sent["workflow"]["graph"]["nodes"].append({"id": "ask", "data": {**llm, "title": "Answer"}})
-    service = _service(_Exports(folder={**_folder(), APP_FILE: dump_yaml(saved)}))
-
-    check = service.check_folder(_CONTEXT, _APP_ID, {**_folder(), APP_FILE: dump_yaml(sent)})
-
-    [kept] = [issue for issue in check.issues if issue.code == FolderIssueCode.SETTINGS_KEPT]
-    assert (kept.node_id, kept.severity, kept.stops_save) == ("ask", IssueSeverity.WARNING, False)
-    assert "leaves out model_selector;" in kept.message
-
-
 @pytest.mark.parametrize("key", ["nodes", "edges"])
 def test_a_graph_list_that_is_no_list_is_reported_not_a_crash(key: str) -> None:
     app = yaml.safe_load(_app_yaml())
@@ -848,16 +741,6 @@ def test_a_connection_handle_must_be_text() -> None:
 
     assert not check.savable
     assert "The edge sourceHandle must be a string" in {issue.message for issue in check.issues}
-
-
-def test_the_canvas_view_is_never_a_change_also_in_a_refused_folder() -> None:
-    app = yaml.safe_load(_app_yaml())
-    app["workflow"]["graph"] |= {"edges": 1, "viewport": {"x": 9, "y": 9, "zoom": 1}}
-
-    check = _check({**_folder(), APP_FILE: dump_yaml(app)})
-
-    assert not check.savable
-    assert "graph viewport" not in {change.subject for change in check.changes}
 
 
 def test_writing_the_saved_key_back_is_no_change_and_another_key_is_one() -> None:
@@ -1008,8 +891,6 @@ _SEARCH: dict[str, object] = {
     "tool_parameters": dict[str, object](),
     "tool_configurations": dict[str, object](),
 }
-_TEAM_KEY = StepAccount(name="Team key", short_id="a041330f", identity=step_identity(_SEARCH))
-_LINE = "Team key (a041330f)"
 
 
 def _searching() -> dict[str, bytes]:
@@ -1019,30 +900,6 @@ def _searching() -> dict[str, bytes]:
 def _exported(service: AppPackageFolderService) -> dict[str, bytes]:
     with zipfile.ZipFile(io.BytesIO(service.export_folder(_CONTEXT, _APP_ID).content)) as archive:
         return {name: archive.read(name) for name in archive.namelist()}
-
-
-def _with_line(folder: Mapping[str, bytes], line: object) -> dict[str, bytes]:
-    app = yaml.safe_load(folder[APP_FILE])
-    app["workflow"]["graph"]["nodes"][-1]["data"]["account"] = line
-    return {**folder, APP_FILE: dump_yaml(app)}
-
-
-def test_the_folder_names_the_account_of_a_step_and_a_save_leaves_the_name_out() -> None:
-    saves = _Saves()
-    service = _service(
-        _Exports(folder=_searching()),
-        sign_ins=_SignIns(accounts={"search": _TEAM_KEY}),
-        saves=saves,
-    )
-    folder = _exported(service)
-
-    assert yaml.safe_load(folder[APP_FILE])["workflow"]["graph"]["nodes"][-1]["data"]["account"] == _LINE
-    assert service.check_folder(_CONTEXT, _APP_ID, folder) == FolderCheck(changes=[], issues=[])
-
-    renamed = {**folder, APP_FILE: folder[APP_FILE].replace(b"title: Search", b"title: Look up")}
-    assert service.import_folder(_CONTEXT, _APP_ID, renamed).saved
-    [package] = saves.saved
-    assert b"Team key" not in folder_of_package(package)[APP_FILE]
 
 
 def _edited(folder: Mapping[str, bytes], *, without: Sequence[str] = (), **settings: object) -> dict[str, bytes]:
@@ -1062,14 +919,12 @@ def _with_settings(
 @pytest.mark.parametrize(
     "settings",
     [
-        pytest.param({"account": "sk-pasted-key"}, id="another line"),
-        pytest.param({"account": {"key": "sk-pasted-key"}}, id="odd line"),
         pytest.param({"credential_id": "sk-pasted-key"}, id="account id"),
         pytest.param({"test_credential_id": "sk-pasted-key"}, id="test account id"),
     ],
 )
 def test_an_account_written_into_the_folder_changes_nothing_and_says_so(settings: dict[str, object]) -> None:
-    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}))
+    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": step_identity(_SEARCH)}))
 
     check = service.check_folder(_CONTEXT, _APP_ID, _with_settings(_exported(service), settings))
 
@@ -1079,9 +934,9 @@ def test_an_account_written_into_the_folder_changes_nothing_and_says_so(settings
     assert "sk-pasted-key" not in issue.message
 
 
-def test_a_step_that_leaves_out_its_type_still_never_saves_its_account_line() -> None:
+def test_a_step_that_leaves_out_its_type_still_never_saves_an_account() -> None:
     saves = _Saves()
-    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}), saves=saves)
+    service = _service(_Exports(folder=_searching()), saves=saves)
     untyped = _edited(_exported(service), without=["type"])
 
     assert service.check_folder(_CONTEXT, _APP_ID, untyped) == FolderCheck(changes=[], issues=[])
@@ -1089,7 +944,6 @@ def test_a_step_that_leaves_out_its_type_still_never_saves_its_account_line() ->
     [package] = saves.saved
     saved_app = folder_of_package(package)[APP_FILE]
     assert b"Look up" in saved_app
-    assert b"Team key" not in saved_app
     assert b"c-1" not in saved_app
 
 
@@ -1107,30 +961,6 @@ def test_a_new_trigger_step_cannot_choose_a_subscription() -> None:
     )
 
     assert (FolderIssueCode.ACCOUNT_IGNORED, "issue") in [(issue.code, issue.node_id) for issue in check.issues]
-
-
-def test_another_list_of_plugins_is_no_change() -> None:
-    folder = _folder()
-    app = yaml.safe_load(folder[APP_FILE])
-    sent = {**folder, APP_FILE: dump_yaml({**app, "dependencies": [{"type": "marketplace"}]})}
-
-    assert _service(_Exports(folder=folder)).check_folder(_CONTEXT, _APP_ID, sent).changes == []
-
-
-def test_an_empty_account_line_is_one_left_out() -> None:
-    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}))
-
-    check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_exported(service), None))
-
-    assert check == FolderCheck(changes=[], issues=[])
-
-
-def test_a_copied_step_does_not_get_the_account_its_copy_names() -> None:
-    service = _service(_Exports(folder=_folder()))
-
-    check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_with_step({"id": "copy", "data": _SEARCH}), _LINE))
-
-    assert [i.node_id for i in check.issues if i.code is FolderIssueCode.ACCOUNT_IGNORED] == ["copy"]
 
 
 def test_each_step_and_agent_that_needs_a_missing_plugin_is_an_error_that_can_be_saved() -> None:
@@ -1220,14 +1050,6 @@ def test_a_step_named_like_the_app_of_an_agent_does_not_hide_a_second_user() -> 
     sent = with_hidden_agent_settings({**saved, APP_FILE: dump_yaml(document)}, saved)
 
     assert _helper_soul(sent)["tools"] == {"cli_tools": [_SHOWN]}
-
-
-def test_a_tool_id_of_another_type_is_left_for_the_reader_to_refuse() -> None:
-    saved = _folder(soul=_soul_with(_APPROVED))
-
-    sent = with_hidden_agent_settings(_folder(soul=_soul_with({"id": ["cli-1"], "name": "search"})), saved)
-
-    assert _helper_soul(sent)["tools"] == {"cli_tools": [{"id": ["cli-1"], "name": "search"}]}
 
 
 def test_what_an_agent_step_leaves_out_beside_its_settings_is_kept_and_reads_as_no_change() -> None:

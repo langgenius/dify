@@ -25,6 +25,14 @@ const localeBundles = () =>
     partialNamespaceLocales,
   })
 const rootClientInjectTarget = getRootClientInjectTarget(projectRoot)
+// Spec harnesses read mutable locals while rendering and expect every rerender to see the new value,
+// which React Compiler caches. Compile only the code under test.
+const compilerTestExclude = [
+  /\/node_modules\//,
+  /\/(?:__tests__|__mocks__)\//,
+  /\.(?:spec|test)\.[jt]sx?$/,
+  /\/web\/test\//,
+]
 const browserTestPattern = '{app,features}/**/*.browser.spec.{ts,tsx}'
 // `--changed` follows source imports, so inputs outside the module graph rerun every test.
 // Keep coverage-counted sources out of `?raw` imports: those report zero lines.
@@ -109,7 +117,11 @@ export default defineConfig(({ mode }) => {
       const { default: react } = await import('@vitejs/plugin-react')
 
       if (isTest)
-        return [nextStaticImageTestPlugin({ projectRoot, isTest: true }), localeBundles(), react()]
+        return [
+          nextStaticImageTestPlugin({ projectRoot, isTest: true }),
+          localeBundles(),
+          react({ compiler: true, exclude: compilerTestExclude }),
+        ]
 
       const [{ default: tailwindcss }, { default: Inspect }] = await Promise.all([
         import('@tailwindcss/vite'),
@@ -134,7 +146,7 @@ export default defineConfig(({ mode }) => {
           }),
         Inspect(),
         tailwindcss(),
-        react(),
+        react({ compiler: true }),
         spaDevPlugin(projectRoot),
         documentPlugin(path.join(projectRoot, 'app')),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
@@ -235,7 +247,6 @@ export default defineConfig(({ mode }) => {
               '@lexical/react/LexicalExtensionComposer',
               '@sentry/react',
               'agentation',
-              'bowser',
               'dayjs/plugin/relativeTime',
               'dayjs/plugin/timezone',
               'dayjs/plugin/utc',

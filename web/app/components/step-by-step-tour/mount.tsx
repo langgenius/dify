@@ -1,5 +1,3 @@
-'use client'
-
 import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { RefObject } from 'react'
 import type { StepByStepTourGuide } from './target-registry'
@@ -31,7 +29,6 @@ import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/w
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname, useRouter } from '@/next/navigation'
 import { hasPermission } from '@/utils/permission'
-import { basePath } from '@/utils/var'
 import { getStepByStepTourPermissionVariant, trackStepByStepTourEvent } from './analytics'
 import {
   TourChecklist,
@@ -548,16 +545,6 @@ export default function StepByStepTourMount({
                 return
               }
 
-              const nextGuideSection =
-                activeTask.id === 'integration'
-                  ? activeGuides[nextActiveGuide.activeGuideIndex]?.integrationSection
-                  : undefined
-              const nextGuideRoute = nextGuideSection && buildIntegrationPath(nextGuideSection)
-              // The Integrations page stays mounted across sections, so the step only needs the URL.
-              if (nextGuideRoute && nextGuideRoute !== pathname) {
-                lastRequestedIntegrationRouteRef.current = nextGuideRoute
-                window.history.replaceState(null, '', `${basePath}${nextGuideRoute}`)
-              }
               advanceGuide({
                 guideIndex: nextActiveGuide.activeGuideIndex,
                 guideIndexes: nextActiveGuide.activeGuideIndexes,

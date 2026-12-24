@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
   track: vi.fn<typeof trackEvent>(),
   push: vi.fn(),
   replace: vi.fn(),
+  urlUpdate: vi.fn(),
   params: new URLSearchParams(),
 }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
@@ -35,7 +36,6 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
   useRouter: () => ({ push: api.push, replace: api.replace }),
   useParams: () => ({}),
   usePathname: () => '/apps',
-  useSearchParams: () => api.params,
 }))
 vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
@@ -159,7 +159,7 @@ async function setup({
   )
   await act(async () =>
     renderWithConsoleQuery(
-      <NuqsTestingAdapter hasMemory searchParams={api.params}>
+      <NuqsTestingAdapter hasMemory searchParams={api.params} onUrlUpdate={api.urlUpdate}>
         <Apps />
         <AppToaster timeout={0} />
       </NuqsTestingAdapter>,
@@ -360,5 +360,9 @@ it('imports a real marketplace download, retains attribution, and removes only i
     'create_app',
     expect.objectContaining({ utm_source: 'newsletter' }),
   )
-  expect(api.replace).toHaveBeenCalledWith('?category=chat', { scroll: false })
+  await waitFor(() =>
+    expect(api.urlUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ queryString: '?category=chat' }),
+    ),
+  )
 })

@@ -1,5 +1,3 @@
-'use client'
-
 /**
  * Public client surface for the standalone Marketplace host (dify-marketplace).
  * Import this module instead of treating private Marketplace paths as Knip entries.

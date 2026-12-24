@@ -44,10 +44,6 @@ ACCOUNT_ID = "00000000-0000-0000-0000-000000000004"
 END_USER_ID = "00000000-0000-0000-0000-000000000005"
 CREATOR_ID = "00000000-0000-0000-0000-000000000006"
 
-# The scalar payloads ``WorkflowTool.create_variable_message`` carries, matching the
-# parametrized cases exercised below.
-type VariableValue = str | int | float | bool | list[int] | dict[str, str]
-
 
 @dataclass(frozen=True)
 class SqliteToolDb:
@@ -91,6 +87,17 @@ def _record_calls(
         return return_value
 
     return call, calls
+
+
+def _stub_nested_run(monkeypatch: pytest.MonkeyPatch, tool: WorkflowTool, data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Replace the lookups and the nested run, which answers with ``data``; return its recorded arguments."""
+    user = make_account(account_id="test_user")
+    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
+    generate, generate_calls = _record_calls(return_value={"data": data})
+    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
+    return generate_calls
 
 
 @pytest.fixture
@@ -283,24 +290,8 @@ def test_workflow_tool_should_raise_tool_invoke_error_when_result_has_error_fiel
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
-    """Ensure that WorkflowTool will throw a `ToolInvokeError` exception when
-    `WorkflowAppGenerator.generate` returns a result with `error` key inside
-    the `data` element.
-    """
     tool = _build_tool()
-
-    # needs to patch those methods to avoid database access.
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    # replace `WorkflowAppGenerator.generate` 's return value.
-    monkeypatch.setattr(
-        "core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate",
-        lambda *args, **kwargs: {"data": {"error": "oops"}},
-    )
+    _stub_nested_run(monkeypatch, tool, {"error": "oops"})
 
     with pytest.raises(ToolInvokeError) as exc_info:
         # WorkflowTool always returns a generator, so we need to iterate to
@@ -314,20 +305,7 @@ def test_workflow_tool_rejects_paused_generator_result(
     sqlite_session: Session,
 ) -> None:
     tool = _build_tool()
-    user = make_account(account_id="test_user")
-    generate, generate_calls = _record_calls(
-        return_value={
-            "data": {
-                "status": WorkflowExecutionStatus.PAUSED,
-                "outputs": {},
-            }
-        }
-    )
-
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
+    generate_calls = _stub_nested_run(monkeypatch, tool, {"status": WorkflowExecutionStatus.PAUSED, "outputs": {}})
 
     with pytest.raises(ToolInvokeError, match="requires Engine-managed container execution"):
         list(tool.invoke(sqlite_session, "test_user", {}))
@@ -340,50 +318,13 @@ def test_legacy_tool_disables_human_input(
     sqlite_session: Session,
 ) -> None:
     tool = _build_tool()
-
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
+    generate_calls = _stub_nested_run(monkeypatch, tool, {})
 
     list(tool.invoke(sqlite_session, "test_user", {}))
 
     call_kwargs = generate_calls[-1]
     assert call_kwargs["pause_state_config"] is None
     assert call_kwargs["allow_human_input"] is False
-
-
-def test_workflow_tool_passes_parent_trace_context_from_runtime(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-) -> None:
-    """Ensure nested workflow runtime metadata is forwarded as parent trace context."""
-    tool = _build_tool()
-    tool.set_parent_trace_context(
-        parent_workflow_run_id="outer-workflow-run-1",
-        parent_node_execution_id="outer-node-execution-1",
-    )
-
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
-
-    list(tool.invoke(sqlite_session, "test_user", {}))
-
-    call_kwargs = generate_calls[-1]
-    assert call_kwargs["args"]["parent_trace_context"].model_dump() == {
-        "parent_workflow_run_id": "outer-workflow-run-1",
-        "parent_node_execution_id": "outer-node-execution-1",
-    }
 
 
 def test_workflow_tool_passes_parent_trace_session_id(
@@ -402,14 +343,7 @@ def test_workflow_tool_passes_parent_trace_session_id(
     ]
     tool.set_trace_session_id("session-1")
 
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
+    generate_calls = _stub_nested_run(monkeypatch, tool, {})
 
     list(tool.invoke(sqlite_session, "test_user", {"trace_session_id": "user-input-session"}))
 
@@ -443,14 +377,7 @@ def test_workflow_tool_keeps_user_inputs_named_like_trace_runtime_keys(
         parent_node_execution_id="outer-node-execution-1",
     )
 
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
+    generate_calls = _stub_nested_run(monkeypatch, tool, {})
 
     list(
         tool.invoke(
@@ -472,88 +399,26 @@ def test_workflow_tool_keeps_user_inputs_named_like_trace_runtime_keys(
     }
 
 
-def test_workflow_tool_can_clear_parent_trace_context(
+def test_workflow_tool_can_clear_trace_metadata(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
-    """Ensure reused WorkflowTool instances do not keep stale parent trace context."""
+    """Ensure reused WorkflowTool instances do not keep stale trace metadata."""
     tool = _build_tool()
     tool.set_parent_trace_context(
         parent_workflow_run_id="outer-workflow-run-1",
         parent_node_execution_id="outer-node-execution-1",
     )
-    tool.clear_parent_trace_context()
-
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
-
-    list(tool.invoke(sqlite_session, "test_user", {}))
-
-    call_kwargs = generate_calls[-1]
-    assert "parent_trace_context" not in call_kwargs["args"]
-
-
-def test_workflow_tool_can_clear_trace_session_id(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-) -> None:
-    """Ensure reused WorkflowTool instances do not keep stale trace session IDs."""
-    tool = _build_tool()
     tool.set_trace_session_id("session-1")
+    tool.clear_parent_trace_context()
     tool.clear_trace_session_id()
-
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
-
-    list(tool.invoke(sqlite_session, "test_user", {}))
-
-    call_kwargs = generate_calls[-1]
-    assert "trace_session_id" not in call_kwargs["args"]
-
-
-@pytest.mark.parametrize(
-    "runtime_parameters",
-    [
-        {},
-        {"outer_workflow_run_id": "outer-workflow-run-1"},
-        {"outer_node_execution_id": "outer-node-execution-1"},
-        {"outer_workflow_run_id": None, "outer_node_execution_id": None},
-    ],
-)
-def test_workflow_tool_omits_parent_trace_context_when_runtime_is_incomplete(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    runtime_parameters: dict[str, Any],
-) -> None:
-    """Ensure incomplete runtime metadata does not leak parent trace context into generator args."""
-    tool = _build_tool()
-    tool.runtime.runtime_parameters = runtime_parameters
-
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
+    generate_calls = _stub_nested_run(monkeypatch, tool, {})
 
     list(tool.invoke(sqlite_session, "test_user", {}))
 
     call_kwargs = generate_calls[-1]
     assert "parent_trace_context" not in call_kwargs["args"]
+    assert "trace_session_id" not in call_kwargs["args"]
 
 
 def test_workflow_tool_should_generate_variable_messages_for_outputs(
@@ -563,23 +428,9 @@ def test_workflow_tool_should_generate_variable_messages_for_outputs(
     """Test that WorkflowTool should generate variable messages when there are outputs"""
     tool = _build_tool()
 
-    # Mock workflow outputs
     mock_outputs = {"result": "success", "count": 42, "data": {"key": "value"}}
+    _stub_nested_run(monkeypatch, tool, {"outputs": mock_outputs})
 
-    # needs to patch those methods to avoid database access.
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    # replace `WorkflowAppGenerator.generate` 's return value.
-    monkeypatch.setattr(
-        "core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate",
-        lambda *args, **kwargs: {"data": {"outputs": mock_outputs}},
-    )
-
-    # Execute tool invocation
     messages = list(tool.invoke(sqlite_session, "test_user", {}))
 
     # Verify variable messages
@@ -607,66 +458,16 @@ def test_workflow_tool_should_handle_empty_outputs(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
-    """Test that WorkflowTool should handle empty outputs correctly"""
+    """Without outputs, only an empty text message and an empty JSON message are returned."""
     tool = _build_tool()
+    _stub_nested_run(monkeypatch, tool, {})
 
-    # needs to patch those methods to avoid database access.
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
+    text_message, json_message = tool.invoke(sqlite_session, "test_user", {})
 
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    # replace `WorkflowAppGenerator.generate` 's return value.
-    monkeypatch.setattr(
-        "core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate",
-        lambda *args, **kwargs: {"data": {}},
-    )
-
-    # Execute tool invocation
-    messages = list(tool.invoke(sqlite_session, "test_user", {}))
-
-    # Verify generated messages
-    # Should contain: 0 variable messages + 1 text message + 1 JSON message = 2 messages
-    assert len(messages) == 2
-
-    # Verify no variable messages
-    variable_messages = [msg for msg in messages if msg.type == ToolInvokeMessage.MessageType.VARIABLE]
-    assert len(variable_messages) == 0
-
-    # Verify text message
-    text_messages = [msg for msg in messages if msg.type == ToolInvokeMessage.MessageType.TEXT]
-    assert len(text_messages) == 1
-    assert _text_body(text_messages[0]).text == "{}"
-
-    # Verify JSON message
-    json_messages = [msg for msg in messages if msg.type == ToolInvokeMessage.MessageType.JSON]
-    assert len(json_messages) == 1
-    assert _json_body(json_messages[0]).json_object == {}
-
-
-@pytest.mark.parametrize(
-    ("var_name", "var_value"),
-    [
-        ("string_var", "test string"),
-        ("int_var", 42),
-        ("float_var", float("3.14")),
-        ("bool_var", True),
-        ("list_var", [1, 2, 3]),
-        ("dict_var", {"key": "value"}),
-    ],
-)
-def test_create_variable_message(var_name: str, var_value: VariableValue) -> None:
-    """Create variable messages for multiple value types."""
-    tool = _build_tool()
-
-    message = tool.create_variable_message(var_name, var_value)
-
-    assert message.type == ToolInvokeMessage.MessageType.VARIABLE
-    body = _variable_body(message)
-    assert body.variable_name == var_name
-    assert body.variable_value == var_value
-    assert body.stream is False
+    assert text_message.type == ToolInvokeMessage.MessageType.TEXT
+    assert _text_body(text_message).text == "{}"
+    assert json_message.type == ToolInvokeMessage.MessageType.JSON
+    assert _json_body(json_message).json_object == {}
 
 
 def test_create_file_message_should_include_file_marker() -> None:
@@ -939,13 +740,7 @@ def test_workflow_tool_invocation_normalizes_optional_files_parameter(
     images_param.form = ToolParameter.ToolParameterForm.FORM
     tool.entity.parameters = [images_param]
 
-    monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
-    user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-
-    generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
+    generate_calls = _stub_nested_run(monkeypatch, tool, {})
 
     list(tool.invoke(sqlite_session, "test_user", {"images": None}))
 

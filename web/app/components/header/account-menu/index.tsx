@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactElement, ReactNode } from 'react'
 import type { ThemePreference } from '@/features/theme/theme'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'

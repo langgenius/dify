@@ -1,5 +1,3 @@
-'use client'
-
 import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '@/app/components/base/ga'
 import { useSelectedLayoutSegments } from '@/next/navigation'
 import Script from '@/next/script'
