@@ -111,7 +111,6 @@
   "role.tab": "Roluri",
   "role.workspaceRoles.description": "Creează roluri și definește ce poate face fiecare rol în acest spațiu de lucru.",
   "role.workspaceRoles.title": "Roluri ale spațiului de lucru",
-  "startFrom.action": "Completează din existent",
-  "startFrom.confirmDescription": "Permisiunile selectate vor fi înlocuite cu cele ale „{{name}}”.",
-  "startFrom.confirmTitle": "Înlocuiești permisiunile selectate?"
+  "startFrom.permissionSet": "Pornește de la un set existent",
+  "startFrom.role": "Pornește de la un rol existent"
 }

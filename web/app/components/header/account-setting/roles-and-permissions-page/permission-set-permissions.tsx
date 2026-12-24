@@ -40,8 +40,8 @@ export function SetPermissions({
         </h3>
         {onFill && (
           <FillPermissionsMenu
+            label={t(($) => $['startFrom.permissionSet'])}
             sources={matrix.flatMap(({ policy }) => (policy ? [policy] : []))}
-            hasSelection={keys.size > 0}
             onFill={(policy) => onFill(policy.permission_keys ?? [])}
           />
         )}

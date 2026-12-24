@@ -111,7 +111,6 @@
   "role.tab": "Funções",
   "role.workspaceRoles.description": "Crie funções e defina o que cada função pode fazer neste espaço de trabalho.",
   "role.workspaceRoles.title": "Funções do Espaço de Trabalho",
-  "startFrom.action": "Preencher a partir de existente",
-  "startFrom.confirmDescription": "As permissões selecionadas serão substituídas pelas de “{{name}}”.",
-  "startFrom.confirmTitle": "Substituir as permissões selecionadas?"
+  "startFrom.permissionSet": "Começar com um conjunto existente",
+  "startFrom.role": "Começar com uma função existente"
 }

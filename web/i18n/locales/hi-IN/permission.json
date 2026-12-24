@@ -111,7 +111,6 @@
   "role.tab": "भूमिकाएँ",
   "role.workspaceRoles.description": "भूमिकाएं बनाएं और परिभाषित करें कि प्रत्येक भूमिका इस कार्यक्षेत्र में क्या कर सकती है।",
   "role.workspaceRoles.title": "कार्यक्षेत्र भूमिकाएं",
-  "startFrom.action": "मौजूदा से भरें",
-  "startFrom.confirmDescription": "चयनित अनुमतियाँ “{{name}}” की अनुमतियों से बदल दी जाएँगी।",
-  "startFrom.confirmTitle": "चयनित अनुमतियाँ बदलें?"
+  "startFrom.permissionSet": "मौजूदा सेट से शुरू करें",
+  "startFrom.role": "मौजूदा भूमिका से शुरू करें"
 }

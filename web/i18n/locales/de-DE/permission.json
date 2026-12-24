@@ -111,7 +111,6 @@
   "role.tab": "Rollen",
   "role.workspaceRoles.description": "Erstellen Sie Rollen und definieren Sie, was jede Rolle in diesem Arbeitsbereich tun kann.",
   "role.workspaceRoles.title": "Arbeitsbereichsrollen",
-  "startFrom.action": "Aus Vorhandenem übernehmen",
-  "startFrom.confirmDescription": "Die ausgewählten Berechtigungen werden durch die von „{{name}}“ ersetzt.",
-  "startFrom.confirmTitle": "Ausgewählte Berechtigungen ersetzen?"
+  "startFrom.permissionSet": "Mit vorhandenem Satz beginnen",
+  "startFrom.role": "Mit vorhandener Rolle beginnen"
 }

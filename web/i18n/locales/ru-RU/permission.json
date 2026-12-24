@@ -111,7 +111,6 @@
   "role.tab": "Роли",
   "role.workspaceRoles.description": "Создавайте роли и определяйте, что каждая роль может делать в этом рабочем пространстве.",
   "role.workspaceRoles.title": "Роли рабочего пространства",
-  "startFrom.action": "Заполнить из существующих",
-  "startFrom.confirmDescription": "Выбранные разрешения будут заменены разрешениями «{{name}}».",
-  "startFrom.confirmTitle": "Заменить выбранные разрешения?"
+  "startFrom.permissionSet": "Начать с существующего набора",
+  "startFrom.role": "Начать с существующей роли"
 }

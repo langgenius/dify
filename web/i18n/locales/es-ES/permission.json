@@ -111,7 +111,6 @@
   "role.tab": "Roles",
   "role.workspaceRoles.description": "Crea roles y define lo que cada rol puede hacer en este espacio de trabajo.",
   "role.workspaceRoles.title": "Roles del espacio de trabajo",
-  "startFrom.action": "Rellenar desde existente",
-  "startFrom.confirmDescription": "Los permisos seleccionados se reemplazarán por los de «{{name}}».",
-  "startFrom.confirmTitle": "¿Reemplazar los permisos seleccionados?"
+  "startFrom.permissionSet": "Partir de un conjunto existente",
+  "startFrom.role": "Partir de un rol existente"
 }

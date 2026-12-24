@@ -111,7 +111,6 @@
   "role.tab": "Roller",
   "role.workspaceRoles.description": "Roller oluşturun ve bu çalışma alanında her rolün ne yapabileceğini tanımlayın.",
   "role.workspaceRoles.title": "Çalışma Alanı Rolleri",
-  "startFrom.action": "Mevcut olandan doldur",
-  "startFrom.confirmDescription": "Seçtiğiniz izinler “{{name}}” izinleriyle değiştirilecek.",
-  "startFrom.confirmTitle": "Seçili izinler değiştirilsin mi?"
+  "startFrom.permissionSet": "Mevcut bir kümeden başla",
+  "startFrom.role": "Mevcut bir rolden başla"
 }
