@@ -137,6 +137,32 @@ it('opens a routed template from the catalog using its real dialog', async () =>
   await expect.element(screen.getByRole('dialog', { name: /Campaign planner/ })).toBeVisible()
 })
 
+it.each(['icon', 'dependencies'] as const)(
+  'opens the template when the user clicks its %s',
+  async (part) => {
+    const screen = await renderCard('CLOUD', false, { ...template, deps_plugins: ['demo/one'] })
+    const article = screen.getByRole('article')
+    const card = article.element().getBoundingClientRect()
+    await article.click({
+      position: part === 'icon' ? { x: 36, y: 36 } : { x: 28, y: card.height - 28 },
+    })
+    await expect.element(screen.getByRole('dialog', { name: /Campaign planner/ })).toBeVisible()
+  },
+)
+
+it('explains the partner badge on hover', async () => {
+  const screen = await renderCard()
+  const badge = screen.getByText('Verified by a Dify partner')
+  const { x, y } = badge.element().parentElement!.getBoundingClientRect()
+  const card = screen.getByRole('article').element().getBoundingClientRect()
+
+  await screen.getByRole('article').hover({ position: { x: x - card.x + 8, y: y - card.y + 8 } })
+
+  // The badge's own text is for screen readers; the tooltip shows it a second time.
+  await expect.poll(() => badge.elements().length).toBe(2)
+  await expect.element(badge.last()).toBeVisible()
+})
+
 it.each(['COMMUNITY', 'ENTERPRISE'] as const)(
   'keeps %s template links external and leaves the catalog URL unchanged',
   async (edition) => {

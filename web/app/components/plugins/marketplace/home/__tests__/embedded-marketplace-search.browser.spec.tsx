@@ -8,6 +8,7 @@ import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import pluginMessages from '@/i18n/locales/en-US/plugin.json'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
@@ -126,6 +127,31 @@ describe('Embedded Marketplace search', () => {
     await expect.element(templateDialog).not.toBeInTheDocument()
     await expect.element(search).toHaveFocus()
     expect(onUrlUpdate).not.toHaveBeenCalled()
+  })
+
+  it('keeps showing a selected result until its closing animation has finished', async () => {
+    vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    await emulateReducedMotion(false)
+    const { screen } = await renderSearch()
+    await screen.getByRole('combobox', { name: 'Search plugins or templates' }).fill('search')
+    await screen.getByRole('option', { name: /Google Search/ }).click()
+    const dialog = screen.getByRole('dialog', { name: /Google Search/ })
+    await expect.element(dialog).toBeVisible()
+    const popup = dialog.element()
+    await expect.poll(() => popup.getAnimations().length).toBe(0)
+    const titlesWhileClosing: (string | undefined)[] = []
+    popup.addEventListener('transitionstart', (event) => {
+      if (event.target === popup && popup.hasAttribute('data-ending-style'))
+        titlesWhileClosing.push(popup.querySelector('iframe')?.title)
+    })
+
+    await userEvent.keyboard('{Escape}')
+
+    await expect.poll(() => titlesWhileClosing[0]).toMatch(/Google Search/)
+    await expect.element(dialog).not.toBeInTheDocument()
   })
 
   it('uses native Enter submission to filter the catalog instead of opening a result', async () => {

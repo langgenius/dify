@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import type { consoleClient } from '@/service/console'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -10,7 +11,7 @@ import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console
 import { createDeferred } from '@/test/deferred'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { stubIframeContentWindow } from '@/test/iframe'
-import MarketplaceDetailDialog from '../index'
+import { PluginDetailDialogContent } from '../index'
 
 const mocks = vi.hoisted(() => ({
   install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
@@ -50,7 +51,7 @@ const render = (ui: ReactElement) => {
 
 const plugin = createMarketplacePluginFixture()
 
-describe('MarketplaceDetailDialog', () => {
+describe('PluginDetailDialogContent', () => {
   beforeEach(() => {
     stubIframeContentWindow()
     mocks.install.mockReset().mockResolvedValue({ all_installed: true, task_id: '' })
@@ -67,7 +68,9 @@ describe('MarketplaceDetailDialog', () => {
 
     render(
       <ThemeProvider defaultPreference="dark">
-        <MarketplaceDetailDialog open isInstalled plugin={plugin} onOpenChange={onOpenChange} />
+        <Dialog open onOpenChange={onOpenChange}>
+          <PluginDetailDialogContent isInstalled plugin={plugin} />
+        </Dialog>
       </ThemeProvider>,
     )
 
@@ -90,7 +93,9 @@ describe('MarketplaceDetailDialog', () => {
   it('installs from the embedded detail frame without opening a confirmation dialog', async () => {
     render(
       <ThemeProvider defaultPreference="dark">
-        <MarketplaceDetailDialog open isInstalled={false} plugin={plugin} onOpenChange={vi.fn()} />
+        <Dialog open onOpenChange={vi.fn()}>
+          <PluginDetailDialogContent isInstalled={false} plugin={plugin} />
+        </Dialog>
       </ThemeProvider>,
     )
 
@@ -154,12 +159,9 @@ describe('MarketplaceDetailDialog', () => {
     render(
       <PluginInstallPermissionProvider canInstallPlugin={false}>
         <ThemeProvider defaultPreference="dark">
-          <MarketplaceDetailDialog
-            open
-            isInstalled={false}
-            plugin={plugin}
-            onOpenChange={vi.fn()}
-          />
+          <Dialog open onOpenChange={vi.fn()}>
+            <PluginDetailDialogContent isInstalled={false} plugin={plugin} />
+          </Dialog>
         </ThemeProvider>
       </PluginInstallPermissionProvider>,
     )
@@ -202,12 +204,9 @@ describe('MarketplaceDetailDialog', () => {
     try {
       render(
         <ThemeProvider defaultPreference="dark">
-          <MarketplaceDetailDialog
-            open
-            isInstalled={false}
-            plugin={plugin}
-            onOpenChange={vi.fn()}
-          />
+          <Dialog open onOpenChange={vi.fn()}>
+            <PluginDetailDialogContent isInstalled={false} plugin={plugin} />
+          </Dialog>
         </ThemeProvider>,
       )
 
