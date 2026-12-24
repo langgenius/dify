@@ -731,21 +731,58 @@ def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_da
     assert "knowledge_retrieval" not in ToolRuntime.model_fields
 
 
-def test_get_tool_runtime_plugin_path():
-    with patch.object(
-        ToolManager,
-        "get_plugin_provider",
-        return_value=SimpleNamespace(get_tool=lambda _: "plugin-tool"),
-    ):
-        assert (
-            ToolManager.get_tool_runtime(
-                provider_type=ToolProviderType.PLUGIN,
-                provider_id="plugin-1",
-                tool_name="p",
-                tenant_id="tenant-1",
-            )
-            == "plugin-tool"
-        )
+@pytest.mark.parametrize("provider_type", [ToolProviderType.BUILT_IN, ToolProviderType.PLUGIN])
+@pytest.mark.parametrize("chosen", [None, "00000000-0000-0000-0000-000000000009"])
+def test_a_plugin_tool_runs_with_its_account_under_either_provider_type(
+    monkeypatch: pytest.MonkeyPatch, provider_type: ToolProviderType, chosen: str | None
+):
+    default_id = "00000000-0000-0000-0000-000000000001"
+    controller = PluginToolProviderController(
+        entity=ToolProviderEntityWithPlugin.model_validate(
+            {
+                "identity": {
+                    "author": "acme",
+                    "name": "courier",
+                    "description": {"en_US": "Courier"},
+                    "icon": "icon.svg",
+                    "label": {"en_US": "Courier"},
+                },
+                "credentials_schema": [{"name": "key", "type": "secret-input", "label": {"en_US": "Key"}}],
+                "tools": [
+                    {
+                        "identity": {
+                            "author": "acme",
+                            "name": "send",
+                            "label": {"en_US": "Send"},
+                            "provider": "courier",
+                        },
+                    }
+                ],
+            }
+        ),
+        plugin_id="acme/courier",
+        plugin_unique_identifier="acme/courier:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        tenant_id="tenant-1",
+    )
+
+    def resolve(*, controller: object, provider_id: str, workspace_id: str, credential_id: str | None):
+        return {"key": "secret"}, CredentialType.OAUTH2, credential_id or default_id
+
+    monkeypatch.setattr(ToolManager, "_credential_resolver", staticmethod(resolve))
+    monkeypatch.setattr(ToolManager, "get_builtin_provider", lambda _provider, _tenant: controller)
+
+    tool = ToolManager.get_tool_runtime(
+        provider_type=provider_type,
+        provider_id="acme/courier/courier",
+        tool_name="send",
+        tenant_id="tenant-1",
+        credential_id=chosen,
+    )
+
+    assert tool.runtime is not None
+    assert tool.runtime.credentials == {"key": "secret"}
+    assert tool.runtime.credential_type == CredentialType.OAUTH2
+    assert tool.runtime.credential_id == (chosen or default_id)
 
 
 def test_get_tool_runtime_mcp_path():

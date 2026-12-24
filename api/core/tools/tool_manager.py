@@ -250,7 +250,7 @@ class ToolManager:
         :return: the tool
         """
         match provider_type:
-            case ToolProviderType.BUILT_IN:
+            case ToolProviderType.BUILT_IN | ToolProviderType.PLUGIN:
                 provider_controller = cls.get_builtin_provider(provider_id, tenant_id)
 
                 builtin_tool = provider_controller.get_tool(tool_name)
@@ -344,14 +344,6 @@ class ToolManager:
                 return workflow_tool
             case ToolProviderType.APP:
                 raise NotImplementedError("app provider not implemented")
-            case ToolProviderType.PLUGIN:
-                plugin_tool = cls.get_plugin_provider(provider_id, tenant_id).get_tool(tool_name)
-                runtime = getattr(plugin_tool, "runtime", None)
-                if runtime is not None:
-                    runtime.user_id = user_id
-                    runtime.invoke_from = invoke_from
-                    runtime.tool_invoke_from = tool_invoke_from
-                return plugin_tool
             case ToolProviderType.MCP:
                 mcp_tool = cls.get_mcp_provider_controller(tenant_id, provider_id).get_tool(tool_name)
                 runtime = getattr(mcp_tool, "runtime", None)

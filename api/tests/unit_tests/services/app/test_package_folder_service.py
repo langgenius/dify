@@ -53,6 +53,9 @@ _APP_ID = "app-1"
 _SKILL_MD = b"---\nname: research\ndescription: Look things up\n---\nSearch first.\n"
 
 
+_SKIPPED = ["maybe", "output"]
+
+
 def _app_yaml(*, title: str = "Helper", soul: dict[str, object] | None = None) -> bytes:
     return dump_yaml(
         {
@@ -491,6 +494,45 @@ def test_check_runs_the_imports_resource_checks(monkeypatch: pytest.MonkeyPatch)
 
     assert [issue.code for issue in result.issues] == [FolderIssueCode.PACKAGE_INVALID]
     assert "exceeds its file size limit" in result.issues[0].message
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        {
+            "type": "template-transform",
+            "template": "{{ x }}",
+            "variables": [{"variable": "x", "value_selector": _SKIPPED}],
+        },
+        {"type": "answer", "answer": "{{#maybe.output#}}"},
+        {"type": "tool", "tool_parameters": {"text": {"type": "mixed", "value": "{{#maybe.output#}}"}}},
+        {"type": "end", "outputs": [{"variable": "x", "value_selector": _SKIPPED}]},
+    ],
+    ids=["template", "answer", "tool", "end"],
+)
+def test_check_warns_about_a_value_another_branch_can_skip(reader: dict[str, object]) -> None:
+    sent = yaml.safe_load(_app_yaml())
+    case = {"case_id": "yes", "logical_operator": "and", "conditions": []}
+    graph = sent["workflow"]["graph"]
+    graph["nodes"] += [
+        {"id": "choice", "data": {"type": "if-else", "title": "Choice", "cases": [case]}},
+        {"id": "maybe", "data": {"type": "template-transform", "title": "Maybe", "template": "x", "variables": []}},
+        {"id": "reader", "data": {"title": "Reader", **reader}},
+    ]
+    graph["edges"] += [
+        {"source": "step-1", "target": "choice"},
+        {"source": "choice", "sourceHandle": "yes", "target": "maybe"},
+        {"source": "maybe", "target": "reader"},
+        {"source": "choice", "sourceHandle": "false", "target": "reader"},
+    ]
+
+    result = _check({**_folder(), APP_FILE: dump_yaml(sent)})
+
+    found = [issue for issue in result.issues if issue.code == FolderIssueCode.OUTPUT_SKIPPABLE]
+    assert [(issue.node_id, issue.severity, issue.stops_save) for issue in found] == [
+        ("reader", IssueSeverity.WARNING, False)
+    ]
+    assert "'Maybe'" in found[0].message
 
 
 def test_check_reports_changes_the_folder_may_not_make() -> None:

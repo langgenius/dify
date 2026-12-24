@@ -49,6 +49,7 @@ from controllers.openapi._models import (
     RestoreResponse,
     RunListQuery,
     RunListResponse,
+    RunNodeListQuery,
     VersionListQuery,
     VersionListResponse,
     VersionRow,
@@ -107,6 +108,22 @@ _RELEASE_GUARDS: Final = account_app_guards(
 _ENV_WRITE_GUARDS: Final = account_app_guards(
     RBACPermission.APP_EDIT, scope=Scope.WORKSPACE_WRITE, roles=EDITOR_ROLES, modes=GRAPH_MODES
 )
+
+
+def _brief_step(row: WorkflowRunNodeExecutionResponse) -> WorkflowRunNodeExecutionResponse:
+    """``row`` without what the step read and answered, marked as truncated where there was something."""
+    return row.model_copy(
+        update={
+            "inputs": None,
+            "process_data": None,
+            "outputs": None,
+            "execution_metadata": None,
+            "extras": None,
+            "inputs_truncated": bool(row.inputs) or row.inputs_truncated,
+            "process_data_truncated": bool(row.process_data) or row.process_data_truncated,
+            "outputs_truncated": bool(row.outputs) or row.outputs_truncated,
+        }
+    )
 
 
 def _require_run(ctx: Context, run_id: str) -> WorkflowRun:
@@ -185,17 +202,31 @@ class AppRunNodeListApi(Resource):
         grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
-        summary="Each node step of a run, to find the one that failed",
-        examples=(Example(title="Node steps of one run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
+        summary="Each node step of a run, to find the one that failed and read what a step answered",
+        examples=(
+            Example(
+                title="Which steps ran, for a long run",
+                input={"app_id": "<app_id>", "run_id": "<run_id>", "brief": True},
+            ),
+            Example(
+                title="What one step read and answered",
+                input={"app_id": "<app_id>", "run_id": "<run_id>", "node_id": "<node_id>"},
+            ),
+        ),
         requirements=_RUN_READ_GUARDS,
+        query=RunNodeListQuery,
         returns=(HTTPStatus.OK, WorkflowRunNodeExecutionListResponse, "Node steps"),
     )
-    def get(self, ctx: Context, app_id: str, run_id: str):
+    def get(self, ctx: Context, app_id: str, run_id: str, *, query: RunNodeListQuery):
         run = _require_run(ctx, run_id)
         steps = application_services().workflow_runs.get_workflow_run_node_executions(
             ctx.request_context, app_id=ctx.app.id, run_id=run.id
         )
-        return WorkflowRunNodeExecutionListResponse.model_validate({"data": steps})
+        found = [step for step in steps if query.node_id in (None, step.node_id)]
+        page = WorkflowRunNodeExecutionListResponse.model_validate({"data": found})
+        if query.brief:
+            page.data = [_brief_step(row) for row in page.data]
+        return page
 
 
 @openapi_ns.route("/apps/<string:app_id>:publish")

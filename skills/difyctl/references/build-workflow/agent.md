@@ -39,7 +39,7 @@ config_files: [{ name: prices.csv }]
 ```
 
 - **Model:** from a row of `difyctl get model --model-type llm`. `model_provider` is its `provider`, and `plugin_id` is the first two parts of that.
-- **Tool:** `provider_id`, `tool_name` and `provider_type` are the `provider`, `name` and `provider_type` of its row in `difyctl get tool`. A plugin's tool is `builtin` there. Never write `plugin`: the tool then runs without any account.
+- **Tool:** `provider_id`, `tool_name` and `provider_type` are the `provider`, `name` and `provider_type` of its row in `difyctl get tool`. A plugin's tool is `builtin` there.
 - **Knowledge base:** ids come from `difyctl get dataset`.
 - **Own skill:** a folder `skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`, plus `{ name: <name> }` in `config_skills`. You need both; to remove it, take it out of both and out of the prompt.
 - **File:** the file in `files/`, plus `{ name: <file name> }` in `config_files`. You need both; remove it the same way.

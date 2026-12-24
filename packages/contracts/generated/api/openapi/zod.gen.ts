@@ -4590,6 +4590,11 @@ export const zGetAppsByAppIdRunsByRunIdNodesPath = z.object({
   run_id: z.string(),
 })
 
+export const zGetAppsByAppIdRunsByRunIdNodesQuery = z.object({
+  brief: z.boolean().optional().default(false),
+  node_id: z.string().optional(),
+})
+
 /**
  * Node steps
  */

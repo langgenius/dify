@@ -17,7 +17,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.app_package import AppPackageExportApi
 from controllers.openapi.app_run import draft_test_hint
-from controllers.openapi.app_workflow import VERSION_READ_GUARDS, require_draft
+from controllers.openapi.app_workflow import VERSION_READ_GUARDS, AppRunNodeListApi, require_draft
 from controllers.openapi.auth.context import Context
 from extensions.ext_application_services import application_services
 from graphon.enums import WorkflowExecutionStatus
@@ -78,7 +78,8 @@ class ReleaseCheckApi(Resource):
             )
             .data
         )
-        tested = passed_on_draft(runs[0] if runs else None, draft)
+        last_run = runs[0] if runs else None
+        tested = passed_on_draft(last_run, draft)
         published = service.get_published_workflow(ctx.app, session=ctx.session)
         diff = diff_workflows(_snapshot(published) if published else None, _snapshot(draft))
         checks = [
@@ -90,7 +91,7 @@ class ReleaseCheckApi(Resource):
             ReleaseCheckRow(
                 name=ReleaseCheckName.TESTED,
                 passed=tested,
-                detail="The last draft test passed on this draft"
+                detail="The last draft test ended without an error. What its steps answered is not checked"
                 if tested
                 else "No passing draft test on the current draft",
             ),
@@ -106,6 +107,15 @@ class ReleaseCheckApi(Resource):
             )
         if not tested:
             hints.append(draft_test_hint(mode, app_id=ctx.app.id, summary="Run the draft on the acceptance cases"))
+        if tested and last_run is not None:
+            hints.append(
+                Hint(
+                    summary="Read what each step that acts outside the app answered: a tool can report a refusal as "
+                    "normal text, and the step still succeeds. Add node_id for one step",
+                    op=op_of(AppRunNodeListApi.get),
+                    input={"app_id": ctx.app.id, "run_id": last_run.id, "brief": True},
+                )
+            )
         return ReleaseCheckResponse(
             ready=all(c.passed for c in checks),
             checks=checks,

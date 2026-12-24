@@ -25,6 +25,7 @@ from core.db.session_factory import session_factory
 from core.plugin.impl.exc import PluginDaemonError
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
+from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict, ToolProviderType, emoji_icon_adapter
 from core.tools.errors import (
@@ -565,7 +566,7 @@ class WorkflowAgentDifyToolsBuilder:
             plugin_unique_identifier=tool_runtime.plugin_unique_identifier,
             provider=provider,
             tool_name=exposed_name,
-            credential_type=self._credential_type(tool_config, runtime.credentials),
+            credential_type=self._credential_type(tool_config, runtime),
             name=exposed_name,
             description=description,
             credentials=self._normalize_credentials(runtime.credentials, tool_name=exposed_name),
@@ -599,10 +600,11 @@ class WorkflowAgentDifyToolsBuilder:
     @staticmethod
     def _credential_type(
         tool_config: AgentSoulDifyToolConfig,
-        credentials: Mapping[str, Any],
+        runtime: ToolRuntime,
     ) -> DifyPluginToolCredentialType:
-        if not credentials and tool_config.credential_type == "unauthorized":
-            return "unauthorized"
+        """The type of the account that was found: a tool that names none runs with the workspace's default one."""
+        if runtime.credentials:
+            return runtime.credential_type.value
         return tool_config.credential_type
 
     @staticmethod

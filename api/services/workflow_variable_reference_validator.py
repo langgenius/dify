@@ -199,19 +199,26 @@ def format_variable_reference_errors(issues: Sequence[VariableReferenceIssue]) -
     )
 
 
+def advisory_variable_references(graph: Mapping[str, Any]) -> list[VariableReferenceIssue]:
+    """The unsafe references of ``graph``, or none if it cannot be checked: a checker failure must not stop the work."""
+    try:
+        return validate_variable_references(graph)
+    except Exception:
+        logger.warning("Skipped advisory variable reference check", exc_info=True)
+        return []
+
+
 def advisory_variable_reference_warning(graph_text: str | None) -> str | None:
     """Return a non-blocking publish warning. A checker failure must not fail publish."""
     if not graph_text:
         return None
     try:
         graph = json.loads(graph_text)
-        if not isinstance(graph, dict):
-            return None
-        issues = validate_variable_references(graph)
-        return format_variable_reference_errors(issues) if issues else None
-    except Exception:
+    except ValueError:
         logger.warning("Skipped advisory variable reference check", exc_info=True)
         return None
+    issues = advisory_variable_references(graph) if isinstance(graph, dict) else []
+    return format_variable_reference_errors(issues) if issues else None
 
 
 def _nodes_runnable_without(

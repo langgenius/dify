@@ -1139,6 +1139,8 @@ job is missing, expired or not the caller's for this app.
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| brief | query | Which steps ran and how each ended, without what they read and answered; *_truncated is true where something was left out | No | boolean |
+| node_id | query | Only this step; an iteration or loop runs its inner steps repeatedly | No | string |
 | app_id | path |  | Yes | string |
 | run_id | path |  | Yes | string |
 
@@ -1147,6 +1149,7 @@ job is missing, expired or not the caller's for this app.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Node steps | **application/json**: [WorkflowRunNodeExecutionListResponse](#workflowrunnodeexecutionlistresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/runs/{run_id}:stop

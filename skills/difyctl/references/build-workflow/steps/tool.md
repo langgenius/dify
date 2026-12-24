@@ -13,7 +13,7 @@ difyctl describe tool --provider <provider> --name <tool> --json
 
 - Copy the answer's `step` into the step's `data`. Fill every `null`; where your value reads a variable, change its `type` too. Keep the inputs you need and leave out the rest.
 - Every value is `{type, value}`: `{type: constant, value: 5}`, `{type: mixed, value: "{{#node_id.var#}}"}`, or `{type: variable, value: [node_id, var]}`.
-- **Read the tool's output in a test, not only the status.** Some tools return their own error, such as a refused API key, as normal text. The step then says `succeeded`, its `fail-branch` never runs, and the release check says ready.
+- **Read the tool's output in a test, not only the status.** A tool can [succeed without doing its work](failure.md#a-step-that-succeeds-without-doing-its-work).
 
 ## Choose the account of a step
 
