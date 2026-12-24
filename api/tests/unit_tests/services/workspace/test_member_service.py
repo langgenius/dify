@@ -12,11 +12,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.shared import AccountId, TenantId
 from enums import DeploymentEdition
-from enums.account import TenantAccountRole as _workspace_member_query_service_TenantAccountRole
 from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
-from models.account import TenantAccountRole as _member_service_TenantAccountRole
 from models.dataset import Dataset
 from models.human_input_v2 import HumanInputContactIdentity, HumanInputPlatformContactWorkspaceEntry
 from models.model import App, AppMode
@@ -130,6 +128,45 @@ class RecordedRoleAssignments:
         return MemberRolesResponse(account_id=member_account_id)
 
 
+NON_OWNER_ROLES = [
+    TenantAccountRole.NORMAL,
+    TenantAccountRole.EDITOR,
+    TenantAccountRole.ADMIN,
+    TenantAccountRole.DATASET_OPERATOR,
+]
+
+
+def _builtin_role(tag: str, name: str | None = None) -> RBACRole:
+    return RBACRole(
+        id=f"role-{tag}", name=name or tag, type="", category="global_system_default", role_tag=tag, is_builtin=True
+    )
+
+
+def _member_service(
+    account_domain: AccountDomain, access: DeploymentWorkspaceMemberAccessGateway
+) -> WorkspaceMemberService:
+    return WorkspaceMemberService(
+        begin_member_removal=account_domain.begin_member_removal,
+        workspaces=account_domain.workspaces,
+        accounts=account_domain.repository,
+        access=access,
+        invitation_links=account_domain.delivery,
+    )
+
+
+def _set_role(session: Session, account_id: str, role: TenantAccountRole) -> None:
+    session.scalars(select(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id)).one().role = role
+    session.commit()
+
+
+def _add_member(session: Session, workspace_id: str, name: str, email: str) -> Account:
+    account = Account(name=name, email=email)
+    membership = TenantAccountJoin(tenant_id=workspace_id, account_id=account.id, role=TenantAccountRole.NORMAL)
+    session.add_all([account, membership])
+    session.commit()
+    return account
+
+
 class TestMemberServiceCases:
     @staticmethod
     def test_active_role_rechecks_account_status(
@@ -163,36 +200,15 @@ class TestMemberServiceCases:
                 workspace_id=workspace_id,
                 account_id=account.id,
                 email=account.email,
-                role=_member_service_TenantAccountRole.OWNER,
+                role=TenantAccountRole.OWNER,
                 operator_account_id=owner_id,
             )
 
-        assert account_domain.members.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
+        assert account_domain.members.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
         assert account_domain.members.get_role(workspace_id, account.id) == (
-            _member_service_TenantAccountRole.NORMAL if existing_member else None
+            TenantAccountRole.NORMAL if existing_member else None
         )
         account_domain.access.membership_changed.assert_not_called()
-
-    @staticmethod
-    @pytest.mark.parametrize("status", ["pending", "active"])
-    def test_removal_keeps_the_account(
-        account_domain: AccountDomain,
-        sqlite_session: Session,
-        members: tuple[str, str, str],
-        status: str,
-    ) -> None:
-        workspace_id, owner_id, member_id = members
-        member = sqlite_session.get(Account, member_id)
-        assert member is not None
-        member.status = AccountStatus(status)
-        sqlite_session.commit()
-        sqlite_session.expunge_all()
-
-        account_domain.members.remove(workspace_id, member_id, owner_id)
-
-        assert sqlite_session.get(Account, member_id) is not None
-        assert account_domain.members.get_role(workspace_id, member_id) is None
-        account_domain.access.member_removed.assert_called_once()
 
     @staticmethod
     @pytest.mark.parametrize("keep", [False, True])
@@ -448,8 +464,8 @@ class TestMemberServiceCases:
     ) -> None:
         workspace_id, owner_id, member_id = members
         account_domain.members.update_role(workspace_id, member_id, "owner", owner_id)
-        assert account_domain.members.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.NORMAL
-        assert account_domain.members.get_role(workspace_id, member_id) == _member_service_TenantAccountRole.OWNER
+        assert account_domain.members.get_role(workspace_id, owner_id) == TenantAccountRole.NORMAL
+        assert account_domain.members.get_role(workspace_id, member_id) == TenantAccountRole.OWNER
 
     @staticmethod
     @pytest.mark.parametrize("new_role", ["normal", "owner"])
@@ -457,12 +473,11 @@ class TestMemberServiceCases:
         account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session, new_role: str
     ) -> None:
         workspace_id, owner_id, member_id = members
-        membership = sqlite_session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == member_id))
-        assert membership is not None
-        membership.role = _member_service_TenantAccountRole.ADMIN
-        sqlite_session.commit()
+        _set_role(sqlite_session, member_id, TenantAccountRole.ADMIN)
         with pytest.raises(NoPermissionError):
             account_domain.members.update_role(workspace_id, owner_id, new_role, member_id)
+        with pytest.raises(NoPermissionError):
+            account_domain.members.check_permission(workspace_id, member_id, owner_id, "remove")
 
     @staticmethod
     def test_unchanged_role_does_not_sync(account_domain: AccountDomain, members: tuple[str, str, str]) -> None:
@@ -488,7 +503,7 @@ class TestMemberServiceCases:
         with pytest.raises(InvalidWorkspaceMemberRoleError):
             account_domain.members.update_role(workspace_id, member_id, role, owner_id)
 
-        assert account_domain.members.get_role(workspace_id, member_id) == _member_service_TenantAccountRole.NORMAL
+        assert account_domain.members.get_role(workspace_id, member_id) == TenantAccountRole.NORMAL
         account_domain.access.change_role.assert_not_called()
 
     @staticmethod
@@ -534,7 +549,7 @@ class TestMemberServiceCases:
 
     @staticmethod
     def test_new_email_invitation_does_not_join_until_activation(
-        account_domain: AccountDomain, members: tuple[str, str, str]
+        account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session
     ) -> None:
         """Inviting a new email creates a pending account, not a membership or personal workspace."""
         workspace_id, owner_id, _ = members
@@ -553,6 +568,7 @@ class TestMemberServiceCases:
         assert account_domain.workspaces.list_ids_for_account(invitee.id) == ()
         assert account_domain.members.get_role(workspace_id, invitee.id) is None
         assert account_domain.workspaces.find_membership(invitee.id, workspace_id) is None
+        assert list(sqlite_session.scalars(select(Tenant.id))) == [workspace_id]
         invitation = account_domain.delivery.create.call_args.args[0]
         assert invitation.requires_setup is True
         assert invitation.role == "editor"
@@ -673,7 +689,6 @@ class TestMemberServiceCases:
     ) -> None:
         workspace_id, owner_id, member_id = members
         owner = RequestContext("request", None, owner_id, workspace_id)
-        account_domain.delivery.acquire.return_value = nullcontext()
         result = account_domain.invitations.invite(owner, "new@example.com", None, "normal")
         account_domain.delivery.list_pending.return_value = (
             PendingWorkspaceInvitation(
@@ -835,7 +850,6 @@ class TestMemberServiceCases:
             ]
         )
         sqlite_session.commit()
-        account_domain.delivery.acquire.return_value = nullcontext()
 
         results = account_domain.invitations.invite_many(
             RequestContext("request", None, owner_id, workspace_id),
@@ -867,7 +881,6 @@ class TestMemberServiceCases:
         gateway = WorkspaceInvitationGateway(tokens=RedisInvitationTokenStore(redis=redis), redis=redis)
         workspace_id, owner_id, _ = members
         account_domain.accounts.create_account("outside@example.com", "Outside", "en-US")
-        account_domain.delivery.acquire.return_value = nullcontext()
         account_domain.delivery.check_capacity.side_effect = gateway.check_capacity
         account_domain.delivery.requires_capacity_check = True
 
@@ -912,7 +925,6 @@ class TestMemberServiceCases:
             )
             for account in (reinvited, waiting)
         )
-        account_domain.delivery.acquire.return_value = nullcontext()
         account_domain.delivery.check_capacity.side_effect = gateway.check_capacity
         account_domain.delivery.requires_capacity_check = True
         owner = RequestContext("request", None, owner_id, workspace_id)
@@ -1019,7 +1031,6 @@ class TestMemberServiceCases:
         account_domain: AccountDomain, members: tuple[str, str, str]
     ) -> None:
         workspace_id, owner_id, _ = members
-        account_domain.delivery.acquire.return_value = nullcontext()
         account_domain.delivery.send.side_effect = [None, RuntimeError("Mail unavailable")]
 
         results = account_domain.invitations.invite_many(
@@ -1036,21 +1047,6 @@ class TestMemberServiceCases:
         ]
         assert results[-1].message == "Mail unavailable"
         account_domain.delivery.acquire.assert_called_once_with(workspace_id)
-
-    @staticmethod
-    @pytest.fixture
-    def owner_transfer(account_domain: AccountDomain) -> tuple[WorkspaceOwnerTransferService, Mock]:
-        challenges = create_autospec(OwnerTransferGateway, instance=True)
-        challenges.is_ip_limited.return_value = False
-        challenges.is_verification_limited.return_value = False
-        challenges.read_token.return_value = OwnerTransferToken("owner@example.com", "123456")
-        challenges.issue_token.return_value = "promoted-token"
-        return WorkspaceOwnerTransferService(
-            accounts=account_domain.repository,
-            workspaces=account_domain.workspaces,
-            members=account_domain.members,
-            challenges=challenges,
-        ), challenges
 
     @staticmethod
     @pytest.mark.parametrize(("hint", "expected"), [(None, "zh-Hans"), ("ja-JP", "ja-JP")])
@@ -1128,8 +1124,8 @@ class TestMemberServiceCases:
 
         def notify(*, old_owner: AccountSnapshot, new_owner: AccountSnapshot, workspace_name: str) -> None:
             assert (old_owner.id, new_owner.id, workspace_name) == (owner_id, member_id, "Workspace")
-            assert account_domain.members.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.NORMAL
-            assert account_domain.members.get_role(workspace_id, member_id) == _member_service_TenantAccountRole.OWNER
+            assert account_domain.members.get_role(workspace_id, owner_id) == TenantAccountRole.NORMAL
+            assert account_domain.members.get_role(workspace_id, member_id) == TenantAccountRole.OWNER
 
         challenges.notify.side_effect = notify
         service.transfer(
@@ -1150,7 +1146,7 @@ class TestMemberServiceCases:
             service.transfer(
                 RequestContext("request", None, owner_id, workspace_id), member_id=outside.id, token="challenge"
             )
-        assert account_domain.members.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
+        assert account_domain.members.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
         challenges.notify.assert_not_called()
 
     @staticmethod
@@ -1174,7 +1170,7 @@ class TestMemberServiceCases:
                 service.transfer(context, member_id=member_id, token="challenge")
         challenges.send_confirmation.assert_not_called()
         challenges.notify.assert_not_called()
-        assert account_domain.members.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
+        assert account_domain.members.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
 
     @staticmethod
     def test_rbac_transfer_failure_leaves_local_owner_unchanged(
@@ -1187,40 +1183,8 @@ class TestMemberServiceCases:
         account_domain.access.transfer_owner.side_effect = RuntimeError("RBAC unavailable")
         with pytest.raises(RuntimeError, match="RBAC unavailable"):
             account_domain.members.update_role(workspace_id, member_id, "owner", owner_id)
-        assert account_domain.members.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
-        assert account_domain.members.get_role(workspace_id, member_id) == _member_service_TenantAccountRole.NORMAL
-
-    @staticmethod
-    @pytest.fixture
-    def rbac_access(
-        monkeypatch: pytest.MonkeyPatch,
-        config_overrides: Callable[..., None],
-        members: tuple[str, str, str],
-    ) -> tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments]:
-        config_overrides(RBAC_ENABLED=True, DATASET_OPERATOR_ENABLED=True)
-        gateway = DeploymentWorkspaceMemberAccessGateway(
-            invitations=create_autospec(RedisInvitationTokenStore, instance=True)
-        )
-        roles = [
-            RBACRole(
-                id=f"role-{tag}", name=tag, type="", category="global_system_default", role_tag=tag, is_builtin=True
-            )
-            for tag in [*(role.value for role in _member_service_TenantAccountRole), "no_access"]
-        ]
-        _, owner_id, _ = members
-        roles_by_tag = {role.role_tag: role for role in roles}
-
-        def get_roles(tenant_id: str, account_id: str | None, member_account_id: str) -> MemberRolesResponse:
-            del tenant_id, account_id
-            tag = "owner" if member_account_id == owner_id else "normal"
-            return MemberRolesResponse(account_id=member_account_id, roles=[roles_by_tag[tag]])
-
-        monkeypatch.setattr(RBACService.Roles, "list", lambda *_args, **_kwargs: Paginated[RBACRole](data=roles))
-        monkeypatch.setattr(RBACService.MemberRoles, "get", get_roles)
-        monkeypatch.setattr(gateway, "permission_keys", lambda _workspace_id, _actor_id: {"workspace.role.manage"})
-        replace = RecordedRoleAssignments()
-        monkeypatch.setattr(RBACService.MemberRoles, "replace", replace)
-        return gateway, replace
+        assert account_domain.members.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
+        assert account_domain.members.get_role(workspace_id, member_id) == TenantAccountRole.NORMAL
 
     @staticmethod
     @pytest.fixture
@@ -1231,17 +1195,10 @@ class TestMemberServiceCases:
     ) -> WorkspaceInvitationService:
         access, _ = rbac_access
         monkeypatch.setattr(access, "permission_keys", lambda _workspace, _actor: {"workspace.member.manage"})
-        account_domain.delivery.acquire.return_value = nullcontext()
         return WorkspaceInvitationService(
             accounts=account_domain.accounts,
             workspaces=account_domain.workspaces,
-            members=WorkspaceMemberService(
-                begin_member_removal=account_domain.begin_member_removal,
-                workspaces=account_domain.workspaces,
-                accounts=account_domain.repository,
-                access=access,
-                invitation_links=account_domain.delivery,
-            ),
+            members=_member_service(account_domain, access),
             invitations=account_domain.delivery,
         )
 
@@ -1303,6 +1260,7 @@ class TestMemberServiceCases:
         members: tuple[str, str, str],
         sqlite_session: Session,
         rbac_access: tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments],
+        rbac_invitations: WorkspaceInvitationService,
         monkeypatch: pytest.MonkeyPatch,
         status: AccountStatus | None,
         already_joined: bool,
@@ -1316,35 +1274,18 @@ class TestMemberServiceCases:
             sqlite_session.add(account)
             if already_joined:
                 sqlite_session.add(
-                    TenantAccountJoin(
-                        tenant_id=workspace_id, account_id=account.id, role=_member_service_TenantAccountRole.NORMAL
-                    )
+                    TenantAccountJoin(tenant_id=workspace_id, account_id=account.id, role=TenantAccountRole.NORMAL)
                 )
             sqlite_session.commit()
-        access, replace = rbac_access
-        monkeypatch.setattr(access, "permission_keys", lambda _workspace, _actor: {"workspace.member.manage"})
+        _, replace = rbac_access
         synced_members: list[tuple[str, str, str | None]] = []
 
         def sync(tenant_id: str, member_account_id: str, operator_account_id: str | None = None) -> None:
             synced_members.append((tenant_id, member_account_id, operator_account_id))
 
         monkeypatch.setattr(sync_joined_workspace_member_rbac_access_task, "delay", sync)
-        member_service = WorkspaceMemberService(
-            begin_member_removal=account_domain.begin_member_removal,
-            workspaces=account_domain.workspaces,
-            accounts=account_domain.repository,
-            access=access,
-            invitation_links=account_domain.delivery,
-        )
-        invitations = WorkspaceInvitationService(
-            accounts=account_domain.accounts,
-            workspaces=account_domain.workspaces,
-            members=member_service,
-            invitations=account_domain.delivery,
-        )
-        account_domain.delivery.acquire.return_value = nullcontext()
 
-        results = invitations.invite_many(
+        results = rbac_invitations.invite_many(
             RequestContext("request", None, owner_id, workspace_id),
             emails=[email],
             language="en-US",
@@ -1353,7 +1294,7 @@ class TestMemberServiceCases:
 
         invited = account_domain.repository.find_by_email(email)
         assert invited is not None
-        assert member_service.get_role(workspace_id, invited.id) == _member_service_TenantAccountRole.NORMAL
+        assert account_domain.members.get_role(workspace_id, invited.id) == TenantAccountRole.NORMAL
         if already_joined:
             assert replace.calls == []
         else:
@@ -1386,83 +1327,39 @@ class TestMemberServiceCases:
         )
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "operator_role",
-        [
-            _member_service_TenantAccountRole.NORMAL,
-            _member_service_TenantAccountRole.EDITOR,
-            _member_service_TenantAccountRole.ADMIN,
-            _member_service_TenantAccountRole.DATASET_OPERATOR,
-        ],
-    )
-    @pytest.mark.parametrize(
-        "new_role",
-        [
-            _member_service_TenantAccountRole.NORMAL,
-            _member_service_TenantAccountRole.EDITOR,
-            _member_service_TenantAccountRole.ADMIN,
-            _member_service_TenantAccountRole.DATASET_OPERATOR,
-        ],
-    )
+    @pytest.mark.parametrize("operator_role", NON_OWNER_ROLES)
+    @pytest.mark.parametrize("new_role", NON_OWNER_ROLES)
     def test_rbac_role_managers_cannot_demote_owner(
         account_domain: AccountDomain,
         members: tuple[str, str, str],
         sqlite_session: Session,
         rbac_access: tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments],
-        operator_role: _member_service_TenantAccountRole,
-        new_role: _member_service_TenantAccountRole,
+        operator_role: TenantAccountRole,
+        new_role: TenantAccountRole,
     ) -> None:
         workspace_id, owner_id, operator_id = members
-        membership = sqlite_session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == operator_id))
-        assert membership is not None
-        membership.role = operator_role
-        sqlite_session.commit()
+        _set_role(sqlite_session, operator_id, operator_role)
         gateway, replace = rbac_access
-        service = WorkspaceMemberService(
-            begin_member_removal=account_domain.begin_member_removal,
-            workspaces=account_domain.workspaces,
-            accounts=account_domain.repository,
-            access=gateway,
-            invitation_links=account_domain.delivery,
-        )
+        service = _member_service(account_domain, gateway)
 
         with pytest.raises(NoPermissionError):
             service.update_role(workspace_id, owner_id, new_role.value, operator_id)
 
         assert replace.calls == []
-        assert service.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
+        assert service.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
         assert service.get_role(workspace_id, operator_id) == operator_role
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "operator_role",
-        [
-            _member_service_TenantAccountRole.NORMAL,
-            _member_service_TenantAccountRole.EDITOR,
-            _member_service_TenantAccountRole.ADMIN,
-            _member_service_TenantAccountRole.DATASET_OPERATOR,
-        ],
-    )
+    @pytest.mark.parametrize("operator_role", NON_OWNER_ROLES)
     def test_rbac_role_managers_cannot_transfer_ownership(
         account_domain: AccountDomain,
         members: tuple[str, str, str],
         sqlite_session: Session,
-        operator_role: _member_service_TenantAccountRole,
+        operator_role: TenantAccountRole,
     ) -> None:
         workspace_id, owner_id, operator_id = members
-        membership = sqlite_session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == operator_id))
-        assert membership is not None
-        membership.role = operator_role
-        target = Account(name="Target", email="target@example.com")
-        sqlite_session.add_all(
-            [
-                target,
-                TenantAccountJoin(
-                    tenant_id=workspace_id, account_id=target.id, role=_member_service_TenantAccountRole.NORMAL
-                ),
-            ]
-        )
-        sqlite_session.commit()
+        _set_role(sqlite_session, operator_id, operator_role)
+        target = _add_member(sqlite_session, workspace_id, "Target", "target@example.com")
         account_domain.access.rbac_enabled = True
         account_domain.access.permission_keys.return_value = {"workspace.role.manage"}
 
@@ -1471,8 +1368,8 @@ class TestMemberServiceCases:
 
         account_domain.access.transfer_owner.assert_not_called()
         account_domain.access.change_role.assert_not_called()
-        assert account_domain.members.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
-        assert account_domain.members.get_role(workspace_id, target.id) == _member_service_TenantAccountRole.NORMAL
+        assert account_domain.members.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
+        assert account_domain.members.get_role(workspace_id, target.id) == TenantAccountRole.NORMAL
 
     @staticmethod
     def test_rbac_normal_role_manager_can_update_another_non_owner(
@@ -1482,70 +1379,34 @@ class TestMemberServiceCases:
         rbac_access: tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments],
     ) -> None:
         workspace_id, owner_id, operator_id = members
-        target = Account(name="Target", email="target@example.com")
-        sqlite_session.add_all(
-            [
-                target,
-                TenantAccountJoin(
-                    tenant_id=workspace_id, account_id=target.id, role=_member_service_TenantAccountRole.NORMAL
-                ),
-            ]
-        )
-        sqlite_session.commit()
+        target = _add_member(sqlite_session, workspace_id, "Target", "target@example.com")
         gateway, replace = rbac_access
-        service = WorkspaceMemberService(
-            begin_member_removal=account_domain.begin_member_removal,
-            workspaces=account_domain.workspaces,
-            accounts=account_domain.repository,
-            access=gateway,
-            invitation_links=account_domain.delivery,
-        )
+        service = _member_service(account_domain, gateway)
 
         service.update_role(workspace_id, target.id, "editor", operator_id)
 
         assert len(replace.calls) == 1
         assert replace.calls[0].member_account_id == target.id
         assert replace.calls[0].role_ids == ["role-editor"]
-        assert service.get_role(workspace_id, target.id) == _member_service_TenantAccountRole.EDITOR
-        assert service.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
+        assert service.get_role(workspace_id, target.id) == TenantAccountRole.EDITOR
+        assert service.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "role",
-        [
-            _member_service_TenantAccountRole.ADMIN,
-            _member_service_TenantAccountRole.EDITOR,
-            _member_service_TenantAccountRole.NORMAL,
-            _member_service_TenantAccountRole.DATASET_OPERATOR,
-        ],
-    )
+    @pytest.mark.parametrize("role", NON_OWNER_ROLES)
     @pytest.mark.parametrize("remote_fails", [False, True])
     def test_rbac_role_update_assigns_requested_role_and_synchronizes_membership(
         account_domain: AccountDomain,
         members: tuple[str, str, str],
         sqlite_session: Session,
         rbac_access: tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments],
-        role: _member_service_TenantAccountRole,
+        role: TenantAccountRole,
         remote_fails: bool,
     ) -> None:
         workspace_id, owner_id, member_id = members
-        previous = (
-            _member_service_TenantAccountRole.EDITOR
-            if role == _member_service_TenantAccountRole.NORMAL
-            else _member_service_TenantAccountRole.NORMAL
-        )
-        membership = sqlite_session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == member_id))
-        assert membership is not None
-        membership.role = previous
-        sqlite_session.commit()
+        previous = TenantAccountRole.EDITOR if role == TenantAccountRole.NORMAL else TenantAccountRole.NORMAL
+        _set_role(sqlite_session, member_id, previous)
         gateway, replace = rbac_access
-        service = WorkspaceMemberService(
-            begin_member_removal=account_domain.begin_member_removal,
-            workspaces=account_domain.workspaces,
-            accounts=account_domain.repository,
-            access=gateway,
-            invitation_links=account_domain.delivery,
-        )
+        service = _member_service(account_domain, gateway)
         if remote_fails:
             replace.failure = RuntimeError("RBAC unavailable")
             with pytest.raises(RuntimeError, match="RBAC unavailable"):
@@ -1557,7 +1418,7 @@ class TestMemberServiceCases:
         assert replace.calls[0].role_ids == [f"role-{role.value}"]
         assert replace.calls[0].member_account_id == member_id
         assert service.get_role(workspace_id, member_id) == (previous if remote_fails else role)
-        assert service.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
+        assert service.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
 
     @staticmethod
     def test_rbac_owner_transfer_preserves_other_roles_and_updates_both_memberships(
@@ -1571,17 +1432,7 @@ class TestMemberServiceCases:
         monkeypatch.setattr(gateway, "owner_id", lambda _workspace_id, _actor_id: owner_id)
         current_roles = MemberRolesResponse(
             account_id=owner_id,
-            roles=[
-                RBACRole(
-                    id="role-owner",
-                    name="Owner",
-                    type="",
-                    category="global_system_default",
-                    role_tag="owner",
-                    is_builtin=True,
-                ),
-                RBACRole(id="custom", name="Custom", type=""),
-            ],
+            roles=[_builtin_role("owner", "Owner"), RBACRole(id="custom", name="Custom", type="")],
         )
 
         def get_roles(tenant_id: str, account_id: str | None, member_account_id: str) -> MemberRolesResponse:
@@ -1589,13 +1440,7 @@ class TestMemberServiceCases:
             return current_roles if member_account_id == owner_id else MemberRolesResponse(account_id=member_account_id)
 
         monkeypatch.setattr(RBACService.MemberRoles, "get", get_roles)
-        service = WorkspaceMemberService(
-            begin_member_removal=account_domain.begin_member_removal,
-            workspaces=account_domain.workspaces,
-            accounts=account_domain.repository,
-            access=gateway,
-            invitation_links=account_domain.delivery,
-        )
+        service = _member_service(account_domain, gateway)
 
         service.update_role(workspace_id, member_id, "owner", owner_id)
 
@@ -1603,8 +1448,8 @@ class TestMemberServiceCases:
             (owner_id, ["custom"]),
             (member_id, ["role-owner"]),
         ]
-        assert service.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.NORMAL
-        assert service.get_role(workspace_id, member_id) == _member_service_TenantAccountRole.OWNER
+        assert service.get_role(workspace_id, owner_id) == TenantAccountRole.NORMAL
+        assert service.get_role(workspace_id, member_id) == TenantAccountRole.OWNER
 
     @staticmethod
     @pytest.mark.parametrize("operation", ["demote_new_owner", "transfer_to_another_member"])
@@ -1618,20 +1463,9 @@ class TestMemberServiceCases:
         operation: str,
     ) -> None:
         workspace_id, old_owner_id, new_owner_id = members
-        third_member = Account(name="Third", email="third@example.com")
-        sqlite_session.add_all(
-            [
-                third_member,
-                TenantAccountJoin(
-                    tenant_id=workspace_id, account_id=third_member.id, role=_member_service_TenantAccountRole.NORMAL
-                ),
-            ]
-        )
-        sqlite_session.commit()
+        third_member = _add_member(sqlite_session, workspace_id, "Third", "third@example.com")
         gateway, replace = rbac_access
-        owner_role = RBACRole(
-            id="role-owner", name="Owner", type="", category="global_system_default", role_tag="owner", is_builtin=True
-        )
+        owner_role = _builtin_role("owner", "Owner")
         custom_role = RBACRole(id="custom-manager", name="Role manager", type="")
         remote_roles = {old_owner_id: [owner_role, custom_role], new_owner_id: [], third_member.id: []}
         roles_by_id = {role.id: role for role in [owner_role, custom_role]}
@@ -1659,13 +1493,7 @@ class TestMemberServiceCases:
             ),
         )
         replace.on_apply = replace_roles
-        service = WorkspaceMemberService(
-            begin_member_removal=account_domain.begin_member_removal,
-            workspaces=account_domain.workspaces,
-            accounts=account_domain.repository,
-            access=gateway,
-            invitation_links=account_domain.delivery,
-        )
+        service = _member_service(account_domain, gateway)
 
         event.listen(sqlite_session_factory, "before_commit", fail_commit)
         try:
@@ -1676,8 +1504,8 @@ class TestMemberServiceCases:
 
         assert remote_roles[old_owner_id] == [custom_role]
         assert remote_roles[new_owner_id] == [owner_role]
-        assert service.get_role(workspace_id, old_owner_id) == _member_service_TenantAccountRole.OWNER
-        assert service.get_role(workspace_id, new_owner_id) == _member_service_TenantAccountRole.NORMAL
+        assert service.get_role(workspace_id, old_owner_id) == TenantAccountRole.OWNER
+        assert service.get_role(workspace_id, new_owner_id) == TenantAccountRole.NORMAL
         replace.calls.clear()
 
         target_id, role = (new_owner_id, "editor") if operation == "demote_new_owner" else (third_member.id, "owner")
@@ -1688,9 +1516,9 @@ class TestMemberServiceCases:
         assert remote_roles[old_owner_id] == [custom_role]
         assert remote_roles[new_owner_id] == [owner_role]
         assert remote_roles[third_member.id] == []
-        assert service.get_role(workspace_id, old_owner_id) == _member_service_TenantAccountRole.OWNER
-        assert service.get_role(workspace_id, new_owner_id) == _member_service_TenantAccountRole.NORMAL
-        assert service.get_role(workspace_id, third_member.id) == _member_service_TenantAccountRole.NORMAL
+        assert service.get_role(workspace_id, old_owner_id) == TenantAccountRole.OWNER
+        assert service.get_role(workspace_id, new_owner_id) == TenantAccountRole.NORMAL
+        assert service.get_role(workspace_id, third_member.id) == TenantAccountRole.NORMAL
 
     @staticmethod
     @pytest.mark.parametrize("new_role", ["editor", "owner"])
@@ -1711,20 +1539,14 @@ class TestMemberServiceCases:
             return MemberRolesResponse(account_id=member_account_id)
 
         monkeypatch.setattr(RBACService.MemberRoles, "get", get_roles)
-        service = WorkspaceMemberService(
-            begin_member_removal=account_domain.begin_member_removal,
-            workspaces=account_domain.workspaces,
-            accounts=account_domain.repository,
-            access=gateway,
-            invitation_links=account_domain.delivery,
-        )
+        service = _member_service(account_domain, gateway)
 
         with pytest.raises(RuntimeError, match="RBAC unavailable"):
             service.update_role(workspace_id, member_id, new_role, owner_id)
 
         assert replace.calls == []
-        assert service.get_role(workspace_id, owner_id) == _member_service_TenantAccountRole.OWNER
-        assert service.get_role(workspace_id, member_id) == _member_service_TenantAccountRole.NORMAL
+        assert service.get_role(workspace_id, owner_id) == TenantAccountRole.OWNER
+        assert service.get_role(workspace_id, member_id) == TenantAccountRole.NORMAL
 
 
 def make_context() -> RequestContext:
@@ -1760,10 +1582,10 @@ class RecordingMemberQuery:
     def __init__(self, records: Sequence[WorkspaceMemberRecord]) -> None:
         self.records = tuple(records)
         self.workspace_ids: list[str] = []
-        self.requested_roles: list[_workspace_member_query_service_TenantAccountRole | None] = []
+        self.requested_roles: list[TenantAccountRole | None] = []
 
     def list_for_workspace(
-        self, workspace_id: str, *, role: _workspace_member_query_service_TenantAccountRole | None = None
+        self, workspace_id: str, *, role: TenantAccountRole | None = None
     ) -> Sequence[WorkspaceMemberRecord]:
         self.workspace_ids.append(workspace_id)
         self.requested_roles.append(role)
@@ -1878,9 +1700,7 @@ class TestWorkspaceMemberQueryServiceCases:
 
         assert service.list_members("workspace-1", dataset_operators_only=operators_only) == tuple(records)
         assert members.workspace_ids == ["workspace-1"]
-        assert members.requested_roles == [
-            _workspace_member_query_service_TenantAccountRole.DATASET_OPERATOR if operators_only else None
-        ]
+        assert members.requested_roles == [TenantAccountRole.DATASET_OPERATOR if operators_only else None]
         assert roles.calls == []
 
     @staticmethod
@@ -1939,10 +1759,8 @@ def members(account_domain: AccountDomain, sqlite_session: Session) -> tuple[str
     sqlite_session.add_all(
         [
             tenant,
-            TenantAccountJoin(
-                account_id=owner.id, tenant_id=tenant.id, role=_member_service_TenantAccountRole.OWNER, current=True
-            ),
-            TenantAccountJoin(account_id=member.id, tenant_id=tenant.id, role=_member_service_TenantAccountRole.NORMAL),
+            TenantAccountJoin(account_id=owner.id, tenant_id=tenant.id, role=TenantAccountRole.OWNER, current=True),
+            TenantAccountJoin(account_id=member.id, tenant_id=tenant.id, role=TenantAccountRole.NORMAL),
         ]
     )
     sqlite_session.commit()
@@ -1961,8 +1779,8 @@ def members_without_contact(sqlite_session: Session, members: tuple[str, str, st
 
 
 @pytest.mark.parametrize(
-    ("status", "other_workspace", "deleted"),
-    [("pending", False, False), ("pending", True, False), ("active", False, False)],
+    ("status", "other_workspace"),
+    [("pending", False), ("pending", True), ("active", False)],
 )
 def test_removal_retains_invitee_accounts(
     account_domain: AccountDomain,
@@ -1970,7 +1788,6 @@ def test_removal_retains_invitee_accounts(
     members: tuple[str, str, str],
     status: str,
     other_workspace: bool,
-    deleted: bool,
 ) -> None:
     workspace_id, owner_id, member_id = members
     member = sqlite_session.get(Account, member_id)
@@ -1984,11 +1801,12 @@ def test_removal_retains_invitee_accounts(
     sqlite_session.commit()
     sqlite_session.expunge_all()
     account_domain.members.remove(workspace_id, member_id, owner_id)
-    assert (sqlite_session.get(Account, member_id) is None) == deleted
+    assert sqlite_session.get(Account, member_id) is not None
     assert account_domain.members.get_role(workspace_id, member_id) is None
+    assert len(account_domain.workspaces.list_ids_for_account(member_id)) == int(other_workspace)
     account_domain.access.revoke_pending_invitations.assert_called_once_with(workspace_id, member_id)
     account_domain.access.member_removed.assert_called_once()
-    assert account_domain.access.member_removed.call_args.args[1].account_deleted == deleted
+    assert account_domain.access.member_removed.call_args.args[1].account_deleted is False
 
 
 def test_removal_retry_replays_external_cleanup_without_revoking_again(
@@ -2110,31 +1928,6 @@ def test_removal_retry_replays_cleanup_after_the_pending_account_was_deleted(
     account_domain.access.revoke_pending_invitations.assert_called_once_with(workspace_id, member_id)
 
 
-def test_new_invitation_normalizes_email_and_defers_membership_until_acceptance(
-    account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session
-) -> None:
-    workspace_id, owner_id, _ = members
-    result = account_domain.invitations.invite(
-        RequestContext("request", None, owner_id, workspace_id), "New@Example.com", "en-US", "editor"
-    )
-    assert result.token == "invitation-token"
-    assert result.email == "new@example.com"
-    assert result.workspace_id == workspace_id
-    assert result.role == "editor"
-    account_domain.delivery.acquire.assert_called_once_with(workspace_id)
-    invitee = account_domain.repository.find_by_email("new@example.com")
-    assert invitee is not None
-    assert result.account_id == invitee.id
-    assert invitee.status == "pending"
-    assert account_domain.members.get_role(workspace_id, invitee.id) is None
-    membership = account_domain.workspaces.find_membership(invitee.id, workspace_id)
-    assert membership is None
-    invitation = account_domain.delivery.create.call_args.args[0]
-    assert invitation.requires_setup is True
-    assert invitation.email == "new@example.com"
-    assert list(sqlite_session.scalars(select(Tenant.id))) == [workspace_id]
-
-
 def test_bulk_invitation_deduplicates_equivalent_normalized_emails(
     account_domain: AccountDomain, members: tuple[str, str, str]
 ) -> None:
@@ -2158,18 +1951,7 @@ def test_rbac_authorized_normal_member_can_remove_another_member(
     sqlite_session: Session,
 ) -> None:
     workspace_id, _, member_id = members
-    operator = Account(name="RBAC manager", email="rbac-manager@example.com")
-    sqlite_session.add_all(
-        [
-            operator,
-            TenantAccountJoin(
-                account_id=operator.id,
-                tenant_id=workspace_id,
-                role=TenantAccountRole.NORMAL,
-            ),
-        ]
-    )
-    sqlite_session.commit()
+    operator = _add_member(sqlite_session, workspace_id, "RBAC manager", "rbac-manager@example.com")
 
     account_domain.access.rbac_enabled = True
     account_domain.access.permission_keys.return_value = {"workspace.member.manage"}
@@ -2205,10 +1987,7 @@ def rbac_access(
     gateway = DeploymentWorkspaceMemberAccessGateway(
         invitations=create_autospec(RedisInvitationTokenStore, instance=True)
     )
-    roles = [
-        RBACRole(id=f"role-{tag}", name=tag, type="", category="global_system_default", role_tag=tag, is_builtin=True)
-        for tag in [*(role.value for role in TenantAccountRole), "no_access"]
-    ]
+    roles = [_builtin_role(tag) for tag in [*(role.value for role in TenantAccountRole), "no_access"]]
     _, owner_id, _ = members
     roles_by_tag = {role.role_tag: role for role in roles}
 
@@ -2293,13 +2072,7 @@ def test_enterprise_false_result_is_replayed_after_committed_member_removal(
 
     monkeypatch.setattr(account_deletion_sync, "sync_workspace_member_removal", sync_enterprise)
     monkeypatch.setattr(RBACService.MemberRoles, "delete_rbac_bindings", delete_rbac_bindings)
-    service = WorkspaceMemberService(
-        begin_member_removal=account_domain.begin_member_removal,
-        workspaces=account_domain.workspaces,
-        accounts=account_domain.repository,
-        access=access,
-        invitation_links=account_domain.delivery,
-    )
+    service = _member_service(account_domain, access)
 
     with pytest.raises(RuntimeError, match="Enterprise workspace member removal sync did not complete"):
         service.remove(workspace_id, member_id, owner_id)
@@ -2317,22 +2090,7 @@ def test_rbac_owner_reconciliation_skips_writes_when_remote_state_matches(
 ) -> None:
     workspace_id, old_owner_id, new_owner_id = members
     gateway, replace = rbac_access
-    normal_role = RBACRole(
-        id="role-normal",
-        name="Normal",
-        type="",
-        category="global_system_default",
-        role_tag="normal",
-        is_builtin=True,
-    )
-    owner_role = RBACRole(
-        id="role-owner",
-        name="Owner",
-        type="",
-        category="global_system_default",
-        role_tag="owner",
-        is_builtin=True,
-    )
+    normal_role, owner_role = _builtin_role("normal", "Normal"), _builtin_role("owner", "Owner")
 
     def get_roles(tenant_id: str, account_id: str | None, member_account_id: str) -> MemberRolesResponse:
         del tenant_id, account_id

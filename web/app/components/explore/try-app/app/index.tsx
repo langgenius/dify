@@ -1,4 +1,3 @@
-'use client'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { AppData } from '@/models/share'
 import { memo } from 'react'

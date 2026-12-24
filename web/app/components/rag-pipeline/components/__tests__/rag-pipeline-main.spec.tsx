@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
 import codeNodeDefault from '@/app/components/workflow/nodes/code/default'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
@@ -20,9 +20,19 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { captureDownloads } from '@/test/download'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import { createRagPipelineSliceSlice } from '../../store'
 import RagPipelineMain from '../rag-pipeline-main'
+
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/pipeline',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   fetchDraft:
@@ -52,13 +62,6 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/datasets/dataset-1/pipeline',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =

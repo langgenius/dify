@@ -2,44 +2,28 @@ import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.g
 import type { ReactElement } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
-import { Suspense, useEffect } from 'react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { Suspense } from 'react'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
   seedAppDetail,
 } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import AppDetailLayout from '../layout-main'
 
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const mockAppResponse = vi.fn()
-let mockPathname = '/app/app-1/workflow'
 let mockIsRbacEnabled = true
 let permissionsPending = false
 let resolvePermissions: (() => void) | undefined
-const mockNavigation = vi.hoisted(() => ({
-  usePathname: vi.fn(),
-}))
-
-const mockRedirect = vi.fn()
-
-/** Reports where a redirect lands. The mounted layout keeps its own mocked pathname. */
-function RedirectProbe() {
-  const { pathname, search } = useLocation()
-  useEffect(() => {
-    if (pathname !== '/test-origin') mockRedirect(`${pathname}${search}`)
-  }, [pathname, search])
-  return null
-}
-
-const withRouter = (ui: ReactElement) => (
-  <MemoryRouter initialEntries={['/test-origin']}>
-    {ui}
-    <RedirectProbe />
-  </MemoryRouter>
-)
 
 const render = (
   ui: ReactElement,
@@ -47,7 +31,7 @@ const render = (
 ) => {
   const queryClient = createConsoleQueryClient()
   if (cachedAppDetail) seedAppDetail(queryClient, cachedAppDetail)
-  const view = renderWithConsoleQuery(withRouter(ui), {
+  return renderWithConsoleQuery(ui, {
     queryClient,
     currentWorkspace: { id: 'workspace-1' },
     accountProfile: { id: 'user-1' },
@@ -56,12 +40,8 @@ const render = (
       rbac_enabled: mockIsRbacEnabled,
     },
   })
-  return { ...view, rerender: (next: ReactElement) => view.rerender(withRouter(next)) }
 }
 
-vi.mock('@/next/navigation', () => mockNavigation)
-
-const mockUsePathname = mockNavigation.usePathname
 const createAppDetail = (overrides: Partial<AppDetailWithSite> = {}) =>
   createAppDetailFixture({
     id: 'app-1',
@@ -82,11 +62,10 @@ describe('AppDetailLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     document.title = ''
-    mockPathname = '/app/app-1/workflow'
+    navigation.navigate('/app/app-1/workflow', { params: { appId: 'app-1' } })
     mockIsRbacEnabled = true
     permissionsPending = false
     resolvePermissions = undefined
-    mockUsePathname.mockImplementation(() => mockPathname)
     mockAppResponse.mockResolvedValue(createAppDetail())
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = input instanceof Request ? input.url : String(input)
@@ -108,7 +87,7 @@ describe('AppDetailLayout', () => {
   })
 
   it('shares the app detail request with the overview observer', async () => {
-    mockPathname = '/app/app-1/overview'
+    navigation.navigate('/app/app-1/overview')
     function OverviewConsumer() {
       const { data } = useSuspenseQuery(
         consoleQuery.apps.byAppId.get.queryOptions({
@@ -143,7 +122,7 @@ describe('AppDetailLayout', () => {
           resolveRequest = resolve
         }),
     )
-    mockPathname = '/app/app-2/workflow'
+    act(() => navigation.navigate('/app/app-2/workflow', { params: { appId: 'app-2' } }))
     rerender(
       <AppDetailLayout appId="app-2">
         <div>Second app content</div>
@@ -172,7 +151,7 @@ describe('AppDetailLayout', () => {
       ['/app/app-1/overview', 'common.appMenus.overview', 'workflow'],
       ['/app/app-1/access-config', 'navigation.settings.resourceAccess', 'workflow'],
     ] as const)('identifies the current detail page for %s', async (pathname, pageTitle, mode) => {
-      mockPathname = pathname
+      navigation.navigate(pathname)
       mockAppResponse.mockResolvedValue(
         createAppDetail({
           mode,
@@ -227,7 +206,7 @@ describe('AppDetailLayout', () => {
       </AppDetailLayout>,
     )
 
-    await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith('/apps'))
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/apps'))
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
@@ -240,7 +219,7 @@ describe('AppDetailLayout', () => {
     await waitForAppContent()
     expect(mockAppResponse).toHaveBeenCalledWith(expect.stringMatching(/\/apps\/app-1$/))
 
-    mockPathname = '/app/app-1/overview'
+    act(() => navigation.navigate('/app/app-1/overview'))
     rerender(
       <AppDetailLayout appId="app-1">
         <div>App page content</div>
@@ -260,7 +239,7 @@ describe('AppDetailLayout', () => {
     )
 
     expect(screen.getByText('App page content')).toBeInTheDocument()
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('should render app detail content without owning the main skip target', async () => {
@@ -276,7 +255,7 @@ describe('AppDetailLayout', () => {
   })
 
   it('should redirect restricted app pages before exposing app detail content', async () => {
-    mockPathname = '/app/app-1/logs'
+    navigation.navigate('/app/app-1/logs')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.ViewLayout] }),
     )
@@ -288,13 +267,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/workflow')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should redirect logs pages when log and annotation access is missing', async () => {
-    mockPathname = '/app/app-1/logs'
+    navigation.navigate('/app/app-1/logs')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.Monitor] }),
     )
@@ -306,13 +285,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/overview')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/overview')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should allow users with log and annotation access to open logs directly', async () => {
-    mockPathname = '/app/app-1/logs'
+    navigation.navigate('/app/app-1/logs')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.LogAndAnnotation] }),
     )
@@ -325,11 +304,11 @@ describe('AppDetailLayout', () => {
 
     await waitForAppContent()
 
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('should allow users with Access Point view permission to open the page directly', async () => {
-    mockPathname = '/app/app-1/access-point'
+    navigation.navigate('/app/app-1/access-point')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.AccessPointView] }),
     )
@@ -342,11 +321,11 @@ describe('AppDetailLayout', () => {
 
     await waitForAppContent()
 
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('should redirect access point pages when view permission is missing', async () => {
-    mockPathname = '/app/app-1/access-point'
+    navigation.navigate('/app/app-1/access-point')
     mockAppResponse.mockResolvedValue(createAppDetail({ permission_keys: [] }))
 
     render(
@@ -356,13 +335,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/apps')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/apps')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should keep cached Access Point content hidden while redirecting without view permission', async () => {
-    mockPathname = '/app/app-1/access-point'
+    navigation.navigate('/app/app-1/access-point')
 
     render(
       <AppDetailLayout appId="app-1">
@@ -373,12 +352,12 @@ describe('AppDetailLayout', () => {
 
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/apps')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/apps')
     })
   })
 
   it('should redirect deploy pages when app deploy ACL permission is missing', async () => {
-    mockPathname = '/app/app-1/deploy'
+    navigation.navigate('/app/app-1/deploy')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.ViewLayout] }),
     )
@@ -390,13 +369,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/workflow')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should allow users with app deploy ACL permission to open deploy directly', async () => {
-    mockPathname = '/app/app-1/deploy'
+    navigation.navigate('/app/app-1/deploy')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.Deploy] }),
     )
@@ -409,11 +388,11 @@ describe('AppDetailLayout', () => {
 
     await waitForAppContent()
 
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('should allow users with layout access to open workflow pages directly', async () => {
-    mockPathname = '/app/app-1/workflow'
+    navigation.navigate('/app/app-1/workflow')
 
     render(
       <AppDetailLayout appId="app-1">
@@ -423,11 +402,11 @@ describe('AppDetailLayout', () => {
 
     await waitForAppContent()
 
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('allows layout viewers to open evaluation for a published workflow', async () => {
-    mockPathname = '/app/app-1/evaluation'
+    navigation.navigate('/app/app-1/evaluation')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.ViewLayout] }),
     )
@@ -439,11 +418,11 @@ describe('AppDetailLayout', () => {
     )
 
     await waitForAppContent()
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('allows layout viewers to preview evaluation for an unpublished workflow', async () => {
-    mockPathname = '/app/app-1/evaluation'
+    navigation.navigate('/app/app-1/evaluation')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.ViewLayout], workflow: null }),
     )
@@ -455,11 +434,11 @@ describe('AppDetailLayout', () => {
     )
 
     await waitForAppContent()
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('redirects evaluation when layout view permission is missing', async () => {
-    mockPathname = '/app/app-1/evaluation'
+    navigation.navigate('/app/app-1/evaluation')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.Monitor] }),
     )
@@ -470,12 +449,14 @@ describe('AppDetailLayout', () => {
       </AppDetailLayout>,
     )
 
-    await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/overview'))
+    await waitFor(() =>
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/overview'),
+    )
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should redirect workflow pages when layout access is missing', async () => {
-    mockPathname = '/app/app-1/workflow'
+    navigation.navigate('/app/app-1/workflow')
     mockAppResponse.mockResolvedValue(createAppDetail({ permission_keys: [] }))
 
     render(
@@ -485,13 +466,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/apps')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/apps')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should redirect overview pages when monitor access is missing', async () => {
-    mockPathname = '/app/app-1/overview'
+    navigation.navigate('/app/app-1/overview')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.ViewLayout] }),
     )
@@ -503,14 +484,14 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/workflow')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should wait for workspace permission keys before redirecting restricted pages', async () => {
     permissionsPending = true
-    mockPathname = '/app/app-1/overview'
+    navigation.navigate('/app/app-1/overview')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.ViewLayout] }),
     )
@@ -524,7 +505,7 @@ describe('AppDetailLayout', () => {
     await waitFor(() => {
       expect(mockAppResponse).toHaveBeenCalled()
     })
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
 
     await waitFor(() => expect(resolvePermissions).toBeDefined())
@@ -533,12 +514,12 @@ describe('AppDetailLayout', () => {
     })
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/workflow')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
   })
 
   it('should allow users with monitor access to open overview directly', async () => {
-    mockPathname = '/app/app-1/overview'
+    navigation.navigate('/app/app-1/overview')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.Monitor] }),
     )
@@ -551,11 +532,11 @@ describe('AppDetailLayout', () => {
 
     await waitForAppContent()
 
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('should redirect access config pages when access config access is missing', async () => {
-    mockPathname = '/app/app-1/access-config'
+    navigation.navigate('/app/app-1/access-config')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.ViewLayout] }),
     )
@@ -567,13 +548,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/workflow')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should allow users with access config access to open access config directly', async () => {
-    mockPathname = '/app/app-1/access-config'
+    navigation.navigate('/app/app-1/access-config')
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.AccessConfig] }),
     )
@@ -586,11 +567,11 @@ describe('AppDetailLayout', () => {
 
     await waitForAppContent()
 
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('should redirect Agent app access config URLs to the Agent configure page', async () => {
-    mockPathname = '/app/app-1/access-config'
+    navigation.navigate('/app/app-1/access-config')
     mockAppResponse.mockResolvedValue(
       createAppDetail({
         mode: 'agent' as const,
@@ -606,13 +587,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/agents/agent-1/configure')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/agents/agent-1/configure')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should keep Agent app access config content hidden while redirecting cached app data', async () => {
-    mockPathname = '/app/app-1/access-config'
+    navigation.navigate('/app/app-1/access-config')
 
     render(
       <AppDetailLayout appId="app-1">
@@ -629,13 +610,13 @@ describe('AppDetailLayout', () => {
 
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/agents/agent-1/configure')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/agents/agent-1/configure')
     })
   })
 
   it('should redirect access config pages when RBAC is disabled', async () => {
     mockIsRbacEnabled = false
-    mockPathname = '/app/app-1/access-config'
+    navigation.navigate('/app/app-1/access-config')
     mockAppResponse.mockResolvedValue(
       createAppDetail({
         permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.AccessPointView],
@@ -649,13 +630,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/access-point')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/access-point')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should redirect annotation pages when log and annotation access is missing', async () => {
-    mockPathname = '/app/app-1/annotations'
+    navigation.navigate('/app/app-1/annotations')
     mockAppResponse.mockResolvedValue(
       createAppDetail({
         mode: 'chat' as const,
@@ -670,13 +651,13 @@ describe('AppDetailLayout', () => {
     )
 
     await waitFor(() => {
-      expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/overview')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/overview')
     })
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
   it('should allow users with log and annotation access to open annotations directly', async () => {
-    mockPathname = '/app/app-1/annotations'
+    navigation.navigate('/app/app-1/annotations')
     mockAppResponse.mockResolvedValue(
       createAppDetail({
         mode: 'chat' as const,
@@ -692,7 +673,7 @@ describe('AppDetailLayout', () => {
 
     await waitForAppContent()
 
-    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -701,7 +682,7 @@ describe('AppDetailLayout', () => {
   ])(
     'redirects legacy Agent access-point URLs to the Agent owner (%s)',
     async (boundAgentId, target) => {
-      mockPathname = '/app/app-1/access-point'
+      navigation.navigate('/app/app-1/access-point')
       mockAppResponse.mockResolvedValue(
         createAppDetail({
           mode: 'agent',
@@ -714,7 +695,7 @@ describe('AppDetailLayout', () => {
           <div>App page content</div>
         </AppDetailLayout>,
       )
-      await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith(target))
+      await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith(target))
       expect(screen.queryByText('App page content')).not.toBeInTheDocument()
     },
   )

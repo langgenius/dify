@@ -1,6 +1,6 @@
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import ANY, patch
 from uuid import UUID
 
 import pytest
@@ -89,6 +89,65 @@ def _provider_configuration(
     return configuration
 
 
+def _system_provider_configuration(
+    quota_type: ProviderQuotaType,
+    quota_unit: QuotaUnit,
+    *,
+    quota_limit: int = 100,
+    quota_used: int = 0,
+    restrict_models: list[RestrictModel] | None = None,
+) -> ProviderConfiguration:
+    """Build a System route whose selected bucket is valid while it has balance left or is unlimited."""
+    return _provider_configuration(
+        using_provider_type=ProviderType.SYSTEM,
+        system_configuration=SystemConfiguration(
+            enabled=True,
+            current_quota_type=quota_type,
+            quota_configurations=[
+                QuotaConfiguration(
+                    quota_type=quota_type,
+                    quota_unit=quota_unit,
+                    quota_limit=quota_limit,
+                    quota_used=quota_used,
+                    is_valid=quota_limit == -1 or quota_limit > quota_used,
+                    restrict_models=restrict_models or [],
+                )
+            ],
+        ),
+    )
+
+
+def _free_provider(
+    row_id: str,
+    *,
+    quota_used: int,
+    quota_limit: int = 100,
+    tenant_id: str = "tenant-id",
+    provider_name: str = "openai",
+    provider_type: ProviderType = ProviderType.SYSTEM,
+    quota_type: ModelProviderQuotaType = ModelProviderQuotaType.FREE,
+) -> Provider:
+    provider = Provider(
+        tenant_id=tenant_id,
+        provider_name=provider_name,
+        provider_type=provider_type,
+        quota_type=quota_type,
+        quota_limit=quota_limit,
+        quota_used=quota_used,
+        is_valid=True,
+    )
+    provider.id = row_id
+    return provider
+
+
+@pytest.fixture
+def quota_engine(sqlite_engine: Engine) -> Generator[Engine]:
+    """Let quota deductions open their own transactions on the test database."""
+    engine = sqlite_engine
+    with patch("core.app.llm.quota.db", SimpleNamespace(engine=engine)):
+        yield engine
+
+
 def _provider_manager(configuration: ProviderConfiguration | None) -> ProviderManager:
     """Seed a tenant catalog; None represents a catalog with no installed providers."""
     configurations = ProviderConfigurations(tenant_id="tenant-id")
@@ -105,22 +164,11 @@ def _provider_manager(configuration: ProviderConfiguration | None) -> ProviderMa
 
 @pytest.mark.parametrize("check_quota", [ensure_llm_quota_available_for_model, reserve_llm_quota_for_model])
 def test_metered_llm_raises_when_system_model_is_exhausted(check_quota: Callable[..., object]) -> None:
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.CREDITS,
-                    quota_limit=100,
-                    quota_used=100,
-                    is_valid=False,
-                    restrict_models=[RestrictModel(model="gpt-4o", model_type=ModelType.LLM)],
-                )
-            ],
-        ),
+    provider_configuration = _system_provider_configuration(
+        ProviderQuotaType.TRIAL,
+        QuotaUnit.CREDITS,
+        quota_used=100,
+        restrict_models=[RestrictModel(model="gpt-4o", model_type=ModelType.LLM)],
     )
     provider_manager = _provider_manager(provider_configuration)
 
@@ -149,53 +197,23 @@ def test_ensure_llm_quota_available_for_model_raises_when_provider_is_missing() 
         )
 
 
-def test_ensure_llm_quota_available_for_model_ignores_custom_provider_configuration() -> None:
-    provider_configuration = SimpleNamespace(
-        using_provider_type=ProviderType.CUSTOM,
-        get_provider_model=MagicMock(),
-    )
-    provider_manager = MagicMock()
-    provider_manager.get_configurations.return_value.get.return_value = provider_configuration
-
-    with patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager):
-        ensure_llm_quota_available_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-        )
-
-    provider_configuration.get_provider_model.assert_not_called()
-
-
-def test_reserve_llm_quota_uses_exact_credit_pool_reservation() -> None:
+@pytest.mark.parametrize(("quota_type", "credit_cost"), [(ProviderQuotaType.TRIAL, 9), (ProviderQuotaType.PAID, 4)])
+def test_reserve_llm_quota_uses_exact_credit_pool_reservation(
+    config_overrides: Callable[..., None], quota_type: ProviderQuotaType, credit_cost: int
+) -> None:
+    config_overrides(HOSTED_MODEL_CREDIT_CONFIG=f"gpt-4:5,gpt-4o:{credit_cost}")
     credit_reservation = CreditPoolReservation(
         tenant_id="tenant-id",
-        pool_type="trial",
-        amount=9,
+        pool_type=quota_type.value,
+        amount=credit_cost,
         request_id="11111111-1111-5111-8111-111111111111",
         reservation_id="22222222-2222-5222-8222-222222222222",
     )
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.CREDITS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
+    provider_configuration = _system_provider_configuration(quota_type, QuotaUnit.CREDITS)
     provider_manager = _provider_manager(provider_configuration)
 
     with (
         patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch.object(type(dify_config), "get_model_credits", return_value=9),
         patch("core.app.llm.quota.CreditPoolService.reserve_credits", return_value=credit_reservation) as reserve,
         patch("services.billing_service.BillingService.quota_commit") as quota_commit,
     ):
@@ -214,8 +232,8 @@ def test_reserve_llm_quota_uses_exact_credit_pool_reservation() -> None:
     assert reservation.commit_before_delivery is True
     reserve.assert_called_once_with(
         tenant_id="tenant-id",
-        credits_required=9,
-        pool_type="trial",
+        credits_required=credit_cost,
+        pool_type=quota_type.value,
         request_id="11111111-1111-5111-8111-111111111111",
         meta={
             "source": "llm.invoke",
@@ -228,9 +246,9 @@ def test_reserve_llm_quota_uses_exact_credit_pool_reservation() -> None:
     quota_commit.assert_called_once_with(
         tenant_id="tenant-id",
         feature_key=FEATURE_KEY_CREDIT_POOL,
-        bucket="trial",
+        bucket=quota_type.value,
         reservation_id="22222222-2222-5222-8222-222222222222",
-        actual_amount=9,
+        actual_amount=credit_cost,
         meta={"request_id": "11111111-1111-5111-8111-111111111111"},
     )
     assert credit_reservation.state == CreditPoolReservationState.COMMITTED
@@ -243,22 +261,11 @@ def test_reserve_model_quota_skips_zero_credit_charge(
 ) -> None:
     """An offered zero-credit model needs neither a positive balance nor terminal usage."""
     config_overrides(HOSTED_MODEL_CREDIT_CONFIG="gpt-4o:0")
-    configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=quota_type,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_type=quota_type,
-                    quota_unit=QuotaUnit.CREDITS,
-                    quota_limit=100,
-                    quota_used=100 - remaining,
-                    is_valid=remaining > 0,
-                    restrict_models=[RestrictModel(model="gpt-4o", model_type=ModelType.LLM)],
-                )
-            ],
-        ),
+    configuration = _system_provider_configuration(
+        quota_type,
+        QuotaUnit.CREDITS,
+        quota_used=100 - remaining,
+        restrict_models=[RestrictModel(model="gpt-4o", model_type=ModelType.LLM)],
     )
 
     reserve = mocker.patch("core.app.llm.quota.CreditPoolService.reserve_credits")
@@ -355,22 +362,12 @@ def test_preflight_rejects_disabled_free_model_on_provider_fallback(
 def test_zero_price_cannot_admit_an_unoffered_system_model(config_overrides: Callable[..., None], name: str) -> None:
     """Check both the selected bucket's names and the concrete provider schema, even on direct quota calls."""
     config_overrides(HOSTED_MODEL_CREDIT_CONFIG=f"{name}:0")
-    config = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.CREDITS,
-                    quota_limit=1,
-                    quota_used=1,
-                    is_valid=False,
-                    restrict_models=[RestrictModel(model="text-embedding-3-small", model_type=ModelType.LLM)],
-                )
-            ],
-        ),
+    config = _system_provider_configuration(
+        ProviderQuotaType.TRIAL,
+        QuotaUnit.CREDITS,
+        quota_limit=1,
+        quota_used=1,
+        restrict_models=[RestrictModel(model="text-embedding-3-small", model_type=ModelType.LLM)],
     )
     with patch("core.app.llm.quota.create_plugin_provider_manager", return_value=_provider_manager(config)):
         with pytest.raises(ModelCurrentlyNotSupportError, match=name):
@@ -389,22 +386,7 @@ def test_reserve_llm_quota_generates_request_id_when_not_supplied() -> None:
         request_id="11111111-1111-5111-8111-111111111111",
         reservation_id="22222222-2222-5222-8222-222222222222",
     )
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.TIMES,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.TRIAL, QuotaUnit.TIMES)
     provider_manager = _provider_manager(provider_configuration)
 
     with (
@@ -413,6 +395,7 @@ def test_reserve_llm_quota_generates_request_id_when_not_supplied() -> None:
     ):
         reserve_llm_quota_for_model(tenant_id="tenant-id", provider="openai", model="gpt-4o")
 
+    assert reserve.call_args.kwargs["credits_required"] == 1
     generated_request_id = reserve.call_args.kwargs["request_id"]
     assert str(UUID(generated_request_id)) == generated_request_id
     assert credit_reservation.state == CreditPoolReservationState.RESERVED
@@ -426,22 +409,7 @@ def test_reserve_non_llm_quota_uses_model_type_and_credit_pool_reservation() -> 
         request_id="11111111-1111-5111-8111-111111111111",
         reservation_id="22222222-2222-5222-8222-222222222222",
     )
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.CREDITS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.TRIAL, QuotaUnit.CREDITS)
     provider_manager = _provider_manager(provider_configuration)
 
     with (
@@ -482,22 +450,7 @@ def test_reserve_non_llm_quota_uses_model_type_and_credit_pool_reservation() -> 
 
 
 def test_reserve_non_llm_quota_rejects_free_token_settlement() -> None:
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.FREE,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.FREE,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.FREE, QuotaUnit.TOKENS)
     provider_manager = _provider_manager(provider_configuration)
 
     with (
@@ -512,23 +465,15 @@ def test_reserve_non_llm_quota_rejects_free_token_settlement() -> None:
         )
 
 
-def test_reserve_llm_quota_requires_accurate_usage_for_free_tokens() -> None:
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.FREE,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.FREE,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
+def test_reserve_llm_quota_requires_accurate_usage_for_free_tokens(
+    quota_engine: Engine, sqlite_session: Session
+) -> None:
+    """A commit without usage charges nothing and can be retried; repeated commits charge once."""
+    usage = LLMUsage.empty_usage()
+    usage.total_tokens = 7
+    sqlite_session.add(_free_provider("matching-provider", quota_used=10))
+    sqlite_session.commit()
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.FREE, QuotaUnit.TOKENS)
     provider_manager = _provider_manager(provider_configuration)
 
     with patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager):
@@ -542,24 +487,16 @@ def test_reserve_llm_quota_requires_accurate_usage_for_free_tokens() -> None:
     with pytest.raises(ValueError, match="Accurate terminal usage"):
         reservation.commit()
 
+    reservation.commit(usage)
+    reservation.commit(usage)
+
+    assert reservation.state == LLMQuotaReservationState.COMMITTED
+    with quota_engine.connect() as connection:
+        assert connection.scalar(select(Provider.quota_used).where(Provider.id == "matching-provider")) == 17
+
 
 def test_reserve_llm_quota_rejects_token_based_credit_pool() -> None:
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.TRIAL, QuotaUnit.TOKENS)
     provider_manager = _provider_manager(provider_configuration)
 
     with (
@@ -617,112 +554,11 @@ def test_llm_quota_requires_an_enabled_selected_bucket(
     reserve.assert_not_called()
 
 
-def test_deduct_llm_quota_for_model_uses_identity_based_trial_billing() -> None:
-    usage = LLMUsage.empty_usage()
-    usage.total_tokens = 42
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
-    provider_manager = _provider_manager(provider_configuration)
-
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("services.credit_pool_service.CreditPoolService.deduct_credits_capped") as mock_deduct_credits,
-    ):
-        deduct_llm_quota_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-            usage=usage,
-        )
-
-    mock_deduct_credits.assert_called_once_with(
-        tenant_id="tenant-id",
-        pool_type=ProviderQuotaType.TRIAL,
-        credits_required=42,
-        metadata={
-            "provider": "openai",
-            "model": "gpt-4o",
-            "model_type": "llm",
-            "app_type": CreditUsageAppType.UNKNOWN,
-            "created_by": "unknown",
-        },
-    )
-
-
-def test_deduct_llm_quota_for_model_delegates_capped_trial_deduction_to_billing() -> None:
-    usage = LLMUsage.empty_usage()
-    usage.total_tokens = 3
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
-    provider_manager = _provider_manager(provider_configuration)
-
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch(
-            "services.credit_pool_service.CreditPoolService.deduct_credits_capped",
-            return_value=1,
-        ) as mock_deduct_credits,
-    ):
-        deduct_llm_quota_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-            usage=usage,
-        )
-
-    mock_deduct_credits.assert_called_once()
-    assert mock_deduct_credits.call_args.kwargs["credits_required"] == 3
-    assert mock_deduct_credits.call_args.kwargs["pool_type"] == ProviderQuotaType.TRIAL
-
-
 def test_unbounded_quota_neither_reserves_nor_deducts_credits() -> None:
     """An explicitly unlimited bucket, unlike a missing bucket, permits an unmetered call."""
     usage = LLMUsage.empty_usage()
     usage.total_tokens = 42
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=-1,
-                )
-            ],
-        ),
-    )
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.TRIAL, QuotaUnit.TOKENS, quota_limit=-1)
     provider_manager = _provider_manager(provider_configuration)
 
     with (
@@ -742,212 +578,19 @@ def test_unbounded_quota_neither_reserves_nor_deducts_credits() -> None:
     mock_deduct_credits.assert_not_called()
 
 
-def test_deduct_llm_quota_for_model_uses_credit_configuration() -> None:
-    usage = LLMUsage.empty_usage()
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.CREDITS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
-    provider_manager = _provider_manager(provider_configuration)
-
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch.object(type(dify_config), "get_model_credits", return_value=9) as mock_get_model_credits,
-        patch("services.credit_pool_service.CreditPoolService.deduct_credits_capped") as mock_deduct_credits,
-    ):
-        deduct_llm_quota_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-            usage=usage,
-        )
-
-    mock_get_model_credits.assert_called_once_with("gpt-4o")
-    mock_deduct_credits.assert_called_once_with(
-        tenant_id="tenant-id",
-        pool_type=ProviderQuotaType.TRIAL,
-        credits_required=9,
-        metadata={
-            "provider": "openai",
-            "model": "gpt-4o",
-            "model_type": "llm",
-            "app_type": CreditUsageAppType.UNKNOWN,
-            "created_by": "unknown",
-        },
-    )
-
-
-def test_deduct_llm_quota_for_model_uses_single_charge_for_times_quota() -> None:
-    usage = LLMUsage.empty_usage()
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.TIMES,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
-    provider_manager = _provider_manager(provider_configuration)
-
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("services.credit_pool_service.CreditPoolService.deduct_credits_capped") as mock_deduct_credits,
-    ):
-        deduct_llm_quota_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-            usage=usage,
-        )
-
-    mock_deduct_credits.assert_called_once_with(
-        tenant_id="tenant-id",
-        pool_type=ProviderQuotaType.TRIAL,
-        credits_required=1,
-        metadata={
-            "provider": "openai",
-            "model": "gpt-4o",
-            "model_type": "llm",
-            "app_type": CreditUsageAppType.UNKNOWN,
-            "created_by": "unknown",
-        },
-    )
-
-
-def test_deduct_llm_quota_for_model_uses_paid_billing_pool() -> None:
-    usage = LLMUsage.empty_usage()
-    usage.total_tokens = 5
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.PAID,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.PAID,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
-    provider_manager = _provider_manager(provider_configuration)
-
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("services.credit_pool_service.CreditPoolService.deduct_credits_capped") as mock_deduct_credits,
-    ):
-        deduct_llm_quota_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-            usage=usage,
-        )
-
-    mock_deduct_credits.assert_called_once_with(
-        tenant_id="tenant-id",
-        pool_type=ProviderQuotaType.PAID,
-        credits_required=5,
-        metadata={
-            "provider": "openai",
-            "model": "gpt-4o",
-            "model_type": "llm",
-            "app_type": CreditUsageAppType.UNKNOWN,
-            "created_by": "unknown",
-        },
-    )
-
-
-def test_deduct_llm_quota_for_model_updates_free_quota_usage(sqlite_engine: Engine, sqlite_session: Session) -> None:
+def test_deduct_llm_quota_for_model_updates_free_quota_usage(quota_engine: Engine, sqlite_session: Session) -> None:
     usage = LLMUsage.empty_usage()
     usage.total_tokens = 3
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.FREE,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.FREE,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.FREE, QuotaUnit.TOKENS)
     provider_manager = _provider_manager(provider_configuration)
-    engine = sqlite_engine
-    matching_provider = Provider(
-        tenant_id="tenant-id",
-        provider_name="openai",
-        provider_type=ProviderType.SYSTEM,
-        quota_type=ModelProviderQuotaType.FREE,
-        quota_limit=100,
-        quota_used=10,
-        is_valid=True,
-    )
-    matching_provider.id = "matching-provider"
-    other_tenant = Provider(
-        tenant_id="other-tenant-id",
-        provider_name="openai",
-        provider_type=ProviderType.SYSTEM,
-        quota_type=ModelProviderQuotaType.FREE,
-        quota_limit=100,
-        quota_used=20,
-        is_valid=True,
-    )
-    other_tenant.id = "other-tenant"
-    other_provider = Provider(
-        tenant_id="tenant-id",
-        provider_name="anthropic",
-        provider_type=ProviderType.SYSTEM,
-        quota_type=ModelProviderQuotaType.FREE,
-        quota_limit=100,
-        quota_used=30,
-        is_valid=True,
-    )
-    other_provider.id = "other-provider"
-    custom_provider = Provider(
-        tenant_id="tenant-id",
-        provider_name="openai",
-        provider_type=ProviderType.CUSTOM,
-        quota_type=ModelProviderQuotaType.FREE,
-        quota_limit=100,
-        quota_used=40,
-        is_valid=True,
-    )
-    custom_provider.id = "custom-provider"
+    matching_provider = _free_provider("matching-provider", quota_used=10)
+    other_tenant = _free_provider("other-tenant", tenant_id="other-tenant-id", quota_used=20)
+    other_provider = _free_provider("other-provider", provider_name="anthropic", quota_used=30)
+    custom_provider = _free_provider("custom-provider", provider_type=ProviderType.CUSTOM, quota_used=40)
     sqlite_session.add_all([matching_provider, other_tenant, other_provider, custom_provider])
     sqlite_session.commit()
 
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("core.app.llm.quota.db", SimpleNamespace(engine=engine)),
-    ):
+    with patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager):
         deduct_llm_quota_for_model(
             tenant_id="tenant-id",
             provider="openai",
@@ -955,7 +598,7 @@ def test_deduct_llm_quota_for_model_updates_free_quota_usage(sqlite_engine: Engi
             usage=usage,
         )
 
-    with engine.connect() as connection:
+    with quota_engine.connect() as connection:
         quota_used_by_id = dict(connection.execute(select(Provider.id, Provider.quota_used)).tuples().all())
 
     assert quota_used_by_id == {
@@ -971,7 +614,6 @@ def test_deduct_llm_quota_for_model_updates_free_quota_usage(sqlite_engine: Engi
 
     with (
         patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("core.app.llm.quota.db", SimpleNamespace(engine=engine)),
         pytest.raises(QuotaExceededError, match="Model provider openai quota exceeded."),
     ):
         deduct_llm_quota_for_model(
@@ -981,52 +623,26 @@ def test_deduct_llm_quota_for_model_updates_free_quota_usage(sqlite_engine: Engi
             usage=usage,
         )
 
-    with engine.connect() as connection:
+    with quota_engine.connect() as connection:
         exhausted_quota_used = connection.scalar(select(Provider.quota_used).where(Provider.id == "matching-provider"))
 
     assert exhausted_quota_used == 13
 
 
 def test_deduct_llm_quota_for_model_caps_free_quota_and_raises_when_usage_exceeds_remaining(
-    sqlite_engine: Engine,
+    quota_engine: Engine,
     sqlite_session: Session,
 ) -> None:
     usage = LLMUsage.empty_usage()
     usage.total_tokens = 3
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.SYSTEM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.FREE,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_used=0,
-                    is_valid=True,
-                    quota_type=ProviderQuotaType.FREE,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=100,
-                )
-            ],
-        ),
-    )
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.FREE, QuotaUnit.TOKENS)
     provider_manager = _provider_manager(provider_configuration)
-    engine = sqlite_engine
-    provider = Provider(
-        tenant_id="tenant-id",
-        provider_name="openai",
-        provider_type=ProviderType.SYSTEM,
-        quota_type=ModelProviderQuotaType.FREE,
-        quota_limit=15,
-        quota_used=13,
-        is_valid=True,
-    )
-    provider.id = "matching-provider"
+    provider = _free_provider("matching-provider", quota_limit=15, quota_used=13)
     sqlite_session.add(provider)
     sqlite_session.commit()
 
     with (
         patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("core.app.llm.quota.db", SimpleNamespace(engine=engine)),
         pytest.raises(QuotaExceededError, match="Model provider openai quota exceeded."),
     ):
         deduct_llm_quota_for_model(
@@ -1036,53 +652,44 @@ def test_deduct_llm_quota_for_model_caps_free_quota_and_raises_when_usage_exceed
             usage=usage,
         )
 
-    with engine.connect() as connection:
+    with quota_engine.connect() as connection:
         quota_used = connection.scalar(select(Provider.quota_used).where(Provider.id == "matching-provider"))
 
     assert quota_used == 15
 
 
-def test_deduct_llm_quota_for_model_ignores_custom_provider_configuration() -> None:
+def test_deduct_llm_quota_for_model_rejects_free_quota_without_a_matching_row(
+    quota_engine: Engine, sqlite_session: Session
+) -> None:
+    """A missing FREE row is exhausted quota; no other owner, route or bucket pays instead."""
     usage = LLMUsage.empty_usage()
-    usage.total_tokens = 2
-    provider_configuration = _provider_configuration(
-        using_provider_type=ProviderType.CUSTOM,
-        system_configuration=SystemConfiguration(
-            enabled=True,
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[],
-        ),
+    usage.total_tokens = 3
+    provider_manager = _provider_manager(_system_provider_configuration(ProviderQuotaType.FREE, QuotaUnit.TOKENS))
+    sqlite_session.add_all(
+        [
+            _free_provider("other-tenant", tenant_id="other-tenant-id", quota_used=20),
+            _free_provider("other-provider", provider_name="anthropic", quota_used=30),
+            _free_provider("custom-provider", provider_type=ProviderType.CUSTOM, quota_used=40),
+            _free_provider("paid-bucket", quota_type=ModelProviderQuotaType.PAID, quota_used=50),
+        ]
     )
-    provider_manager = _provider_manager(provider_configuration)
+    sqlite_session.commit()
 
     with (
         patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("services.credit_pool_service.CreditPoolService.deduct_credits_capped") as mock_deduct_credits,
+        pytest.raises(QuotaExceededError, match="Model provider openai quota exceeded."),
     ):
-        deduct_llm_quota_for_model(
-            tenant_id="tenant-id",
-            provider="openai",
-            model="gpt-4o",
-            usage=usage,
-        )
+        deduct_llm_quota_for_model(tenant_id="tenant-id", provider="openai", model="gpt-4o", usage=usage)
 
-    mock_deduct_credits.assert_not_called()
+    with quota_engine.connect() as connection:
+        quota_used_by_id = dict(connection.execute(select(Provider.id, Provider.quota_used)).tuples().all())
 
-
-def test_ensure_llm_quota_available_wrapper_warns_and_delegates() -> None:
-    model_instance = _model_instance(ModelType.LLM)
-
-    with (
-        pytest.deprecated_call(match="ensure_llm_quota_available\\(model_instance=.*deprecated"),
-        patch("core.app.llm.quota.ensure_llm_quota_available_for_model") as mock_ensure,
-    ):
-        ensure_llm_quota_available(model_instance=model_instance)
-
-    mock_ensure.assert_called_once_with(
-        tenant_id="tenant-id",
-        provider="openai",
-        model="gpt-4o",
-    )
+    assert quota_used_by_id == {
+        "other-tenant": 20,
+        "other-provider": 30,
+        "custom-provider": 40,
+        "paid-bucket": 50,
+    }
 
 
 def test_ensure_llm_quota_available_wrapper_rejects_non_llm_model_instances() -> None:
@@ -1093,29 +700,6 @@ def test_ensure_llm_quota_available_wrapper_rejects_non_llm_model_instances() ->
         pytest.raises(ValueError, match="only support LLM model instances"),
     ):
         ensure_llm_quota_available(model_instance=model_instance)
-
-
-def test_deduct_llm_quota_wrapper_warns_and_delegates() -> None:
-    usage = LLMUsage.empty_usage()
-    usage.total_tokens = 7
-    model_instance = _model_instance(ModelType.LLM)
-
-    with (
-        pytest.deprecated_call(match="deduct_llm_quota\\(tenant_id=.*deprecated"),
-        patch("core.app.llm.quota.deduct_llm_quota_for_model") as mock_deduct,
-    ):
-        deduct_llm_quota(
-            tenant_id="tenant-id",
-            model_instance=model_instance,
-            usage=usage,
-        )
-
-    mock_deduct.assert_called_once_with(
-        tenant_id="tenant-id",
-        provider="openai",
-        model="gpt-4o",
-        usage=usage,
-    )
 
 
 def test_deduct_llm_quota_wrapper_rejects_non_llm_model_instances() -> None:

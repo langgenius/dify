@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalAgentGuideEntryPoint } from './external-agent-guide/analytics'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { ReadonlyURLSearchParams } from '@/next/navigation'
 import { resolvePostLoginRedirect, setPostLoginRedirect } from '../post-login-redirect'
 
 describe('post-login redirect utilities', () => {
@@ -24,7 +23,7 @@ describe('post-login redirect utilities', () => {
       ),
     })
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
+    expect(resolvePostLoginRedirect(new URLSearchParams(searchParams))).toEqual({
       kind: 'internal',
       href: '/account/oauth/authorize?client_id=app&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback',
     })
@@ -39,9 +38,7 @@ describe('post-login redirect utilities', () => {
       redirect_url:
         'https://agent-app.dify.dev/web-prefix/chat/my-webapp?conversation=a%26b#history',
     }
-    const result = resolvePostLoginRedirect(
-      new ReadonlyURLSearchParams(new URLSearchParams(context)),
-    )
+    const result = resolvePostLoginRedirect(new URLSearchParams(new URLSearchParams(context)))
 
     expect(result.kind).toBe('absolute')
     const resume = new URL(result.href)
@@ -55,7 +52,7 @@ describe('post-login redirect utilities', () => {
       redirect_url: 'https://docs.eu.dify.ai/getting-started',
     })
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
+    expect(resolvePostLoginRedirect(new URLSearchParams(searchParams))).toEqual({
       kind: 'absolute',
       href: 'https://docs.eu.dify.ai/getting-started',
     })
@@ -65,7 +62,7 @@ describe('post-login redirect utilities', () => {
     const redirectUrl = `${window.location.origin}/apps`
     const searchParams = new URLSearchParams({ redirect_url: redirectUrl })
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
+    expect(resolvePostLoginRedirect(new URLSearchParams(searchParams))).toEqual({
       kind: 'absolute',
       href: redirectUrl,
     })
@@ -76,7 +73,7 @@ describe('post-login redirect utilities', () => {
       redirect_url: 'http://localhost:3001/plugin/langgenius/openai?tab=reviews#rating',
     })
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
+    expect(resolvePostLoginRedirect(new URLSearchParams(searchParams))).toEqual({
       kind: 'internal',
       href: '/',
     })
@@ -87,9 +84,10 @@ describe('post-login redirect utilities', () => {
     (query) => {
       setPostLoginRedirect('/device?user_code=ABCD')
 
-      expect(
-        resolvePostLoginRedirect(new ReadonlyURLSearchParams(new URLSearchParams(query))),
-      ).toEqual({ kind: 'internal', href: '/' })
+      expect(resolvePostLoginRedirect(new URLSearchParams(new URLSearchParams(query)))).toEqual({
+        kind: 'internal',
+        href: '/',
+      })
     },
   )
 
@@ -98,9 +96,7 @@ describe('post-login redirect utilities', () => {
     setPostLoginRedirect(target)
 
     expect(
-      resolvePostLoginRedirect(
-        new ReadonlyURLSearchParams(new URLSearchParams({ redirect_url: target })),
-      ),
+      resolvePostLoginRedirect(new URLSearchParams(new URLSearchParams({ redirect_url: target }))),
     ).toEqual({ kind: 'internal', href: target })
     expect(resolvePostLoginRedirect()).toEqual({ kind: 'internal', href: '/' })
   })

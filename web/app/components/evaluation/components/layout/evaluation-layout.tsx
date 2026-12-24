@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationResourceProps } from '../../types'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'

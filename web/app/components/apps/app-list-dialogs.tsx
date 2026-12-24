@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppPartial,
   EnvironmentVariableItemResponse,
@@ -12,6 +10,7 @@ import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { AppMetadataForm } from '@/app/components/app/app-metadata'
 import { ExportSecretsDialogContent } from '@/app/components/app/export-secrets-dialog'
 import { SwitchAppDialogContent } from '@/app/components/app/switch-app-dialog'
@@ -21,9 +20,9 @@ import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
+import { getErrorMessage } from '@/utils/error-message'
 
 type ExportSecretsDialogPayload = {
   app: Pick<AppPartial, 'id' | 'name'>
@@ -39,7 +38,7 @@ export type AppListDialogHandles = {
 
 export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
   const { t } = useTranslation(['app'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -91,7 +90,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                 onPreparingChange={(preparing) => {
                   editPreparingRef.current = preparing
                 }}
-                error={edit.error?.message}
+                error={getErrorMessage(edit.error)}
                 onSubmit={(body) => {
                   if (edit.isPending) return
                   edit.mutate(
@@ -129,7 +128,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                 onPreparingChange={(preparing) => {
                   duplicatePreparingRef.current = preparing
                 }}
-                error={copy.error?.message}
+                error={getErrorMessage(copy.error)}
                 onSubmit={({ name, icon_type, icon, icon_background }) => {
                   if (copy.isPending) return
                   copy.mutate(
@@ -144,12 +143,14 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                           return
                         }
                         handles.duplicate.close()
-                        getRedirection(newApp, push, {
-                          currentUserId,
-                          resourceMaintainer: newApp.maintainer ?? undefined,
-                          workspacePermissionKeys,
-                          isRbacEnabled: systemFeatures.rbac_enabled,
-                        })
+                        void navigate(
+                          getRedirectionPath(newApp, {
+                            currentUserId,
+                            resourceMaintainer: newApp.maintainer ?? undefined,
+                            workspacePermissionKeys,
+                            isRbacEnabled: systemFeatures.rbac_enabled,
+                          }),
+                        )
                       },
                     },
                   )

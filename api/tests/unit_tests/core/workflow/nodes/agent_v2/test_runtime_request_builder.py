@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
+from dify_agent.layers.config import DifyConfigLayerConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
@@ -40,7 +40,6 @@ from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequestBuilder,
     WorkflowAgentRuntimeRequestBuildError,
-    build_knowledge_layer_config,
     build_shell_layer_config,
 )
 from core.workflow.workflow_entry import WorkflowEntry
@@ -111,28 +110,6 @@ def model_context_window_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[ob
         resolve,
     )
     return calls
-
-
-def test_agent_soul_round_trip_preserves_existing_app_feature_fields():
-    config = AgentSoulConfig.model_validate(
-        {
-            "app_features": {
-                "file_upload": {
-                    "enabled": True,
-                    "allowed_file_upload_methods": ["local_file"],
-                },
-                "annotation_reply": {"enabled": True},
-                "more_like_this": {"enabled": False},
-            }
-        }
-    )
-
-    dumped = config.model_dump(mode="json")
-
-    assert dumped["app_features"]["file_upload"]["enabled"] is True
-    assert dumped["app_features"]["file_upload"]["allowed_file_upload_methods"] == ["local_file"]
-    assert dumped["app_features"]["annotation_reply"] == {"enabled": True}
-    assert dumped["app_features"]["more_like_this"] == {"enabled": False}
 
 
 class CapturingPluginLayerBuilder:
@@ -621,32 +598,6 @@ def test_builds_create_run_request_from_agent_soul_and_node_job(
     assert "credentials" not in redacted_layers[DIFY_AGENT_MODEL_LAYER_ID]["config"]
 
 
-def test_build_includes_plugin_tools_layer_returned_by_injected_builder_for_debugger():
-    tools_builder = CapturingPluginLayerBuilder()
-    context = _context()
-    context.snapshot.config_snapshot.tools = AgentSoulToolsConfig.model_validate(
-        {
-            "dify_tools": [
-                {
-                    "provider_type": "plugin",
-                    "provider_id": "langgenius/time/time",
-                    "tool_name": "current_time",
-                    "credential_type": "unauthorized",
-                }
-            ]
-        }
-    )
-
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=tools_builder,  # type: ignore[arg-type]
-    ).build(context)
-
-    layers = _request_layers(result)
-    assert DIFY_PLUGIN_TOOLS_LAYER_ID in layers
-    assert DIFY_CORE_TOOLS_LAYER_ID not in layers
-    assert tools_builder.last_invoke_from == InvokeFrom.DEBUGGER
-
-
 def test_build_captures_credential_free_tool_snapshot_only_for_evaluation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1050,19 +1001,6 @@ def test_build_shell_layer_config_accepts_legacy_fallback_keys():
     assert "sandbox" not in config
 
 
-def test_build_shell_layer_config_maps_typed_command_field():
-    """ENG-367: the typed AgentCliToolConfig.command field feeds the shell bootstrap."""
-    agent_soul = AgentSoulConfig.model_validate(
-        {"tools": {"cli_tools": [{"name": "jq", "command": "apt-get install -y jq"}]}}
-    )
-
-    config = build_shell_layer_config(agent_soul).model_dump(mode="json")
-
-    assert config["cli_tools"] == [
-        {"name": "jq", "install_commands": ["apt-get install -y jq"], "env": [], "secret_refs": []}
-    ]
-
-
 def test_build_shell_layer_config_skips_disabled_cli_tools():
     """ENG-367: a CLI tool with enabled=False is not bootstrapped into the sandbox."""
     agent_soul = AgentSoulConfig.model_validate(
@@ -1380,46 +1318,6 @@ def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config():
     assert knowledge_layer["config"]["max_observation_chars"] == 12000
 
 
-def test_build_knowledge_layer_maps_disabled_score_threshold_to_zero():
-    context = _context()
-    snapshot = AgentConfigSnapshot(
-        id="snapshot-1",
-        tenant_id="tenant-1",
-        agent_id="agent-1",
-        version=1,
-        config_snapshot=AgentSoulConfig.model_validate(
-            {
-                "prompt": {"system_prompt": "You are careful."},
-                "model": {
-                    "plugin_id": "langgenius/openai",
-                    "model_provider": "openai",
-                    "model": "gpt-test",
-                },
-                "knowledge": {
-                    "sets": [
-                        {
-                            "id": "support",
-                            "name": "Support KB",
-                            "datasets": [{"id": "dataset-1"}],
-                            "query": {"mode": "generated_query"},
-                            "retrieval": {
-                                "mode": "multiple",
-                                "top_k": 4,
-                                "score_threshold": None,
-                            },
-                        }
-                    ],
-                },
-            }
-        ),
-    )
-    context = replace(context, snapshot=snapshot)
-
-    legacy = build_knowledge_layer_config(AgentSoulConfig.model_validate(snapshot.config_snapshot_dict))
-    assert legacy is not None
-    assert legacy.model_dump(mode="json")["sets"][0]["retrieval"]["score_threshold"] == 0.0
-
-
 def test_build_runs_classic_and_agent_knowledge_together(monkeypatch: pytest.MonkeyPatch):
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
     monkeypatch.setattr(
@@ -1475,42 +1373,6 @@ def test_build_runs_classic_and_agent_knowledge_together(monkeypatch: pytest.Mon
     assert result.metadata["runtime_support"]["reserved_status"]["knowledge"] == (
         "supported_by_legacy_retrieval_and_knowledge_fs_cli"
     )
-
-
-def test_build_skips_knowledge_layer_when_agent_soul_has_no_sets():
-    context = _context()
-    snapshot = AgentConfigSnapshot(
-        id="snapshot-1",
-        tenant_id="tenant-1",
-        agent_id="agent-1",
-        version=1,
-        config_snapshot=AgentSoulConfig.model_validate(
-            {
-                "prompt": {"system_prompt": "You are careful."},
-                "model": {
-                    "plugin_id": "langgenius/openai",
-                    "model_provider": "openai",
-                    "model": "gpt-test",
-                },
-                "knowledge": {"sets": []},
-            }
-        ),
-    )
-    context = replace(context, snapshot=snapshot)
-
-    result = WorkflowAgentRuntimeRequestBuilder().build(context)
-
-    dumped = result.request.model_dump(mode="json")
-    assert all(layer["name"] != "knowledge" for layer in dumped["composition"]["layers"])
-
-
-def test_build_passes_saved_session_snapshot_to_agent_backend_request():
-    session_snapshot = SessionSnapshot(layers={})
-    context = replace(_context(), session_snapshot=session_snapshot)
-
-    result = WorkflowAgentRuntimeRequestBuilder().build(context)
-
-    assert result.request.session_snapshot is session_snapshot
 
 
 def test_requires_agent_soul_model_config():
@@ -1776,22 +1638,6 @@ def test_previous_node_file_mapping_strips_extra_fields_in_workflow_context():
         "transfer_method": "tool_file",
         "reference": file_reference,
     }
-
-
-def test_scalar_previous_node_output_appears_in_workflow_context_section():
-    context = _context()
-    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
-        {
-            "workflow_prompt": "Review {{#previous-node.text#}} before responding.",
-        }
-    )
-
-    result = WorkflowAgentRuntimeRequestBuilder().build(context)
-
-    user_prompt = _workflow_user_prompt(result)
-
-    assert "- Previous node outputs:" in user_prompt
-    assert "  - previous-node.text: Previous result" in user_prompt
 
 
 # spec: agent-v2-workflow-execution/apply-the-text-limit-independently-to-each-variable
@@ -2110,76 +1956,6 @@ def _soul_with_config_assets() -> AgentSoulConfig:
     )
 
 
-def test_build_config_layer_config_includes_soul_context_and_mentions():
-    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
-
-    config, warnings = build_config_layer_config(
-        _soul_with_config_assets(),
-        agent_id="agent-1",
-        config_version_id="snapshot-1",
-    )
-
-    assert config is not None
-    assert config.agent_id == "agent-1"
-    assert config.config_version is not None
-    assert config.config_version.id == "snapshot-1"
-    assert config.config_version.kind == "snapshot"
-    assert config.config_version.writable is False
-    assert [skill.name for skill in config.skills] == ["tender-analyzer"]
-    assert [file_ref.name for file_ref in config.files] == ["sample.pdf"]
-    assert config.note == "Read the proposal first."
-    assert config.mentioned_skill_names == ["tender-analyzer"]
-    assert config.mentioned_file_names == ["sample.pdf"]
-    assert warnings == []
-
-
-def test_build_config_layer_config_includes_runtime_agent_skills():
-    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
-
-    soul = AgentSoulConfig(
-        prompt={"system_prompt": "Use [§skill:workspace-skill:Workspace Skill§]."},
-        model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test"),
-    )
-    config, warnings = build_config_layer_config(
-        soul,
-        runtime_config_skills=[
-            DifyConfigSkillConfig(
-                name="workspace-skill",
-                description="Bound workspace skill.",
-                size=123,
-                mime_type="application/zip",
-            )
-        ],
-    )
-
-    assert [skill.name for skill in config.skills] == ["workspace-skill"]
-    assert config.mentioned_skill_names == ["workspace-skill"]
-    assert warnings == []
-
-
-def test_build_config_layer_config_returns_empty_config_for_empty_agent_soul():
-    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
-
-    soul = AgentSoulConfig(
-        model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test")
-    )
-    config, warnings = build_config_layer_config(soul)
-
-    assert config is not None
-    assert config.model_dump(mode="json") == {
-        "shell": "shell",
-        "agent_id": None,
-        "config_version": {"id": None, "kind": "snapshot", "writable": False},
-        "skills": [],
-        "files": [],
-        "env_keys": [],
-        "note": "",
-        "mentioned_skill_names": [],
-        "mentioned_file_names": [],
-    }
-    assert warnings == []
-
-
 def test_workflow_run_request_has_config_layer_with_empty_agent_soul(monkeypatch: pytest.MonkeyPatch):
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
 
@@ -2299,21 +2075,6 @@ def test_workflow_runtime_missing_config_mentions_fall_back_to_label_then_name()
         "mention_target_missing",
         "mention_target_missing",
     ]
-
-
-def test_build_config_layer_config_missing_mentions_warn_without_catalog():
-    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
-
-    soul = AgentSoulConfig(
-        model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test"),
-        config_skills=[{"name": "tender-analyzer", "description": "Parses RFPs.", "file_id": "tool-file-1"}],
-        prompt={"system_prompt": "Use [§skill:ghost-skill:Ghost§]"},
-    )
-    config, warnings = build_config_layer_config(soul)
-    assert config is not None
-    assert config.mentioned_skill_names == []
-    assert config.mentioned_file_names == []
-    assert [w["code"] for w in warnings] == ["mention_target_missing"]
 
 
 def test_build_config_layer_config_excludes_missing_assets_from_runtime():

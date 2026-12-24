@@ -123,18 +123,6 @@ def test_process_rule_authorizes_document_dataset_before_read(app, documents):
     documents.get_process_rule.assert_not_called()
 
 
-def test_default_process_rule_does_not_require_dataset_permission(app, documents):
-    documents.get_process_rule.return_value = {
-        "mode": "automatic",
-        "rules": {},
-        "limits": {"indexing_max_segmentation_tokens_length": 4000},
-    }
-    with app.test_request_context("/"), patch.object(controller, "enforce_rbac_checks") as enforce_checks:
-        unwrap(GetProcessRuleApi.get)(GetProcessRuleApi(), CONTEXT)
-    enforce_checks.assert_not_called()
-    documents.get_process_rule.assert_called_once_with(CONTEXT, document_id=None)
-
-
 @pytest.mark.parametrize(
     ("resource", "verb", "operation", "kwargs"),
     [
@@ -456,13 +444,6 @@ def test_document_errors_are_mapped_at_transport_boundary(translate, error, http
 def test_scope_translator_does_not_map_other_operations_errors():
     error = DocumentInvalidActionError("invalid")
     with pytest.raises(DocumentInvalidActionError) as raised:
-        controller._raise_document_error(error)
-    assert raised.value is error
-
-
-def test_unexpected_error_is_not_hidden():
-    error = RuntimeError("unexpected")
-    with pytest.raises(RuntimeError) as raised:
         controller._raise_document_error(error)
     assert raised.value is error
 

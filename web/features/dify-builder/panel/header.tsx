@@ -27,7 +27,7 @@ export const DifyBuilderPanelHeader = ({
   const { t } = useTranslation(['common', 'difyBuilder'], { lng: locale })
 
   return (
-    <header className="relative z-10 flex h-11 shrink-0 items-center gap-2 bg-linear-to-b from-background-neutral-subtle to-transparent ps-4.5 pe-3">
+    <header className="relative flex h-11 shrink-0 items-center gap-2 bg-linear-to-b from-background-neutral-subtle to-transparent ps-4.5 pe-3">
       <h2
         ref={titleRef}
         tabIndex={-1}

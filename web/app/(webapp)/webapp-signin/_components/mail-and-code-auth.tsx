@@ -2,13 +2,13 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { resolveWebAppLoginRedirect } from '@/app/(webapp)/webapp-signin/login-redirect'
 import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { webAppClient } from '@/service/webapp'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
@@ -21,8 +21,8 @@ type MailAndCodeAuthProps = {
 
 export default function MailAndCodeAuth({ email, onEmailChange }: MailAndCodeAuthProps) {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [loading, setLoading] = useState(false)
   const locale = useLocale()
   const setCountdownLeftTime = useSetCountdownLeftTime()
@@ -30,13 +30,13 @@ export default function MailAndCodeAuth({ email, onEmailChange }: MailAndCodeAut
 
   useEffect(() => {
     if (!resolveWebAppLoginRedirect(redirectUrl, window.location.origin))
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
-  }, [redirectUrl, router])
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
+  }, [redirectUrl, navigate])
 
   const handleGetEMailVerificationCode = async () => {
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     if (!loginRedirect) {
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
     try {
@@ -59,7 +59,7 @@ export default function MailAndCodeAuth({ email, onEmailChange }: MailAndCodeAut
         params.set('email', encodeURIComponent(email))
         params.set('token', encodeURIComponent(ret.data))
         params.set('redirect_url', loginRedirect.target.href)
-        router.push(`/webapp-signin/check-code?${params.toString()}`)
+        void navigate(`/webapp-signin/check-code?${params.toString()}`)
       }
     } catch (error) {
       reportRequestError(error)

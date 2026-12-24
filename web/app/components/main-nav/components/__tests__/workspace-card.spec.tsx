@@ -3,21 +3,26 @@ import type {
   TenantListItemResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricing,
+  renderWithConsoleQuery as renderWithoutPricingWithoutRouter,
   seedSystemFeaturesLicense,
 } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { WorkspaceCard } from '../workspace-card'
+
+const renderWithoutPricing = createRouterTestRenderer(renderWithoutPricingWithoutRouter)
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
-const { mockFetchWorkspaces, mockSwitchWorkspace } = vi.hoisted(() => ({
+const { mockFetchSummary, mockFetchWorkspaces, mockSwitchWorkspace } = vi.hoisted(() => ({
+  mockFetchSummary: vi.fn(),
   mockFetchWorkspaces: vi.fn(),
   mockSwitchWorkspace: vi.fn(),
 }))
@@ -28,7 +33,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.summary.get': () => new Promise(() => {}),
+      'workspaces.current.summary.get': mockFetchSummary,
       'workspaces.get': mockFetchWorkspaces,
       'workspaces.switch.post': mockSwitchWorkspace,
     }),
@@ -111,6 +116,7 @@ describe('WorkspaceCard', () => {
         current: false,
       },
     ]
+    mockFetchSummary.mockReturnValue(new Promise(() => {}))
     mockFetchWorkspaces.mockResolvedValue({ workspaces: mockWorkspaces })
     mockSwitchWorkspace.mockReturnValue(new Promise(() => {}))
     mockCurrentWorkspaceQuery()
@@ -196,6 +202,21 @@ describe('WorkspaceCard', () => {
       screen.queryByRole('button', { name: workspaceMenuAccessibleName }),
     ).not.toBeInTheDocument()
     expect(screen.queryByText('Evan Workspace')).not.toBeInTheDocument()
+  })
+
+  it('replaces the skeleton once the current workspace cannot be loaded', async () => {
+    mockCurrentWorkspaceQuery(undefined, true)
+    const summary = createDeferred<GetWorkspacesCurrentSummaryResponse>()
+    mockFetchSummary.mockReturnValue(summary.promise)
+
+    const { container } = renderWorkspaceCard()
+    expect(container.querySelector('[data-dify-skeleton]')).toBeInTheDocument()
+
+    await act(async () => summary.reject(new Error('Summary unavailable')))
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-dify-skeleton]')).not.toBeInTheDocument(),
+    )
   })
 
   it('renders the current workspace before loading the workspace list', async () => {

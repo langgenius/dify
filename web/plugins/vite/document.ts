@@ -1,18 +1,15 @@
 import type { HtmlTagDescriptor, Plugin, Rolldown } from 'vite'
 import type { RoutePreloads } from '../../utils/document-markers.ts'
 import { createHash } from 'node:crypto'
-import fs from 'node:fs'
 import path from 'node:path'
-import { camelCase } from 'es-toolkit/string'
 import { BUILD_ID_META_NAME, ROUTE_PRELOADS_TYPE } from '../../utils/document-markers.ts'
+import { getBundledLocale } from './i18n-locale-bundles.ts'
 
 type Bundle = Record<string, Rolldown.OutputAsset | Rolldown.OutputChunk>
 type Chunk = Rolldown.OutputChunk
 
 const SIGNED_IN_DIRECTORIES = new Set(['(console)', 'account'])
-const CONTRACT_MODULE_RE = /\/generated\/api\/console\/([^/]+)\/orpc\.gen\.ts$/
 const LOCALE_RESOURCES_RE = /\/i18n\/locale-resources\/([^/]+)\.ts$/
-const CONSOLE_API_RE = /\bconsole(?:Client|Query)\s*\.\s*(\w+)/g
 
 /** `app/(auth)/reset/[token]` serves `/reset/:token`. */
 const toRoutePath = (directory: string) =>
@@ -24,46 +21,26 @@ const toRoutePath = (directory: string) =>
     )
     .join('/')}`
 
-/** The console client itself names most APIs to set cache rules, without calling them. */
-function readConsoleApis(moduleId: string): string[] {
-  const isAppSource =
-    /\.tsx?$/.test(moduleId) && !/\/(?:node_modules|service\/console)\//.test(moduleId)
-  if (!isAppSource || !fs.existsSync(moduleId)) return []
-  return Array.from(
-    fs.readFileSync(moduleId, 'utf8').matchAll(CONSOLE_API_RE),
-    ([, segment]) => segment!,
-  )
-}
-
 /**
- * Lists the files each `page.tsx` needs, following the directory layout the router mirrors. API
- * contracts load on their first call, which would hold back a page's first requests, so signed-in
- * pages include the ones their code mentions. A route missing here still works; its files only load
- * later.
+ * Lists the files each `page.tsx` needs, following the directory layout the router mirrors. A route
+ * missing here still works; its files only load later.
  */
 export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/'): RoutePreloads {
   const chunks = Object.values(bundle).filter((output): output is Chunk => output.type === 'chunk')
   const chunkByFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
   const routeChunks = new Map<string, Chunk>()
-  const contractChunks = new Map<string, Chunk>()
-  const localeChunks = new Map<string, Chunk>()
+  const namespaceChunks = new Map<string, Chunk>()
+  const localeBundleChunks = new Map<string, Chunk>()
   for (const chunk of chunks) {
     const module = chunk.facadeModuleId
     if (!module) continue
     routeChunks.set(path.relative(appDir, module), chunk)
-    const contract = CONTRACT_MODULE_RE.exec(module)?.[1]
-    if (contract) contractChunks.set(camelCase(contract), chunk)
     const locale = LOCALE_RESOURCES_RE.exec(module)?.[1]
-    if (locale) localeChunks.set(locale, chunk)
+    if (locale) namespaceChunks.set(locale, chunk)
+    const bundledLocale = getBundledLocale(module)
+    if (bundledLocale) localeBundleChunks.set(bundledLocale, chunk)
   }
 
-  const apisByChunk = new Map<Chunk, string[]>()
-  const getApis = (chunk: Chunk | undefined) => {
-    if (!chunk) return []
-    const apis = apisByChunk.get(chunk) ?? chunk.moduleIds.flatMap(readConsoleApis)
-    apisByChunk.set(chunk, apis)
-    return apis
-  }
   const collect = (chunk: Chunk | undefined, files: Set<string>) => {
     if (!chunk || files.has(chunk.fileName)) return
     files.add(chunk.fileName)
@@ -72,7 +49,6 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
   }
   const entryFiles = new Set<string>()
   chunks.filter((chunk) => chunk.isEntry).forEach((chunk) => collect(chunk, entryFiles))
-  collect(contractChunks.get('systemFeatures'), entryFiles)
 
   const fileIndexes = new Map<string, number>()
   const getIndex = (file: string) => {
@@ -81,6 +57,7 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
   }
   const routes: RoutePreloads['routes'] = []
   const namespaceRoutes: string[] = []
+  const localeBundleRoutes: string[] = []
   for (const [module, page] of routeChunks) {
     if (path.basename(module) !== 'page.tsx' || module.startsWith('..')) continue
     const directory = path.dirname(module)
@@ -91,24 +68,24 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
       collect(routeChunks.get(`${segments.slice(0, index + 1).join('/')}/layout.tsx`), files),
     )
     collect(page, files)
-    // Signed-out pages mention console APIs too, in shared components or for after the sign-in.
-    if (SIGNED_IN_DIRECTORIES.has(segments[0]!)) {
-      const apis = Array.from(files, (file) => getApis(chunkByFile.get(file))).flat()
-      apis.forEach((api) => collect(contractChunks.get(api), files))
-    }
-
     const routePath = toRoutePath(directory)
     routes.push([routePath, Array.from(files, getIndex)])
     if (segments[0] === '(auth)') namespaceRoutes.push(routePath)
+    // The route loaders wait for the whole bundle but only request it once the entry runs.
+    if (SIGNED_IN_DIRECTORIES.has(segments[0]!)) localeBundleRoutes.push(routePath)
   }
-  const namespaceFiles = Object.fromEntries(
-    Array.from(localeChunks, ([locale, chunk]) => [locale, getIndex(chunk.fileName)]),
-  )
+  const getFilesByLocale = (chunksByLocale: Map<string, Chunk>) =>
+    Object.fromEntries(
+      Array.from(chunksByLocale, ([locale, chunk]) => [locale, getIndex(chunk.fileName)]),
+    )
+  const translations = [
+    { routes: namespaceRoutes, files: getFilesByLocale(namespaceChunks) },
+    { routes: localeBundleRoutes, files: getFilesByLocale(localeBundleChunks) },
+  ]
   return {
     files: Array.from(fileIndexes.keys(), (file) => base + file),
     routes,
-    namespaceRoutes,
-    namespaceFiles,
+    translations,
   }
 }
 

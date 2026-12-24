@@ -21,7 +21,7 @@ def test_tool_parameter_init_frontend_parameter_preserves_multiple_tree_selectio
     parameter = ToolParameter(
         name="param",
         label=_label("param"),
-        type=ToolParameter.ToolParameterType.DYNAMIC_TREE_SELECT,
+        type=ToolParameter.ToolParameterType("dynamic-tree-select"),
         form=ToolParameter.ToolParameterForm.FORM,
         multiple=True,
     )

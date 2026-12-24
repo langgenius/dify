@@ -1,5 +1,3 @@
-'use client'
-
 import type { Source } from './source-models'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'

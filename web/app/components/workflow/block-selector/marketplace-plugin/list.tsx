@@ -1,11 +1,10 @@
-'use client'
 import type { Plugin, PluginCategoryEnum } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useImperativeHandle, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
-import Link from '@/next/link'
 import useStickyScroll, { ScrollPosition } from '../use-sticky-scroll'
 import Item from './item'
 
@@ -69,7 +68,7 @@ function List({
       <footer className="sticky bottom-0 z-10 flex h-8 items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1 system-sm-medium">
         <Link
           className="inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          href={marketplace.category(category)}
+          to={marketplace.category(category)}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -106,7 +105,7 @@ function List({
             </button>
           ) : (
             <Link
-              href={urlWithSearchText}
+              to={urlWithSearchText}
               target="_blank"
               rel="noopener noreferrer"
               className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"

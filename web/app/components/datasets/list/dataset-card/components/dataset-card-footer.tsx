@@ -10,11 +10,11 @@ import {
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  KnowledgeCardFooter,
-  KnowledgeCardFooterSeparator,
-  KnowledgeCardFooterText,
-  KnowledgeCardStat,
-} from '@/app/components/base/knowledge-card'
+  ResourceCardFooter,
+  ResourceCardFooterSeparator,
+  ResourceCardFooterText,
+  ResourceCardStat,
+} from '@/app/components/base/resource-card'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 
 const EXTERNAL_PROVIDER = 'external'
@@ -49,18 +49,18 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
   const updatedText = `${t(($) => $.updated, { ns: 'dataset' })} ${formatTimeFromNow(dataset.updated_at * 1000)}`
 
   return (
-    <KnowledgeCardFooter>
+    <ResourceCardFooter className="gap-3">
       <Popover>
         <PopoverTrigger
           render={
             <Button
               variant="ghost"
               size="sm"
-              className="relative -mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
+              className="-mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
             />
           }
         >
-          <KnowledgeCardStat icon="i-ri-file-text-fill">{documentCount}</KnowledgeCardStat>
+          <ResourceCardStat icon="i-ri-file-text-fill">{documentCount}</ResourceCardStat>
           <span className="sr-only">{t(($) => $['datasetMenus.documents'], { ns: 'common' })}</span>
         </PopoverTrigger>
         <PopoverContent className="p-3">
@@ -79,11 +79,11 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
               <Button
                 variant="ghost"
                 size="sm"
-                className="relative -mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
+                className="-mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
               />
             }
           >
-            <KnowledgeCardStat icon="i-ri-robot-2-fill">{dataset.app_count}</KnowledgeCardStat>
+            <ResourceCardStat icon="i-ri-robot-2-fill">{dataset.app_count}</ResourceCardStat>
             <span className="sr-only">{t(($) => $.appCount, { ns: 'dataset' })}</span>
           </PopoverTrigger>
           <PopoverContent className="p-3">
@@ -93,9 +93,9 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
           </PopoverContent>
         </Popover>
       )}
-      <KnowledgeCardFooterSeparator />
-      <KnowledgeCardFooterText>{updatedText}</KnowledgeCardFooterText>
-    </KnowledgeCardFooter>
+      <ResourceCardFooterSeparator className="text-divider-deep">/</ResourceCardFooterSeparator>
+      <ResourceCardFooterText>{updatedText}</ResourceCardFooterText>
+    </ResourceCardFooter>
   )
 }
 

@@ -1,28 +1,35 @@
-'use client'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useSearchParams } from '@/next/navigation'
 import { getEndUserLoginContext, isEndUserSignIn } from './_utils/end-user-login'
 import NormalForm from './normal-form'
 import OneMoreStep from './one-more-step'
 import SwitchAccount from './switch-account'
 
 const SignInPage = () => {
-  const searchParams = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { t } = useTranslation(['accountSettings'])
 
-  useEffect(() => {
-    const url = new URL(window.location.href)
-    if (url.searchParams.get('account_deleted') !== 'true') return
+  const isAccountDeleted = searchParams.get('account_deleted') === 'true'
+  const accountDeletedShownRef = useRef(false)
 
-    url.searchParams.delete('account_deleted')
-    window.history.replaceState(window.history.state, '', url)
+  useEffect(() => {
+    if (!isAccountDeleted || accountDeletedShownRef.current) return
+
+    accountDeletedShownRef.current = true
+    setSearchParams(
+      (current) => {
+        current.delete('account_deleted')
+        return current
+      },
+      { replace: true, preventScrollReset: true },
+    )
     toast.info(t(($) => $['account.deleteSuccessTip'], { ns: 'accountSettings' }))
-  }, [t])
+  }, [isAccountDeleted, setSearchParams, t])
 
   if (
     searchParams.get('switch_account') === '1' &&

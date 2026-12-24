@@ -2,21 +2,14 @@ import type { ExternalKnowledgeApiResponse } from '@dify/contracts/api/console/d
 import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ExternalKnowledgeBaseConnector from '../index'
 
-const mockRouterBack = vi.fn()
-const mockReplace = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    back: mockRouterBack,
-    replace: mockReplace,
-    push: vi.fn(),
-    refresh: vi.fn(),
-  }),
-}))
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 // Mock useDocLink hook
 vi.mock('@/context/i18n', () => ({
@@ -151,7 +144,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
       )
 
       // Verify navigation back
-      expect(mockRouterBack).toHaveBeenCalledTimes(1)
+      expect(testNavigation.router.back).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -184,7 +177,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
       })
 
       // Verify no navigation
-      expect(mockRouterBack).not.toHaveBeenCalled()
+      expect(testNavigation.router.back).not.toHaveBeenCalled()
 
       consoleErrorSpy.mockRestore()
     })
@@ -256,7 +249,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
 
       await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
 
-      expect(mockReplace).toHaveBeenCalledWith('/datasets')
+      expect(testNavigation.router.replace).toHaveBeenCalledWith('/datasets')
     })
   })
 })

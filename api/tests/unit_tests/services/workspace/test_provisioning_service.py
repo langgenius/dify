@@ -98,21 +98,6 @@ def test_invalid_roles_are_rejected_before_writes(role: str) -> None:
     cast(Mock, service._members).join_member.assert_not_called()
 
 
-def test_member_operator_is_forwarded() -> None:
-    gateway = create_autospec(WorkspaceProvisioningStore, instance=True)
-    service = _service(owners=create_autospec(WorkspaceOwnerQuery, instance=True), provisioning=gateway)
-    service.join_member(
-        workspace_id="w", account_id="a", email="a@example.com", role="editor", operator_account_id="operator"
-    )
-    cast(Mock, service._members).join_member.assert_called_once_with(
-        workspace_id="w",
-        account_id="a",
-        email="a@example.com",
-        role=TenantAccountRole.EDITOR,
-        operator_account_id="operator",
-    )
-
-
 def test_missing_owner_is_rejected_before_creation() -> None:
     owners = create_autospec(WorkspaceOwnerQuery, instance=True)
     owners.find_first_by_email.return_value = None
