@@ -107,6 +107,7 @@ function renderSettings(
         'workspace.member.manage',
         'workspace.role.manage',
         'customization.manage',
+        'billing.view',
       ],
       features: {
         billing: { subscription: { plan: 'sandbox' } },
@@ -309,7 +310,10 @@ it('opens archives for a member with role-management permission under RBAC regar
 })
 
 it('allows regular members to read billing without management permissions', async () => {
-  renderSettings(TAB.BILLING, { currentWorkspace: { role: 'normal' }, workspacePermissionKeys: [] })
+  renderSettings(TAB.BILLING, {
+    currentWorkspace: { role: 'normal' },
+    workspacePermissionKeys: ['billing.view'],
+  })
   const dialog = await findSettings()
   expect(await within(dialog).findByText('billing.plans.sandbox.name')).toBeInTheDocument()
   expect(
@@ -337,8 +341,18 @@ it('exposes the customization page and preview through heading navigation', asyn
 
 it.each([
   {
-    reason: 'dataset operators',
-    options: { currentWorkspace: { role: 'dataset_operator' as const } },
+    reason: 'dataset operators when RBAC is disabled',
+    options: {
+      currentWorkspace: { role: 'dataset_operator' as const },
+      systemFeatures: { rbac_enabled: false },
+    },
+  },
+  {
+    reason: 'members without billing view permission under RBAC',
+    options: {
+      currentWorkspace: { role: 'owner' as const },
+      workspacePermissionKeys: [],
+    },
   },
   {
     reason: 'Community edition',

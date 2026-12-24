@@ -6,8 +6,11 @@ import { useAtomValue } from 'jotai'
 import { motion, useReducedMotion } from 'motion/react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { rbacEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { BillingPermission, hasPermission } from '@/utils/permission'
 import { PricingFooter } from './footer'
 import Header from './header'
 import { CloudPlanCard } from './plan-card'
@@ -23,10 +26,15 @@ export function PricingContent() {
   const { t } = useTranslation(['billing', 'common'])
   const featuresQuery = useQuery(consoleQuery.features.get.queryOptions())
   const { data: features } = featuresQuery
-  const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const isRbacEnabled = useAtomValue(rbacEnabledAtom)
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canChangePlan = isRbacEnabled
+    ? hasPermission(workspacePermissionKeys, BillingPermission.Manage)
+    : isCurrentWorkspaceManager
   const currentCloudPlan = features?.billing.subscription.plan
   const checkEducationEligibility =
-    canManageBilling &&
+    canChangePlan &&
     currentCloudPlan === 'sandbox' &&
     features?.education.enabled === true &&
     !features.education.activated
@@ -46,7 +54,7 @@ export function PricingContent() {
   const defaultBillingInterval: BillingInterval =
     paidInterval === 'year' || paidInterval === 'month'
       ? paidInterval
-      : canManageBilling && isEducationDiscountEligible
+      : canChangePlan && isEducationDiscountEligible
         ? 'year'
         : 'month'
   const [selectedBillingInterval, setSelectedBillingInterval] = useState<BillingInterval>()

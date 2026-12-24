@@ -29,7 +29,7 @@ import { isContactsImPlatformEnabled } from '@/features/contacts/im-platform/fea
 import { canReadNetworkAccessAtom } from '@/features/network-access/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { hasPermission } from '@/utils/permission'
+import { BillingPermission, hasPermission } from '@/utils/permission'
 import AccessRulesPage from './access-rules-page'
 import { ACCOUNT_SETTING_TAB } from './constants'
 import IpPoliciesPage from './ip-policies-page'
@@ -113,7 +113,10 @@ function AccountSettingContent({
   const canManageWorkspaceRoles =
     isRbacEnabled && hasPermission(workspacePermissionKeys, 'workspace.role.manage')
   const canViewBilling =
-    systemFeatures.deployment_edition === 'CLOUD' && !isCurrentWorkspaceDatasetOperator
+    systemFeatures.deployment_edition === 'CLOUD' &&
+    (isRbacEnabled
+      ? hasPermission(workspacePermissionKeys, BillingPermission.View)
+      : !isCurrentWorkspaceDatasetOperator)
   const canViewWorkflowLogArchives =
     systemFeatures.deployment_edition === 'CLOUD' &&
     (isRbacEnabled

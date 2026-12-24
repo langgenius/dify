@@ -76,14 +76,26 @@ const setupContext = (isCurrentWorkspaceManager: boolean) => {
   }
 }
 
-const renderPage = (isEducationAccount = true) => {
+const renderPage = (
+  isEducationAccount = true,
+  {
+    plan = 'sandbox',
+    rbacEnabled = false,
+    workspacePermissionKeys = [],
+  }: {
+    plan?: 'sandbox' | 'professional' | 'team'
+    rbacEnabled?: boolean
+    workspacePermissionKeys?: string[]
+  } = {},
+) => {
   const { wrapper } = createConsoleQueryWrapper({
     queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
     accountProfile: mockConsoleState.userProfile as Partial<GetAccountProfileResponse>,
     educationStatus: { is_student: isEducationAccount },
-    workspacePermissionKeys: null,
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
+    workspacePermissionKeys,
   })
-  return render(<EducationApplyPage token="education-token" plan="sandbox" />, {
+  return render(<EducationApplyPage token="education-token" plan={plan} />, {
     wrapper,
   })
 }
@@ -149,6 +161,35 @@ describe('EducationApplyPage billing boundary', () => {
     expect(
       screen.queryByRole('button', { name: 'education.useEducationDiscount' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('enforces billing.manage under RBAC for Sandbox education checkout', () => {
+    setupContext(false)
+    renderPage(true, { rbacEnabled: true, workspacePermissionKeys: ['billing.manage'] })
+    expect(
+      screen.getByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+  })
+
+  it('blocks Sandbox education checkout under RBAC without billing.manage', () => {
+    setupContext(true)
+    renderPage(true, {
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
+    expect(
+      screen.getByText('education.applied.noPaymentPermission.description'),
+    ).toBeInTheDocument()
+  })
+
+  it('enforces billing.subscription.manage under RBAC for active-subscription billing portal access', () => {
+    setupContext(false)
+    renderPage(true, {
+      plan: 'professional',
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
+    expect(screen.getByText('education.applied.activeSubscription.description')).toBeInTheDocument()
   })
 
   it('reloads the current URL after switching workspaces', async () => {

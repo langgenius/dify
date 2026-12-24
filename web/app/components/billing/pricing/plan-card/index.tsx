@@ -18,8 +18,11 @@ import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { rbacEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { BillingPermission, hasPermission } from '@/utils/permission'
 import { ALL_PLANS } from '../../config'
 import { CloudPlanFeatures } from './features'
 import { RollingPrice } from './rolling-price'
@@ -40,7 +43,15 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const currentPlan = billing?.currentPlan
   const isEducationDiscountEligible = billing?.isEducationDiscountEligible
   const { t } = useTranslation(['billing', 'common', 'education'])
-  const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const isRbacEnabled = useAtomValue(rbacEnabledAtom)
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canChangePlan = isRbacEnabled
+    ? hasPermission(workspacePermissionKeys, BillingPermission.Manage)
+    : isCurrentWorkspaceManager
+  const canManageBillingPortal = isRbacEnabled
+    ? hasPermission(workspacePermissionKeys, BillingPermission.SubscriptionManage)
+    : isCurrentWorkspaceManager
   const permissionNoteId = useId()
   const redirectTo = ({ url }: { url: string }) => {
     if (url) window.location.href = url
@@ -81,10 +92,12 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const needsEducationNotice =
     isEducationDiscountEligible && !isFreePlan && !isEducationDiscountSupportedPlan
   const needsCycleNotice =
-    canManageBilling &&
+    canChangePlan &&
     isCurrentPaidPlan &&
     (billing?.currentBillingInterval === 'month' || billing?.currentBillingInterval === 'year') &&
     !isCurrentSubscription
+  const isPortalAction = isCurrentPaidPlan && !needsCycleNotice
+  const canManageBilling = isPortalAction ? canManageBillingPortal : canChangePlan
   const badge = isCurrentSubscription
     ? t(($) => $['plansCommon.currentPlan'], { ns: 'billing' })
     : currentPlan === 'sandbox' && plan === 'professional'
@@ -108,11 +121,17 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         : t(($) => $['plansCommon.upgradeToProfessional'], { ns: 'billing' })
 
   const runPlanAction = (action: 'plan' | 'education') => {
-    if (pendingAction || isPlanDisabled || !canManageBilling || plan === 'sandbox') return
-    if (action === 'education')
+    if (pendingAction || isPlanDisabled || plan === 'sandbox') return
+    if (action === 'education') {
+      if (!canChangePlan) return
       educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
-    else if (isCurrentPaidPlan && !needsCycleNotice) billingPortal.mutate(undefined)
-    else planCheckout.mutate({ query: { plan, interval: billingInterval } })
+    } else if (isPortalAction) {
+      if (!canManageBillingPortal) return
+      billingPortal.mutate(undefined)
+    } else {
+      if (!canChangePlan) return
+      planCheckout.mutate({ query: { plan, interval: billingInterval } })
+    }
   }
   const planButton = (
     <Button

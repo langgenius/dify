@@ -6,10 +6,12 @@ import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { UsageInfo } from '@/app/components/billing/usage-info'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { BillingPermission, hasPermission } from '@/utils/permission'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
 import { VectorSpaceInfo } from '../usage-info/vector-space-info'
@@ -40,12 +42,14 @@ export function PlanLoading() {
 
 export function PlanComp({ loc }: Props) {
   const { t } = useTranslation(['billing', 'education'])
-  const { data: deploymentEdition } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: ({ deployment_edition }) => deployment_edition,
-  })
-  const isCloudEdition = deploymentEdition === 'CLOUD'
+  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const isCloudEdition = systemFeatures.deployment_edition === 'CLOUD'
+  const isRbacEnabled = systemFeatures.rbac_enabled
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canChangePlan = isRbacEnabled
+    ? hasPermission(workspacePermissionKeys, BillingPermission.Manage)
+    : isCurrentWorkspaceManager
   const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
   const {
     data: vectorSpace,
@@ -111,7 +115,7 @@ export function PlanComp({ loc }: Props) {
               isEducationAccount &&
               canRedeemEducationDiscount &&
               type === 'sandbox' &&
-              isCurrentWorkspaceManager && (
+              canChangePlan && (
                 <Button
                   variant="ghost"
                   className="h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal"

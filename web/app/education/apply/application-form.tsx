@@ -21,12 +21,15 @@ import { TextLink } from '@/app/components/base/text-link'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { rbacEnabledAtom } from '@/features/system-features/state'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import Link from '@/next/link'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
+import { BillingPermission, hasPermission } from '@/utils/permission'
 import UserInfo from '../user-info'
 import AppliedEducationContent from './applied-education-content'
 import InstitutionField from './institution-field'
@@ -89,6 +92,14 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   )
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const isRbacEnabled = useAtomValue(rbacEnabledAtom)
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canChangePlan = isRbacEnabled
+    ? hasPermission(workspacePermissionKeys, BillingPermission.Manage)
+    : isCurrentWorkspaceManager
+  const canManageBillingPortal = isRbacEnabled
+    ? hasPermission(workspacePermissionKeys, BillingPermission.SubscriptionManage)
+    : isCurrentWorkspaceManager
   const docLink = useDocLink()
   const educationCheckout = useMutation(
     consoleQuery.billing.subscription.get.mutationOptions({
@@ -105,11 +116,15 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   )
 
   const appliedEducationCase = (() => {
-    if (!isCurrentWorkspaceManager) return AppliedEducationCase.noPaymentPermission
+    if (plan === 'sandbox') {
+      return canChangePlan
+        ? AppliedEducationCase.eligible
+        : AppliedEducationCase.noPaymentPermission
+    }
 
-    if (plan === 'sandbox') return AppliedEducationCase.eligible
-
-    return AppliedEducationCase.activeSubscription
+    return canManageBillingPortal
+      ? AppliedEducationCase.activeSubscription
+      : AppliedEducationCase.noPaymentPermission
   })()
   const handleSubmit = () => {
     educationAdd(
