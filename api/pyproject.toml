@@ -87,6 +87,7 @@ dependencies = [
     "opentelemetry-instrumentation-httpx==0.66b2",
     "opentelemetry-instrumentation-redis==0.66b2",
     "opentelemetry-instrumentation-sqlalchemy==0.66b2",
+    "opentelemetry-instrumentation-system-metrics==0.66b2",
     "opentelemetry-propagator-b3>=1.45.2,<2.0.0",
     # Temporary import compatibility for Graphon, evaluation and vector stores.
     # Revisit before Trail of Bits support ends on 2027-05-31.
