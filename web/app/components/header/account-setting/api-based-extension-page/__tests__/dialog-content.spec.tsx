@@ -217,6 +217,38 @@ describe('ApiBasedExtensionDialogContent', () => {
       })
     })
 
+    it('drops the edits of one extension when another replaces it', async () => {
+      const user = userEvent.setup()
+      mockUpdateApiBasedExtension.mockResolvedValue(mockExtension({ id: '2' }))
+      const dialog = (apiBasedExtension: ApiBasedExtensionResponse) => (
+        <Dialog open onOpenChange={mockOnOpenChange} disablePointerDismissal>
+          <ApiBasedExtensionDialogContent
+            apiBasedExtension={apiBasedExtension}
+            onSaved={mockOnSaved}
+          />
+        </Dialog>
+      )
+      const { rerender } = render(dialog(mockExtension({ name: 'First', api_key: 'first-key' })))
+      const name = () =>
+        screen.getByRole('textbox', { name: 'common.apiBasedExtension.modal.name.title' })
+      await user.type(name(), ' edited')
+      expect(name()).toHaveValue('First edited')
+
+      rerender(
+        dialog(
+          mockExtension({ id: '2', name: 'Second', api_endpoint: 'url-2', api_key: 'second-key' }),
+        ),
+      )
+      expect(name()).toHaveValue('Second')
+      await user.click(screen.getByText('common.operation.save'))
+      await waitFor(() =>
+        expect(mockUpdateApiBasedExtension).toHaveBeenCalledExactlyOnceWith({
+          params: { id: '2' },
+          body: { name: 'Second', api_endpoint: 'url-2', api_key: '[__HIDDEN__]' },
+        }),
+      )
+    })
+
     it('should call update mutation with new api_key when key is changed', async () => {
       const user = userEvent.setup()
       // Arrange

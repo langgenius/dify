@@ -440,4 +440,59 @@ describe('AddOAuthButton', () => {
     await user.click(configure)
     expect(await screen.findByRole('textbox', { name: /Client ID/ })).toHaveValue('')
   })
+
+  const systemClientWithSavedSecret = {
+    schema: [
+      {
+        name: 'client_secret',
+        label: 'Client secret',
+        type: FormTypeEnum.secretInput,
+        required: true,
+      },
+    ],
+    is_oauth_custom_client_enabled: false,
+    is_system_oauth_params_exists: true,
+    client_params: { client_secret: 'ab****yz' },
+  }
+  const openSettings = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderWithAccountProfile(
+      <AddOAuthButton pluginPayload={basePayload} oAuthData={systemClientWithSavedSecret} />,
+    )
+    await user.click(screen.getByRole('button', { name: 'plugin.auth.oauthClientSettings' }))
+    return screen.findByRole('dialog', { name: 'plugin.auth.oauthClientSettings' })
+  }
+
+  it('keeps the saved secret when saving the system client without showing the custom one', async () => {
+    const user = userEvent.setup()
+    const dialog = await openSettings(user)
+    expect(within(dialog).queryByLabelText(/Client secret/)).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'plugin.auth.saveOnly' }))
+    await waitFor(() =>
+      expect(mockSaveClient).toHaveBeenCalledExactlyOnceWith(
+        '/workspaces/current/tool-provider/builtin/test-provider/oauth/custom-client',
+        {
+          body: {
+            client_params: { client_secret: '[__HIDDEN__]' },
+            enable_oauth_custom_client: false,
+          },
+        },
+      ),
+    )
+  })
+
+  it('stays open on Escape and Close while a save is pending', async () => {
+    const user = userEvent.setup()
+    const pending = createDeferred<{ result: string }>()
+    mockSaveClient.mockReturnValueOnce(pending.promise)
+    const dialog = await openSettings(user)
+    await user.click(within(dialog).getByRole('button', { name: 'plugin.auth.saveOnly' }))
+    await waitFor(() => expect(mockSaveClient).toHaveBeenCalledOnce())
+    await user.keyboard('{Escape}')
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
+    expect(dialog).toBeInTheDocument()
+    expect(dialog).not.toHaveAttribute('data-closed')
+
+    pending.resolve({ result: 'success' })
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  })
 })

@@ -162,6 +162,7 @@ function OAuthClientSettingsForm({
           <BaseForm
             formSchemas={oauthClientSchema}
             ref={clientFormRef}
+            savedValues={oauthConfig.params}
             labelClassName="system-sm-medium mb-2 block text-text-secondary"
             formClassName="space-y-4"
           />

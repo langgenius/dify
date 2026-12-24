@@ -86,9 +86,7 @@ function ManualEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
   const formRef = useRef<FormRefObject>(null)
 
   const handleConfirm = () => {
-    const formValues = formRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    })
+    const formValues = formRef.current?.getFormValues({})
     if (!formValues?.isCheckValidated) return
 
     const name = formValues.values.subscription_name as string
@@ -171,6 +169,7 @@ function ManualEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
         <BaseForm
           formSchemas={formSchemas}
           ref={formRef}
+          savedValues={subscription.properties}
           labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
           formClassName="space-y-4"
         />

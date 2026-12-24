@@ -32,6 +32,8 @@ export const useWorkspaceConnectionOperations = ({
       input: canApiKey
         ? { params: { ...params, credential_type: CredentialTypeEnum.API_KEY } }
         : skipToken,
+      // The API key dialog shows the failure where the schema is needed.
+      meta: { errorToast: false },
     }),
   )
   const renameCredential = useMutation(providerApi.update.post.mutationOptions())

@@ -113,7 +113,6 @@ function OAuthClientSettingsSession({
     if (isPending) return
     const result = formRef.current?.getFormValues({
       needCheckValidatedValues: true,
-      needTransformWhenSecretFieldIsPristine: true,
     })
     if (!result?.isCheckValidated) return
     const { __oauth_client__, ...clientParams } = result.values
@@ -146,6 +145,7 @@ function OAuthClientSettingsSession({
         <AuthForm
           formFromProps={form}
           ref={formRef}
+          savedValues={editValues}
           formSchemas={schemas}
           defaultValues={defaultValues}
           disabled={disabled}

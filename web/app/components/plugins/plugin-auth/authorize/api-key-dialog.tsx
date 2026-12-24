@@ -110,7 +110,6 @@ function ApiKeySession({
     if (saveApiKey.isPending) return
     const form = formRef.current?.getFormValues({
       needCheckValidatedValues: true,
-      needTransformWhenSecretFieldIsPristine: true,
     })
     if (!form?.isCheckValidated) return
     const { __name__, ...credentials } = form.values
@@ -147,6 +146,7 @@ function ApiKeySession({
           <>
             <AuthForm
               ref={formRef}
+              savedValues={credential?.credentials}
               formSchemas={[
                 {
                   type: FormTypeEnum.textInput,
