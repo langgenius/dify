@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { usePathname } from '@/next/navigation'
+import { useLocation } from 'react-router'
 import s from './index.module.css'
 
 type HeaderWrapperProps = {
@@ -8,7 +8,7 @@ type HeaderWrapperProps = {
 }
 
 const HeaderWrapper = ({ children }: HeaderWrapperProps) => {
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const isBordered = ['/apps', '/snippets', '/datasets/create', '/tools'].includes(pathname)
 
   return (

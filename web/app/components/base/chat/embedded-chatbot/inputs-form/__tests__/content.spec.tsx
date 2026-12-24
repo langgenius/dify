@@ -13,12 +13,15 @@ import { TransferMethod } from '@/types/app'
 import { EmbeddedChatbotContext } from '../../context'
 import InputsFormContent from '../content'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'test-token' }),
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: 'test-token' }),
+    navigation: () => ({ push: vi.fn() }),
+    pathname: () => '/',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),

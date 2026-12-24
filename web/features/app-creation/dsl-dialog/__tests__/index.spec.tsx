@@ -12,7 +12,7 @@ const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
 const mockTrackCreateApp = vi.fn()
 const mockHandleCheckPluginDependencies = vi.fn()
-const mockGetRedirection = vi.fn()
+const mockGetRedirectionPath = vi.fn((..._args: unknown[]) => '/created-app')
 const mockResolveImportedAppRedirectionTarget = vi.fn(
   async (target: Record<string, unknown>) => target,
 )
@@ -63,7 +63,7 @@ vi.mock('@/context/permission-state', async () => {
 })
 
 vi.mock('@/utils/app-redirection', () => ({
-  getRedirection: (...args: unknown[]) => mockGetRedirection(...args),
+  getRedirectionPath: (...args: unknown[]) => mockGetRedirectionPath(...args),
 }))
 
 vi.mock('@/utils/imported-app-redirection', () => ({
@@ -90,7 +90,12 @@ function render(ui: ReactElement) {
   })
 }
 
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mockPush }),
+  })
+})
 
 function submitWithKeyboard() {
   const target =
@@ -303,9 +308,8 @@ describe('CreateFromDSLDialog', () => {
       expect.objectContaining({ reason: 'imperative-action' }),
     )
     expect(mockHandleCheckPluginDependencies).toHaveBeenCalledWith('app-1')
-    expect(mockGetRedirection).toHaveBeenCalledWith(
+    expect(mockGetRedirectionPath).toHaveBeenCalledWith(
       { id: 'app-1', mode: 'chat', permission_keys: ['app.acl.view_layout'] },
-      mockPush,
       {
         currentUserId: 'user-1',
         resourceMaintainer: 'user-1',
@@ -329,9 +333,8 @@ describe('CreateFromDSLDialog', () => {
 
     await user.click(getCreateButton())
 
-    expect(mockGetRedirection).toHaveBeenCalledWith(
+    expect(mockGetRedirectionPath).toHaveBeenCalledWith(
       { id: 'app-no-permissions', mode: 'workflow' as const, permission_keys: undefined },
-      mockPush,
       {
         currentUserId: 'user-1',
         resourceMaintainer: 'user-1',
@@ -499,9 +502,8 @@ describe('CreateFromDSLDialog', () => {
       source: 'studio_upload',
       appMode: 'workflow' as const,
     })
-    expect(mockGetRedirection).toHaveBeenCalledWith(
+    expect(mockGetRedirectionPath).toHaveBeenCalledWith(
       { id: 'app-3', mode: 'workflow' as const, permission_keys: ['app.acl.view_layout'] },
-      mockPush,
       {
         currentUserId: 'user-1',
         resourceMaintainer: 'user-1',
@@ -533,7 +535,7 @@ describe('CreateFromDSLDialog', () => {
       if (confirmed)
         await user.click(await screen.findByRole('button', { name: /newApp\.Confirm/ }))
 
-      await waitFor(() => expect(mockGetRedirection).toHaveBeenCalled())
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/created-app'))
       expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(
         false,
         expect.objectContaining({ reason: 'imperative-action' }),
@@ -584,13 +586,12 @@ describe('CreateFromDSLDialog', () => {
       mode: 'agent' as const,
       permission_keys: undefined,
     })
-    expect(mockGetRedirection).toHaveBeenCalledWith(
+    expect(mockGetRedirectionPath).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'agent-app-1',
         mode: 'agent' as const,
         bound_agent_id: 'agent-1',
       }),
-      mockPush,
       expect.any(Object),
     )
   })

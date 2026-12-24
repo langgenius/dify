@@ -23,6 +23,11 @@ import {
 import { seedToolProviders } from '@/test/console/tool-providers'
 import ToolPicker, { ToolPickerContent } from '../tool-picker'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 let mockWorkspacePermissionKeys: string[] = ['tool.manage', 'plugin.install']
 let queryClient = createConsoleQueryClient()
 const renderWithConsoleQuery: typeof renderWithQuery = (ui, options) =>

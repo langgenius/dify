@@ -1,6 +1,6 @@
 import type { LegacyPluginsSearchParams } from '@/app/components/plugins/plugin-routes'
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
-import { Navigate } from 'react-router'
+import { Navigate, useSearchParams } from 'react-router'
 import {
   getFirstPackageIdFromSearchParams,
   getInstallRedirectPathByPluginCategory,
@@ -13,7 +13,6 @@ import {
   fetchMarketplacePluginByIdentifier,
   fetchMarketplacePluginDetail,
 } from '@/features/marketplace/lookups'
-import { useSearchParams } from '@/next/navigation'
 import { searchParamsToRecord } from '@/utils/url-path'
 
 const fetchPluginCategoryFromMarketplace = async (packageId: string) => {
@@ -51,7 +50,8 @@ function InstallCategoryRedirect({ searchParams }: { searchParams: LegacyPlugins
 }
 
 export default function PluginList() {
-  const searchParams = searchParamsToRecord(useSearchParams())
+  const [currentSearchParams] = useSearchParams()
+  const searchParams = searchParamsToRecord(currentSearchParams)
   const installRedirectPath = getInstallRedirectPathFromSearchParams(searchParams)
 
   if (installRedirectPath) return <Navigate to={installRedirectPath} replace />

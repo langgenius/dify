@@ -27,6 +27,11 @@ import { AppACLPermission } from '@/utils/permission'
 import AccessPoint from '..'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 let appMode: AppMode = 'workflow'
 let appPublished = false
 let appPermissionKeys: string[] = [AppACLPermission.AccessPointView]

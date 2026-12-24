@@ -2,7 +2,7 @@ import type { GetAccountProfileResponse } from '@dify/contracts/api/console/acco
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ComponentProps } from 'react'
 import type { TurnstileApi, TurnstileRenderOptions } from '../../_components/turnstile'
-import type Script from '@/next/script'
+import type { Script } from '@/app/components/base/script'
 import { noop, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -47,20 +47,23 @@ vi.mock('@/config', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/next/script', () => ({
-  default: (props: ScriptProps) => {
+vi.mock('@/app/components/base/script', () => ({
+  Script: (props: ScriptProps) => {
     turnstileMocks.scriptProps = props
     return null
   },
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    back: navigationMocks.back,
-    replace: navigationMocks.replace,
-  }),
-  useSearchParams: () => navigationMocks.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      back: navigationMocks.back,
+      replace: navigationMocks.replace,
+    }),
+    searchParams: () => navigationMocks.searchParams,
+  })
+})
 
 vi.mock('@/service/base', () => serviceBaseMocks)
 

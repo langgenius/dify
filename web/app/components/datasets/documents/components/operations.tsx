@@ -9,11 +9,11 @@ import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { isDownloadableFileDocument } from '@/app/components/datasets/documents/document-source'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { DataSourceType, DocumentActionType } from '@/models/datasets'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { asyncRunSafe } from '@/utils'
 import { downloadUrl } from '@/utils/download'
@@ -64,7 +64,7 @@ const Operations = ({
   const isNonCloudEdition = deploymentEdition === 'COMMUNITY' || deploymentEdition === 'ENTERPRISE'
   const { id, name, data_source_type, data_source_info, display_status } = detail
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const documents = consoleQuery.datasets.byDatasetId.documents
   const { optimisticStatus, isLocalStatusMutationPending, mutateDocumentStatus } =
     useDocumentStatusMutation({
@@ -250,9 +250,9 @@ const Operations = ({
       evt.nativeEvent.stopImmediatePropagation?.()
       if (!canViewSettings) return
 
-      router.push(`/datasets/${datasetId}/documents/${detail.id}/settings`)
+      void navigate(`/datasets/${datasetId}/documents/${detail.id}/settings`)
     },
-    [canViewSettings, datasetId, detail.id, router],
+    [canViewSettings, datasetId, detail.id, navigate],
   )
   const settingsMenuItem = (
     <MenuItem className={menuActionClassName} onClick={handleSettingsClick}>

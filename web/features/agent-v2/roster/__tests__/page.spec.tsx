@@ -43,9 +43,12 @@ vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
   useCanImportAgents: () => permissions.canImport,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn() }),
+  })
+})
 
 vi.mock('@/features/app-creation/dsl-dialog', async () => {
   const { Dialog, DialogPopup, DialogPortal } = await import('@langgenius/dify-ui/dialog')

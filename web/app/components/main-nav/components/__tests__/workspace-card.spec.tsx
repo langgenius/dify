@@ -16,6 +16,11 @@ import {
 import { createDeferred } from '@/test/deferred'
 import { WorkspaceCard } from '../workspace-card'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
 const { mockFetchSummary, mockFetchWorkspaces, mockSwitchWorkspace } = vi.hoisted(() => ({

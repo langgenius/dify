@@ -16,11 +16,14 @@ import WorkflowAppLogList from '../list'
 import { createLogRun } from './run-fixture'
 
 const mockRouterPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: mockRouterPush,
+    }),
+  })
+})
 
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({

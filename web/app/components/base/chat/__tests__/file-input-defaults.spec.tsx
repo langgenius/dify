@@ -15,7 +15,13 @@ import { getProcessedInputs } from '../chat/utils'
 import { EmbeddedChatbotContext, useEmbeddedChatbotContext } from '../embedded-chatbot/context'
 import EmbeddedInputsForm from '../embedded-chatbot/inputs-form'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({}), usePathname: () => '/' }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+    pathname: () => '/',
+  })
+})
 vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
   default: () => null,
 }))

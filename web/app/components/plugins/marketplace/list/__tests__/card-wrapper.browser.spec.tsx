@@ -1,7 +1,6 @@
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import {
   createPluginInstallPermissionStore,
   PluginInstallPermissionContext,
@@ -11,6 +10,7 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { render } from '@/test/render-with-router'
 import CardWrapper from '../card-wrapper'
 
 // boundary: the remote iframe document stays local; dialog rendering and message handling remain real.

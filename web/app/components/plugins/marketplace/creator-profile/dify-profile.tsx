@@ -4,8 +4,8 @@ import type { CreatorCreation, CreatorCreationAction, LoadedCreatorProfile } fro
 import type { Plugin } from '@/app/components/plugins/types'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useRouter } from '@/next/navigation'
 import { PluginDetailDialogContent } from '../detail-dialog'
 import { toPluginCard } from '../plugin-card-adapter'
 import { TemplateDetailDialogContent } from '../templates/template-detail-dialog'
@@ -28,7 +28,7 @@ const normalizePlugin = (plugin: Plugin): Plugin => ({
 })
 
 export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreatorProfileProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const navigation = useMarketplaceDetailNavigation()
   const [pluginHandle] = useState(() => createDialogHandle<Plugin>())
   const [templateHandle] = useState(() => createDialogHandle<MarketplaceTemplate>())
@@ -133,7 +133,7 @@ export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreato
               template={template}
               onInstall={() => {
                 templateHandle.close()
-                router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
+                void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
               }}
             />
           )

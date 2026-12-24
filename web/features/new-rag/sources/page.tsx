@@ -34,9 +34,9 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { KnowledgeModelReadinessBanner } from '../components/knowledge-model-readiness-banner'
@@ -296,7 +296,7 @@ function SourcesPageContent({
             />
             {canManageSources && (
               <Link
-                href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
+                to={newKnowledgeAddSourcePath(knowledgeSpaceId)}
                 className={buttonVariants({
                   className: 'gap-1 @min-[768px]/knowledge-content:ms-auto',
                   variant: 'primary',

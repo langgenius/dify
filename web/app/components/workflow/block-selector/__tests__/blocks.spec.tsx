@@ -16,6 +16,11 @@ import { BlockEnum } from '../../types'
 import Blocks from '../blocks'
 import { BlockClassification } from '../types'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const runtimeState = vi.hoisted(() => ({
   nodes: [] as FlowNode[],
 }))

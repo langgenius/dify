@@ -1,5 +1,5 @@
 import type { TemplateCategory } from './categories'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { buildTemplatesHref, PAGE_LINK_CLASS, PAGE_LINK_DISABLED_CLASS } from './template-links'
 
 // Server-rendered pagination: plain links keep the search results reachable
@@ -45,7 +45,7 @@ export default function TemplatePagination({
   return (
     <nav aria-label={navigationLabel} className="mt-6 flex items-center justify-center gap-3 pb-4">
       {page > 1 ? (
-        <Link href={buildHref(page - 1)} className={PAGE_LINK_CLASS}>
+        <Link to={buildHref(page - 1)} className={PAGE_LINK_CLASS}>
           {previousLabel}
         </Link>
       ) : (
@@ -57,7 +57,7 @@ export default function TemplatePagination({
         {page} / {pageCount}
       </span>
       {page < pageCount ? (
-        <Link href={buildHref(page + 1)} className={PAGE_LINK_CLASS}>
+        <Link to={buildHref(page + 1)} className={PAGE_LINK_CLASS}>
           {nextLabel}
         </Link>
       ) : (

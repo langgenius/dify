@@ -11,6 +11,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
@@ -18,7 +19,6 @@ import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
 import { DuplicateAgentDialogContent } from '@/features/agent-v2/roster/components/duplicate-agent-dialog'
 import { EditAgentDialogContent } from '@/features/agent-v2/roster/components/edit-agent-dialog'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
@@ -43,7 +43,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
   const editPreparingRef = useRef(false)
   const duplicatePreparingRef = useRef(false)
   const { exportAppDsl, isExporting } = useExportAppDsl()
-  const router = useRouter()
+  const navigate = useNavigate()
   const capabilities = getAgentACLCapabilities(agent.permission_keys)
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const handleExport = () => {
@@ -219,7 +219,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
                   {
                     onSuccess: () => {
                       deleteDialog.close()
-                      router.replace('/agents')
+                      void navigate('/agents', { replace: true })
                     },
                   },
                 )

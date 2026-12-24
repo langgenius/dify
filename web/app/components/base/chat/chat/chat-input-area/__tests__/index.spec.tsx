@@ -85,13 +85,16 @@ vi.mock('@/app/notifications', () => ({
 }))
 
 // ---------------------------------------------------------------------------
-// Next.js navigation
+// Router
 // ---------------------------------------------------------------------------
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'test-token' }),
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/test',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: 'test-token' }),
+    navigation: () => ({ push: vi.fn() }),
+    pathname: () => '/test',
+  })
+})
 
 // ---------------------------------------------------------------------------
 // Shared fixture

@@ -2,15 +2,14 @@ import type { NodeTracing } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useQuery } from '@tanstack/react-query'
-import { Suspense } from 'react'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { useDifyBuilderLocale } from '../../i18n/use-builder-locale'
 import { TestResultOutputs } from './outputs'
 
-const TracingPanel = dynamic(() => import('@/app/components/workflow/run/tracing-panel'))
+const TracingPanel = lazy(() => import('@/app/components/workflow/run/tracing-panel'))
 
 type NativeRunProps = { appId: string; runId: string }
 
@@ -67,7 +66,11 @@ const NativeRunTracing = ({ appId, runId }: NativeRunProps) => {
   )
   if (isPending) return <RunLoading />
   if (isError) return <RunLoadError retry={() => void refetch()} />
-  return <TracingPanel list={data.data as NodeTracing[]} />
+  return (
+    <Suspense fallback={null}>
+      <TracingPanel list={data.data as NodeTracing[]} />
+    </Suspense>
+  )
 }
 
 export const TestResultRunDetails = ({ appId, runId }: NativeRunProps) => {

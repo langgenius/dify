@@ -32,10 +32,13 @@ vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
 }))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'share-code' }),
-  usePathname: () => '/chat/share-code',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: 'share-code' }),
+    pathname: () => '/chat/share-code',
+  })
+})
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: sseGet })

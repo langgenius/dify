@@ -5,9 +5,12 @@ import { createDatasetFixture } from '@/test/fixtures/dataset'
 import CreateCard from '../create-card'
 
 const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockPush }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mockPush }),
+  })
+})
 
 // Mock amplitude tracking
 vi.mock('@/app/components/base/amplitude/utils', () => ({

@@ -27,11 +27,14 @@ vi.mock('@/context/web-app-context', () => ({
   useWebAppStore: (selector: (state: typeof webAppState) => unknown) => selector(webAppState),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/webapp-signin',
-  useRouter: () => ({ push: navigationMocks.push, replace: navigationMocks.replace }),
-  useSearchParams: () => navigationMocks.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/webapp-signin',
+    navigation: () => ({ push: navigationMocks.push, replace: navigationMocks.replace }),
+    searchParams: () => navigationMocks.searchParams,
+  })
+})
 
 vi.mock('@/service/share', () => serviceMocks)
 
@@ -47,6 +50,7 @@ afterEach(() => {
 
 describe('WebSSOForm redirect security', () => {
   beforeEach(() => {
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     vi.clearAllMocks()
     navigationMocks.searchParams = new URLSearchParams({
       redirect_url: 'https://evil.example/chatbot/evil-app',
@@ -85,6 +89,7 @@ describe('WebSSOForm redirect security', () => {
 
 describe('WebSSOForm environment access modes', () => {
   beforeEach(() => {
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     vi.clearAllMocks()
     navigationMocks.searchParams = new URLSearchParams({
       redirect_url: '/environment/workflow/workflow-app',
@@ -111,6 +116,6 @@ describe('WebSSOForm environment access modes', () => {
         '/environment/workflow/workflow-app',
       )
     })
-    expect(navigationMocks.push).toHaveBeenCalledWith('https://idp.example/authorize')
+    expect(window.location.assign).toHaveBeenCalledWith('https://idp.example/authorize')
   })
 })

@@ -134,10 +134,12 @@ vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
     getInstance: () => ({ getAudioPlayer: api.getAudioPlayer, resetMsgId: vi.fn() }),
   },
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => '/app/app-1/workflow',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/app/app-1/workflow',
+  })
+})
 
 const environment: EnvironmentVariable = {
   id: 'env-1',

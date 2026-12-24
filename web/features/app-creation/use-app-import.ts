@@ -10,6 +10,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { createElement, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -17,9 +18,8 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import DSLImportWarningDescription from '@/features/dsl-import/warning-description'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { DSLImportStatus } from '@/models/app'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
 import { resolveImportedAppRedirectionTarget } from '@/utils/imported-app-redirection'
 
@@ -63,7 +63,7 @@ const toImportBody = async (
 
 export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}) {
   const { t } = useTranslation(['app'], { useSuspense: false })
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { handleCheckPluginDependencies } = usePluginDependencies()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -139,12 +139,14 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
     ]).catch(() => null)
     if (!redirection) return
     const [redirectionTarget, systemFeatures, { profile }] = redirection
-    getRedirection(redirectionTarget, push, {
-      currentUserId: profile.id,
-      resourceMaintainer: profile.id,
-      workspacePermissionKeys,
-      isRbacEnabled: systemFeatures.rbac_enabled,
-    })
+    void navigate(
+      getRedirectionPath(redirectionTarget, {
+        currentUserId: profile.id,
+        resourceMaintainer: profile.id,
+        workspacePermissionKeys,
+        isRbacEnabled: systemFeatures.rbac_enabled,
+      }),
+    )
   }
 
   const startImport = async (source: AppImportSource, callbacks: AppImportCallbacks = {}) => {

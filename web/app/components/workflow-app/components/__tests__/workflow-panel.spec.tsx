@@ -51,11 +51,13 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.apps.byAppId.advancedChat.workflows.draft.conversations.workspaces.retire.post
     >(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-123' }),
-  usePathname: () => '/app/app-123/workflow',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-123' }),
+    pathname: () => '/app/app-123/workflow',
+  })
+})
 vi.mock('@/service/log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/log')>()),
   fetchRunDetail: api.run,

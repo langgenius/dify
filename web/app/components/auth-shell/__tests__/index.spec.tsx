@@ -2,10 +2,6 @@ import { screen, within } from '@testing-library/react'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { AuthShell } from '..'
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
-}))
-
 describe('AuthShell', () => {
   it('separates the site header, page content, and copyright', () => {
     render(

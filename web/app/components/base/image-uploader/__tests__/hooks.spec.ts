@@ -21,9 +21,12 @@ vi.mock('@/app/notifications', () => ({
   },
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: undefined }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: undefined }),
+  })
+})
 
 const { mockImageUpload } = vi.hoisted(() => ({
   mockImageUpload: vi.fn(),

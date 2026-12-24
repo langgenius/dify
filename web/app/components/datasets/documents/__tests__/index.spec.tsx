@@ -20,13 +20,15 @@ const api = vi.hoisted(() => ({
   rename: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.byDocumentId.rename.post>(),
   status: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.status.byAction.batch.patch>(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push }),
-  usePathname: () => '/datasets/dataset-1/documents',
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: api.push }),
+    pathname: () => '/datasets/dataset-1/documents',
+    params: () => ({ datasetId: 'dataset-1' }),
+    searchParams: () => new URLSearchParams(),
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')

@@ -31,12 +31,14 @@ const api = vi.hoisted(() => ({
   urlUpdate: vi.fn(),
   params: new URLSearchParams(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push, replace: api.replace }),
-  useParams: () => ({}),
-  usePathname: () => '/apps',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: api.push, replace: api.replace }),
+    params: () => ({}),
+    pathname: () => '/apps',
+  })
+})
 vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
   trackEvent: api.track,

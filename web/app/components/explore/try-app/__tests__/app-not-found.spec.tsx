@@ -19,10 +19,13 @@ import enShare from '@/i18n/locales/en-US/share.json'
 import TryApp from '../index'
 
 vi.unmock('react-i18next')
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => window.location.pathname,
+    searchParams: () => new URLSearchParams(window.location.search),
+  })
+})
 vi.mock('../app', () => ({ default: () => null }))
 vi.mock('../preview', () => ({ default: () => null }))
 vi.mock('../app-info', () => ({ default: () => null }))

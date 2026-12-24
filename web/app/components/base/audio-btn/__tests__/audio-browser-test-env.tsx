@@ -5,7 +5,7 @@ import { onTestFinished } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import appApi from '@/i18n/locales/en-US/app-api.json'
 import { createWavFixture } from '@/test/browser-media'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { AudioPlayerManager } from '../audio.player.manager'
 
 export async function renderAudio(

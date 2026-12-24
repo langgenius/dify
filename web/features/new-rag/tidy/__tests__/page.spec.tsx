@@ -10,6 +10,11 @@ import { CARDS_PER_PAGE } from '../findings-list'
 import { TidyPage } from '../page'
 import { OPEN_FINDING_PAGE_CAP, useTidyScans } from '../use-tidy'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const service = vi.hoisted(() => ({
   settings: vi.fn(),
   summary: vi.fn(),

@@ -7,16 +7,19 @@ import { useWebAppStore } from '@/context/web-app-context'
 
 const replaceMock = vi.fn()
 const backMock = vi.fn()
-const useSearchParamsMock = vi.fn(() => new URLSearchParams())
+const searchParamsMock = vi.fn(() => new URLSearchParams())
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: vi.fn(() => '/chatbot/test-app'),
-  useRouter: vi.fn(() => ({
-    replace: replaceMock,
-    back: backMock,
-  })),
-  useSearchParams: () => useSearchParamsMock(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: vi.fn(() => '/chatbot/test-app'),
+    navigation: vi.fn(() => ({
+      replace: replaceMock,
+      back: backMock,
+    })),
+    searchParams: () => searchParamsMock(),
+  })
+})
 
 const webAppLoginMock = vi.fn()
 const webAppEmailLoginWithCodeMock = vi.fn()
@@ -64,7 +67,7 @@ describe('embedded user id propagation in authentication flows', () => {
     const user = userEvent.setup()
     const params = new URLSearchParams()
     params.set('redirect_url', encodeURIComponent('/chatbot/test-app'))
-    useSearchParamsMock.mockReturnValue(params)
+    searchParamsMock.mockReturnValue(params)
 
     webAppLoginMock.mockResolvedValue({ result: 'success', data: { access_token: 'login-token' } })
     fetchAccessTokenMock.mockResolvedValue({ access_token: 'passport-token' })
@@ -94,7 +97,7 @@ describe('embedded user id propagation in authentication flows', () => {
     const user = userEvent.setup()
     const params = new URLSearchParams()
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
-    useSearchParamsMock.mockReturnValue(params)
+    searchParamsMock.mockReturnValue(params)
 
     render(<MailAndPasswordAuth email="" onEmailChange={vi.fn()} isEmailSetup />)
 
@@ -113,7 +116,7 @@ describe('embedded user id propagation in authentication flows', () => {
     const user = userEvent.setup()
     const params = new URLSearchParams()
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
-    useSearchParamsMock.mockReturnValue(params)
+    searchParamsMock.mockReturnValue(params)
 
     render(<MailAndCodeAuth email="user@example.com" onEmailChange={vi.fn()} />)
 
@@ -131,7 +134,7 @@ describe('embedded user id propagation in authentication flows', () => {
     params.set('redirect_url', encodeURIComponent('/chatbot/test-app'))
     params.set('email', encodeURIComponent('user@example.com'))
     params.set('token', encodeURIComponent('token-abc'))
-    useSearchParamsMock.mockReturnValue(params)
+    searchParamsMock.mockReturnValue(params)
 
     webAppEmailLoginWithCodeMock.mockResolvedValue({
       result: 'success',
@@ -168,7 +171,7 @@ describe('embedded user id propagation in authentication flows', () => {
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
     params.set('email', encodeURIComponent('user@example.com'))
     params.set('token', encodeURIComponent('token-abc'))
-    useSearchParamsMock.mockReturnValue(params)
+    searchParamsMock.mockReturnValue(params)
 
     render(<CheckCode />)
 
