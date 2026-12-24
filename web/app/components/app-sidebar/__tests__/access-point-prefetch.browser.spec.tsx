@@ -38,13 +38,22 @@ const fake = setupFakeApi({
   },
 })
 
-it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
-  'prefetches the Access Point queries available in %s on hover',
-  async (deploymentEdition) => {
+it.each([
+  ['CLOUD', false],
+  ['COMMUNITY', false],
+  ['ENTERPRISE', false],
+  ['ENTERPRISE', true],
+] as const)(
+  'prefetches Access Point queries on hover in %s with deployment enabled: %s',
+  async (deploymentEdition, enableAppDeploy) => {
     const queryClient = createTestQueryClient()
     const input = { params: { app_id: TEST_APP_ID } }
     seedAccountProfileQuery(queryClient)
-    seedSystemFeatures(queryClient, { deployment_edition: deploymentEdition, rbac_enabled: true })
+    seedSystemFeatures(queryClient, {
+      deployment_edition: deploymentEdition,
+      rbac_enabled: true,
+      enable_app_deploy: enableAppDeploy,
+    })
     seedFeatures(queryClient)
     seedWorkspacePermissionsQuery(queryClient)
     queryClient.setQueryData(
@@ -75,12 +84,11 @@ it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
 
     const environments = consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments
     const environmentKey = environments.queryKey({ input })
-    const isEnterprise = deploymentEdition === 'ENTERPRISE'
     await expect
       .poll(() => queryClient.getQueryState(environmentKey)?.status)
-      .toBe(isEnterprise ? 'success' : undefined)
+      .toBe(enableAppDeploy ? 'success' : undefined)
     expect(
       fake.console.enterprise.appDeploy.deploymentService.listAppEnvironments.mock.calls,
-    ).toEqual(isEnterprise ? [[input]] : [])
+    ).toEqual(enableAppDeploy ? [[input]] : [])
   },
 )

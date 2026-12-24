@@ -49,14 +49,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.completionConversations.get': (input) => api.completionLogs(input),
       'apps.byAppId.annotations.count.get': (input) => api.annotationsCount(input),
       'apps.byAppId.workflows.publish.get': (input) => api.publishWorkflow(input),
-      'apps.byAppId.server.get': () => ({
-        id: 'server-1',
-        server_code: 'code-1',
-        name: 'MCP',
-        description: '',
-        parameters: {},
-        status: 'inactive' as const,
-      }),
       'enterprise.appDeploy.deploymentService.listAppEnvironments': (input) =>
         api.listEnvironments(input),
       'enterprise.appDeploy.deploymentService.listEnvironmentDeployments': (input) =>
@@ -84,7 +76,7 @@ function renderAppDetailSection({
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient, { id: 'user-1', timezone: 'Asia/Shanghai' })
   seedSystemFeatures(queryClient, {
-    deployment_edition: 'ENTERPRISE',
+    deployment_edition: 'COMMUNITY',
     rbac_enabled: true,
     enable_app_deploy: enableAppDeploy,
   })
@@ -103,7 +95,6 @@ function renderAppDetailSection({
       permission_keys: [
         AppACLPermission.ViewLayout,
         AppACLPermission.Edit,
-        AppACLPermission.AccessPointView,
         AppACLPermission.Deploy,
         AppACLPermission.LogAndAnnotation,
         AppACLPermission.Monitor,
@@ -143,25 +134,6 @@ beforeEach(() => {
 })
 
 describe('AppDetailSection intent prefetching (workflow, deploy, access-config, completion)', () => {
-  it.each([true, false])(
-    'prefetches Access Point environments only with deployment support (enabled: %s)',
-    async (enableAppDeploy) => {
-      vi.useFakeTimers()
-      try {
-        renderAppDetailSection({ mode: 'advanced-chat', enableAppDeploy })
-        fireEvent.focus(screen.getByRole('link', { name: 'common.appMenus.accessPoint' }))
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
-        })
-        expect(api.publishWorkflow).toHaveBeenCalledTimes(1)
-        expect(api.listEnvironments).toHaveBeenCalledTimes(enableAppDeploy ? 1 : 0)
-        expect(api.listDeployments).not.toHaveBeenCalled()
-      } finally {
-        vi.useRealTimers()
-      }
-    },
-  )
-
   it('prefetches workflow logs on sustained hover, skips fast sweeps, and populates the exact query key', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
