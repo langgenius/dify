@@ -8,7 +8,6 @@ import re
 import time
 from collections.abc import Callable, Generator
 from contextlib import closing
-from enum import StrEnum
 from functools import cache, lru_cache
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict
@@ -30,6 +29,7 @@ from core.workflow.generator.tool_catalogue import (
     score_tool_relevance,
 )
 from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_mapping
+from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
@@ -44,6 +44,60 @@ from graphon.model_runtime.model_providers.base.large_language_model import LLMR
 from services.model_provider.service import ModelProviderService
 from services.workflow.node_defaults import complete_sub_models, node_data_type
 from services.workflow_generation.editor import DraftEditor, DraftGraph, EditError, GraphChanges
+from services.workflow_generation.vocabulary import (
+    ASSIGNER_NATIVE_OVERWRITE,
+    ASSIGNER_OVERWRITE,
+    CONTAINER_TYPES,
+    CREATE_KINDS,
+    DEFAULT_HANDLE,
+    DEFAULT_LLM_OUTPUT,
+    EDIT_TOOLS,
+    ENTRY_TYPES,
+    GLOBAL_ROOTS,
+    ISSUE_LIMIT,
+    LINK_LIMIT,
+    MAX_CONFIG_JSON_LENGTH,
+    MAX_ID_LENGTH,
+    MAX_OPERATIONS,
+    MODEL_MODE_CHAT,
+    MODEL_NODE_TYPES,
+    MODEL_PAGE_SIZE,
+    NATIVE_CONFIG_KINDS,
+    NODE_PAGE_SIZE,
+    OPERATION_KIND_PATTERN,
+    REFERENCE_LIMIT,
+    RESERVED_CONFIG_FIELDS,
+    SCOPE_ROOTS,
+    SECRET_INPUT_TYPE,
+    SELECTOR_ROOTS,
+    STRUCTURED_OUTPUT_ENABLED,
+    STRUCTURED_OUTPUT_SWITCH_ON,
+    SUMMARY_OUTPUT_LIMIT,
+    SYS,
+    SYS_QUERY,
+    TOOL_NODE_VERSION,
+    TOOL_PARAM_FORM_FORM,
+    TOOL_PARAM_FORM_LLM,
+    UNSUPPORTED_EDITOR_NODE_TYPES,
+    V2_CATALOG_TYPES,
+    V2_VERSION,
+    VARIABLE_LIMIT,
+    VARIABLE_NAME_PATTERN,
+    EditTool,
+    OperationKind,
+    ToolInputType,
+    VariableDeclarationIssue,
+    VariableScope,
+    VariableValueSource,
+    VariableValueType,
+    bounded,
+    catalog_node_type,
+    container_entry_alias,
+    format_token,
+    native_node_type,
+    paginate,
+    variable_declaration_issue,
+)
 from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
@@ -61,25 +115,22 @@ class FragmentInput(BaseModel, extra="forbid"):
     name: str = Field(max_length=100)
     value: str = Field(default="", max_length=2000)
     source: str = ""
-    output: str = "text"
+    output: str = DEFAULT_LLM_OUTPUT
 
 
 class FragmentField(BaseModel, extra="forbid"):
-    name: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
+    name: str = Field(pattern=VARIABLE_NAME_PATTERN)
     type: str = Field(pattern=r"^(string|number|integer|boolean|object|array\[(string|number|object|boolean)\])$")
 
 
 class FragmentOperation(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: str = Field(
-        pattern="^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail|"
-        "move_to_container|replace_variable_reference|bind_alias|add_variable)$"
-    )
+    kind: str = Field(pattern=OPERATION_KIND_PATTERN)
     node_type: str = Field(default="", max_length=64)
     config: dict[str, object] = Field(default_factory=dict, max_length=64)
-    handle: str = Field(default="source", max_length=128)
-    parent: str = Field(default="", max_length=128)
-    id: str = Field(min_length=1, max_length=128)
+    handle: str = Field(default=DEFAULT_HANDLE, max_length=MAX_ID_LENGTH)
+    parent: str = Field(default="", max_length=MAX_ID_LENGTH)
+    id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
     title: str = Field(default="", max_length=100)
     target: str = ""
     provider: str = ""
@@ -97,8 +148,8 @@ class FragmentFinish(BaseModel, extra="forbid"):
 
 
 class MoveToContainer(BaseModel, extra="forbid"):
-    id: str = Field(min_length=1, max_length=128)
-    parent: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
+    parent: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
 
 
 class VariableReplacement(BaseModel, extra="forbid"):
@@ -107,34 +158,12 @@ class VariableReplacement(BaseModel, extra="forbid"):
 
 
 class ReplaceVariableReference(VariableReplacement):
-    id: str = Field(min_length=1, max_length=128)
-
-
-class VariableScope(StrEnum):
-    LOOP = "loop"
-    CONVERSATION = "conversation"
-    ENVIRONMENT = "environment"
-
-
-class VariableValueType(StrEnum):
-    STRING = "string"
-    NUMBER = "number"
-    BOOLEAN = "boolean"
-    OBJECT = "object"
-    ARRAY_STRING = "array[string]"
-    ARRAY_NUMBER = "array[number]"
-    ARRAY_BOOLEAN = "array[boolean]"
-    ARRAY_OBJECT = "array[object]"
-
-
-class VariableValueSource(StrEnum):
-    CONSTANT = "constant"
-    VARIABLE = "variable"
+    id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
 
 
 class VariableConfig(BaseModel, extra="forbid"):
     scope: VariableScope
-    name: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
+    name: str = Field(pattern=VARIABLE_NAME_PATTERN)
     value_type: VariableValueType
     value: object = None
     value_source: VariableValueSource = VariableValueSource.CONSTANT
@@ -142,10 +171,10 @@ class VariableConfig(BaseModel, extra="forbid"):
 
 
 class AddVariable(VariableConfig):
-    id: str = Field(default="", max_length=128)
+    id: str = Field(default="", max_length=MAX_ID_LENGTH)
 
 
-_MAX_OPERATIONS = 64
+_MAX_OPERATIONS = MAX_OPERATIONS
 
 
 class EditGroup(BaseModel, extra="forbid"):
@@ -247,28 +276,18 @@ def _read_guide(path: str) -> str:
 
 
 def _authoring_model(catalog_type: str) -> tuple[str, type[BaseModel] | None]:
-    node_type = {"agent-v2": "agent", "human-input-v2": "human-input"}.get(catalog_type, catalog_type)
-    version = "2" if catalog_type != node_type else "1" if node_type in {"agent", "human-input"} else LATEST_VERSION
+    node_type = native_node_type(catalog_type)
+    if catalog_type != node_type:
+        version = V2_VERSION
+    elif node_type in V2_CATALOG_TYPES.values():
+        version = "1"
+    else:
+        version = LATEST_VERSION
     node_class = get_node_type_classes_mapping().get(node_type, {}).get(version)
     return node_type, node_data_type(node_type, node_class) if node_class else None
 
 
-_RESERVED_FIELDS = frozenset(
-    {
-        "id",
-        "type",
-        "version",
-        "title",
-        "start_node_id",
-        "credential_id",
-        "plugin_unique_identifier",
-        "parentId",
-        "iteration_id",
-        "loop_id",
-        "isInIteration",
-        "isInLoop",
-    }
-)
+_RESERVED_FIELDS = RESERVED_CONFIG_FIELDS
 
 
 def describe_node_type(node_type: str) -> dict[str, object]:
@@ -278,7 +297,7 @@ def describe_node_type(node_type: str) -> dict[str, object]:
         return {"error": "Unsupported node type"}
     config = WorkflowService.get_default_block_config(node_type).get("config")
     schema = model.model_json_schema()
-    editable = model.model_fields.keys() - _RESERVED_FIELDS
+    editable = model.model_fields.keys() - RESERVED_CONFIG_FIELDS
     schema["properties"] = {key: value for key, value in schema.get("properties", {}).items() if key in editable}
     if "required" in schema:
         schema["required"] = [key for key in schema["required"] if key in editable]
@@ -292,7 +311,7 @@ def describe_node_type(node_type: str) -> dict[str, object]:
 def _validate_config(op: FragmentOperation, index: int) -> None:
     """Validate supplied settings only. Unset fields come from the editor or the existing node."""
     node_type, model = _authoring_model(op.node_type)
-    if model is None or node_type in {"loop-start", "iteration-start", "datasource", "knowledge-index"}:
+    if model is None or node_type in UNSUPPORTED_EDITOR_NODE_TYPES:
         if not op.node_type:
             raise FragmentError(
                 f"Operation {index}: missing node_type for {op.kind}. "
@@ -303,9 +322,9 @@ def _validate_config(op: FragmentOperation, index: int) -> None:
             f'Operation {index}: unsupported node_type "{safe_type}". '
             'Use an available editor node type (e.g. "start", "llm", "code", "end", "answer").'
         )
-    if op.kind == "node" and node_type == "tool":
+    if op.kind == OperationKind.NODE and node_type == BuiltinNodeTypes.TOOL:
         raise FragmentError(f"Operation {index}: use kind=tool with the discovered provider and tool.")
-    editable = model.model_fields.keys() - _RESERVED_FIELDS
+    editable = model.model_fields.keys() - RESERVED_CONFIG_FIELDS
     invalid = op.config.keys() - editable
     if invalid:
         fields = ", ".join(
@@ -315,7 +334,7 @@ def _validate_config(op: FragmentOperation, index: int) -> None:
             f"Operation {index} ({op.kind} {node_type}): unsupported config fields: {fields}. "
             f"Put title and id at the operation level. Editable fields: {', '.join(sorted(editable)) or 'none'}."
         )
-    if len(json.dumps(op.config, ensure_ascii=False)) > 24000:
+    if len(json.dumps(op.config, ensure_ascii=False)) > MAX_CONFIG_JSON_LENGTH:
         raise FragmentError(f"Operation {index}: configuration is too large.")
     try:
         model.model_validate({"type": node_type, "title": op.title, **op.config})
@@ -323,7 +342,7 @@ def _validate_config(op: FragmentOperation, index: int) -> None:
         for issue in exc.errors(include_input=False, include_context=False, include_url=False):
             loc = issue["loc"]
             if (
-                op.kind == "update"
+                op.kind == OperationKind.UPDATE
                 and issue["type"] == "missing"
                 and len(loc) > 1
                 and isinstance(op.config.get(str(loc[0])), dict)
@@ -349,42 +368,44 @@ def _resolve_plan(
     required: dict[str, FragmentDependency] = {}
     edits = []
     for index, op in enumerate(plan.operations, offset + 1):
-        if op.kind == "update" and not op.node_type and node_types is not None:
+        if op.kind == OperationKind.UPDATE and not op.node_type and node_types is not None:
             inferred = node_types(op.id)
             if inferred:
                 op = op.model_copy(update={"node_type": inferred})
-        if op.kind == "update" and op.node_type == "input":
-            op = op.model_copy(update={"node_type": "start"})
-        if op.kind in {"node", "update"} and op.node_type == "assigner":
+        if op.kind == OperationKind.UPDATE and op.node_type == OperationKind.INPUT:
+            op = op.model_copy(update={"node_type": BuiltinNodeTypes.START})
+        if op.kind in NATIVE_CONFIG_KINDS and op.node_type == BuiltinNodeTypes.VARIABLE_ASSIGNER:
             items = op.config.get("items")
             if isinstance(items, list):
                 native_items = [
-                    {**item, "operation": "over-write"}
-                    if isinstance(item, dict) and item.get("operation") == "overwrite"
+                    {**item, "operation": ASSIGNER_NATIVE_OVERWRITE}
+                    if isinstance(item, dict) and item.get("operation") == ASSIGNER_OVERWRITE
                     else item
                     for item in items
                 ]
                 op = op.model_copy(update={"config": {**op.config, "items": native_items}})
-        if op.kind in {"node", "update"} and "title" in op.config:
+        if op.kind in NATIVE_CONFIG_KINDS and "title" in op.config:
             title = op.config["title"]
             if isinstance(title, str) and len(title) <= 100 and (not op.title or op.title == title):
                 op = op.model_copy(
                     update={"title": title, "config": {k: v for k, v in op.config.items() if k != "title"}}
                 )
-        if op.kind in {"node", "update"} and "type" in op.config:
+        if op.kind in NATIVE_CONFIG_KINDS and "type" in op.config:
             cfg_type = op.config["type"]
             normalized_type, _ = _authoring_model(op.node_type)
             if isinstance(cfg_type, str) and cfg_type in {op.node_type, normalized_type}:
                 op = op.model_copy(update={"config": {k: v for k, v in op.config.items() if k != "type"}})
-        if op.kind in {"node", "update"} and op.node_type == "llm" and "structured_output_enabled" in op.config:
-            enabled = op.config["structured_output_enabled"]
-            if isinstance(enabled, bool):
-                new_config = {k: v for k, v in op.config.items() if k != "structured_output_enabled"}
-                new_config.setdefault("structured_output_switch_on", enabled)
-                op = op.model_copy(update={"config": new_config})
-        if op.kind == "llm" or (
-            op.kind in {"node", "update"} and op.node_type in {"llm", "question-classifier", "parameter-extractor"}
+        if (
+            op.kind in NATIVE_CONFIG_KINDS
+            and op.node_type == BuiltinNodeTypes.LLM
+            and STRUCTURED_OUTPUT_ENABLED in op.config
         ):
+            enabled = op.config[STRUCTURED_OUTPUT_ENABLED]
+            if isinstance(enabled, bool):
+                new_config = {k: v for k, v in op.config.items() if k != STRUCTURED_OUTPUT_ENABLED}
+                new_config.setdefault(STRUCTURED_OUTPUT_SWITCH_ON, enabled)
+                op = op.model_copy(update={"config": new_config})
+        if op.kind == OperationKind.LLM or (op.kind in NATIVE_CONFIG_KINDS and op.node_type in MODEL_NODE_TYPES):
             selection = op.config.get("model", {})
             if not isinstance(selection, dict):
                 raise FragmentError(f"Operation {index}: model must be an object.")
@@ -395,71 +416,77 @@ def _resolve_plan(
                     or not isinstance(name, str)
                     or not models
                     or (provider, name) not in models
-                    or selection.get("mode", "chat") != "chat"
+                    or selection.get("mode", MODEL_MODE_CHAT) != MODEL_MODE_CHAT
                 ):
                     raise FragmentError(
                         f"Operation {index}: call list_models for an exact provider/name pair or ask for clarification."
                     )
-                op = op.model_copy(update={"config": {**op.config, "model": {**selection, "mode": "chat"}}})
-        if op.kind == "bind_alias":
-            if not op.target or len(op.target) > 128 or op.config or op.id in {"sys", "env", "conversation"}:
+                op = op.model_copy(update={"config": {**op.config, "model": {**selection, "mode": MODEL_MODE_CHAT}}})
+        if op.kind == OperationKind.BIND_ALIAS:
+            if not op.target or len(op.target) > MAX_ID_LENGTH or op.config or op.id in GLOBAL_ROOTS:
                 raise FragmentError(f"Operation {index}: bind_alias requires a fresh alias and an existing target.")
-        elif op.kind == "move_to_container":
+        elif op.kind == OperationKind.MOVE_TO_CONTAINER:
             if not op.parent or op.config:
                 raise FragmentError(f"Operation {index}: specify a destination parent only.")
-        elif op.kind == "replace_variable_reference":
+        elif op.kind == OperationKind.REPLACE_VARIABLE_REFERENCE:
             try:
                 replacement = VariableReplacement.model_validate(op.config)
             except ValidationError as exc:
                 raise FragmentError(f"Operation {index}: config needs old and new [node, output] selectors.") from exc
             if replacement.old == replacement.new or not all(
-                0 < len(part) <= 128 for part in replacement.old + replacement.new
+                0 < len(part) <= MAX_ID_LENGTH for part in replacement.old + replacement.new
             ):
                 raise FragmentError(f"Operation {index}: expected distinct, nonempty selectors.")
-        elif op.kind == "add_variable":
+        elif op.kind == OperationKind.ADD_VARIABLE:
             try:
                 var = VariableConfig.model_validate(op.config)
             except ValidationError as exc:
                 raise FragmentError(
                     f"Operation {index}: add_variable requires scope, name and value_type (secret is disallowed)."
                 ) from exc
-            if var.scope == "environment" and var.value_type not in {"string", "number"}:
+            issue = variable_declaration_issue(var.scope, var.value_type, var.value_source, op.id)
+            if issue == VariableDeclarationIssue.ENVIRONMENT_TYPE:
                 raise FragmentError(
                     f"Operation {index}: environment variables only support string and number; secret is disallowed."
                 )
-            if var.scope != "loop" and var.value_source != "constant":
+            if issue == VariableDeclarationIssue.NON_CONSTANT_SOURCE:
                 raise FragmentError(f"Operation {index}: only loop variables support variable value_source.")
-            if var.scope == "loop" and (not op.id or op.id in {"sys", "env", "conversation", "rag"}):
+            if issue == VariableDeclarationIssue.LOOP_CONTAINER_REQUIRED:
                 raise FragmentError(f"Operation {index}: loop variables require the loop node id or alias.")
-        elif op.kind in {"node", "update"}:
+        elif op.kind in NATIVE_CONFIG_KINDS:
             _validate_config(op, index)
-        elif op.kind == "link" and op.parent and op.config.keys() == {"collect_via"}:
+        elif op.kind == OperationKind.LINK and op.parent and op.config.keys() == {"collect_via"}:
             collector = op.config["collect_via"]
-            if not isinstance(collector, str) or not 0 < len(collector) <= 128:
+            if not isinstance(collector, str) or not 0 < len(collector) <= MAX_ID_LENGTH:
                 raise FragmentError(f"Operation {index}: collect_via requires an assignment node id.")
-        elif op.kind == "llm" and op.config.keys() == {"model"}:
-            _validate_config(op.model_copy(update={"node_type": "llm", "kind": "update"}), index)
+        elif op.kind == OperationKind.LLM and op.config.keys() == {"model"}:
+            _validate_config(
+                op.model_copy(update={"node_type": BuiltinNodeTypes.LLM, "kind": OperationKind.UPDATE}), index
+            )
         elif op.config:
             raise FragmentError(f"Operation {index}: use node or update for native configuration.")
-        if op.kind == "input" and not op.fields:
+        if op.kind == OperationKind.INPUT and not op.fields:
             if not op.inputs or any(item.source or item.value for item in op.inputs):
                 raise FragmentError(f"Operation {index}: declare start variables in fields.")
             op = op.model_copy(
-                update={"fields": [FragmentField(name=item.name, type="string") for item in op.inputs], "inputs": []}
+                update={
+                    "fields": [FragmentField(name=item.name, type=VariableValueType.STRING) for item in op.inputs],
+                    "inputs": [],
+                }
             )
-        if op.kind == "install":
+        if op.kind == OperationKind.INSTALL:
             if op.id not in packages or plan.clarification:
                 raise FragmentError(f"Operation {index}: unknown installation request. Search the marketplace first.")
             required[op.id] = packages[op.id]
         else:
             edits.append(op)
-        if op.kind == "tool":
+        if op.kind == OperationKind.TOOL:
             for package in packages.values():
                 if op.provider == package.provider:
                     if not any(tool.name == op.tool for tool in package.tools):
                         raise FragmentError(f"Operation {index}: tool name does not match the marketplace declaration.")
                     required[package.plugin_id] = package
-        if op.kind == "code":
+        if op.kind == OperationKind.CODE:
             try:
                 module = ast.parse(op.code)
             except (SyntaxError, RecursionError) as exc:
@@ -567,7 +594,7 @@ class StreamingModel(Protocol):
     ) -> Generator[LLMResultChunk]: ...
 
 
-_EDIT_TOOLS = {"emit_operation", "move_to_container", "replace_variable_reference", "add_variable", "apply_edits"}
+_EDIT_TOOLS = EDIT_TOOLS
 _MAX_LOOKUPS = 32
 _MAX_LOOKUP_ROUNDS = 16
 _FINISH_ROUNDS = 4
@@ -593,33 +620,34 @@ def _completion_issue(
     Return a bounded repair diagnostic for a surviving consumer. Missing snapshot data and
     native configuration changes that need editor-specific parsing remain for editor validation.
     """
-    created = {op.id for op in operations if op.kind in {"tool", "llm", "code", "end", "answer", "node", "fail"}}
+    created = {op.id for op in operations if op.kind in CREATE_KINDS}
     known = set(nodes) | created
-    known.update(f"{key}.start" for key, node in nodes.items() if node.get("type") in {"iteration", "loop"})
-    known.update(f"{op.id}.start" for op in operations if op.kind == "node" and op.node_type in {"iteration", "loop"})
-    removed = {op.id for op in operations if op.kind == "delete"}
+    known.update(container_entry_alias(key) for key, node in nodes.items() if node.get("type") in CONTAINER_TYPES)
+    known.update(
+        container_entry_alias(op.id)
+        for op in operations
+        if op.kind == OperationKind.NODE and op.node_type in CONTAINER_TYPES
+    )
+    removed = {op.id for op in operations if op.kind == OperationKind.DELETE}
     for key, node in nodes.items():
-        if (
-            key in removed
-            and node.get("type") in {"loop-start", "iteration-start"}
-            and node.get("parent") not in removed
-        ):
+        if key in removed and node.get("type") in ENTRY_TYPES and node.get("parent") not in removed:
             return (
                 f"{key} is an automatic entry of {node.get('parent')}. It cannot be deleted alone. "
                 "Only if the author requested removal of the entire container, append its deletion. Otherwise clarify."
             )[:1000]
     removed.update(key for key, node in nodes.items() if node.get("parent", "") in removed)
     for op in operations:
-        if op.kind == "bind_alias":
+        if op.kind == OperationKind.BIND_ALIAS:
             if op.id in known or op.target not in nodes or op.target in removed:
                 return "Alias binding conflicts with the canvas. Clarify the intended endpoint."
             known.add(op.id)
     for op in operations:
-        if op.kind == "link":
+        if op.kind == OperationKind.LINK:
             for endpoint in (op.id, op.target):
                 if endpoint not in known or endpoint in removed:
                     return (
-                        f"Unknown node or alias: {endpoint[:128]} in link {op.id} → {op.target[:128]}. "
+                        f"Unknown node or alias: {endpoint[:MAX_ID_LENGTH]} in link {op.id} → "
+                        f"{op.target[:MAX_ID_LENGTH]}. "
                         "Do not repeat the link. Supply the missing creation if requested, or use bind_alias "
                         "with id=unresolved alias and target=existing canvas ID. If unclear, ask for clarification."
                     )[:1000]
@@ -628,10 +656,10 @@ def _completion_issue(
     replacements: dict[tuple[str, tuple[str, ...]], list[str]] = {}
     updates: dict[str, dict[str, object]] = {}
     for op in operations:
-        if op.kind == "replace_variable_reference":
+        if op.kind == OperationKind.REPLACE_VARIABLE_REFERENCE:
             change = VariableReplacement.model_validate(op.config)
             replacements[op.id, tuple(change.old)] = change.new
-        elif op.kind == "update":
+        elif op.kind == OperationKind.UPDATE:
             updates.setdefault(op.id, {}).update(op.config)
 
     def unresolved(consumer: str, selector: list[str]) -> bool:
@@ -641,10 +669,10 @@ def _completion_issue(
             return False
         if consumer in updates:
             answer = updates[consumer].get("answer")
-            if nodes[consumer].get("type") != "answer":
+            if nodes[consumer].get("type") != BuiltinNodeTypes.ANSWER:
                 return False
             if isinstance(answer, str):
-                return "{{#" + ".".join(selector) + "#}}" in answer
+                return format_token(selector) in answer
         return True
 
     for consumer, node in nodes.items():
@@ -668,19 +696,17 @@ def _completion_issue(
 
 def _edit_operations(name: str, args: str) -> list[FragmentOperation]:
     """Normalize one allowlisted edit call. Invalid arguments raise ValidationError before staging."""
-    if name == "apply_edits":
+    if name == EditTool.APPLY_EDITS:
         return EditGroup.model_validate_json(args).operations
-    if name == "move_to_container":
+    if name == EditTool.MOVE_TO_CONTAINER:
         move = MoveToContainer.model_validate_json(args)
         return [FragmentOperation(kind=name, id=move.id, parent=move.parent)]
-    if name == "replace_variable_reference":
+    if name == EditTool.REPLACE_VARIABLE_REFERENCE:
         change = ReplaceVariableReference.model_validate_json(args)
         return [FragmentOperation(kind=name, id=change.id, config=change.model_dump(exclude={"id"}))]
-    if name == "add_variable":
+    if name == EditTool.ADD_VARIABLE:
         variable = AddVariable.model_validate_json(args)
-        target_id = (
-            variable.id if variable.scope == "loop" else ("env" if variable.scope == "environment" else "conversation")
-        )
+        target_id = variable.id if variable.scope == VariableScope.LOOP else SCOPE_ROOTS[variable.scope]
         return [FragmentOperation(kind=name, id=target_id, config=variable.model_dump(exclude={"id"}))]
     return [FragmentOperation.model_validate_json(args)]
 
@@ -861,24 +887,24 @@ def _fragment_tools() -> tuple[tuple[PromptMessageTool, ...], tuple[PromptMessag
     edit_tools = [
         _operation_tool(),
         PromptMessageTool(
-            name="move_to_container",
+            name=EditTool.MOVE_TO_CONTAINER,
             description="Place an isolated root step inside a loop or iteration. Preserve its ID and settings.",
             parameters=MoveToContainer.model_json_schema(),
         ),
         PromptMessageTool(
-            name="replace_variable_reference",
+            name=EditTool.REPLACE_VARIABLE_REFERENCE,
             description="In consumer id replace exact old [node, output] with new upstream [node, output].",
             parameters=ReplaceVariableReference.model_json_schema(),
         ),
         PromptMessageTool(
-            name="add_variable",
+            name=EditTool.ADD_VARIABLE,
             description="Add a loop, conversation (Chatflow only), or non-secret environment variable "
             "(string or number only). For scope=loop set id to the loop node ID or alias. "
             "Never create secret variables.",
             parameters=AddVariable.model_json_schema(),
         ),
         PromptMessageTool(
-            name="apply_edits",
+            name=EditTool.APPLY_EDITS,
             description="Submit interdependent edits together using emit_operation fields. For "
             "replace_variable_reference use config={old:[node,output],new:[node,output]}; for "
             "add_variable use config={scope,name,value_type,value?,value_source?,description?} "
@@ -886,7 +912,7 @@ def _fragment_tools() -> tuple[tuple[PromptMessageTool, ...], tuple[PromptMessag
             parameters=EditGroup.model_json_schema(),
         ),
         PromptMessageTool(
-            name="final_result",
+            name=EditTool.FINAL_RESULT,
             description="Finish with {} after edits, or call alone with clarification to ask a question.",
             parameters=FragmentFinish.model_json_schema(),
         ),
@@ -917,7 +943,7 @@ def _operation_tool() -> PromptMessageTool:
     for key, hint in hints.items():
         schema["properties"][key]["description"] = hint
     return PromptMessageTool(
-        name="emit_operation",
+        name=EditTool.EMIT_OPERATION,
         description="Apply one edit immediately. Send known edits as ordered calls in one turn, then final_result. "
         "Complete discovery first. Omit unused fields. Never repeat accepted edits.",
         parameters=schema,
@@ -956,27 +982,26 @@ def generate_fragment(
         """List this workspace's available chat models and capabilities. Filter by provider or name."""
         nonlocal catalog
         if catalog is None:
-            providers = ModelProviderService().get_models_by_model_type(tenant_id=tenant_id, model_type="llm")
+            providers = ModelProviderService().get_models_by_model_type(tenant_id=tenant_id, model_type=ModelType.LLM)
             catalog = [
                 {
                     "provider": provider.provider,
                     "name": model.model,
-                    "mode": "chat",
+                    "mode": MODEL_MODE_CHAT,
                     "features": [feature.value for feature in model.features or ()],
                 }
                 for provider in providers
                 for model in provider.models
                 if model.status == ModelStatus.ACTIVE
                 and not model.deprecated
-                and model.model_properties.get(ModelPropertyKey.MODE, "chat") == "chat"
+                and model.model_properties.get(ModelPropertyKey.MODE, MODEL_MODE_CHAT) == MODEL_MODE_CHAT
             ]
         matches = [
             item for item in catalog if query.strip().casefold() in f"{item['provider']}/{item['name']}".casefold()
         ]
-        start = max(0, offset)
-        page = matches[start : start + 30]
-        choices.update((str(item["provider"]), str(item["name"])) for item in page)
-        return {"models": page, "total": len(matches), "next_offset": start + 30 if start + 30 < len(matches) else None}
+        result = paginate("models", matches, offset, MODEL_PAGE_SIZE)
+        choices.update((str(item["provider"]), str(item["name"])) for item in result["models"])
+        return result
 
     def search_knowledge_bases(query: str = "", page: int = 1) -> dict[str, object]:
         """Search accessible workspace knowledge bases by name or description. No document content or secrets."""
@@ -1016,7 +1041,7 @@ def generate_fragment(
                                 "inputs": [
                                     {"name": p.name, "type": p.type}
                                     for p in tool.parameters
-                                    if p.form == "llm" and p.type != "secret-input"
+                                    if p.form == TOOL_PARAM_FORM_LLM and p.type != SECRET_INPUT_TYPE
                                 ],
                             }
                             for tool in package.tools[:20]
@@ -1071,11 +1096,15 @@ def generate_fragment(
             params = entry.get("parameters", [])
             plugin, identifier = entry["plugin_id"], entry.get("plugin_unique_identifier", "")
             kind, label = entry["provider_type"], entry["tool_label"]
-        values = {p["name"]: None for p in params if p.get("form") == "llm" and p.get("type") != "secret-input"}
-        settings = {
-            p["name"]: {"type": "constant", "value": p["default"]}
+        values = {
+            p["name"]: None
             for p in params
-            if p.get("form") == "form" and p.get("default") is not None
+            if p.get("form") == TOOL_PARAM_FORM_LLM and p.get("type") != SECRET_INPUT_TYPE
+        }
+        settings = {
+            p["name"]: {"type": ToolInputType.CONSTANT, "value": p["default"]}
+            for p in params
+            if p.get("form") == TOOL_PARAM_FORM_FORM and p.get("default") is not None
         }
         return {
             "provider_id": op.provider,
@@ -1085,7 +1114,7 @@ def generate_fragment(
             "plugin_unique_identifier": identifier,
             "tool_name": op.tool,
             "tool_label": label,
-            "tool_node_version": "2",
+            "tool_node_version": TOOL_NODE_VERSION,
             "tool_parameters": values,
             "tool_configurations": settings,
             "paramSchemas": params,
@@ -1125,7 +1154,7 @@ def generate_fragment(
                 model={
                     "provider": instance.provider,
                     "name": instance.model_name,
-                    "mode": "chat",
+                    "mode": MODEL_MODE_CHAT,
                     "completion_params": {},
                 },
                 tool=tool_settings,
@@ -1140,7 +1169,7 @@ def generate_fragment(
             if node_id not in nodes:
                 return {"error": "Node unavailable in snapshot"}
             adjacent = [link for link in links if node_id in (link["source"], link["target"])]
-            details: dict[str, object] = {"node": nodes[node_id], "links": adjacent[:32], "more": len(adjacent) > 32}
+            details: dict[str, object] = {"node": nodes[node_id], **bounded("links", adjacent, LINK_LIMIT)}
             if snapshot.get("focused_id") == node_id:
                 details["settings"] = snapshot.get("focused_settings", {})
             return details
@@ -1157,20 +1186,14 @@ def generate_fragment(
                     "type": n.get("type", ""),
                     "title": n.get("title", ""),
                     "parent": n.get("parent", ""),
-                    "outputs": n.get("outputs", [])[:16],
+                    "outputs": n.get("outputs", [])[:SUMMARY_OUTPUT_LIMIT],
                 }
                 for n in summaries
                 if "id" in n
                 and (not kind_filter or str(n.get("type", "")).casefold() == kind_filter)
                 and (not needle or needle in f"{n['id']} {n.get('title', '')} {n.get('type', '')}".casefold())
             ]
-            start = max(0, offset)
-            page = matches[start : start + 20]
-            return {
-                "nodes": page,
-                "total": len(matches),
-                "next_offset": start + 20 if start + 20 < len(matches) else None,
-            }
+            return paginate("nodes", matches, offset, NODE_PAGE_SIZE)
 
         def list_available_variables(node_id: str = "", parent: str = "") -> dict[str, object]:
             """List variables and types legally readable at a target node or container scope."""
@@ -1178,7 +1201,7 @@ def generate_fragment(
                 return editor.available_variables(node_id, parent)
             variables: list[dict[str, object]] = []
             if is_chatflow:
-                variables.append({"selector": ["sys", "query"], "type": "string", "source_type": "sys"})
+                variables.append({"selector": [SYS, SYS_QUERY], "type": "string", "source_type": SYS})
             for n in summaries:
                 if "id" in n and (not parent or n.get("parent") in ("", parent)):
                     for out in n.get("outputs", []):
@@ -1189,7 +1212,7 @@ def generate_fragment(
                                 "source_type": n.get("type", ""),
                             }
                         )
-            return {"variables": variables[:64], "more": len(variables) > 64}
+            return bounded("variables", variables, VARIABLE_LIMIT)
 
         def find_references(node_id: str, output: str = "") -> dict[str, object]:
             """Find current consumers of a node or output by alias or ID. Results are bounded."""
@@ -1201,7 +1224,7 @@ def generate_fragment(
                 for selector in node.get("references", [])
                 if selector[0] == node_id and (not output or selector[1] == output)
             ]
-            return {"matches": matches[:32], "more": len(matches) > 32}
+            return bounded("matches", matches, REFERENCE_LIMIT)
 
         def validate_workflow() -> dict[str, object]:
             """Check current draft structure and bindings. Legacy snapshot requests check initial metadata only."""
@@ -1217,7 +1240,7 @@ def generate_fragment(
             for node in nodes.values():
                 for selector in node.get("references", []):
                     producer = nodes.get(selector[0])
-                    if not producer and selector[0] not in {"sys", "env", "conversation", "rag"}:
+                    if not producer and selector[0] not in SELECTOR_ROOTS:
                         issues.append({"producer_outside_snapshot": selector, "consumer": node["id"]})
                     elif (
                         producer
@@ -1225,7 +1248,7 @@ def generate_fragment(
                         and producer["parent"] not in (node.get("parent"), node["id"])
                     ):
                         issues.append({"child_reference_outside_container": selector, "consumer": node["id"]})
-            return {"snapshot_issues": issues[:32], "more": len(issues) > 32}
+            return bounded("snapshot_issues", issues, ISSUE_LIMIT)
 
         prompt: dict[str, object] = {"default_model": {"provider": instance.provider, "name": instance.model_name}}
         if len(canvas) <= 4096:
@@ -1285,9 +1308,7 @@ def generate_fragment(
             if editor:
                 node = editor.nodes.get(editor.resolve(node_id))
                 if node:
-                    if node.kind in {"agent", "human-input"} and str(node.data.get("version", "")) == "2":
-                        return f"{node.kind}-v2"
-                    return node.kind
+                    return catalog_node_type(node.kind, node.data.get("version", ""))
             return str(nodes.get(node_id, {}).get("type", ""))
 
         def accept(operations: list[FragmentOperation]) -> None:
@@ -1368,11 +1389,21 @@ def generate_fragment(
                             fn = result.tool_calls[len(emitted)].function
                             emitted.append((fn.name, fn.arguments, len(staged)))
                             needs_repair = False
-                            steps = [op.node_type if op.kind in {"node", "update"} else op.kind for op in group]
+                            steps = [op.node_type if op.kind in NATIVE_CONFIG_KINDS else op.kind for op in group]
                             visible = [
-                                "start" if s == "input" else s
+                                BuiltinNodeTypes.START if s == OperationKind.INPUT else s
                                 for s in steps
-                                if s in {"input", "llm", "tool", "code", "iteration", "loop", "end", "answer"}
+                                if s
+                                in {
+                                    OperationKind.INPUT,
+                                    OperationKind.LLM,
+                                    OperationKind.TOOL,
+                                    OperationKind.CODE,
+                                    BuiltinNodeTypes.ITERATION,
+                                    BuiltinNodeTypes.LOOP,
+                                    OperationKind.END,
+                                    OperationKind.ANSWER,
+                                }
                             ]
                             if visible:
                                 outline = (outline + visible)[-6:]
@@ -1416,7 +1447,7 @@ def generate_fragment(
                         "accepted_count": len(staged),
                         "retry": "Re-emit only unaccepted operations.",
                     }
-                elif name == "final_result":
+                elif name == EditTool.FINAL_RESULT:
                     try:
                         if len(result.tool_calls) != len(emitted) + 1 or index != len(emitted):
                             raise FragmentError("Call final_result alone or after accepted operations only.")
