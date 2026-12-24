@@ -9,7 +9,7 @@ import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
-import CustomCreateCard from './provider/custom-create-card'
+import { CustomCreateCard } from './provider/custom-create-card'
 import WorkflowToolEmpty from './provider/empty'
 import { getToolType } from './utils'
 
@@ -71,7 +71,6 @@ export function ToolProviderGrid({
   useIntegrationsCard,
   isSearchResultEmpty,
   showCreateCard = true,
-  onRefreshData,
   onSelectProvider,
 }: {
   activeTab: ToolCategory
@@ -84,7 +83,6 @@ export function ToolProviderGrid({
   useIntegrationsCard?: boolean
   isSearchResultEmpty: boolean
   showCreateCard?: boolean
-  onRefreshData: () => void
   onSelectProvider: (providerId: string) => void
 }) {
   const showWorkflowEmptyState =
@@ -118,10 +116,7 @@ export function ToolProviderGrid({
       ) : (
         <>
           {activeTab === 'api' && showCreateCard && (
-            <CustomCreateCard
-              onRefreshData={onRefreshData}
-              stepByStepTourTarget={stepByStepTourTarget}
-            />
+            <CustomCreateCard stepByStepTourTarget={stepByStepTourTarget} />
           )}
           {collections.map((collection, index) => (
             <button

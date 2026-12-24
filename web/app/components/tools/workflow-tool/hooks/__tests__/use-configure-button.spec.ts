@@ -13,6 +13,7 @@ import { createElement } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createDeferred } from '@/test/deferred'
 import { createTestQueryClient } from '@/test/query-client'
 import { isParametersOutdated, useConfigureButton } from '../use-configure-button'
 
@@ -483,8 +484,10 @@ describe('useConfigureButton', () => {
   })
 
   describe('handleUpdate', () => {
-    it('should publish, save, invalidate caches, and notify configured', async () => {
+    it('should publish, save, and notify configured once the saved detail has reloaded', async () => {
       mockSaveWorkflowToolProvider.mockResolvedValue({})
+      const reload = createDeferred<ReturnType<typeof createMockDetailResponse>>()
+      getDetail.mockReturnValue(reload.promise)
       const handlePublish = vi.fn().mockResolvedValue(undefined)
       const onRefreshData = vi.fn()
       const onConfigured = vi.fn()
@@ -501,8 +504,15 @@ describe('useConfigureButton', () => {
         { wrapper },
       )
 
+      let update: Promise<void> | undefined
       await act(async () => {
-        await result.current.handleUpdate(createMockRequest({ workflow_tool_id: 'tool-456' }))
+        update = result.current.handleUpdate(createMockRequest({ workflow_tool_id: 'tool-456' }))
+      })
+      await waitFor(() => expect(getDetail).toHaveBeenCalledOnce())
+      expect(onConfigured).not.toHaveBeenCalled()
+      await act(async () => {
+        reload.resolve(createMockDetailResponse())
+        await update
       })
 
       expect(handlePublish).toHaveBeenCalled()
@@ -511,7 +521,6 @@ describe('useConfigureButton', () => {
       })
       expect(onRefreshData).toHaveBeenCalled()
       await waitFor(() => expect(isInvalidated(workflowToolsKey)).toBe(true))
-      expect(isInvalidated(detailKey)).toBe(true)
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'success', message: expect.any(String) })
       expect(onConfigured).toHaveBeenCalled()
     })

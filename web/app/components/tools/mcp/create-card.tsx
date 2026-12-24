@@ -8,7 +8,7 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
-import CreateEntryCard from '../provider/create-entry-card'
+import { CreateEntryCard, CreateEntryCardButton } from '../provider/create-entry-card'
 import { selectToolProvider } from '../utils/query-select'
 import MCPModal from './modal'
 
@@ -77,11 +77,14 @@ const NewMCPCard = ({ handleCreate }: Props) => {
     <>
       {canManageMCP && (
         <CreateEntryCard
-          title={t(($) => $['mcp.create.cardTitle'], { ns: 'tools' })}
           linkText={t(($) => $['mcp.create.cardLink'], { ns: 'tools' })}
           linkUrl={linkUrl}
-          onCreate={() => setShowModal(true)}
-        />
+        >
+          <CreateEntryCardButton
+            title={t(($) => $['mcp.create.cardTitle'], { ns: 'tools' })}
+            onClick={() => setShowModal(true)}
+          />
+        </CreateEntryCard>
       )}
       {canManageMCP && showModal && (
         <MCPModal show={showModal} onConfirm={create} onHide={() => setShowModal(false)} />

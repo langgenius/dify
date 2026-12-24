@@ -117,6 +117,32 @@ describe('workspace mutation cache policies', () => {
     expect(isInvalidated(queryClient, otherToolsKey)).toBe(false)
   })
 
+  it('refreshes the custom and workflow tool catalogs after a write to a provider', () => {
+    const { api, workflow } = workspace.toolProvider
+    for (const write of [api.add.post, api.update.post, api.delete.post])
+      expect(write.mutationOptions().meta?.alsoInvalidate).toEqual(['workspaces.current.tools.api'])
+    for (const write of [workflow.create.post, workflow.update.post, workflow.delete.post])
+      expect(write.mutationOptions().meta?.alsoInvalidate).toEqual([
+        'workspaces.current.tools.workflow',
+      ])
+  })
+
+  it('waits for the workflow tool detail after an update', async () => {
+    const detailKey = workspace.toolProvider.workflow.get.get.queryKey({
+      input: { query: { workflow_tool_id: 'tool-1' } },
+    })
+    seed(queryClient, [detailKey])
+
+    await workspace.toolProvider.workflow.update.post.mutationOptions().onSuccess!(
+      {} as never,
+      {} as never,
+      undefined,
+      context(),
+    )
+
+    expect(isInvalidated(queryClient, detailKey)).toBe(true)
+  })
+
   it('waits for the provider list after a provider priority change', async () => {
     const modelsKey = workspace.modelProviders.byProvider.models.get.queryKey({
       input: { params: { provider: 'openai' } },

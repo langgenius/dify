@@ -1,12 +1,13 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppPublisherProps } from '../types'
 import type { WorkflowKind } from '@/types/workflow'
+import { Sheet } from '@langgenius/dify-ui/sheet'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toDeploymentVersion } from '@/app/components/app/deploy/utils/version'
-import { WorkflowToolDrawer } from '@/app/components/tools/workflow-tool'
+import { WorkflowToolSheetContent } from '@/app/components/tools/workflow-tool'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { AccessMode } from '@/models/access-control'
@@ -307,14 +308,20 @@ export function PublisherContent({
         />
       )}
       {workflowTool.canManageTools && (
-        <WorkflowToolDrawer
+        <Sheet
           open={workflowTool.drawerOpen}
-          isAdd={!workflowTool.published}
-          payload={workflowTool.configuration.payload}
-          onHide={workflowTool.closeDrawer}
-          onCreate={workflowTool.configuration.handleCreate}
-          onSave={workflowTool.configuration.handleUpdate}
-        />
+          disablePointerDismissal
+          onOpenChange={(open) => {
+            if (!open) workflowTool.closeDrawer()
+          }}
+        >
+          <WorkflowToolSheetContent
+            isAdd={!workflowTool.published}
+            payload={workflowTool.configuration.payload}
+            onCreate={workflowTool.configuration.handleCreate}
+            onSave={workflowTool.configuration.handleUpdate}
+          />
+        </Sheet>
       )}
     </>
   )

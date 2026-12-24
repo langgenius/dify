@@ -103,10 +103,24 @@ export function workspacePluginPolicies(
     toolProvider: {
       api: {
         add: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
+        update: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
+        delete: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
       },
       workflow: {
         create: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
-        update: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
+        update: {
+          post: {
+            mutationOptions: {
+              meta: { alsoInvalidate: [workflowToolCatalog] },
+              // The editor reopens with the values from the tool's detail.
+              onSuccess: (_data, _variables, _result, { client }) =>
+                invalidateQueryKeys(client, [
+                  consoleQuery.workspaces.current.toolProvider.workflow.get.get.key(),
+                ]),
+            },
+          },
+        },
+        delete: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
       },
       // The MCP list opens the created or edited provider by its id, so writes wait for the
       // catalogs that list it. Edits and deletes report a refused write as `result: 'error'`.

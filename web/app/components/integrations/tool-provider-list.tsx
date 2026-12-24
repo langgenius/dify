@@ -106,7 +106,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
         : allToolProvidersQuery
   const collectionList = activeToolsQuery.data ?? EMPTY_COLLECTIONS
   const isCollectionListLoading = activeToolsQuery.isLoading
-  const refetch = activeToolsQuery.refetch
   const activeTabCollectionList = useMemo(() => {
     return collectionList.filter((collection) => collection.type === activeTab)
   }, [activeTab, collectionList])
@@ -173,7 +172,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
             activeTab={activeTab}
             hasCategoryCollections={hasCategoryCollections}
             isCollectionListLoading={isCollectionListLoading}
-            onCustomToolCreated={refetch}
             onMCPProviderCreated={handleMCPProviderCreated}
           />
         ) : undefined
@@ -208,7 +206,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
               useIntegrationsCard={contentInset === 'compact'}
               isSearchResultEmpty={isCollectionSearchEmpty}
               showCreateCard={shouldShowCustomToolCreateCard}
-              onRefreshData={refetch}
               onSelectProvider={setCurrentProviderId}
             />
           )}
@@ -249,7 +246,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
       <ProviderDetail
         collection={currentProvider && !currentProvider.plugin_id ? currentProvider : undefined}
         onHide={() => setCurrentProviderId(undefined)}
-        onRefreshData={refetch}
       />
       <PluginDetailPanel
         detail={currentPluginDetail}
