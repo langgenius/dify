@@ -87,6 +87,9 @@ class Definition:
     attribute: str | None = None
     # Whether running the statement can do more than bind the names in `defines`.
     effects: bool = False
+    # What callers and importers of a function can observe without running it.
+    decorators: str = ""
+    signature: str = ""
 
 
 @dataclass
@@ -179,12 +182,18 @@ def parse_module(source: str, package: str = "") -> Module:
                 name = prefix + node.name
                 while name in module.functions:
                     name += "'"
-                module.functions[name] = Definition(ast.dump(node), _names(node), owner)
+                module.functions[name] = Definition(
+                    ast.dump(node),
+                    _names(node),
+                    owner,
+                    decorators=str([ast.dump(decorator) for decorator in node.decorator_list]),
+                    signature=f"{type(node).__name__} {ast.dump(node.args)} {node.returns and ast.dump(node.returns)}",
+                )
             elif isinstance(node, ast.ClassDef):
-                header = ast.ClassDef(node.name, node.bases, node.keywords, [], node.decorator_list, node.type_params)
+                shell = ast.ClassDef(node.name, node.bases, node.keywords, [], node.decorator_list, node.type_params)
                 name = owner or node.name
-                module.statements[f"{prefix}{ast.dump(header)}"] = Definition(
-                    "", _names(header), owner, frozenset({name})
+                module.statements[f"{prefix}{ast.dump(shell)}"] = Definition(
+                    "", _names(shell), owner, frozenset({name})
                 )
                 if node.bases:
                     module.classes_with_bases.add(name)
@@ -382,7 +391,11 @@ class Selector:
         self.map = coverage_map
         self.tests = tests
         self._parsed: dict[str, Module] = {}
+        # Results are shared between lookups, so callers must not modify them.
         self._traced: dict[tuple[str, str], set[str]] = {}
+        self._called: dict[tuple[str, str, str], set[str]] = {}
+        self._closures: dict[str, set[str]] = {}
+        self._executed: dict[str, set[str]] = {}
         # Files that still import a deleted module have to be found through its old name.
         self.module_paths = {self._module_name(path): path for path in [*deleted, *sources]}
 
@@ -515,6 +528,8 @@ class Selector:
 
     def _test_closure(self, path: str) -> set[str]:
         """The test files that reach a test support file through imports."""
+        if path in self._closures:
+            return self._closures[path]
         result: set[str] = set()
         seen = {path}
         pending = [path]
@@ -529,6 +544,7 @@ class Selector:
                 if importer not in seen:
                     seen.add(importer)
                     pending.append(importer)
+        self._closures[path] = result
         return result
 
     def _below(self, conftest: str) -> set[str]:
@@ -554,6 +570,10 @@ class Selector:
             definitions = [self._fixture_source(module, name) for module in (old, new)]
             return name.startswith("pytest_") or any("'autouse'" in source for source in definitions)
 
+        # A helper class is reached through its name, not through the names of its methods.
+        names |= {owner for name in names if (owner := name.split(".")[0]) in old.defined}
+        names |= {owner for name in added if "." in name and (owner := name.split(".")[0]) in old.defined}
+
         # A new fixture matters without an edit elsewhere only if it overrides one or is implicit.
         names |= {
             name
@@ -567,7 +587,16 @@ class Selector:
         while True:
             if any(applies_implicitly(name) for name in names):
                 return consumers
-            users = {name for name, item in new.functions.items() if _mentions(item.source, names)} - names
+            users = {
+                user
+                for name, item in new.functions.items()
+                if _mentions(item.source, names)
+                for user in (name, name.split(".")[0])
+            }
+            for item in new.statements.values():
+                if item.names & names:
+                    users |= item.defines
+            users -= names
             if not users:
                 break
             names |= users
@@ -613,6 +642,8 @@ class Selector:
         import such a module to call it, so the tests that run its importers stand in for its own.
         """
         record = self._record()
+        if path in self._executed:
+            return self._executed[path]
         result: set[str] = set()
         seen = {path}
         pending = [path]
@@ -629,6 +660,7 @@ class Selector:
                 elif importer not in seen:
                     seen.add(importer)
                     pending.append(importer)
+        self._executed[path] = result
         return result
 
     def _production_change(self, change: Change) -> set[str]:
@@ -643,11 +675,18 @@ class Selector:
         traced: set[str] = set()
         during_import = self._record().imported.get(path, set())
         for name, definition in old.functions.items():
-            if new.functions.get(name) == definition:
+            current = new.functions.get(name)
+            if current == definition:
                 continue
             result |= self._executing(path, name)
-            if name in during_import:
+            method = name.rsplit(".", 1)[-1].rstrip("'")
+            if name in during_import or (current and current.decorators != definition.decorators):
                 traced.add(name.split(".")[0])
+            elif current is None or current.signature != definition.signature:
+                if definition.owner is None or (method.startswith("__") and method.endswith("__")):
+                    traced.add(name.split(".")[0])
+                else:
+                    result |= self._calling(path, definition.owner, method)
         known = old.defined | set(old.imports)
         for key in old.statements.keys() ^ new.statements.keys():
             statement = old.statements.get(key) or new.statements[key]
@@ -701,6 +740,27 @@ class Selector:
                     for defined in statement.defines:
                         result |= self._tracing(source, defined)
         return result
+
+    def _calling(self, path: str, owner: str, method: str) -> set[str]:
+        """Tests that use a class and also reach code naming one of its methods, even if they replace the method."""
+        if (path, owner, method) in self._called:
+            return self._called[path, owner, method]
+        result: set[str] = set()
+        for source, text in self.sources.items():
+            # The substring check is much cheaper and rules out most files.
+            if method not in text or not _mentions(text, {method}):
+                continue
+            if "/tests/" in source:
+                result |= self._test_closure(source)
+                continue
+            module = self.module(source)
+            for function, definition in module.functions.items():
+                if method in definition.names:
+                    result |= self._executing(source, function)
+            if any(method in statement.names for statement in module.statements.values()):
+                result |= self._executing_module(source)
+        self._called[path, owner, method] = result & self._tracing(path, owner)
+        return self._called[path, owner, method]
 
     def _overriding(self, path: str, owner: str, method: str) -> set[str]:
         """Tests that could now call a new method where they called an inherited one before."""

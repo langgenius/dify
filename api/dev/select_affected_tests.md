@@ -15,7 +15,7 @@ A pull request downloads them from the latest successful merge queue run that ha
 | Changed | Selected tests |
 | --- | --- |
 | Function body | Test files that executed the function |
-| Constant, class, or import | Test files that executed code using the name, followed through imports |
+| Constant, class, import, or function signature or decorator | Test files that executed code using the name, followed through imports |
 | Setting in `api/configs/` | Test files that executed code reading the setting, and the configuration tests |
 | Other module-level statement, including a condition or loop | Test files that executed the module or a direct importer |
 | Fixture in `conftest.py` | Test files that request the fixture, below it or below a `conftest.py` that imports it; all of them if it applies implicitly |

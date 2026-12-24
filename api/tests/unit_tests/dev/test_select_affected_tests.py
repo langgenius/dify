@@ -35,6 +35,12 @@ SOURCES = {
     "api/services/child.py": (
         "from services.base import Base\n\nclass Child(Base):\n    def go(self):\n        return self.run()\n"
     ),
+    "api/tasks/worker.py": "class Worker:\n    def work(self): ...\n",
+    "api/tasks/drive.py": (
+        "from tasks.worker import Worker\n\ndef drive():\n    return Worker().work()\n\n"
+        "def park():\n    return Worker()\n"
+    ),
+    "api/tasks/queued.py": "@shared_task(queue='a')\ndef queued():\n    return 1\n",
     # A guarded relative import runs; a type-only import does not.
     "api/services/optional.py": (
         "try:\n    from .base import Base\nexcept ImportError:\n    Base = None\n\ndef maybe():\n    return Base\n"
@@ -59,6 +65,10 @@ SOURCES = {
     f"{UNIT}/test_other.py": "def test_other(): ...\n",
     f"{UNIT}/test_child.py": "def test_child(): ...\n",
     f"{UNIT}/test_wait.py": "from tests.helpers.clock import tick\n",
+    f"{UNIT}/test_worker.py": "from tasks.worker import Worker\nmock(Worker).work()\n",
+    f"{UNIT}/test_idle.py": "from tasks.worker import Worker\n",
+    f"{UNIT}/test_drive.py": "def test_drive(): ...\n",
+    f"{UNIT}/test_queue.py": "from tasks.queued import queued\n",
     f"{UNIT}/test_optional.py": "def test_optional(): ...\n",
     f"{UNIT}/test_typed.py": "def test_typed(): ...\n",
     f"{UNIT}/test_value.py": "def test_value(): ...\n",
@@ -80,6 +90,9 @@ EXECUTED: dict[str, dict[str, set[str]]] = {
     "api/services/uses_other.py": {"other": {"test_other.py"}},
     "api/services/base.py": {"Base.run": {"test_child.py", "test_free.py"}},
     "api/services/child.py": {"Child.go": {"test_child.py"}},
+    "api/tasks/worker.py": {"Worker.work": set()},
+    "api/tasks/drive.py": {"drive": {"test_drive.py"}, "park": {"test_idle.py"}},
+    "api/tasks/queued.py": {"queued": set()},
     "api/services/optional.py": {"maybe": {"test_optional.py"}},
     "api/services/typed.py": {"typed": {"test_typed.py"}},
     "api/libs/build.py": {"make": set(), "value": {"test_value.py"}},
@@ -166,6 +179,18 @@ def _names(selection: Selection) -> set[str]:
             "    def run",
             "    def __init__(self, size): ...\n\n    def run",
             {"test_child.py", "test_free.py", "test_optional.py"},
+        ),
+        # A test can inspect a decorator or a signature without running the function.
+        ("api/tasks/queued.py", "queue='a'", "queue='b'", {"test_queue.py"}),
+        ("api/tasks/queued.py", "def queued()", "def queued(size)", {"test_queue.py"}),
+        ("api/tasks/queued.py", "return 1", "return 2", set()),
+        # A method's signature matters to code that names the method, its decorators to every user of the class.
+        ("api/tasks/worker.py", "def work(self)", "def work(self, size)", {"test_worker.py", "test_drive.py"}),
+        (
+            "api/tasks/worker.py",
+            "    def work",
+            "    @final\n    def work",
+            {"test_worker.py", "test_drive.py", "test_idle.py"},
         ),
         # Settings are found by name; every module shares the settings class.
         (
@@ -283,6 +308,73 @@ def test_deleted_test_module_selects_its_surviving_importers(shared_support: dic
     assert selection == Selection({f"{UNIT}/test_free.py"}, integration=False)
 
 
+@pytest.mark.parametrize("through", ["Holder()", "SHARED"])
+def test_helper_class_method_affects_the_fixtures_that_use_it(through: str) -> None:
+    path = f"{UNIT}/helped/conftest.py"
+    before = (
+        "class Holder:\n    def ensure(self):\n        return 1\n\nSHARED = Holder()\n\n"
+        f"@pytest.fixture\ndef engine():\n    return {through}.ensure()\n\n"
+        "@pytest.fixture\ndef other():\n    return 1\n"
+    )
+    sources = {
+        path: before.replace("        return 1", "        return 2"),
+        f"{UNIT}/helped/test_engine.py": "def test_engine(engine): ...\n",
+        f"{UNIT}/helped/test_other.py": "def test_other(other): ...\n",
+    }
+    selection = Selector(sources, None, {name for name in sources if _is_test_file(name)}).select(
+        [Change(path, before, sources[path])]
+    )
+    assert selection.tests == {f"{UNIT}/helped/test_engine.py"}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("if FLAG:\n    def pick(): ...\n", "if not FLAG:\n    def pick(): ...\n"),
+        ("with guard():\n    def pick(): ...\n", "with other():\n    def pick(): ...\n"),
+    ],
+)
+def test_changed_block_header_selects_the_tests_of_its_module(before: str, after: str) -> None:
+    path = "api/libs/picked.py"
+    record = CoverageMap({f"{UNIT}/test_free.py"}, {path: {"pick": {f"{UNIT}/test_free.py"}}}, {})
+    sources = {path: after, f"{UNIT}/test_free.py": ""}
+    selection = Selector(sources, record, {f"{UNIT}/test_free.py"}).select([Change(path, before, after)])
+    assert selection.tests == {f"{UNIT}/test_free.py"}
+
+
+def test_setting_reaches_tests_through_constants_and_direct_use() -> None:
+    path = "api/configs/app.py"
+    named, constant = f"{UNIT}/test_named.py", f"{UNIT}/test_constant.py"
+    sources = {
+        **SOURCES,
+        path: SOURCES[path].replace("TIMEOUT: int = 1", "TIMEOUT: int = 9"),
+        "api/services/limit.py": (
+            "from configs import dify_config\n\nLIMIT = dify_config.TIMEOUT\n\ndef cap():\n    return LIMIT\n"
+        ),
+        named: "def test_named(config):\n    config.TIMEOUT = 3\n",
+        constant: "def test_constant(): ...\n",
+    }
+    record = _map()
+    record.functions["api/services/limit.py"] = {"cap": {constant}}
+    record.tests.update({named, constant})
+    selection = Selector(sources, record, record.tests).select([Change(path, SOURCES[path], sources[path])])
+    assert {named, constant, f"{UNIT}/test_wait.py"} <= selection.tests
+    assert f"{UNIT}/test_free.py" not in selection.tests
+
+
+def test_new_fixture_matters_only_when_it_overrides_an_outer_one() -> None:
+    path = f"{UNIT}/inner/conftest.py"
+    request = f"{UNIT}/inner/test_request.py"
+
+    def select(name: str) -> set[str]:
+        after = f"import pytest\n\n@pytest.fixture\ndef {name}():\n    return 2\n"
+        sources = {**SOURCES, path: after, request: f"def test_request({name}): ...\n"}
+        return Selector(sources, None, {request}).select([Change(path, "import pytest\n", after)]).tests
+
+    assert select("account") == {request}
+    assert select("unrelated") == set()
+
+
 def test_deleted_module_without_a_record_runs_everything() -> None:
     change = Change("api/libs/gone.py", "def gone():\n    return 1\n", None)
     with pytest.raises(RunEverythingError):
@@ -302,6 +394,15 @@ def test_incomplete_record_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(RunEverythingError):
         CoverageMap.load(parts)
     CoverageMap.load([*parts, _write_part(tmp_path, "unit", 2, 2)])
+
+
+def test_record_from_another_layout_is_rejected(tmp_path: Path) -> None:
+    mixed = [_write_part(tmp_path, "unit", 1, 2), _write_part(tmp_path, "unit", 2, 3)]
+    with pytest.raises(RunEverythingError, match="mixes shard layouts"):
+        CoverageMap.load(mixed)
+    mixed[0].write_text(mixed[0].read_text().replace('"schema": 1', '"schema": 0'))
+    with pytest.raises(RunEverythingError, match="another format"):
+        CoverageMap.load(mixed)
 
 
 def test_path_rules_point_to_existing_files() -> None:
@@ -365,6 +466,26 @@ def test_record_reduces_coverage_to_functions(repository: Path) -> None:
         "api/never_imported.py": {"idle": []},
     }
     assert part["imported"] == {"api/app.py": ["setup"]}
+
+
+def test_record_rejects_coverage_without_test_files(repository: Path) -> None:
+    data = CoverageData(str(repository / "plain-data"))
+    data.add_arcs({str(repository / "api/app.py"): [(8, 9)]})
+    data.write()
+    options = ["--suite", "unit", "--shard-index", "1", "--shard-total", "1", "--output", "map/unit-1.json"]
+    with pytest.raises(ValueError, match="no test file contexts"):
+        main(["record", "--data-file", "plain-data", *options])
+
+
+def test_production_change_without_a_record_reports_why_everything_runs(
+    repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app = repository / "api/app.py"
+    app.write_text(app.read_text().replace("return 1", "return 2"))
+    _commit()
+    main(["select", "--base", "HEAD^1", "--map-dir", "map", "--output", "selection.json"])
+    assert json.loads((repository / "selection.json").read_text())["mode"] == "full"
+    assert "no coverage map is available" in capsys.readouterr().out
 
 
 def test_unreadable_record_runs_everything_instead_of_failing(repository: Path) -> None:
