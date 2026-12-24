@@ -14,7 +14,7 @@
   "accessRule.defaultPermission": "Selon les autorisations de rôle",
   "accessRule.exceptionPermissionFor": "Autorisation d'exception pour {{name}}",
   "accessRule.maintainer": "Mainteneur",
-  "accessRule.newPermissionSet": "Nouvel ensemble d'autorisations",
+  "accessRule.newPermissionSet": "Créer un ensemble d’autorisations",
   "accessRule.noAvailableMembers": "Aucun membre disponible à ajouter",
   "accessRule.noUserAccessSettings": "Aucun membre n’a accès",
   "accessRule.selected": "Sélectionnés",

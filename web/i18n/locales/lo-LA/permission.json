@@ -14,7 +14,7 @@
   "accessRule.defaultPermission": "ຕາມສິດຂອງບົດບາດ",
   "accessRule.exceptionPermissionFor": "ສິດຍົກເວັ້ນສຳລັບ {{name}}",
   "accessRule.maintainer": "ຜູ້ດູແລ",
-  "accessRule.newPermissionSet": "ຊຸດສິດໃໝ່",
+  "accessRule.newPermissionSet": "ສ້າງຊຸດສິດ",
   "accessRule.noAvailableMembers": "ບໍ່ມີສະມາຊິກທີ່ສາມາດເພີ່ມໄດ້",
   "accessRule.noUserAccessSettings": "ບໍ່ມີສະມາຊິກທີ່ໄດ້ຮັບອະນຸຍາດໃຫ້ເຂົ້າເຖິງ",
   "accessRule.selected": "ເລືອກແລ້ວ",
