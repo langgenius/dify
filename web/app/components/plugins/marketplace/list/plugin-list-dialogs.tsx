@@ -1,44 +1,76 @@
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
-import type { PluginDetailPayload } from './plugin-list-dialogs-context'
 import type { Plugin } from '@/app/components/plugins/types'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { useCallback, useState } from 'react'
-import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { useEffect, useRef, useState } from 'react'
+import createFoldAnimInto from '@/app/components/plugins/install-plugin/hooks/create-fold-anim-into'
+import { InstallFromMarketplaceDialogContent } from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { PluginDetailDialogContent } from '../detail-dialog'
-import { InstallPluginContext } from './plugin-list-dialogs-context'
+
+/** What a card's `DialogTrigger` hands to the dialog of its list. */
+export type PluginListDialogPayload =
+  | {
+      type: 'detail'
+      /** Left out while the list does not know it yet. */
+      isInstalled?: boolean
+      plugin: Plugin
+    }
+  | { type: 'install'; plugin: Plugin }
+
+type Session = {
+  id: number
+  fold: ReturnType<typeof createFoldAnimInto>
+}
 
 /**
- * The dialogs that the cards of a plugin list open. They belong to the list, because a list that
- * leaves out installed plugins removes the card while its dialog still reports the installation.
+ * The dialog that the cards of a plugin list open. It belongs to the list, because a list that
+ * leaves out installed plugins removes the card while the dialog still reports the installation.
  */
 export function PluginListDialogs({ children }: { children: ReactNode }) {
-  const [installation, setInstallation] = useState<{ open: boolean; plugin: Plugin } | null>(null)
-  const installPlugin = useCallback((plugin: Plugin) => setInstallation({ open: true, plugin }), [])
-  const closeInstallation = useCallback(
-    () => setInstallation((current) => current && { ...current, open: false }),
-    [],
-  )
+  const actionsRef = useRef<DialogActions>(null)
+  // One per opening, so that a request that outlives its dialog cannot close the next one.
+  const [session, setSession] = useState<Session>()
+  useEffect(() => session?.fold.dispose, [session])
 
   return (
-    <InstallPluginContext value={installPlugin}>
-      <Dialog<PluginDetailPayload>>
-        {({ payload }) => (
-          <>
-            {children}
-            {payload && <PluginDetailDialogContent {...payload} />}
-          </>
-        )}
-      </Dialog>
-      {installation && (
-        <InstallFromMarketplace
-          key={installation.plugin.plugin_id}
-          open={installation.open}
-          manifest={installation.plugin}
-          uniqueIdentifier={installation.plugin.latest_package_identifier}
-          onClose={closeInstallation}
-          onSuccess={closeInstallation}
-        />
+    <Dialog<PluginListDialogPayload>
+      actionsRef={actionsRef}
+      onOpenChange={(open, details) => {
+        if (open) {
+          setSession((previous) => ({
+            id: (previous?.id ?? 0) + 1,
+            fold: createFoldAnimInto(() => actionsRef.current?.close()),
+          }))
+        } else if (details.reason !== 'imperative-action' && session?.fold.popupRef.current) {
+          // Only the installer attaches its popup: while it installs, it folds into the task list.
+          details.cancel()
+          session.fold.requestClose()
+        } else {
+          session?.fold.dispose()
+        }
+      }}
+    >
+      {({ payload }) => (
+        <>
+          {children}
+          {payload?.type === 'detail' && (
+            <PluginDetailDialogContent isInstalled={payload.isInstalled} plugin={payload.plugin} />
+          )}
+          {payload?.type === 'install' && session && (
+            <InstallFromMarketplaceDialogContent
+              key={session.id}
+              popupRef={session.fold.popupRef}
+              manifest={payload.plugin}
+              uniqueIdentifier={payload.plugin.latest_package_identifier}
+              onClose={session.fold.close}
+              onSuccess={session.fold.close}
+              foldIntoTaskTrigger={session.fold.foldIntoAnim}
+              setIsInstalling={session.fold.setIsInstalling}
+              handleStartToInstall={session.fold.startInstalling}
+            />
+          )}
+        </>
       )}
-    </InstallPluginContext>
+    </Dialog>
   )
 }

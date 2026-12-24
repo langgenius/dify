@@ -1,4 +1,4 @@
-import type { PluginDetailPayload } from './plugin-list-dialogs-context'
+import type { PluginListDialogPayload } from './plugin-list-dialogs'
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -14,7 +14,6 @@ import { renderI18nObject } from '@/i18n/metadata'
 import Link from '@/next/link'
 import { trackMarketplaceSiteCardClick } from '@/utils/marketplace-site-track'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
-import { useInstallPlugin } from './plugin-list-dialogs-context'
 
 type CardWrapperProps = {
   plugin: Plugin
@@ -34,7 +33,6 @@ const CardWrapperContent = ({
 }: CardWrapperProps & { externalDetailHref?: string }) => {
   const { t } = useTranslation(['plugin'])
   const locale = useGetLanguage()
-  const installPlugin = useInstallPlugin()
   const { canInstallPlugin } = useOptionalPluginInstallPermission()
   const { getTagLabel } = useTags()
   const pluginLabel = renderI18nObject(plugin.label, locale) || plugin.name
@@ -95,27 +93,28 @@ const CardWrapperContent = ({
           className="absolute inset-0 rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
       ) : (
-        <DialogTrigger<PluginDetailPayload>
-          payload={{ isInstalled, plugin }}
+        <DialogTrigger<PluginListDialogPayload>
+          payload={{ type: 'detail', isInstalled, plugin }}
           aria-label={pluginLabel}
           className="absolute inset-0 rounded-xl"
         />
       )}
       {showInstallAction && (
         <div className="pointer-events-none absolute inset-s-[-0.5px] inset-e-[-0.5px] bottom-[-0.5px] flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
-          <Button
-            variant={isInstalled ? 'secondary' : 'primary'}
-            className="min-w-0 flex-1 shadow-md"
+          <DialogTrigger<PluginListDialogPayload>
+            payload={{ type: 'install', plugin }}
             disabled={isInstalled}
-            onClick={(event) => {
-              event.stopPropagation()
-              if (!isInstalled) installPlugin(plugin)
-            }}
+            render={
+              <Button
+                variant={isInstalled ? 'secondary' : 'primary'}
+                className="min-w-0 flex-1 shadow-md"
+              />
+            }
           >
             {isInstalled
               ? t(($) => $['task.installed'], { ns: 'plugin' })
               : t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })}
-          </Button>
+          </DialogTrigger>
           {externalDetailHref ? (
             <a
               href={externalDetailHref}
@@ -128,8 +127,8 @@ const CardWrapperContent = ({
               {t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })}
             </a>
           ) : (
-            <DialogTrigger<PluginDetailPayload>
-              payload={{ isInstalled, plugin }}
+            <DialogTrigger<PluginListDialogPayload>
+              payload={{ type: 'detail', isInstalled, plugin }}
               render={<Button className="min-w-0 flex-1 shadow-xs backdrop-blur-[5px]" />}
             >
               {t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })}

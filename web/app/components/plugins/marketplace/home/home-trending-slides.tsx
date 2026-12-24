@@ -36,7 +36,7 @@ import {
 import { PluginDetailDialogContent } from '../detail-dialog'
 import PluginIdentityIcon from '../plugin-identity-icon'
 import { TemplateDetailDialogContent } from '../templates/template-detail-dialog'
-import { useOptionalTemplateDetailRoute } from '../templates/use-optional-template-detail-route'
+import { useOptionalTemplateDetailRoute } from '../templates/template-detail-route-context'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import background from './assets/background.webp'
 import {

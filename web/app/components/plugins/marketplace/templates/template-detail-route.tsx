@@ -6,8 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useNavigation } from 'react-router'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import { TemplateDetailDialogContent } from './template-detail-dialog'
+import { TemplateDetailRouteContext } from './template-detail-route-context'
 import { buildTemplateDetailHref } from './template-links'
-import { TemplateDetailRouteContext } from './use-optional-template-detail-route'
 
 type TemplateDetailState = { template?: MarketplaceTemplate } | null
 

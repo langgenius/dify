@@ -8,7 +8,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createTestNavigation } from '@/test/next-navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import TemplateCollectionList from '../template-collection-list'
-import { TemplateDetailRouteContext } from '../use-optional-template-detail-route'
+import { TemplateDetailRouteContext } from '../template-detail-route-context'
 
 const partnerCollection: MarketplaceTemplateCollection = {
   name: 'partners',

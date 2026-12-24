@@ -9,7 +9,7 @@ import {
 import { formatNumberAbbreviated } from '@/utils/format'
 import DependencyIcons from '../dependency-icons'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
-import { useTemplateDetailRoute } from './use-optional-template-detail-route'
+import { useTemplateDetailRoute } from './template-detail-route-context'
 
 type TemplateCardProps = {
   template: MarketplaceTemplate
