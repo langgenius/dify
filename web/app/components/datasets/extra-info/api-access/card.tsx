@@ -5,11 +5,11 @@ import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 
@@ -86,7 +86,7 @@ const Card = ({ apiEnabled }: CardProps) => {
       <div className="h-px bg-divider-subtle"></div>
       <div className="p-1">
         <Link
-          href={apiReferenceUrl}
+          to={apiReferenceUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="flex h-8 items-center space-x-1.75 rounded-lg px-2 text-text-tertiary hover:bg-state-base-hover"

@@ -177,15 +177,11 @@ const PermissionSelector = ({
               )}
               {selectedMembers.length >= 2 && (
                 <>
-                  <Avatar className="absolute inset-s-0 top-0 z-0" size="xxs" aria-hidden="true">
+                  <Avatar className="absolute inset-s-0 top-0" size="xxs" aria-hidden="true">
                     <AvatarFallback>{getAvatarInitial(selectedMembers[0]!.name)}</AvatarFallback>
                     <AvatarImage src={selectedMembers[0]!.avatar_url || undefined} alt="" />
                   </Avatar>
-                  <Avatar
-                    className="absolute inset-e-0 bottom-0 z-10"
-                    size="xxs"
-                    aria-hidden="true"
-                  >
+                  <Avatar className="absolute inset-e-0 bottom-0" size="xxs" aria-hidden="true">
                     <AvatarFallback>{getAvatarInitial(selectedMembers[1]!.name)}</AvatarFallback>
                     <AvatarImage src={selectedMembers[1]!.avatar_url || undefined} alt="" />
                   </Avatar>

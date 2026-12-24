@@ -97,6 +97,7 @@ class ConsoleConversationScope:
     tenant_id: str
     app_mode: str
     timezone: str
+    app_name: str | None = None  # Absent when a trusted CSV command reconstructs the scope from IDs.
 
 
 @dataclass(frozen=True, slots=True)

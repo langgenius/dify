@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { use, useEffect, useState } from 'react'
 import {

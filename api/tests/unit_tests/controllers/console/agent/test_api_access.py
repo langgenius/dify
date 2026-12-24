@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping
 from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +30,11 @@ from yarl import URL
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
+from controllers.console.agent.audio import (
+    AgentChatMessageAudioApi,
+    AgentChatMessageTextApi,
+    AgentTextToSpeechVoicesApi,
+)
 from controllers.console.agent.build_session import (
     AgentBuildDraftApi,
     AgentBuildDraftApplyApi,
@@ -82,7 +88,7 @@ from controllers.console.app.agent_config_inspector import (
     AgentConfigManifestByAgentApi,
     AgentConfigSkillFileDownloadByAgentApi,
 )
-from controllers.console.app.audio import AgentChatMessageAudioApi, AgentChatMessageTextApi, AgentTextToSpeechVoicesApi
+from controllers.console.app.app import AppApiStatus, AppNameApi, AppSiteStatus
 from controllers.console.app.completion import (
     _BUILD_CHAT_FINALIZATION_QUERY,
     AgentBuildChatFinalizeApi,
@@ -91,6 +97,7 @@ from controllers.console.app.completion import (
     ChatMessageApi,
 )
 from controllers.console.app.message import AgentChatMessageListApi
+from controllers.console.app.webapp_access import AppWebAppAccessApi, AppWebAppAccessSubjectsApi
 from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
@@ -156,10 +163,12 @@ from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
+from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.observability_contracts import AgentLogExportFilters
+from services.agent.tool_catalog_gateway import AgentToolCatalog
 from services.app_task_service import AppTaskControlService
 from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService
@@ -243,9 +252,89 @@ class Harness:
         )
 
 
+@cache
+def _agent_console_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    db.init_app(app)
+    manager = DifyLoginManager()
+    manager.request_loader(load_user_from_request)
+    manager.unauthorized_handler(unauthorized_handler)
+    manager.init_app(app)
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
+    snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
+    api.add_resource(WorkflowAgentComposerApi, workflow_composer)
+    api.add_resource(WorkflowAgentComposerImpactApi, f"{workflow_composer}/impact")
+    api.add_resource(WorkflowAgentComposerCopyFromRosterApi, f"{workflow_composer}/copy-from-roster")
+    api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
+    api.add_resource(WorkflowAgentComposerCandidatesApi, f"{workflow_composer}/candidates")
+    api.add_resource(WorkflowAgentComposerSaveToRosterApi, f"{workflow_composer}/save-to-roster")
+    api.add_resource(SnippetAgentComposerApi, snippet_composer)
+    api.add_resource(SnippetAgentComposerImpactApi, f"{snippet_composer}/impact")
+    api.add_resource(SnippetAgentComposerCopyFromRosterApi, f"{snippet_composer}/copy-from-roster")
+    api.add_resource(SnippetAgentComposerValidateApi, f"{snippet_composer}/validate")
+    api.add_resource(SnippetAgentComposerCandidatesApi, f"{snippet_composer}/candidates")
+    api.add_resource(SnippetAgentComposerSaveToRosterApi, f"{snippet_composer}/save-to-roster")
+    api.add_resource(AgentConfigManifestApi, "/apps/<uuid:app_id>/agent/config/manifest")
+    api.add_resource(AgentConfigFilesUploadApi, "/apps/<uuid:app_id>/agent/config/files/batch")
+    api.add_resource(AgentConfigManifestByAgentApi, "/agent/<uuid:agent_id>/config/manifest")
+    api.add_resource(AgentConfigFilesUploadByAgentApi, "/agent/<uuid:agent_id>/config/files/batch")
+    api.add_resource(
+        AgentConfigSkillFileDownloadByAgentApi, "/agent/<uuid:agent_id>/config/skills/<string:name>/files/download"
+    )
+    api.add_resource(AgentChatMessageApi, "/agent/<uuid:agent_id>/chat-messages")
+    api.add_resource(ChatMessageApi, "/apps/<uuid:app_id>/chat-messages")
+    api.add_resource(AgentBuildChatFinalizeApi, "/agent/<uuid:agent_id>/build-chat/finalize")
+    api.add_resource(AgentChatMessageStopApi, "/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
+    api.add_resource(AgentChatMessageAudioApi, "/agent/<uuid:agent_id>/audio-to-text")
+    api.add_resource(AgentChatMessageTextApi, "/agent/<uuid:agent_id>/text-to-audio")
+    api.add_resource(AgentTextToSpeechVoicesApi, "/agent/<uuid:agent_id>/text-to-audio/voices")
+    api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
+    api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
+    api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
+    api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
+    api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
+    api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
+    api.add_resource(AppWebAppAccessApi, "/apps/<uuid:app_id>/webapp-access")
+    api.add_resource(AppWebAppAccessSubjectsApi, "/apps/<uuid:app_id>/webapp-access/subjects")
+    api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
+    api.add_resource(AgentApiStatusApi, "/agent/<uuid:agent_id>/api-enable")
+    api.add_resource(AgentAppListApi, "/agent")
+    api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
+    api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
+    api.add_resource(AgentLogIdentityOptionsApi, "/agent/<uuid:agent_id>/logs/identity-options")
+    api.add_resource(AgentLogExportPreviewApi, "/agent/<uuid:agent_id>/log-exports/preview")
+    api.add_resource(AgentLogExportApi, "/agent/<uuid:agent_id>/log-exports")
+    api.add_resource(AgentLogExportLatestApi, "/agent/<uuid:agent_id>/log-exports/latest")
+    api.add_resource(AgentLogExportTaskApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>")
+    api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
+    api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
+    api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
+    api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
+    api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
+    api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
+    api.add_resource(AgentAppCopyApi, "/agent/<uuid:agent_id>/copy")
+    api.add_resource(AgentPublishApi, "/agent/<uuid:agent_id>/publish")
+    api.add_resource(AgentAppApi, "/agent/<uuid:agent_id>")
+    api.add_resource(AgentBuildDraftApi, "/agent/<uuid:agent_id>/build-draft")
+    api.add_resource(AgentBuildDraftCheckoutApi, "/agent/<uuid:agent_id>/build-draft/checkout")
+    api.add_resource(AgentBuildDraftApplyApi, "/agent/<uuid:agent_id>/build-draft/apply")
+    api.add_resource(AgentDebugConversationRefreshApi, "/agent/<uuid:agent_id>/debug-conversation/refresh")
+    api.add_resource(AgentRosterVersionsApi, "/agent/<uuid:agent_id>/versions")
+    api.add_resource(AgentRosterVersionDetailApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>")
+    api.add_resource(AgentRosterVersionRestoreApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore")
+    app.register_blueprint(blueprint)
+    return app
+
+
 @pytest.fixture
 def harness(
-    sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session], log_export_redis: LogExportRedisIo
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    log_export_redis: LogExportRedisIo,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[Harness]:
     with config_overrides_context(
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
@@ -257,81 +346,17 @@ def harness(
         CONSOLE_WEB_URL="",
         SERVICE_API_URL="https://api.example.test/v1",
     ):
-        app = Flask(__name__)
-        app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(app)
+        app = _agent_console_app()
+        monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", str(sqlite_engine.url))
+        monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
         services = build_application_services(
             database_client=sqlite_session_factory,
             deployment_edition=DeploymentEdition.COMMUNITY,
             initialization_password="",
             redis=log_export_redis.client,
         )
-        app.extensions["application_services"] = services
+        monkeypatch.setitem(app.extensions, "application_services", services)
         bind_account_loader(app, services.accounts.identity.load_user)
-        manager = DifyLoginManager()
-        manager.request_loader(load_user_from_request)
-        manager.unauthorized_handler(unauthorized_handler)
-        manager.init_app(app)
-        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-        api = ExternalApi(blueprint)
-        workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
-        snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
-        api.add_resource(WorkflowAgentComposerApi, workflow_composer)
-        api.add_resource(WorkflowAgentComposerImpactApi, f"{workflow_composer}/impact")
-        api.add_resource(WorkflowAgentComposerCopyFromRosterApi, f"{workflow_composer}/copy-from-roster")
-        api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
-        api.add_resource(WorkflowAgentComposerCandidatesApi, f"{workflow_composer}/candidates")
-        api.add_resource(WorkflowAgentComposerSaveToRosterApi, f"{workflow_composer}/save-to-roster")
-        api.add_resource(SnippetAgentComposerApi, snippet_composer)
-        api.add_resource(SnippetAgentComposerImpactApi, f"{snippet_composer}/impact")
-        api.add_resource(SnippetAgentComposerCopyFromRosterApi, f"{snippet_composer}/copy-from-roster")
-        api.add_resource(SnippetAgentComposerValidateApi, f"{snippet_composer}/validate")
-        api.add_resource(SnippetAgentComposerCandidatesApi, f"{snippet_composer}/candidates")
-        api.add_resource(SnippetAgentComposerSaveToRosterApi, f"{snippet_composer}/save-to-roster")
-        api.add_resource(AgentConfigManifestApi, "/apps/<uuid:app_id>/agent/config/manifest")
-        api.add_resource(AgentConfigFilesUploadApi, "/apps/<uuid:app_id>/agent/config/files/batch")
-        api.add_resource(AgentConfigManifestByAgentApi, "/agent/<uuid:agent_id>/config/manifest")
-        api.add_resource(AgentConfigFilesUploadByAgentApi, "/agent/<uuid:agent_id>/config/files/batch")
-        api.add_resource(
-            AgentConfigSkillFileDownloadByAgentApi, "/agent/<uuid:agent_id>/config/skills/<string:name>/files/download"
-        )
-        api.add_resource(AgentChatMessageApi, "/agent/<uuid:agent_id>/chat-messages")
-        api.add_resource(ChatMessageApi, "/apps/<uuid:app_id>/chat-messages")
-        api.add_resource(AgentBuildChatFinalizeApi, "/agent/<uuid:agent_id>/build-chat/finalize")
-        api.add_resource(AgentChatMessageStopApi, "/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
-        api.add_resource(AgentChatMessageAudioApi, "/agent/<uuid:agent_id>/audio-to-text")
-        api.add_resource(AgentChatMessageTextApi, "/agent/<uuid:agent_id>/text-to-audio")
-        api.add_resource(AgentTextToSpeechVoicesApi, "/agent/<uuid:agent_id>/text-to-audio/voices")
-        api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
-        api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
-        api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
-        api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
-        api.add_resource(AgentApiStatusApi, "/agent/<uuid:agent_id>/api-enable")
-        api.add_resource(AgentAppListApi, "/agent")
-        api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
-        api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
-        api.add_resource(AgentLogIdentityOptionsApi, "/agent/<uuid:agent_id>/logs/identity-options")
-        api.add_resource(AgentLogExportPreviewApi, "/agent/<uuid:agent_id>/log-exports/preview")
-        api.add_resource(AgentLogExportApi, "/agent/<uuid:agent_id>/log-exports")
-        api.add_resource(AgentLogExportLatestApi, "/agent/<uuid:agent_id>/log-exports/latest")
-        api.add_resource(AgentLogExportTaskApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>")
-        api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
-        api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
-        api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
-        api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
-        api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
-        api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
-        api.add_resource(AgentAppCopyApi, "/agent/<uuid:agent_id>/copy")
-        api.add_resource(AgentPublishApi, "/agent/<uuid:agent_id>/publish")
-        api.add_resource(AgentAppApi, "/agent/<uuid:agent_id>")
-        api.add_resource(AgentBuildDraftApi, "/agent/<uuid:agent_id>/build-draft")
-        api.add_resource(AgentBuildDraftCheckoutApi, "/agent/<uuid:agent_id>/build-draft/checkout")
-        api.add_resource(AgentBuildDraftApplyApi, "/agent/<uuid:agent_id>/build-draft/apply")
-        api.add_resource(AgentDebugConversationRefreshApi, "/agent/<uuid:agent_id>/debug-conversation/refresh")
-        api.add_resource(AgentRosterVersionsApi, "/agent/<uuid:agent_id>/versions")
-        api.add_resource(AgentRosterVersionDetailApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>")
-        api.add_resource(AgentRosterVersionRestoreApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore")
-        app.register_blueprint(blueprint)
         now = naive_utc_now()
         with sqlite_session_factory.begin() as session:
             account = Account(
@@ -364,7 +389,6 @@ def harness(
             _is_setup_completed.reset_success()
             with app.app_context():
                 db.session.remove()
-                db.engine.dispose()
 
 
 def test_get_access_preserves_response_and_counts_only_owned_or_legacy_app_keys(harness: Harness) -> None:
@@ -438,6 +462,22 @@ def test_unpublished_cannot_enable_and_foreign_agents_are_not_found(harness: Har
     foreign_id, _ = harness.create_agent(published=True, tenant_id=str(uuid4()))
     assert harness.get(foreign_id).status_code == HTTPStatus.NOT_FOUND
     assert harness.set(foreign_id, True).status_code == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.parametrize("surface", ["api", "site"])
+def test_generic_app_routes_reject_unpublished_agent_access(harness: Harness, surface: str) -> None:
+    _, app_id = harness.create_agent()
+    response = harness.client.post(
+        f"/console/api/apps/{app_id}/{surface}-enable", headers=harness.headers, json={f"enable_{surface}": True}
+    )
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert response.get_json()["code"] == "agent_not_published"
+    with harness.sessions() as session:
+        app = session.get(App, app_id)
+        assert app is not None
+        assert not app.enable_api
+        assert not app.enable_site
 
 
 def test_log_identity_search_requires_a_keyword_and_an_owned_agent(harness: Harness) -> None:
@@ -1080,6 +1120,111 @@ def test_agent_composer_reads_snapshot_and_commits_only_the_shared_draft(harness
         "warnings": [],
         "knowledge_retrieval_placeholder": [],
     }
+
+
+@pytest.mark.parametrize(
+    ("provider_type", "provider_id"),
+    [("api", "bd2d8b55-5f78-4c31-a8bc-84b2947a1231"), ("workflow", "absent"), ("workflow", "not-a-uuid")],
+)
+# spec: agent-v2-composer/repair-a-draft-with-a-missing-operation
+def test_invalid_tool_can_be_saved_but_validation_and_publication_reject_it(
+    harness: Harness, provider_type: str, provider_id: str
+) -> None:
+    agent_id, _ = harness.create_agent()
+    snapshot_id = str(uuid4())
+    with harness.sessions.begin() as session:
+        session.add(
+            AgentConfigSnapshot(
+                id=snapshot_id,
+                tenant_id=harness.tenant_id,
+                agent_id=agent_id,
+                version=1,
+                config_snapshot=AgentSoulConfig(),
+            )
+        )
+        session.get_one(Agent, agent_id).active_config_snapshot_id = snapshot_id
+    path = f"/console/api/agent/{agent_id}"
+    payload = {
+        "variant": "agent_app",
+        "save_strategy": "save_to_current_version",
+        "agent_soul": {
+            "model": {
+                "plugin_id": "langgenius/openai",
+                "model_provider": "langgenius/openai/openai",
+                "model": "gpt-4o",
+            },
+            "tools": {
+                "dify_tools": [
+                    {
+                        "provider_type": provider_type,
+                        "provider_id": provider_id,
+                        "tool_name": "op1",
+                        "credential_type": "unauthorized",
+                        "runtime_parameters": {} if provider_type == "workflow" else {"setting": "private-value"},
+                    }
+                ]
+            },
+        },
+    }
+    saved = harness.client.put(f"{path}/composer", headers=harness.headers, json=payload)
+    assert saved.status_code == HTTPStatus.OK
+    checked = harness.client.post(f"{path}/composer/validate", headers=harness.headers, json=payload)
+    assert checked.status_code == HTTPStatus.OK
+    assert checked.get_json()["result"] == "invalid"
+    issue = checked.get_json()["tool_issues"][0]
+    assert issue["code"] == "agent_tool_declaration_not_found"
+    assert issue["tool_name"] == "op1"
+    assert issue["provider_id"] == provider_id
+    assert issue["retryable"] is False
+    assert "private-value" not in checked.get_data(as_text=True)
+    published = harness.client.post(f"{path}/publish", headers=harness.headers, json={})
+    assert published.status_code == HTTPStatus.BAD_REQUEST
+    assert published.get_json()["code"] == "invalid_composer_config_error"
+    assert "agent_tool_declaration_not_found" in published.get_data(as_text=True)
+    with harness.sessions() as session:
+        assert session.get_one(Agent, agent_id).active_config_snapshot_id == snapshot_id
+        draft = session.get_one(AgentConfigDraft, saved.get_json()["draft"]["id"])
+        assert draft.config_snapshot_dict["tools"]["dify_tools"][0]["provider_id"] == provider_id
+
+
+def test_agent_tool_draft_rejects_foreign_app_and_plaintext_secrets(harness: Harness) -> None:
+    agent_id, app_id = harness.create_agent()
+    _, foreign_app_id = harness.create_agent(tenant_id=str(uuid4()))
+    with harness.sessions.begin() as session:
+        snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        session.add(snapshot)
+        session.flush()
+        session.get_one(Agent, agent_id).active_config_snapshot_id = snapshot.id
+
+    def save(settings: dict[str, object]) -> int:
+        return harness.client.put(
+            f"/console/api/agent/{agent_id}/composer",
+            headers=harness.headers,
+            json={
+                "variant": "agent_app",
+                "save_strategy": "save_to_current_version",
+                "agent_soul": {
+                    "tools": {
+                        "dify_tools": [
+                            {
+                                "provider_type": "api",
+                                "provider_id": "provider",
+                                "tool_name": "call",
+                                "credential_type": "unauthorized",
+                                "runtime_parameters": settings,
+                            }
+                        ]
+                    }
+                },
+            },
+        ).status_code
+
+    for invalid_id in (foreign_app_id, "not-a-uuid", "", "   "):
+        assert save({"app": {"app_id": invalid_id}}) == HTTPStatus.BAD_REQUEST
+    assert save({"api_key": "plaintext"}) == HTTPStatus.BAD_REQUEST
+    assert save({"app": {"type": "app-selector", "app_id": app_id}}) == HTTPStatus.OK
 
 
 def test_agent_composer_rejects_a_foreign_agent(harness: Harness) -> None:
@@ -4124,6 +4269,7 @@ def test_publication_rejects_a_draft_changed_after_preparation(harness: Harness)
         ),
         authorize_knowledge=knowledge.authorize,
         workspace_tools=list_workspace_dify_tools,
+        tool_catalog=AgentToolCatalog(AgentToolCatalogRepository(harness.sessions)),
         authorize_publication_bindings=authorize_with_concurrent_save,
     )
     app.extensions["application_services"] = replace(
@@ -4156,13 +4302,13 @@ def test_agent_copy_requires_workspace_create_even_for_source_owner(harness: Har
 
 @pytest.mark.parametrize(
     ("read_status", "expected_mode"),
-    [(HTTPStatus.OK, "private"), (HTTPStatus.NOT_FOUND, "public")],
-    ids=["inherit-private", "fallback-public"],
+    [(HTTPStatus.OK, "public"), (HTTPStatus.NOT_FOUND, "private")],
+    ids=["inherit-public", "unreadable-starts-private"],
 )
 def test_agent_copy_inherits_enterprise_webapp_access(
     harness: Harness, read_status: HTTPStatus, expected_mode: str
 ) -> None:
-    """Inherit a readable source mode, or use public when Enterprise cannot read the source."""
+    """Inherit a readable source mode, or start private when Enterprise cannot read the source."""
     agent_id, source_app_id = harness.create_agent()
     with harness.sessions.begin() as session:
         snapshot = AgentConfigSnapshot(
@@ -4175,7 +4321,7 @@ def test_agent_copy_inherits_enterprise_webapp_access(
     updates: list[dict[str, str]] = []
     modes: dict[str, str] = {}
     source_settings: dict[str, object] = (
-        {"accessMode": "private"} if read_status == HTTPStatus.OK else {"message": "Missing app settings"}
+        {"accessMode": "public"} if read_status == HTTPStatus.OK else {"message": "Missing app settings"}
     )
 
     class EnterpriseHandler(BaseHTTPRequestHandler):

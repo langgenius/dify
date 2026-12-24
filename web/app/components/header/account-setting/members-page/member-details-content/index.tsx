@@ -1,4 +1,3 @@
-'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Role } from '@/models/access-control'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
@@ -152,7 +151,7 @@ export const MemberDetailsContent = memo(
                   render={
                     <Button
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       className="ms-auto shrink-0"
                       disabled={!rolesOfMember}
                     />

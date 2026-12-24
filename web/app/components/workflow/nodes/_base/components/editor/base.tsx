@@ -1,10 +1,10 @@
-'use client'
 import type { JSX, ReactNode } from 'react'
 import type { CodeLanguage } from '../../../code/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -69,13 +69,14 @@ const Base = ({
   const [editorContentHeight, setEditorContentHeight] = useState(editorContentMinHeight)
 
   const [isCopied, setIsCopied] = useState(false)
+  const copyResetTimeout = useTimeout()
   const handleCopy = useCallback(() => {
     copy(value)
     setIsCopied(true)
-    setTimeout(() => {
+    copyResetTimeout.start(2000, () => {
       setIsCopied(false)
-    }, 2000)
-  }, [value])
+    })
+  }, [copyResetTimeout, value])
 
   return (
     <Wrap className={cn(wrapClassName)} style={wrapStyle} isInNode={isInNode} isExpand={isExpand}>

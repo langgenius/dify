@@ -1,10 +1,9 @@
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from itertools import pairwise
 from threading import Event
-from types import SimpleNamespace
-from typing import Any, override
-from unittest.mock import Mock, patch
+from typing import override
+from unittest.mock import patch
 
 import pytest
 from flask import Flask, g
@@ -17,10 +16,10 @@ from core.llm_generator.llm_generator import LLMGenerator
 from core.model_manager import ModelInstance, ModelManager
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
-from core.rag.models.document import AttachmentDocument, Document
+from core.rag.models.document import Document
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.helper import generate_text_hash
-from models.dataset import Dataset, DocumentSegment
+from models.dataset import Dataset
 from models.dataset import Document as DatasetDocument
 from models.enums import DataSourceType, DocumentCreatedFrom
 from services.moderation_service import ModerationPhase
@@ -34,19 +33,10 @@ def _ignore_created_file(file_id: str) -> None:
     del file_id
 
 
-class _StaticSplitter:
-    def __init__(self, documents: list[Document]) -> None:
-        self._documents = documents
-
-    def split_documents(self, documents: list[Document]) -> list[Document]:
-        del documents
-        return self._documents
-
-
 class _QAResponses:
     """Return model responses in mapping order, waiting for formatting to finish between responses."""
 
-    def __init__(self, app: Flask, responses: dict[str, str | RuntimeError]) -> None:
+    def __init__(self, app: Flask, responses: Mapping[str, str | RuntimeError]) -> None:
         self._responses = responses
         self._previous_chunk = {chunk: previous for previous, chunk in pairwise(responses)}
         self._finished = {chunk: Event() for chunk in responses}
@@ -127,131 +117,89 @@ class TestQAIndexProcessor:
 
         return transform
 
-    def _rules(self) -> SimpleNamespace:
-        segmentation = SimpleNamespace(max_tokens=256, chunk_overlap=10, separator="\n")
-        return SimpleNamespace(segmentation=segmentation)
-
-    def test_transform_rejects_empty_process_rule(self, processor: QAIndexProcessor, sqlite_session: Session) -> None:
-        session = sqlite_session
-        with pytest.raises(ValueError, match="No process rule found"):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={},
-                tenant_id="tenant-1",
-                on_upload_file_created=_ignore_created_file,
-                session=session,
-            )
-
-    def test_transform_rejects_missing_rules_key(self, processor: QAIndexProcessor, sqlite_session: Session) -> None:
-        session = sqlite_session
-        with pytest.raises(ValueError, match="No rules found in process rule"):
-            processor.transform(
-                [Document(page_content="text", metadata={})],
-                process_rule={"mode": "custom"},
-                tenant_id="tenant-1",
-                on_upload_file_created=Mock(),
-                session=session,
-            )
-
-    def test_transform_preview_calls_formatter_once(
-        self, processor: QAIndexProcessor, process_rule: dict[str, Any], fake_flask_app: Flask, sqlite_session: Session
+    def test_transform_preview_generates_only_the_first_chunk(
+        self,
+        processor: QAIndexProcessor,
+        process_rule: dict[str, object],
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
     ) -> None:
-        session = sqlite_session
-        document = Document(page_content="raw text", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"})
-        split_node = Document(page_content=".question", metadata={})
-        splitter = _StaticSplitter([split_node])
+        app = Flask(__name__)
+        model = _QAResponses(
+            app, {"First <chunk>": "Q1: Pears?\nA1: First.", "Second chunk": "Q1: Apples?\nA1: Second."}
+        )
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
+        # Cleaning rewrites "<|" and "|>", and the leading symbol is removed before generation.
+        source = Document(
+            page_content=".First <|chunk|>\nSecond chunk", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"}
+        )
 
-        def _append_document(
-            flask_app: Flask,
-            tenant_id: str,
-            document_node: Document,
-            all_qa_documents: list[Document],
-            document_language: str,
-        ) -> None:
-            all_qa_documents.append(Document(page_content="Q1", metadata={"answer": "A1"}))
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.Rule.model_validate", return_value=self._rules()
-            ),
-            patch.object(processor, "_get_splitter", return_value=splitter),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.CleanProcessor.clean", return_value="clean text"
-            ),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.helper.generate_text_hash", return_value="hash"
-            ),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.remove_leading_symbols",
-                side_effect=lambda text: text.lstrip("."),
-            ),
-            patch.object(processor, "_format_qa_document", side_effect=_append_document) as mock_format,
-            fake_flask_app.app_context(),
-        ):
+        with app.app_context():
             result = processor.transform(
-                [document],
+                [source],
                 process_rule=process_rule,
                 preview=True,
                 tenant_id="tenant-1",
                 on_upload_file_created=_ignore_created_file,
                 doc_language="English",
-                session=session,
+                session=sqlite_session,
             )
 
-        assert len(result) == 1
-        assert result[0].metadata["answer"] == "A1"
-        mock_format.assert_called_once()
+        assert model.completed_chunks == ["First <chunk>"]
+        assert [(doc.page_content, doc.metadata["answer"]) for doc in result] == [("Pears?", "First.")]
 
-    def test_transform_non_preview_uses_thread_batches(
-        self, processor: QAIndexProcessor, process_rule: dict[str, Any], fake_flask_app: Flask, sqlite_session: Session
+    @pytest.mark.parametrize("document_count", [2, 11])
+    def test_transform_generates_pairs_for_every_document(
+        self,
+        processor: QAIndexProcessor,
+        process_rule: dict[str, object],
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        document_count: int,
     ) -> None:
-        session = sqlite_session
-        documents = [
-            Document(page_content="doc-1", metadata={"document_id": "doc-1", "dataset_id": "dataset-1"}),
-            Document(page_content="doc-2", metadata={"document_id": "doc-2", "dataset_id": "dataset-1"}),
-        ]
-        split_node = Document(page_content="question", metadata={})
-        splitter = _StaticSplitter([split_node])
+        app = Flask(__name__)
+        model = _QAResponses(
+            app,
+            {
+                f"Chunk {i}": f"Q1: Question {i}?\nA1: Answer {i}.\nQ2: Same question?\nA2: Same answer."
+                for i in range(document_count)
+            },
+        )
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
 
-        def _append_document(
-            flask_app: Flask,
-            tenant_id: str,
-            document_node: Document,
-            all_qa_documents: list[Document],
-            document_language: str,
-        ) -> None:
-            all_qa_documents.append(Document(page_content=f"Q-{document_node.page_content}", metadata={"answer": "A"}))
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.Rule.model_validate", return_value=self._rules()
-            ),
-            patch.object(processor, "_get_splitter", return_value=splitter),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.CleanProcessor.clean",
-                side_effect=lambda text, _: text,
-            ),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.helper.generate_text_hash", return_value="hash"
-            ),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.remove_leading_symbols",
-                side_effect=lambda text: text,
-            ),
-            patch.object(processor, "_format_qa_document", side_effect=_append_document) as mock_format,
-            fake_flask_app.app_context(),
-        ):
+        with app.app_context():
             result = processor.transform(
-                documents,
+                [
+                    Document(page_content=f"Chunk {i}", metadata={"dataset_id": "dataset-1", "document_id": f"doc-{i}"})
+                    for i in range(document_count)
+                ],
                 process_rule=process_rule,
                 preview=False,
                 tenant_id="tenant-1",
                 on_upload_file_created=_ignore_created_file,
-                session=session,
+                session=sqlite_session,
             )
 
-        assert len(result) == 2
-        assert mock_format.call_count == 2
+        assert [(doc.page_content, doc.metadata["answer"], doc.metadata["document_id"]) for doc in result] == [
+            pair
+            for i in range(document_count)
+            for pair in (
+                (f"Question {i}?", f"Answer {i}.", f"doc-{i}"),
+                ("Same question?", "Same answer.", f"doc-{i}"),
+            )
+        ]
+
+    def test_transform_skips_chunks_left_blank_by_symbol_removal(
+        self, transform_qa_text: Callable[[Flask, str], list[Document]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app = Flask(__name__)
+        model = _QAResponses(app, {"Only chunk": "Q1: Pears?\nA1: First."})
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
+
+        result = transform_qa_text(app, "...\n   \nOnly chunk")
+
+        assert model.completed_chunks == ["Only chunk"]
+        assert [(doc.page_content, doc.metadata["answer"]) for doc in result] == [("Pears?", "First.")]
 
     def test_transform_preserves_source_order_when_workers_finish_in_reverse(
         self, transform_qa_text: Callable[[Flask, str], list[Document]], monkeypatch: pytest.MonkeyPatch
@@ -306,8 +254,12 @@ class TestQAIndexProcessor:
             ("First?", "Kept first."),
             ("Third?", "Kept third."),
         ]
-        expected_error_count = 1 if isinstance(response, RuntimeError) else 0
-        assert caplog.messages.count("Failed to format qa document") == expected_error_count
+        expected_error = (
+            "core.rag.index_processor.processor.qa_index_processor",
+            logging.ERROR,
+            "Failed to format qa document",
+        )
+        assert caplog.record_tuples == ([expected_error] if isinstance(response, RuntimeError) else [])
 
     def test_transform_preserves_single_chunk_output(
         self, transform_qa_text: Callable[[Flask, str], list[Document]], monkeypatch: pytest.MonkeyPatch
@@ -329,103 +281,6 @@ class TestQAIndexProcessor:
             assert doc.metadata["document_id"] == "doc-1"
             assert doc.metadata["doc_hash"] == generate_text_hash(doc.page_content)
 
-    def test_load_creates_vectors_for_high_quality_dataset(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        docs = [Document(page_content="Q1", metadata={"answer": "A1"})]
-        multimodal_docs = [AttachmentDocument(page_content="image", metadata={})]
-
-        with patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls:
-            vector = mock_vector_cls.return_value
-            processor.load(dataset, docs, multimodal_documents=multimodal_docs, session=session)
-
-        mock_vector_cls.assert_called_once_with(dataset, session=session)
-        vector.create.assert_called_once_with(docs)
-        vector.create_multimodal.assert_called_once_with(multimodal_docs)
-
-    def test_load_skips_vector_for_non_high_quality(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        docs = [Document(page_content="Q1", metadata={"answer": "A1"})]
-
-        with patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls:
-            processor.load(dataset, docs, session=session)
-
-        mock_vector_cls.assert_not_called()
-
-    def test_clean_handles_summary_deletion_and_vector_cleanup(
-        self,
-        processor: QAIndexProcessor,
-        dataset: Dataset,
-        sqlite_session: Session,
-    ) -> None:
-        matching_segment = DocumentSegment(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id="doc-1",
-            position=1,
-            content="Q1",
-            word_count=1,
-            tokens=1,
-            created_by="user-1",
-            index_node_id="node-1",
-        )
-        other_node_segment = DocumentSegment(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id="doc-1",
-            position=2,
-            content="Q2",
-            word_count=1,
-            tokens=1,
-            created_by="user-1",
-            index_node_id="node-2",
-        )
-        other_dataset_segment = DocumentSegment(
-            tenant_id="tenant-2",
-            dataset_id="dataset-2",
-            document_id="doc-2",
-            position=1,
-            content="Q3",
-            word_count=1,
-            tokens=1,
-            created_by="user-2",
-            index_node_id="node-1",
-        )
-        sqlite_session.add_all([matching_segment, other_node_segment, other_dataset_segment])
-        sqlite_session.commit()
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls,
-        ):
-            vector = mock_vector_cls.return_value
-            processor.clean(dataset, ["node-1"], delete_summaries=True, session=sqlite_session)
-
-        mock_summary.assert_called_once_with(dataset, [matching_segment.id], session=sqlite_session)
-        vector.delete_by_ids.assert_called_once_with(["node-1"])
-
-    def test_clean_handles_dataset_wide_cleanup(
-        self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.SummaryIndexAdapter.delete_summaries_for_segments"
-            ) as mock_summary,
-            patch("core.rag.index_processor.processor.qa_index_processor.Vector") as mock_vector_cls,
-        ):
-            vector = mock_vector_cls.return_value
-            processor.clean(dataset, None, delete_summaries=True, session=session)
-
-        mock_summary.assert_called_once_with(dataset, None, session=session)
-        vector.delete.assert_called_once()
-
     def test_index_adds_documents_and_vectors_for_high_quality(
         self,
         processor: QAIndexProcessor,
@@ -436,21 +291,9 @@ class TestQAIndexProcessor:
         session = sqlite_session
         phase_events: list[str] = []
         event.listen(session, "after_commit", lambda _session: phase_events.append("commit"))
-        qa_chunks = SimpleNamespace(
-            qa_chunks=[
-                SimpleNamespace(question="Q1", answer="A1"),
-                SimpleNamespace(question="Q2", answer="A2"),
-            ]
-        )
+        chunks = {"qa_chunks": [{"question": "Q1", "answer": "A1"}, {"question": "Q2", "answer": "A2"}]}
 
         with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.QAStructureChunk.model_validate",
-                return_value=qa_chunks,
-            ),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.helper.generate_text_hash", return_value="hash"
-            ),
             patch("core.rag.index_processor.processor.qa_index_processor.DatasetDocumentStore") as mock_store_cls,
             patch(
                 "core.rag.index_processor.processor.qa_index_processor.calculate_segment_token_counts"
@@ -460,11 +303,14 @@ class TestQAIndexProcessor:
             mock_token_counter.side_effect = lambda **_kwargs: phase_events.append("count") or [11, 22]
             mock_store_cls.return_value.add_documents.side_effect = lambda **_kwargs: phase_events.append("store")
             mock_vector_cls.return_value.create.side_effect = lambda _documents: phase_events.append("vector")
-            processor.index(dataset, dataset_document, {"qa_chunks": []}, session)
+            processor.index(dataset, dataset_document, chunks, session)
 
         assert phase_events == ["count", "store", "commit", "vector"]
         documents = mock_token_counter.call_args.kwargs["documents"]
-        assert [document.page_content for document in documents] == ["Q1", "Q2"]
+        assert [(document.page_content, document.metadata["answer"]) for document in documents] == [
+            ("Q1", "A1"),
+            ("Q2", "A2"),
+        ]
         mock_token_counter.assert_called_once_with(dataset=dataset, documents=documents)
         mock_store_cls.return_value.add_documents.assert_called_once_with(
             session=session,
@@ -483,16 +329,9 @@ class TestQAIndexProcessor:
     ) -> None:
         session = sqlite_session
         dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        qa_chunks = SimpleNamespace(qa_chunks=[SimpleNamespace(question="Q1", answer="A1")])
+        chunks = {"qa_chunks": [{"question": "Q1", "answer": "A1"}]}
 
         with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.QAStructureChunk.model_validate",
-                return_value=qa_chunks,
-            ),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.helper.generate_text_hash", return_value="hash"
-            ),
             patch("core.rag.index_processor.processor.qa_index_processor.DatasetDocumentStore"),
             patch(
                 "core.rag.index_processor.processor.qa_index_processor.calculate_segment_token_counts",
@@ -500,20 +339,16 @@ class TestQAIndexProcessor:
             ),
         ):
             with pytest.raises(ValueError, match="must be high quality"):
-                processor.index(dataset, dataset_document, {"qa_chunks": []}, session)
+                processor.index(dataset, dataset_document, chunks, session)
 
     def test_format_preview_returns_qa_preview(self, processor: QAIndexProcessor) -> None:
-        qa_chunks = SimpleNamespace(qa_chunks=[SimpleNamespace(question="Q1", answer="A1")])
+        preview = processor.format_preview({"qa_chunks": [{"question": "Q1", "answer": "A1"}]})
 
-        with patch(
-            "core.rag.index_processor.processor.qa_index_processor.QAStructureChunk.model_validate",
-            return_value=qa_chunks,
-        ):
-            preview = processor.format_preview({"qa_chunks": []})
-
-        assert preview["chunk_structure"] == "qa_model"
-        assert preview["total_segments"] == 1
-        assert preview["qa_preview"] == [{"question": "Q1", "answer": "A1"}]
+        assert preview == {
+            "chunk_structure": "qa_model",
+            "qa_preview": [{"question": "Q1", "answer": "A1"}],
+            "total_segments": 1,
+        }
 
     def test_generate_summary_preview_returns_input(self, processor: QAIndexProcessor, sqlite_session: Session) -> None:
         preview_items = [PreviewDetail(content="Q1")]
@@ -521,56 +356,6 @@ class TestQAIndexProcessor:
             processor.generate_summary_preview("tenant-1", preview_items, {"enable": False}, session=sqlite_session)
             is preview_items
         )
-
-    def test_format_qa_document_ignores_blank_text(self, processor: QAIndexProcessor, fake_flask_app: Flask) -> None:
-        all_qa_documents: list[Document] = []
-        blank_document = Document(page_content="   ", metadata={})
-
-        processor._format_qa_document(fake_flask_app, "tenant-1", blank_document, all_qa_documents, "English")
-
-        assert all_qa_documents == []
-
-    def test_format_qa_document_builds_question_answer_documents(
-        self, processor: QAIndexProcessor, fake_flask_app: Flask
-    ) -> None:
-        all_qa_documents: list[Document] = []
-        source_document = Document(page_content="source text", metadata={"origin": "doc-1"})
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.LLMGenerator.generate_qa_document",
-                return_value="Q1: What is this?\nA1: A test.\nQ2: Why?\nA2: Coverage.",
-            ),
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.helper.generate_text_hash", return_value="hash"
-            ),
-        ):
-            processor._format_qa_document(fake_flask_app, "tenant-1", source_document, all_qa_documents, "English")
-
-        assert len(all_qa_documents) == 2
-        assert all_qa_documents[0].page_content == "What is this?"
-        assert all_qa_documents[0].metadata["answer"] == "A test."
-        assert all_qa_documents[1].metadata["answer"] == "Coverage."
-
-    def test_format_qa_document_logs_errors(
-        self, processor: QAIndexProcessor, fake_flask_app: Flask, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        all_qa_documents: list[Document] = []
-        source_document = Document(page_content="source text", metadata={"origin": "doc-1"})
-
-        with (
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.LLMGenerator.generate_qa_document",
-                side_effect=RuntimeError("llm failure"),
-            ),
-            caplog.at_level(logging.ERROR, logger="core.rag.index_processor.processor.qa_index_processor"),
-        ):
-            processor._format_qa_document(fake_flask_app, "tenant-1", source_document, all_qa_documents, "English")
-
-        assert all_qa_documents == []
-        assert len(caplog.records) == 1
-        assert caplog.records[0].levelname == "ERROR"
-        assert "Failed to format qa document" in caplog.records[0].message
 
     def test_format_split_text_extracts_question_answer_pairs(self, processor: QAIndexProcessor) -> None:
         parsed = processor._format_split_text("Q1: First?\nA1: One.\nQ2: Second?\nA2: Two.\n")

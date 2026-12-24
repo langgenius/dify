@@ -8,7 +8,6 @@ import pytest
 from sqlalchemy import func, select
 
 from adapters.external_agents.workflow_node import (
-    DifyExternalWorkflowWake,
     ExternalAgentNode,
     ExternalAgentNodeData,
     ExternalAgentNodeDependencies,
@@ -16,6 +15,7 @@ from adapters.external_agents.workflow_node import (
     task_parts,
     workflow_scope,
 )
+from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from graphon.enums import ErrorStrategy, WorkflowNodeExecutionStatus

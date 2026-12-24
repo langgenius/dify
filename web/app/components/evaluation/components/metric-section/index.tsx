@@ -1,5 +1,3 @@
-'use client'
-
 import type { NonPipelineEvaluationResourceProps } from '../../types'
 import { useTranslation } from 'react-i18next'
 import { useDefaultEvaluationMetrics } from '../../queries'
@@ -31,7 +29,6 @@ const MetricSection = ({ resourceType, resourceId }: NonPipelineEvaluationResour
       <InlineSectionHeader
         title={t(($) => $['metrics.title'])}
         tooltip={t(($) => $['metrics.description'])}
-        docPath="/use-dify/evaluate/metrics"
       />
       <div className="mt-1 space-y-1">
         <UnsupportedMetricsWarning resourceType={resourceType} resourceId={resourceId} />

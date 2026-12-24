@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DatasourceCredentialResponse,
   DatasourceProviderAuthResponse,
@@ -22,6 +20,7 @@ import type { Source, SourceConnection, SourceProvider } from '../source-models'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -36,6 +35,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
+import { isUnansweredRequest } from '@/service/client-error'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -564,7 +564,7 @@ function ResourceList({
                 {expanded && pageBranch?.error && resource.kind === 'page' && (
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onRetryPageBranch(resource)}
                   >
@@ -585,7 +585,7 @@ function ResourceList({
                 >
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onLoadMorePageBranch(parent)}
                   >
@@ -601,7 +601,7 @@ function ResourceList({
         <div className="border-t border-divider-subtle px-3 py-2 text-center">
           <Button
             type="button"
-            size="small"
+            size="sm"
             variant="ghost"
             loading={loadingMore}
             onClick={onLoadMore}
@@ -1035,6 +1035,7 @@ function ResourceConfiguration({
     setDriveBranches(next)
   }, [])
 
+  const previewSourceId = previewSource?.id
   const loadDriveChildren = useCallback(
     async (parent: FileResource) => {
       const cached = driveBranchesRef.current.get(parent.key)
@@ -1050,7 +1051,7 @@ function ResourceConfiguration({
           loading: true,
         })
         try {
-          if (!previewSource?.id) throw new Error('Source preview is not ready')
+          if (!previewSourceId) throw new Error('Source preview is not ready')
           const childrenByKey = new Map<string, FileResource>()
           const seenContinuationTokens = new Set<string>()
           let continuationToken: string | undefined
@@ -1063,7 +1064,7 @@ function ResourceConfiguration({
               await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.files.get({
                 params: {
                   control_space_id: knowledgeSpaceId,
-                  source_id: previewSource.id,
+                  source_id: previewSourceId,
                 },
                 query: {
                   maxKeys: RESOURCE_PAGE_SIZE,
@@ -1112,7 +1113,7 @@ function ResourceConfiguration({
         driveLoadPromisesRef.current.delete(parent.key)
       }
     },
-    [commitDriveBranch, knowledgeSpaceId, previewSource?.id],
+    [commitDriveBranch, knowledgeSpaceId, previewSourceId],
   )
 
   const loadDriveDescendantLeaves = useCallback(
@@ -1601,7 +1602,14 @@ function ResourceConfiguration({
         // Keep the last known source so the visible retry path remains available.
         reconcileFailure = { error }
       }
-      if (session.active) setSubmitError({ error: submissionError, reconcileFailure })
+      if (session.active) {
+        // A refused read explains more than a submission that got no answer.
+        setSubmitError(
+          reconcileFailure && isUnansweredRequest(submissionError)
+            ? reconcileFailure
+            : { error: submissionError, reconcileFailure },
+        )
+      }
     }
   }
 
@@ -1904,7 +1912,7 @@ function ConnectedSourceWorkflowSession({
   onDraftChange,
   onExit,
 }: ConnectedSourceWorkflowProps) {
-  const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
+  const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources', 'common'])
   const describeRequestError = useRequestErrorDescriber()
   const { mutateAsync: createConnection, isPending: isCreatingConnection } = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post.mutationOptions({
@@ -2287,8 +2295,8 @@ function ConnectedSourceWorkflowSession({
         </div>
       ) : provisioningConnection ? (
         <div className="flex min-h-44 items-center justify-center rounded-xl bg-background-section">
-          <div className="text-center">
-            <LoadingPlaceholder />
+          <div className="flex flex-col items-center text-center">
+            <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
             <p className="mt-2 system-xs-regular text-text-tertiary">
               {t(($) => $.connectingProvider, { ns: 'knowledgeSources' })}
             </p>

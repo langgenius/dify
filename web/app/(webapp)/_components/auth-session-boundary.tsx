@@ -1,11 +1,10 @@
-'use client'
-
+import type { QueryClient } from '@tanstack/react-query'
 import type { PropsWithChildren } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useLocation, useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useWebAppStore } from '@/context/web-app-context'
-import { usePathname, useSearchParams } from '@/next/navigation'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { isWebAppAccountCallback } from '@/service/webapp/login'
 import { isWebAppQueryKey } from '@/service/webapp/webapp-query'
@@ -19,11 +18,22 @@ const isWebAppSessionQueryKey = (queryKey: readonly unknown[]) =>
     queryKey[1] === 'user-can-access-app' &&
     queryKey[4] === false)
 
-function SessionContent({ children }: PropsWithChildren) {
+const hasStaleWebAppSessionState = (queryClient: QueryClient) => {
+  const { appInfo, appParams, appMeta } = useWebAppStore.getState()
+  if (appInfo !== null || appParams !== null || appMeta !== null) return true
+  return (
+    queryClient.getQueryCache().findAll({
+      predicate: (query) => isWebAppSessionQueryKey(query.queryKey),
+    }).length > 0
+  )
+}
+
+function SessionContent({ children, forceReset }: PropsWithChildren<{ forceReset: boolean }>) {
   const queryClient = useQueryClient()
-  const [ready, setReady] = useState(false)
+  const [ready, setReady] = useState(() => !forceReset && !hasStaleWebAppSessionState(queryClient))
 
   useEffect(() => {
+    if (ready) return
     let cancelled = false
     const filters = {
       predicate: (query: { queryKey: readonly unknown[] }) =>
@@ -43,24 +53,28 @@ function SessionContent({ children }: PropsWithChildren) {
     return () => {
       cancelled = true
     }
-  }, [queryClient])
+  }, [ready, queryClient])
 
   return ready ? children : <LoadingPlaceholder />
 }
 
 export default function AuthSessionBoundary({ children }: PropsWithChildren) {
-  const pathname = usePathname()
-  const params = useSearchParams()
+  const { pathname } = useLocation()
+  const [params] = useSearchParams()
   const session = useSyncExternalStore(
     subscribeWebAppAuthSession,
     getWebAppAuthSessionSnapshot,
     getServerSession,
   )
+  const [initialSession] = useState(session)
+
   return isWebAppAccountCallback(pathname, params) ? (
     <AccountLoginCallback
       key={`${pathname}:${params.get('redirect_url')}:${params.get('login_code')}`}
     />
   ) : (
-    <SessionContent key={session}>{children}</SessionContent>
+    <SessionContent key={session} forceReset={session !== initialSession}>
+      {children}
+    </SessionContent>
   )
 }

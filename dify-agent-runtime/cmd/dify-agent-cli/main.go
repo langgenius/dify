@@ -17,9 +17,13 @@ import (
 var knownRootCommands = map[string]struct{}{
 	"config":    {},
 	"connect":   {},
+	"difyctl":   {},
 	"file":      {},
 	"knowledge": {},
 }
+
+// runDifyctl is replaced in tests to verify verbatim arg forwarding.
+var runDifyctl = agentcli.RunDifyctl
 
 func main() {
 	if err := runCLI(os.Args[1:]); err != nil {
@@ -36,6 +40,12 @@ func runCLI(args []string) error {
 	// generation stays out of the visible CLI. See dumphelp.go.
 	if len(args) == 1 && args[0] == "__dump-cli-help" {
 		return dumpCLIHelp(os.Stdout)
+	}
+
+	// `difyctl` forwards all arguments verbatim (including `--help` and `--json`)
+	// to the bundled difyctl binary over the reverse tunnel.
+	if len(args) > 0 && args[0] == "difyctl" {
+		return runDifyctl(args[1:])
 	}
 
 	// `connect` forwards its argv verbatim, so bypass flag parsing unless the
@@ -75,11 +85,25 @@ func newRootCommand() *cobra.Command {
 	root.SetHelpCommand(&cobra.Command{Hidden: true})
 	root.AddCommand(
 		newConnectCommand(),
+		newDifyctlCommand(),
 		newFileCommand(),
 		newConfigCommand(),
 		newKnowledgeCommand(),
 	)
 	return root
+}
+
+func newDifyctlCommand() *cobra.Command {
+	// difyctl is intercepted in runCLI so all flags (including --help and --json)
+	// pass through verbatim to the bundled difyctl binary; this definition
+	// exposes the subcommand in root help and __dump-cli-help.
+	return &cobra.Command{
+		Use:   "difyctl [ARGS]...",
+		Short: "Run the Dify CLI (difyctl) against Dify OpenAPI through the reverse tunnel.",
+		RunE: func(_ *cobra.Command, args []string) error {
+			return runDifyctl(args)
+		},
+	}
 }
 
 func newConnectCommand() *cobra.Command {

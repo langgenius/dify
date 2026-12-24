@@ -8,7 +8,7 @@ from uuid import UUID
 
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.dsl_entities import AgentPackageMetadata, AgentPackageWorkspaceSkill
-from services.entities.dsl_entities import AppDslHeader
+from services.entities.dsl_entities import AppDslHeader, DslImportWarning
 from services.entities.site_dsl import SiteDsl
 
 
@@ -203,5 +203,43 @@ class AgentPackageResourceStore(Protocol):
         Preconditions: all storage keys identify newly saved files for this import.
         Postconditions: every supplied ID is available for destination package references;
         no partial metadata batch is committed on failure. No storage I/O occurs here.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class AgentAppYamlImportResult:
+    """Detached identifiers and ordered warnings from importing a YAML Agent App package."""
+
+    agent_id: str
+    snapshot_id: str
+    warnings: list[DslImportWarning]
+
+
+class AgentAppYamlImportStore(Protocol):
+    """Transaction-participant persistence contract for legacy YAML Agent App imports."""
+
+    def load_package_soul_facts(self, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:
+        """Read existing tenant-owned Soul references inside the caller's transaction.
+
+        Preconditions: ``tenant_id`` identifies the destination workspace.
+        Postconditions: returns detached ``PackageSoulFacts`` without mutating rows.
+        """
+        ...
+
+    def stage_imported_agent_app(
+        self,
+        *,
+        metadata: AgentPackageMetadata,
+        soul: AgentSoulConfig,
+        workspace_skills: Sequence[AgentPackageWorkspaceSkill],
+    ) -> tuple[str, str, tuple[str, ...]]:
+        """Stage the imported backing Agent, initial draft, and skill bindings in the caller session.
+
+        Preconditions: ``soul`` has already been localized against destination workspace facts.
+        Postconditions: flushes the backing ``AppModelConfig`` (if absent), ``Agent``,
+        initial ``AgentConfigSnapshot``, unpublished ``AgentConfigDraft``, and resolved
+        workspace skill bindings without committing; returns ``(agent_id, snapshot_id,
+        missing_workspace_skill_names)``.
         """
         ...

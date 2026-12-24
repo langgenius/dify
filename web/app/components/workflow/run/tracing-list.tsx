@@ -1,4 +1,3 @@
-'use client'
 import type { MouseEvent } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
@@ -21,6 +20,7 @@ type TracingListProps = {
   onShowIterationDetail?: (nodeId: string) => void
   onShowLoopDetail?: (nodeId: string) => void
   onShowRetryDetail?: (detail: NodeTracing[]) => void
+  onShowToolCalls?: (nodeId: string) => void
   onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
 }
 
@@ -35,6 +35,7 @@ const TracingList = ({
   onShowIterationDetail,
   onShowLoopDetail,
   onShowRetryDetail,
+  onShowToolCalls,
   onShowAgentOrToolLog,
 }: TracingListProps) => {
   const { t } = useTranslation(['workflow'])
@@ -130,6 +131,7 @@ const TracingList = ({
           }
           onShowLoopDetail={onShowLoopDetail ? () => onShowLoopDetail(node.id) : undefined}
           onShowRetryDetail={onShowRetryDetail}
+          onShowToolCalls={onShowToolCalls ? () => onShowToolCalls(node.id) : undefined}
           onShowAgentOrToolLog={onShowAgentOrToolLog}
           hideInfo={hideNodeInfo}
           hideProcessDetail={hideNodeProcessDetail}

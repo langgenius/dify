@@ -145,7 +145,7 @@ const IndexMethod = ({
                 onValueChange={handleInputChange}
               >
                 <NumberFieldGroup>
-                  <NumberFieldInput className="px-2" />
+                  <NumberFieldInput />
                   <NumberFieldControls>
                     <NumberFieldIncrement />
                     <NumberFieldDecrement />

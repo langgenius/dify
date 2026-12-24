@@ -1,4 +1,3 @@
-'use client'
 import type { VariantProps } from 'class-variance-authority'
 import type { CSSProperties, HTMLAttributes } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'

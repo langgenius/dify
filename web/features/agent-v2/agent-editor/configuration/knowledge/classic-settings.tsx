@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DatasetDetailWithPartialMembersResponse,
   DatasetDocMetadataResponse,
@@ -21,6 +19,7 @@ import { intersectionBy, xorBy } from 'es-toolkit/compat'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import WorkflowField from '@/app/components/workflow/nodes/_base/components/field'
@@ -56,9 +55,9 @@ type Props = {
 const queryModeOptions: KnowledgeRetrievalQueryMode[] = ['agent', 'custom']
 
 const optionCardClassName = cn(
-  'flex h-8 flex-1 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-center system-sm-regular text-text-secondary transition-colors',
+  'flex h-8 flex-1 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-center system-sm-regular text-text-secondary outline-offset-0 outline-state-accent-solid transition-colors',
   'hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover',
-  'focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+  'focus-visible:outline-1 focus-visible:outline-solid',
   'data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:font-medium data-checked:text-text-primary data-checked:shadow-xs data-checked:shadow-shadow-shadow-3',
 )
 
@@ -263,7 +262,7 @@ function ClassicSettingsFields({
                   ($) =>
                     $['agentDetail.configure.knowledgeRetrieval.dialog.query.customInputLabel'],
                 )}
-                className="h-20 resize-none rounded-lg px-3 py-2 system-sm-regular"
+                className="h-20 resize-none"
                 placeholder={t(
                   ($) =>
                     $['agentDetail.configure.knowledgeRetrieval.dialog.query.customPlaceholder'],
@@ -477,12 +476,7 @@ export function ClassicKnowledgeSettings({ item, onChange, errors }: Props) {
         : {}),
     })
   }
-  if (queries.some((query) => query.isPending))
-    return (
-      <div role="status" className="h-16 animate-pulse rounded-lg bg-background-default">
-        <span className="sr-only">{t(($) => $.loading)}</span>
-      </div>
-    )
+  if (queries.some((query) => query.isPending)) return <LoadingPlaceholder className="h-40" />
   if (queries.some((query) => query.isError))
     return (
       <div className="space-y-2">
@@ -509,7 +503,7 @@ export function ClassicKnowledgeSettings({ item, onChange, errors }: Props) {
                     {name}
                   </span>
                   <Button
-                    size="small"
+                    size="sm"
                     aria-label={`${t(($) => $['operation.remove'])} ${name}`}
                     onClick={() => removeFailedDataset(id)}
                   >

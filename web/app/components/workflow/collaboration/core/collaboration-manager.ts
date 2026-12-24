@@ -1,5 +1,3 @@
-'use client'
-
 import type { LoroDoc, LoroList, LoroMap, UndoManager, Value } from 'loro-crdt'
 import type { Socket } from 'socket.io-client'
 import type { CommonNodeType, Edge, Node } from '../../types'
@@ -261,6 +259,7 @@ export class CollaborationManager {
     if (message === 'connected') {
       this.joinPending = false
       this.joinFailure = null
+      this.provider?.flushRejectedUpdates()
       this.eventEmitter.emit('joinFailure', null)
       this.emitGraphReadyState()
       return

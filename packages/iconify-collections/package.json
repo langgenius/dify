@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./assets/public/*.svg": "./assets/public/*.svg",
     "./custom-public": {
       "types": "./custom-public/index.d.ts",
       "import": "./custom-public/index.mjs"
@@ -29,7 +30,6 @@
   "devDependencies": {
     "@dify/tsconfig": "workspace:*",
     "@types/node": "catalog:",
-    "iconify-import-svg": "catalog:",
-    "tsrs": "catalog:"
+    "iconify-import-svg": "catalog:"
   }
 }

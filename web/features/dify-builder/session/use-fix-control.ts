@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DifyBuilderFixIntentPayload,
   DifyBuilderReceiptSnapshot,
@@ -58,9 +56,10 @@ export function useDifyBuilderFixControl({
       if (abortRef.current) return true
       abortRef.current = controller
       setIsBusy(true)
+      let stateApplied: boolean
       try {
         const outcome = await reconcileSession(sessionId, controller)
-        return !controller.signal.aborted && outcome?.stateApplied === true
+        stateApplied = !controller.signal.aborted && outcome?.stateApplied === true
       } finally {
         if (abortRef.current === controller) {
           abortRef.current = null
@@ -68,6 +67,7 @@ export function useDifyBuilderFixControl({
           runEvents?.finishCommand()
         }
       }
+      return stateApplied
     },
     [reconcileSession, runEvents, setIsBusy, abortRef],
   )

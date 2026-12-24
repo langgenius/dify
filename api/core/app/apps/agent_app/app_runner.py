@@ -905,6 +905,7 @@ class AgentAppRunner:
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
         session_scope_snapshot_id: str | None | _DefaultSessionScopeSnapshotId = _DEFAULT_SESSION_SCOPE_SNAPSHOT_ID,
         build_draft_id: str | None = None,
+        difyctl_pat_encrypted: str | None = None,
     ) -> None:
         """Execute a turn for the supplied admitted context and Agent version.
 
@@ -938,6 +939,7 @@ class AgentAppRunner:
             image_detail_config=image_detail_config,
             idempotency_key=message_id,
             stored=stored,
+            difyctl_pat_encrypted=difyctl_pat_encrypted,
         )
 
         create_response = self._agent_backend_client.create_run(runtime.request)
@@ -1069,6 +1071,7 @@ class AgentAppRunner:
         image_detail_config: ImagePromptMessageContent.DETAIL | None,
         idempotency_key: str,
         stored: StoredAgentAppSession,
+        difyctl_pat_encrypted: str | None = None,
     ) -> AgentAppRuntimeRequest:
         session_snapshot = stored.session_snapshot
         return self._request_builder.build(
@@ -1087,6 +1090,7 @@ class AgentAppRunner:
                 binding_id=binding_id,
                 backend_binding_ref=backend_binding_ref,
                 session_snapshot=session_snapshot,
+                difyctl_pat_encrypted=difyctl_pat_encrypted,
             )
         )
 

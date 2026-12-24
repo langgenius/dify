@@ -55,7 +55,7 @@ export function ResizableBuilderPanel({
   useLayoutEffect(() => {
     const viewport = panelRef.current?.parentElement
     if (minimumEditorWidth !== undefined && viewport && viewport.scrollWidth > viewport.clientWidth)
-      viewport.scrollLeft = viewport.scrollWidth - viewport.clientWidth
+      viewport.scrollTo({ left: viewport.scrollWidth - viewport.clientWidth })
   }, [availableWidth, minimumEditorWidth, width])
 
   const startResize = (event: PointerEvent<HTMLDivElement>) => {

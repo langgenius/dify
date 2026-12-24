@@ -78,14 +78,6 @@ export const zMaxKeysExceededError = zErrorResponse.and(
 )
 
 /**
- * SegmentBatchImportStatusResponse
- */
-export const zSegmentBatchImportStatusResponse = z.object({
-  job_id: z.string(),
-  job_status: z.string(),
-})
-
-/**
  * ExternalDatasetCreatePayload
  *
  * Apply the deployment's description limit at the HTTP boundary.
@@ -1156,6 +1148,36 @@ export const zRetrievalMethod = z.enum([
   'keyword_search',
   'semantic_search',
 ])
+
+/**
+ * SegmentImportIssue
+ *
+ * The first physical CSV line of an affected record, or None for a job-wide issue.
+ */
+export const zSegmentImportIssue = z.object({
+  message: z.string(),
+  row: z.int().nullish(),
+})
+
+/**
+ * SegmentImportResult
+ *
+ * Counts refer to data records. Headers and file-level diagnostics are not records.
+ */
+export const zSegmentImportResult = z.object({
+  errors: z.array(zSegmentImportIssue),
+  failed_count: z.int(),
+  success_count: z.int(),
+})
+
+/**
+ * SegmentBatchImportStatusResponse
+ */
+export const zSegmentBatchImportStatusResponse = z.object({
+  job_id: z.string(),
+  job_status: z.string(),
+  result: zSegmentImportResult.nullish(),
+})
 
 /**
  * RerankingModel

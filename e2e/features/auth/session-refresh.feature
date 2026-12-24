@@ -1,7 +1,7 @@
 @auth @core @authenticated
 Feature: Console session refresh
 
-  Scenario: Refresh the console session during server-side navigation
+  Scenario: Refresh the console session when opening the console
     Given I am signed in as the default E2E admin
     And my console session requires token refresh
     When I open the default console entry after the access token expires

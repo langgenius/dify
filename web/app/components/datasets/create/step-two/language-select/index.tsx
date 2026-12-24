@@ -1,8 +1,8 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -31,7 +31,7 @@ const LanguageSelect = ({ currentLanguage, onSelect, disabled }: ILanguageSelect
       disabled={disabled}
     >
       <SelectTrigger
-        size="small"
+        size="sm"
         aria-label="language"
         className={cn(
           'mx-1 w-auto shrink-0 bg-components-button-tertiary-bg text-components-button-tertiary-text hover:bg-components-button-tertiary-bg',
@@ -39,6 +39,7 @@ const LanguageSelect = ({ currentLanguage, onSelect, disabled }: ILanguageSelect
         )}
       >
         <SelectValue placeholder={<span>&nbsp;</span>} />
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-max">
         {supportedLanguages.map(({ prompt_name }) => (

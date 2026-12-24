@@ -1,5 +1,3 @@
-'use client'
-
 import type { DocumentBulkAction } from '../state/bulk'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -271,7 +269,7 @@ export function useBulkRemoveAction() {
     }),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (
       !canWrite ||
       selectionDisabled ||
@@ -313,20 +311,7 @@ export function useBulkRemoveAction() {
     } finally {
       finish()
     }
-  }, [
-    begin,
-    canWrite,
-    finish,
-    knowledgeSpaceId,
-    onWriteDenied,
-    removeDocuments,
-    replaceSelection,
-    selectedDocumentIds,
-    selectedDocuments,
-    selectionDisabled,
-    selectionLimitExceeded,
-    t,
-  ])
+  }
 
   return { busy, pending, run }
 }

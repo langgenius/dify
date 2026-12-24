@@ -1,4 +1,3 @@
-'use client'
 import type { Param, ParamType } from '../../types'
 import type { ToolParameter } from '@/app/components/tools/types'
 import type { BlockDefaultValue } from '@/app/components/workflow/block-selector/types'
@@ -81,7 +80,7 @@ const ImportFromTool = ({ onImport }: Props) => {
   const triggerElement = (
     <Button
       variant="ghost"
-      size="small"
+      size="sm"
       className="text-text-tertiary data-popup-open:bg-state-base-hover data-popup-open:hover:bg-components-button-ghost-bg-hover"
     >
       {t(($) => $[`${i18nPrefix}.importFromTool`], { ns: 'workflowModels' })}

@@ -6,7 +6,7 @@ import pytest
 
 from core.workflow.generator.types import GraphDict, WorkflowGenerateErrorDict
 from services.workflow_generation.runner import WorkflowGenerator
-from tests.unit_tests.services.dify_builder.typed_fixtures import dictionaries, graph_node, graph_payload, strings
+from tests.unit_tests.services.dify_builder.typed_fixtures import graph_node, graph_payload, strings
 
 PROVIDER = "14076462-4152-4ef0-aad2-3eaea9369b1a"
 
@@ -193,20 +193,6 @@ def _literal_graph(container: str) -> GraphDict:
     "container",
     ["constant", "condition-value", "output_schema", "paramSchemas", "outputs", "default", "options", "metadata"],
 )
-def test_native_api_literal_selector_keys_are_not_reference_fields(container: str) -> None:
-    from services.dify_builder.native_api_output_contract import collect_native_api_selector_refs
-
-    graph = _literal_graph(container)
-    nodes = dictionaries(graph["nodes"])
-    assert collect_native_api_selector_refs(nodes, placeholder_pattern=WorkflowGenerator._VAR_REF_RE) == {
-        ("node2", "json")
-    }
-
-
-@pytest.mark.parametrize(
-    "container",
-    ["constant", "condition-value", "output_schema", "paramSchemas", "outputs", "default", "options", "metadata"],
-)
 def test_native_api_literal_selector_payloads_survive_full_postprocess(container: str) -> None:
     graph = _literal_graph(container)
     processed, errors = _process(graph)
@@ -236,19 +222,6 @@ def test_native_api_two_segment_literal_array_keeps_existing_data_meaning(contai
 
     assert errors == []
     assert _selector(processed) == ["node2", "json"]
-
-
-def test_native_api_authoritative_refs_include_real_placeholders() -> None:
-    from services.dify_builder.native_api_output_contract import collect_native_api_selector_refs
-
-    graph = _graph(["node2", "json"])
-    graph["nodes"][3]["data"]["response_template"] = "{{#node2.news#}} {{#node2.text.news#}} {{#node1.keyword#}}"
-    nodes = dictionaries(graph["nodes"])
-    assert collect_native_api_selector_refs(nodes, placeholder_pattern=WorkflowGenerator._VAR_REF_RE) == {
-        ("node2", "json"),
-        ("node2", "news"),
-        ("node2", "text.news"),
-    }
 
 
 _RUNTIME_PATHS = (

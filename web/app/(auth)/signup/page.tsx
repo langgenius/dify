@@ -1,13 +1,12 @@
-'use client'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import MailForm from './_components/input-mail'
 
 const Signup = () => {
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { t } = useTranslation(['login'])
   const pageTitle = t(($) => $['signup.createAccount'], { ns: 'login' })
   useDocumentTitle(pageTitle)
@@ -17,9 +16,9 @@ const Signup = () => {
       const params = new URLSearchParams(searchParams)
       params.set('token', encodeURIComponent(result))
       params.set('email', encodeURIComponent(email))
-      router.push(`/signup/check-code?${params.toString()}`)
+      void navigate(`/signup/check-code?${params.toString()}`)
     },
-    [router, searchParams],
+    [navigate, searchParams],
   )
 
   return (

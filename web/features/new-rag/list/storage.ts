@@ -1,5 +1,3 @@
-'use client'
-
 import { createLocalStorageState } from 'foxact/create-local-storage-state'
 
 const NEW_KNOWLEDGE_GUIDE_DISMISSED_STORAGE_KEY = 'dify-new-knowledge-guide-dismissed'

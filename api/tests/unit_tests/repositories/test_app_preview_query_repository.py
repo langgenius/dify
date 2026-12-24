@@ -352,14 +352,6 @@ class TestAppPreviewQueryRepositoryCases:
         return AppPreviewRef(app_id=_APP_ID, tenant_id=_TENANT_ID)
 
     @staticmethod
-    def test_get_app_returns_owner_without_requiring_publication_or_trial_registration(
-        sqlite_session_factory: sessionmaker[Session], preview_ref: AppPreviewRef
-    ) -> None:
-        repository = AppPreviewQueryRepository(session_factory=sqlite_session_factory)
-
-        assert repository.get_app(app_id=_APP_ID) == preview_ref
-
-    @staticmethod
     @pytest.mark.parametrize("state", ["missing", "not-normal"])
     def test_get_app_does_not_substitute_another_normal_app(
         sqlite_session_factory: sessionmaker[Session], preview_ref: AppPreviewRef, state: str

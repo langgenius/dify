@@ -5,10 +5,13 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { ServiceApiAccessPointCard } from '../built-in-access-points/service-api-card'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const mocks = vi.hoisted(() => ({
   appInfo: null as AppDetailWithSite | null,

@@ -1,9 +1,12 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as renderWithoutUrlState } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutUrlStateWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import RosterPage from '../page'
+
+const renderWithoutUrlState = createRouterTestRenderer(renderWithoutUrlStateWithoutRouter)
 
 const researchTagId = '00000000-0000-4000-8000-000000000011'
 const financeTagId = '00000000-0000-4000-8000-000000000012'
@@ -43,18 +46,30 @@ vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
   useCanImportAgents: () => permissions.canImport,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}))
-
-vi.mock('@/features/app-creation/dsl-dialog', () => ({
-  default: ({ open, droppedFile }: { open: boolean; droppedFile?: File }) =>
-    open ? (
-      <div role="dialog" aria-label="app.importApp">
-        {droppedFile?.name}
-      </div>
-    ) : null,
-}))
+vi.mock('@/features/app-creation/dsl-dialog', async () => {
+  const { Dialog, DialogPopup, DialogPortal } = await import('@langgenius/dify-ui/dialog')
+  return {
+    default: ({
+      handle,
+      open,
+      droppedFile,
+    }: {
+      handle?: import('@langgenius/dify-ui/dialog').DialogHandle<{ droppedFile?: File }>
+      open?: boolean
+      droppedFile?: File
+    }) => (
+      <Dialog handle={handle} open={open}>
+        {({ payload }) => (
+          <DialogPortal>
+            <DialogPopup aria-label="app.importApp">
+              {(payload?.droppedFile ?? droppedFile)?.name}
+            </DialogPopup>
+          </DialogPortal>
+        )}
+      </Dialog>
+    ),
+  }
+})
 
 vi.mock('../components/agent-roster-list', () => ({
   AgentRosterList: () => <div>Agent roster</div>,

@@ -1,4 +1,3 @@
-'use client'
 import type { GeneratorType } from './types'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -26,6 +25,8 @@ type Props = {
 
 const i18nPrefix = 'generate'
 
+const defaultGetVarType = (): Type => Type.string
+
 const InstructionEditor = ({
   'aria-labelledby': ariaLabelledBy,
   editorKey,
@@ -34,7 +35,7 @@ const InstructionEditor = ({
   onChange,
   availableVars,
   availableNodes,
-  getVarType = () => Type.string,
+  getVarType = defaultGetVarType,
   isShowCurrentBlock,
   isShowLastRunBlock,
 }: Props) => {

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ToolCategory } from './routes'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { NewMCPButton } from '@/app/components/tools/mcp/create-card'

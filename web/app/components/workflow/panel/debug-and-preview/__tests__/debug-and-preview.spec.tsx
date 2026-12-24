@@ -6,10 +6,11 @@ import { useEdges, useNodes } from 'reactflow'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import { useChat } from '../hooks'
 import DebugAndPreview from '../index'
 
 const restartChat = vi.fn()
-// Conversation streaming is tested by ChatWrapper; this panel owns graph cleanup and visibility.
+// Keep the real restart behavior while omitting the chat UI.
 vi.mock('../chat-wrapper', () => ({
   default: function Chat({
     ref,
@@ -20,7 +21,13 @@ vi.mock('../chat-wrapper', () => ({
     showInputsFieldsPanel: boolean
     onHide: () => void
   }) {
-    useImperativeHandle(ref, () => ({ handleRestart: restartChat }))
+    const { handleRestart } = useChat({})
+    useImperativeHandle(ref, () => ({
+      handleRestart() {
+        restartChat()
+        handleRestart()
+      },
+    }))
     return showInputsFieldsPanel ? (
       <button type="button" onClick={onHide}>
         Hide inputs

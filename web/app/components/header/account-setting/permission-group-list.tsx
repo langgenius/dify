@@ -1,5 +1,3 @@
-'use client'
-
 import type { PermissionGroup } from '@/models/access-control'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'

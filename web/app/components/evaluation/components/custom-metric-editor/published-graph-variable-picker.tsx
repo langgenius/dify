@@ -1,5 +1,3 @@
-'use client'
-
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { EndNodeType } from '@/app/components/workflow/nodes/end/types'
 import type {
@@ -44,13 +42,16 @@ const createPickerNode = (): Node<EndNodeType> => ({
   },
 })
 
+const EMPTY_ENVIRONMENT_VARIABLES: EnvironmentVariable[] = []
+const EMPTY_CONVERSATION_VARIABLES: ConversationVariable[] = []
+
 const PublishedGraphVariablePicker = ({
   className,
   resource,
   nodes,
   edges,
-  environmentVariables = [],
-  conversationVariables = [],
+  environmentVariables = EMPTY_ENVIRONMENT_VARIABLES,
+  conversationVariables = EMPTY_CONVERSATION_VARIABLES,
   placeholder,
   value,
   onChange,

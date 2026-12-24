@@ -117,6 +117,7 @@ export type MaxKeysExceededError = ErrorResponse & {
 export type SegmentBatchImportStatusResponse = {
   job_id: string
   job_status: string
+  result?: SegmentImportResult | null
 }
 
 export type ExternalDatasetCreatePayload = {
@@ -954,6 +955,12 @@ export type DatasetTagResponse = {
   type: string
 }
 
+export type SegmentImportResult = {
+  errors: Array<SegmentImportIssue>
+  failed_count: number
+  success_count: number
+}
+
 export type ExternalKnowledgeApiBindingResponse = {
   id: string
   name: string
@@ -1301,6 +1308,11 @@ export type DatasetWeightedScoreResponse = {
   keyword_setting?: DatasetKeywordSettingResponse
   vector_setting?: DatasetVectorSettingResponse
   weight_type?: string | null
+}
+
+export type SegmentImportIssue = {
+  message: string
+  row?: number | null
 }
 
 export type InfoList = {

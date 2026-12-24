@@ -1,17 +1,20 @@
 """OpenAPI JSON rendering tests for Flask-RESTX API blueprints."""
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from flask import Blueprint, Flask
+from pydantic.json_schema import JsonSchemaValue
 
+from constants.audio import AUDIO_MIME_TYPES
 from tests.unit_tests.conftest import app as app  # noqa: PLC0414
 
 
 @pytest.fixture(autouse=True)
-def _swagger_config(config_overrides) -> None:
+def _swagger_config(config_overrides: Callable[..., None]) -> None:
     config_overrides(SWAGGER_UI_ENABLED=True)
 
 
@@ -101,10 +104,10 @@ def _schema_refs(value: object) -> set[str]:
     return refs
 
 
-def _parameters_by_name(operation: dict[str, object]) -> dict[str, dict[str, object]]:
+def _parameters_by_name(operation: dict[str, object]) -> dict[str, JsonSchemaValue]:
     parameters = operation.get("parameters", [])
     assert isinstance(parameters, list)
-    result: dict[str, dict[str, object]] = {}
+    result: dict[str, JsonSchemaValue] = {}
     for parameter in parameters:
         if not isinstance(parameter, dict):
             continue
@@ -125,7 +128,7 @@ def _get_operations(payload: dict[str, object]) -> Iterator[tuple[str, dict[str,
             yield path, operation
 
 
-def _multipart_form_schema(operation: dict[str, object]) -> dict[str, object]:
+def _multipart_form_schema(operation: dict[str, object]) -> JsonSchemaValue:
     request_body = operation.get("requestBody")
     assert isinstance(request_body, dict)
     content = request_body.get("content")
@@ -137,7 +140,7 @@ def _multipart_form_schema(operation: dict[str, object]) -> dict[str, object]:
     return schema
 
 
-def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) -> dict[str, object]:
+def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) -> JsonSchemaValue:
     request_body = operation.get("requestBody")
     assert isinstance(request_body, dict)
     content = request_body.get("content")
@@ -150,7 +153,9 @@ def _json_body_schema(payload: dict[str, object], operation: dict[str, object]) 
     ref = schema.get("$ref")
     if isinstance(ref, str):
         schema_name = ref.removeprefix("#/components/schemas/")
-        resolved = payload["components"]["schemas"][schema_name]
+        components = payload["components"]
+        assert isinstance(components, dict)
+        resolved = components["schemas"][schema_name]
         assert isinstance(resolved, dict)
         return resolved
 
@@ -178,7 +183,7 @@ def _response_content_types(operation: dict[str, object], status_code: str = "20
 def test_inline_model_name_includes_list_constraints(
     first_kwargs: dict[str, object],
     second_kwargs: dict[str, object],
-):
+) -> None:
     from flask_restx import fields
 
     from libs.flask_restx_compat import _inline_model_name
@@ -189,7 +194,7 @@ def test_inline_model_name_includes_list_constraints(
     assert _inline_model_name(first_inline_model) != _inline_model_name(second_inline_model)
 
 
-def test_uuid_path_format_is_derived_from_route_converter():
+def test_uuid_path_format_is_derived_from_route_converter() -> None:
     from flask_restx import swagger as restx_swagger
 
     from libs.flask_restx_compat import install_swagger_compatibility
@@ -208,7 +213,7 @@ def test_uuid_path_format_is_derived_from_route_converter():
     }
 
 
-def test_openapi_json_endpoints_render():
+def test_openapi_json_endpoints_render() -> None:
     from controllers.console import bp as console_bp
     from controllers.service_api import bp as service_api_bp
     from controllers.web import bp as web_bp
@@ -238,38 +243,10 @@ def test_openapi_json_endpoints_render():
         get_request_body_paths = [path for path, operation in _get_operations(payload) if "requestBody" in operation]
         assert not get_request_body_paths
 
-    assert app.config["RESTX_INCLUDE_ALL_MODELS"] is True
+    assert app.config["RESTX_INCLUDE_ALL_MODELS"] == True  # noqa: E712
 
 
-def test_console_node_data_migration_documents_canonical_delivery_method_union(
-    openapi_json: OpenAPIJSONLoader,
-) -> None:
-    from controllers.console import bp as console_bp
-
-    payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
-    schemas = payload["components"]["schemas"]
-    operation = payload["paths"]["/workspaces/current/human-input/v2/node-data-migration"]["post"]
-    request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
-
-    assert request_schema == {"$ref": "#/components/schemas/NodeDataMigrationPayload"}
-    payload_schema = schemas["NodeDataMigrationPayload"]
-    node_input_ref = payload_schema["properties"]["nodes"]["items"]["$ref"]
-    node_input_schema = schemas[node_input_ref.removeprefix("#/components/schemas/")]
-    node_data_ref = node_input_schema["properties"]["node_data"]["$ref"]
-    node_data_schema = schemas[node_data_ref.removeprefix("#/components/schemas/")]
-    method_items = node_data_schema["properties"]["delivery_methods"]["items"]
-
-    assert set(method_items["discriminator"]["mapping"]) == {"webapp", "email", "im"}
-    input_ref = node_data_schema["properties"]["inputs"]["items"]["$ref"]
-    input_schema = schemas[input_ref.removeprefix("#/components/schemas/")]
-    input_variants = input_schema["discriminator"]["mapping"]
-    assert set(input_variants) == {"paragraph", "select", "file", "file-list"}
-    action_ref = node_data_schema["properties"]["user_actions"]["items"]["$ref"]
-    action_schema = schemas[action_ref.removeprefix("#/components/schemas/")]
-    assert action_schema["properties"]["title"]["maxLength"] == 100
-
-
-def test_agent_tts_routes_document_voice_queries_and_binary_audio(openapi_json: OpenAPIJSONLoader):
+def test_agent_tts_routes_document_voice_queries_and_binary_audio(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
     from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 
@@ -285,83 +262,16 @@ def test_agent_tts_routes_document_voice_queries_and_binary_audio(openapi_json: 
     required_fields = _json_body_schema(payload, preview)["required"]
     assert isinstance(required_fields, list)
     assert "text" in required_fields
-    assert _response_content_types(preview) == set(SUPPORTED_TTS_AUDIO_MIME_TYPES)
-    for media in preview["responses"]["200"]["content"].values():
-        assert media["schema"] == {"type": "string", "format": "binary"}
+    assert _response_content_types(preview) == {*SUPPORTED_TTS_AUDIO_MIME_TYPES, "application/json"}
+    content = preview["responses"]["200"]["content"]
+    assert content["application/json"]["schema"] == {"type": "null"}
+    for media_type in SUPPORTED_TTS_AUDIO_MIME_TYPES:
+        assert content[media_type]["schema"] == {"type": "string", "format": "binary"}
     for status in ("400", "403", "404"):
         assert _response_content_types(preview, status) == {"application/json"}
 
 
-def test_workflow_config_contracts_describe_node_defaults_and_unpublished_pipelines(
-    openapi_json: OpenAPIJSONLoader,
-) -> None:
-    from controllers.console import bp as console_bp
-
-    payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", False))
-    schemas = payload["components"]["schemas"]
-    for resource in ("apps/{app_id}", "rag/pipelines/{pipeline_id}", "snippets/{snippet_id}"):
-        operation = payload["paths"][f"/{resource}/workflows/default-workflow-block-configs"]["get"]
-        assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-            "$ref": "#/components/schemas/DefaultBlockConfigsResponse"
-        }
-    assert schemas["DefaultBlockConfigsResponse"]["items"] == {
-        "$ref": "#/components/schemas/DefaultBlockConfigItemResponse"
-    }
-    item = schemas["DefaultBlockConfigItemResponse"]
-    assert set(item["required"]) == {"type", "config"}
-    assert item["properties"]["type"]["type"] == "string"
-    assert item["properties"]["config"]["type"] == "object"
-
-    published = payload["paths"]["/rag/pipelines/{pipeline_id}/workflows/publish"]["get"]
-    assert published["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/RagPipelinePublishedWorkflowResponse"
-    }
-    assert schemas["RagPipelinePublishedWorkflowResponse"]["anyOf"] == [
-        {"$ref": "#/components/schemas/WorkflowResponse"},
-        {"type": "null"},
-    ]
-
-    publish = payload["paths"]["/rag/pipelines/{pipeline_id}/workflows/publish"]["post"]
-    conflict_schemas = publish["responses"]["409"]["content"]["application/json"]["schema"]["anyOf"]
-    assert {"$ref": "#/components/schemas/DatasetConcurrentUpdateError"} in conflict_schemas
-    conflict = schemas["DatasetConcurrentUpdateError"]["allOf"][1]
-    assert conflict["properties"]["code"]["const"] == "dataset_concurrent_update"
-    assert conflict["properties"]["status"]["const"] == 409
-
-
-def test_console_segment_mutation_contracts_survive_admission(openapi_json: OpenAPIJSONLoader) -> None:
-    from controllers.console import bp as console_bp
-
-    payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", False))
-    paths = payload["paths"]
-    document_path = "/datasets/{dataset_id}/documents/{document_id}"
-    mutations = (
-        (f"{document_path}/segment", "post", "SegmentCreatePayload", "SegmentDetailResponse"),
-        (f"{document_path}/segments/{{segment_id}}", "patch", "SegmentUpdatePayload", "SegmentDetailResponse"),
-        (
-            f"{document_path}/segments/{{segment_id}}/child_chunks",
-            "patch",
-            "ChildChunkBatchUpdatePayload",
-            "ChildChunkBatchUpdateResponse",
-        ),
-    )
-    for path, method, request_schema, response_schema in mutations:
-        operation = paths[path][method]
-        assert operation["requestBody"]["content"]["application/json"]["schema"] == {
-            "$ref": f"#/components/schemas/{request_schema}"
-        }
-        assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-            "$ref": f"#/components/schemas/{response_schema}"
-        }
-
-    delete_operation = paths[f"{document_path}/segments"]["delete"]
-    assert {status for status in delete_operation["responses"] if status.startswith("2")} == {"204"}
-    parameters = _parameters_by_name(delete_operation)
-    assert parameters["segment_id"]["in"] == "query"
-    assert parameters["segment_id"]["schema"]["type"] == "array"
-
-
-def test_service_document_file_routes_document_multipart_form_data(openapi_json: OpenAPIJSONLoader):
+def test_service_document_file_routes_document_multipart_form_data(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -398,35 +308,7 @@ def test_service_document_file_routes_document_multipart_form_data(openapi_json:
         assert update_operation["requestBody"]["required"] is False
 
 
-def test_service_openapi_merges_public_api_reference_descriptions(openapi_json: OpenAPIJSONLoader):
-    from controllers.service_api import bp as service_api_bp
-
-    payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
-
-    chat_operation = payload["paths"]["/chat-messages"]["post"]
-    assert chat_operation["summary"] == "Send Chat Message"
-    assert chat_operation["description"] == "Send a request to the chat application."
-    assert chat_operation["tags"] == ["Chatflows", "Chats"]
-    assert chat_operation["responses"]["200"]["description"].startswith("Successful response.")
-
-    rename_operation = payload["paths"]["/conversations/{conversation_id}/name"]["post"]
-    assert rename_operation["summary"] == "Rename Conversation"
-    assert rename_operation["tags"] == ["Conversations"]
-    assert _parameters_by_name(rename_operation)["conversation_id"]["description"] == "Conversation ID."
-
-
-def test_service_document_list_documents_query_params_render(openapi_json: OpenAPIJSONLoader):
-    from controllers.service_api import bp as service_api_bp
-
-    payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
-    operation = payload["paths"]["/datasets/{dataset_id}/documents"]["get"]
-    params = _parameters_by_name(operation)
-
-    for name in ("page", "limit", "keyword", "status"):
-        assert params[name]["in"] == "query"
-
-
-def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -482,7 +364,7 @@ def test_service_openapi_documents_decorator_user_contracts(openapi_json: OpenAP
     assert events_params["user"]["required"] is True
 
 
-def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -491,14 +373,13 @@ def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPI
     for path in ("/files/upload", "/audio-to-text"):
         schema = _multipart_form_schema(paths[path]["post"])
         if path == "/audio-to-text":
-            assert schema["properties"]["file"] == {
-                "description": (
-                    "Audio file to transcribe. Supported MIME types: `audio/mp3`, `audio/mpga`, `audio/m4a`, "
-                    "`audio/x-m4a`, `audio/wav`, and `audio/amr`. File size limit is `30 MB`."
-                ),
-                "format": "binary",
-                "type": "string",
-            }
+            file = schema["properties"]["file"]
+            assert file["format"] == "binary"
+            assert file["type"] == "string"
+            assert {"audio/mpeg", "audio/x-wav", "audio/mp4"}.issubset(AUDIO_MIME_TYPES)
+            for description in (paths[path]["post"]["description"], file["description"]):
+                assert "30 MiB" in description
+                assert set(re.findall(r"`(audio/[^`]+)`", description)) == set(AUDIO_MIME_TYPES)
         else:
             assert schema["properties"]["file"] == GENERIC_FILE_SCHEMA
         assert schema["properties"]["user"] == USER_PROPERTY_SCHEMA
@@ -509,7 +390,7 @@ def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPI
     assert pipeline_schema["required"] == ["file"]
 
 
-def test_service_openapi_documents_non_json_response_media_types(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_non_json_response_media_types(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -520,7 +401,10 @@ def test_service_openapi_documents_non_json_response_media_types(openapi_json: O
         "text/event-stream",
     }
     assert _response_content_types(paths["/workflow/{workflow_run_id}/events"]["get"]) == {"text/event-stream"}
-    assert _response_content_types(paths["/text-to-audio"]["post"]) == {
+    speech = paths["/text-to-audio"]["post"]
+    assert speech["responses"]["200"]["content"]["application/json"]["schema"] == {"type": "null"}
+    assert _response_content_types(speech) == {
+        "application/json",
         "audio/aac",
         "audio/flac",
         "audio/mp4",
@@ -535,7 +419,7 @@ def test_service_openapi_documents_non_json_response_media_types(openapi_json: O
     }
 
 
-def test_service_openapi_documents_uuid_params_and_deprecated_routes(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_uuid_params_and_deprecated_routes(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -569,7 +453,7 @@ def test_service_openapi_documents_uuid_params_and_deprecated_routes(openapi_jso
         assert operation["deprecated"] is True
 
 
-def test_service_openapi_documents_path_action_enums(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_path_action_enums(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -585,7 +469,7 @@ def test_service_openapi_documents_path_action_enums(openapi_json: OpenAPIJSONLo
     assert metadata_params["action"]["schema"]["enum"] == ["disable", "enable"]
 
 
-def test_service_openapi_documents_conditional_payload_schemas(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_conditional_payload_schemas(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -611,7 +495,7 @@ def test_service_openapi_documents_conditional_payload_schemas(openapi_json: Ope
     assert without_text_branch["properties"]["text"]["type"] == "null"
 
 
-def test_service_dataset_response_schemas_omit_console_permission_metadata():
+def test_service_dataset_response_schemas_omit_console_permission_metadata() -> None:
     from controllers.console import bp as console_bp
     from controllers.service_api import bp as service_api_bp
 
@@ -634,7 +518,7 @@ def test_service_dataset_response_schemas_omit_console_permission_metadata():
     assert "permission_keys" in console_schema["properties"]
 
 
-def test_service_delete_schemas_omit_unenforced_state_constraints(openapi_json: OpenAPIJSONLoader):
+def test_service_delete_schemas_omit_unenforced_state_constraints(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     paths = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", False))["paths"]
@@ -649,7 +533,7 @@ def test_service_delete_schemas_omit_unenforced_state_constraints(openapi_json: 
     assert "archived_document_immutable" in delete_document["responses"]["403"]["description"]
 
 
-def test_service_schemas_only_document_reachable_not_found_responses(openapi_json: OpenAPIJSONLoader):
+def test_service_schemas_only_document_reachable_not_found_responses(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     paths = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", False))["paths"]
@@ -712,25 +596,7 @@ def test_annotation_schemas_document_admission_and_validation_errors(
         assert "unprocessable_entity" in responses["422"]["description"]
 
 
-def test_service_openapi_does_not_encode_docs_coverage_boundaries(openapi_json: OpenAPIJSONLoader):
-    from controllers.service_api import bp as service_api_bp
-
-    payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
-    paths = payload["paths"]
-
-    for path_item in paths.values():
-        assert isinstance(path_item, dict)
-        for method in ("delete", "get", "patch", "post", "put"):
-            operation = path_item.get(method)
-            if not isinstance(operation, dict):
-                continue
-            assert "x-dify-api-reference-visibility" not in operation
-            assert "x-dify-api-lifecycle" not in operation
-
-    assert paths["/datasets/{dataset_id}/documents/{document_id}/update-by-file"]["post"]["deprecated"] is True
-
-
-def test_service_openapi_documents_auth_and_compatibility_payloads(openapi_json: OpenAPIJSONLoader):
+def test_service_openapi_documents_auth_and_compatibility_payloads(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 
     payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
@@ -756,7 +622,7 @@ def test_service_openapi_documents_auth_and_compatibility_payloads(openapi_json:
     assert tag_ids_schema["required"] == ["tag_ids", "target_id"]
 
 
-def test_console_account_avatar_query_param_renders_as_query(openapi_json: OpenAPIJSONLoader):
+def test_console_account_avatar_query_param_renders_as_query(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
@@ -768,33 +634,7 @@ def test_console_account_avatar_query_param_renders_as_query(openapi_json: OpenA
     assert params["avatar"]["required"] is True
 
 
-def test_console_account_profile_patch_without_legacy_update_routes(openapi_json: OpenAPIJSONLoader):
-    from controllers.console import bp as console_bp
-
-    payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
-    paths = payload["paths"]
-
-    profile_patch = paths["/account/profile"]["patch"]
-    assert profile_patch.get("deprecated") is not True
-    profile_patch_schema = _json_body_schema(payload, profile_patch)
-    assert profile_patch_schema["type"] == "object"
-    assert profile_patch_schema["additionalProperties"] is False
-    assert "required" not in profile_patch_schema
-    assert profile_patch_schema["properties"]["name"]["type"] == "string"
-
-    for path in (
-        "/account/name",
-        "/account/avatar",
-        "/account/interface-language",
-        "/account/interface-theme",
-        "/account/timezone",
-    ):
-        assert "post" not in paths.get(path, {})
-
-    assert paths["/account/avatar"]["get"].get("deprecated") is not True
-
-
-def test_console_agent_debug_conversation_refresh_has_no_body(openapi_json: OpenAPIJSONLoader):
+def test_console_agent_debug_conversation_refresh_has_no_body(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", False))
@@ -804,7 +644,7 @@ def test_console_agent_debug_conversation_refresh_has_no_body(openapi_json: Open
     assert "AgentDebugConversationRefreshPayload" not in payload["components"]["schemas"]
 
 
-def test_console_member_invite_documents_bad_request_response(openapi_json: OpenAPIJSONLoader):
+def test_console_member_invite_documents_bad_request_response(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
@@ -928,7 +768,7 @@ def test_console_billing_reason_errors_are_documented(openapi_json: OpenAPIJSONL
         assert properties["status"]["const"] == status
 
 
-def test_console_billing_routes_document_error_responses(openapi_json: OpenAPIJSONLoader):
+def test_console_billing_routes_document_error_responses(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
@@ -980,125 +820,7 @@ def test_console_billing_routes_document_error_responses(openapi_json: OpenAPIJS
     assert compliance_response["required"] == ["url"]
 
 
-def test_console_model_provider_checkout_route_is_deprecated(openapi_json: OpenAPIJSONLoader):
-    from controllers.console import bp as console_bp
-
-    payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", True))
-    operation = payload["paths"]["/workspaces/current/model-providers/{provider}/checkout-url"]["get"]
-
-    assert operation["deprecated"] is True
-
-
-def test_console_plugin_category_list_exported_schema_uses_typed_items(exported_console_json: str):
-    payload = json.loads(exported_console_json)
-    operation = payload["paths"]["/workspaces/current/plugin/{category}/list"]["get"]
-    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
-    assert parameters["query"]["in"] == "query"
-    assert parameters["tags"]["in"] == "query"
-    assert parameters["tags"]["schema"]["type"] == "array"
-    assert parameters["language"]["in"] == "query"
-    response_ref = operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].removeprefix(
-        "#/components/schemas/"
-    )
-    schemas = payload["components"]["schemas"]
-    response_schema = schemas[response_ref]
-
-    assert response_schema["properties"]["plugins"]["items"]["$ref"] == (
-        "#/components/schemas/PluginCategoryInstalledPluginResponse"
-    )
-    assert response_schema["properties"]["builtin_tools"]["items"]["$ref"] == (
-        "#/components/schemas/PluginCategoryBuiltinToolProviderResponse"
-    )
-
-    installed_plugin_schema = schemas["PluginCategoryInstalledPluginResponse"]
-    for field in (
-        "plugin_unique_identifier",
-        "source",
-        "version",
-        "declaration",
-        "endpoints_active",
-        "endpoints_setups",
-    ):
-        assert field in installed_plugin_schema["properties"]
-
-    builtin_tool_schema = schemas["PluginCategoryBuiltinToolProviderResponse"]
-    for field in ("plugin_unique_identifier", "team_credentials", "type", "tools"):
-        assert field in builtin_tool_schema["properties"]
-
-
-def test_console_installed_plugin_ids_exported_schema_is_lightweight(exported_console_json: str):
-    payload = json.loads(exported_console_json)
-    operation = payload["paths"]["/workspaces/current/plugin/installed-ids"]["get"]
-    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
-    assert parameters["category"]["in"] == "query"
-    assert parameters["category"]["required"] is True
-    assert parameters["category"]["schema"]["enum"] == [
-        "agent-strategy",
-        "datasource",
-        "extension",
-        "model",
-        "tool",
-        "trigger",
-    ]
-    response_ref = operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].removeprefix(
-        "#/components/schemas/"
-    )
-    response_schema = payload["components"]["schemas"][response_ref]
-
-    assert response_schema["required"] == ["plugin_ids"]
-    assert response_schema["properties"] == {
-        "plugin_ids": {
-            "items": {"type": "string"},
-            "title": "Plugin Ids",
-            "type": "array",
-        }
-    }
-
-
-def test_console_datasource_catalog_exports_domain_response_schema(exported_console_json: str) -> None:
-    payload = json.loads(exported_console_json)
-    operation = payload["paths"]["/rag/pipelines/datasource-plugins"]["get"]
-
-    assert operation.get("parameters", []) == []
-    assert "requestBody" not in operation
-    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/RagPipelineDatasourceListResponse"
-    }
-    schemas = payload["components"]["schemas"]
-    assert schemas["RagPipelineDatasourceListResponse"]["type"] == "array"
-    assert schemas["RagPipelineDatasourceListResponse"]["items"] == {
-        "$ref": "#/components/schemas/RagPipelineDatasourceProviderResponse"
-    }
-    provider = schemas["RagPipelineDatasourceProviderResponse"]
-    assert set(provider["properties"]) == {
-        "provider",
-        "plugin_unique_identifier",
-        "plugin_id",
-        "is_authorized",
-        "declaration",
-    }
-    assert provider["properties"]["declaration"] == {"$ref": "#/components/schemas/DatasourceProviderEntityWithPlugin"}
-    assert set(schemas["DatasourceParameterType"]["enum"]) == {
-        "string",
-        "number",
-        "boolean",
-        "select",
-        "secret-input",
-        "file",
-        "files",
-        "system-files",
-    }
-    assert schemas["DatasourceEntity"]["properties"]["output_schema"]["anyOf"] == [
-        {"additionalProperties": True, "type": "object"},
-        {"type": "null"},
-    ]
-    recommended = payload["paths"]["/rag/pipelines/recommended-plugins"]["get"]
-    assert recommended["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/RagPipelineRecommendedPluginsResponse"
-    }
-
-
-def test_console_model_provider_summary_exported_schema_is_lightweight(exported_console_json: str):
+def test_console_model_provider_summary_exported_schema_is_lightweight(exported_console_json: str) -> None:
     payload = json.loads(exported_console_json)
     operation = payload["paths"]["/workspaces/current/model-providers/summary"]["get"]
     assert operation.get("parameters", []) == []

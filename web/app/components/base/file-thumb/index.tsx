@@ -8,7 +8,7 @@ import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import { getFileAppearanceType } from '@/app/components/base/file-uploader/utils'
 import ImageRender from './image-render'
 
-const FileThumbVariants = cva('flex items-center justify-center', {
+const fileThumbVariants = cva('flex items-center justify-center', {
   variants: {
     size: {
       sm: 'size-6',
@@ -33,7 +33,7 @@ type FileThumbProps = {
   className?: string
   onClick?: (file: FileEntity) => void
   onError?: (file: FileEntity) => void
-} & VariantProps<typeof FileThumbVariants>
+} & VariantProps<typeof fileThumbVariants>
 
 const FileThumb = ({ file, size, className, onClick, onError }: FileThumbProps) => {
   const { name, mimeType, sourceUrl } = file
@@ -60,7 +60,7 @@ const FileThumb = ({ file, size, className, onClick, onError }: FileThumbProps) 
             type="button"
             aria-label={name}
             className={cn(
-              FileThumbVariants({ size, className }),
+              fileThumbVariants({ size, className }),
               'border-0 bg-transparent p-0',
               isImage
                 ? 'p-px'

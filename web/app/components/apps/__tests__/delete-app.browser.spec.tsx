@@ -15,7 +15,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
 
@@ -223,7 +223,7 @@ it('restores the keyboard card action after cancellation and keeps it keyboard-o
     trigger.element().focus()
     await userEvent.keyboard('{Enter}')
     await expect
-      .element(screen.getByRole('menuitem', { name: 'Open Sidebar Web App', exact: true }))
+      .element(screen.getByRole('menuitem', { name: 'Open in Published apps', exact: true }))
       .toHaveFocus()
     await userEvent.keyboard('{End}')
     await expect
