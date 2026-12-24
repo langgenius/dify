@@ -73,6 +73,7 @@ export function RoleEditor({
       }
       findRequirement={(keys) =>
         findMissingRequirement(keys, {
+          savedKeys: role?.permission_keys,
           grantableKeys:
             catalog?.groups?.flatMap(
               ({ permissions }) => permissions?.map(({ key }) => key) ?? [],

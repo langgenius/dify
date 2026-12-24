@@ -29,14 +29,19 @@ export type MissingRequirement = {
   requiredKey: string
 }
 
-/** Finds a permission that is still needed, starting from the one selected last. */
+/**
+ * Finds a permission that the draft still needs, starting from the one selected last. A gap that was
+ * saved before is left alone: system roles come with some on purpose, and so do their copies.
+ */
 export function findMissingRequirement(
   keys: ReadonlySet<string>,
   {
+    savedKeys = [],
     grantableKeys,
     defaultKeys = [],
     needsPreview = false,
   }: {
+    savedKeys?: readonly string[]
     /** Permissions that can be held. A permission set holds no workspace ones. */
     grantableKeys: readonly string[]
     /** Permissions held through assigned permission sets. */
@@ -45,11 +50,18 @@ export function findMissingRequirement(
   },
 ): MissingRequirement | undefined {
   const held = [...defaultKeys, ...keys]
+  const savedHeld = [...defaultKeys, ...savedKeys]
   for (const key of [...held].reverse()) {
     const requiredKey = [
       PERMISSION_REQUIREMENTS[key],
       needsPreview ? getPreviewKey(key) : undefined,
-    ].find((required) => required && grantableKeys.includes(required) && !held.includes(required))
+    ].find(
+      (required) =>
+        required &&
+        grantableKeys.includes(required) &&
+        !held.includes(required) &&
+        (!savedHeld.includes(key) || savedHeld.includes(required)),
+    )
     if (requiredKey) return { key, requiredKey }
   }
   return undefined

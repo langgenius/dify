@@ -219,9 +219,11 @@ it('keeps the needed permission in sight while the list is scrolled', async () =
 })
 
 it('leaves granting role management to its own checkbox', async () => {
+  data.roles = [{ ...customRole, permission_keys: [] }]
   const { screen } = await renderPage()
   const sheet = await openRole(screen, 'Support')
   await sheet.getByRole('button', { name: /^permission.group.workspace/ }).click()
+  await sheet.getByRole('checkbox', permission('workspace.member.manage')).click()
   await expect
     .element(sheet.getByText(/permission.checklist.requires:.*workspace.role.manage/))
     .toBeVisible()

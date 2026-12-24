@@ -48,6 +48,7 @@ export function PermissionSetEditor({
       impact={t(($) => $['changes.affectedResources'])}
       findRequirement={(keys) =>
         findMissingRequirement(keys, {
+          savedKeys: policy?.permission_keys,
           grantableKeys:
             catalog?.groups?.flatMap(
               ({ permissions }) => permissions?.map(({ key }) => key) ?? [],
