@@ -40,7 +40,7 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
   const renderI18nObject = useRenderI18nObject()
   const readmeTriggerId = useId()
   const openReadmePanel = useReadmePanelStore((s) => s.openReadmePanel)
-  const { canDelete: canDeletePlugin, canInstall: canUpdatePlugin } = usePluginAccess()
+  const { canDelete, canUpdate } = usePluginAccess()
   const detailHeaderState = useDetailHeaderState(detail)
   const marketplace = useMarketplace()
   const {
@@ -63,14 +63,12 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
   } = usePluginOperations({
     detail,
     modalStates,
-    canDeletePlugin,
-    canUpdatePlugin,
     onUpdate,
   })
   const displayVersion = isFromGitHub ? (detail.meta?.version ?? detail.version) : detail.version
   const pluginLabel = renderI18nObject(detail.declaration.label) || detail.name
 
-  const canChangeVersion = canUpdatePlugin && isFromMarketplace && marketplace !== null
+  const canChangeVersion = canUpdate && isFromMarketplace && marketplace !== null
   const versionsQuery = useMarketplacePluginVersions(
     detail.plugin_id,
     versionPicker.isShow && canChangeVersion,
@@ -174,7 +172,7 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
           </MenuGroup>
         </MenuContent>
       </Menu>
-      {((canUpdatePlugin && hasNewVersion) || showCheckVersion) && (
+      {((canUpdate && hasNewVersion) || showCheckVersion) && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -212,7 +210,7 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
         triggerSize="xs"
         showCheckVersion={showCheckVersion}
         requiresUpgrade={requiresUpgrade}
-        showRemove={canDeletePlugin}
+        showRemove={canDelete}
       />
       <HeaderModals
         detail={detail}

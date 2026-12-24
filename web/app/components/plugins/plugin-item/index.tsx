@@ -76,7 +76,7 @@ type Props = {
 const PluginItem = ({ className, isSelected, onDelete, onSelect, plugin }: Props) => {
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
-  const { canDelete, canInstall } = usePluginAccess()
+  const { canDelete } = usePluginAccess()
 
   const { source, tenant_id, plugin_unique_identifier, meta, status, deprecated_reason } = plugin
   const {
@@ -206,7 +206,7 @@ const PluginItem = ({ className, isSelected, onDelete, onSelect, plugin }: Props
                 pluginUniqueIdentifier={plugin_unique_identifier}
                 author={author}
                 pluginName={name}
-                isShowFetchNewVersion={canInstall && source === PluginSource.github}
+                isShowFetchNewVersion={source === PluginSource.github}
                 isShowInfo={source === PluginSource.github}
                 isShowDelete={canDelete}
                 meta={meta}

@@ -40,6 +40,7 @@ import Icon from '../../card/base/card-icon'
 import Description from '../../card/base/description'
 import OrgInfo from '../../card/base/org-info'
 import Title from '../../card/base/title'
+import { usePluginAccess } from '../../plugin-access'
 import { PluginUpgradeBadge } from '../../plugin-page/plugin-upgrade-badge'
 import {
   convertUTCDaySecondsToLocalSeconds,
@@ -52,22 +53,13 @@ import { useDetailHeaderState } from './hooks/use-detail-header-state'
 import { usePluginOperations } from './hooks/use-plugin-operations'
 
 type Props = {
-  canDeletePlugin?: boolean
-  canUpdatePlugin?: boolean
   detail: PluginDetail
   isReadmeView?: boolean
   onHide?: () => void
   onUpdate?: (isDelete?: boolean) => void
 }
 
-const DetailHeader = ({
-  canDeletePlugin = true,
-  canUpdatePlugin = true,
-  detail,
-  isReadmeView = false,
-  onHide,
-  onUpdate,
-}: Props) => {
+const DetailHeader = ({ detail, isReadmeView = false, onHide, onUpdate }: Props) => {
   const { t } = useTranslation(['common', 'plugin', 'appLog'])
   const versionMenuLabelId = useId()
   const { formatDate } = useTimestamp()
@@ -81,6 +73,7 @@ const DetailHeader = ({
   const locale = useGetLanguage()
   const currentLocale = useLocale()
   const marketplace = useMarketplace()
+  const { canDelete, canUpdate } = usePluginAccess()
 
   const {
     source,
@@ -117,12 +110,10 @@ const DetailHeader = ({
   } = usePluginOperations({
     detail,
     modalStates,
-    canDeletePlugin,
-    canUpdatePlugin,
     onUpdate,
   })
 
-  const canChangeVersion = canUpdatePlugin && isFromMarketplace && !!marketplace && !isReadmeView
+  const canChangeVersion = canUpdate && isFromMarketplace && !!marketplace && !isReadmeView
   const versionsQuery = useMarketplacePluginVersions(
     plugin_id,
     versionPicker.isShow && canChangeVersion,
@@ -307,7 +298,7 @@ const DetailHeader = ({
             )}
 
             {/* Update Button */}
-            {((canUpdatePlugin && hasNewVersion) || showCheckVersion) && (
+            {((canUpdate && hasNewVersion) || showCheckVersion) && (
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -358,7 +349,7 @@ const DetailHeader = ({
               triggerSize="lg"
               showCheckVersion={showCheckVersion}
               requiresUpgrade={requiresUpgrade}
-              showRemove={canDeletePlugin}
+              showRemove={canDelete}
             />
             <IconButton
               size="lg"

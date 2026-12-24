@@ -6,6 +6,7 @@ import {
   workspacePermissionKeysLoadingAtom,
 } from '@/context/permission-state'
 import {
+  currentWorkspaceLoadErrorAtom,
   currentWorkspaceLoadingAtom,
   isCurrentWorkspaceManagerAtom,
   isCurrentWorkspaceOwnerAtom,
@@ -19,11 +20,12 @@ const policyAdmits = (audience: PermissionType | undefined, isAdminOrOwner: bool
   audience === PermissionType.everyone || (audience === PermissionType.admin && isAdminOrOwner)
 
 /**
- * What the member may do with the workspace's plugins, updating included in `canInstall`. Roles
- * decide it alone when RBAC is on; otherwise the workspace policy also applies.
+ * What the member may do with the workspace's plugins. Permission keys decide it alone when RBAC is
+ * on; otherwise the workspace policy also applies, and the member's role where that policy says
+ * admins.
  *
- * Every `can*` is false until the answer is known: `isPending` while it loads, `isError` when it
- * could not be loaded.
+ * A `can*` is false while one of its own inputs is missing. For installing, `isInstallPending` and
+ * `isInstallError` tell that apart from a refusal, and `retryInstall` loads what failed again.
  */
 export function usePluginAccess() {
   const queryClient = useQueryClient()
@@ -33,6 +35,7 @@ export function usePluginAccess() {
   const isManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const isOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const isLoadingWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
+  const workspaceError = useAtomValue(currentWorkspaceLoadErrorAtom)
   const { data: rbacEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (features) => features.rbac_enabled,
@@ -40,7 +43,7 @@ export function usePluginAccess() {
   const {
     data: policy,
     isPending: isPolicyPending,
-    isLoadingError: isPolicyError,
+    isLoadingError: isPolicyLoadError,
     refetch: refetchPolicy,
   } = useQuery(
     consoleQuery.workspaces.current.plugin.permission.fetch.get.queryOptions({
@@ -49,27 +52,45 @@ export function usePluginAccess() {
   )
 
   const isAdminOrOwner = isManager || isOwner
+  const installNeedsRole = !rbacEnabled && policy?.install_permission === PermissionType.admin
+  const isPolicyError = !rbacEnabled && isPolicyLoadError
+  const isPermissionKeysError = permissionKeysError !== null
+  const isRoleError = installNeedsRole && workspaceError !== null
+
   const mayInstall = rbacEnabled || policyAdmits(policy?.install_permission, isAdminOrOwner)
+  const canInstall = mayInstall && hasPermission(permissionKeys, 'plugin.install')
+  const canUpdate = rbacEnabled ? hasPermission(permissionKeys, 'plugin.model_config') : canInstall
   const canSetPreferences = hasPermission(permissionKeys, 'plugin.plugin_preferences')
 
   return {
-    canInstall: mayInstall && hasPermission(permissionKeys, 'plugin.install'),
+    canInstall,
+    canUpdate,
+    /** The new version is uploaded like an installation before the update. */
+    canUpdateFromGitHub: canUpdate && canInstall,
     canDelete: mayInstall && hasPermission(permissionKeys, 'plugin.delete'),
+    /** A package cannot update an installed plugin, so that plugin is uninstalled first. */
+    canReplaceWithPackage:
+      canInstall && (!rbacEnabled || hasPermission(permissionKeys, 'plugin.delete')),
     canDebug: rbacEnabled
       ? hasPermission(permissionKeys, 'plugin.debug')
       : policyAdmits(policy?.debug_permission, isAdminOrOwner),
     canSetPreferences,
     canSetPolicy: !rbacEnabled && canSetPreferences,
-    isPending: isLoadingWorkspace || isLoadingPermissionKeys || (!rbacEnabled && isPolicyPending),
-    isError: permissionKeysError !== null || (!rbacEnabled && isPolicyError),
-    retry: () => {
+    isInstallPending:
+      isLoadingPermissionKeys ||
+      (!rbacEnabled && isPolicyPending) ||
+      (installNeedsRole && isLoadingWorkspace),
+    isInstallError: isPermissionKeysError || isPolicyError || isRoleError,
+    retryInstall: () => {
+      const { rbac, summary } = consoleQuery.workspaces.current
       if (isPolicyError) void refetchPolicy()
-      if (permissionKeysError !== null) {
+      if (isPermissionKeysError)
         void queryClient.refetchQueries({
-          queryKey: consoleQuery.workspaces.current.rbac.myPermissions.get.queryKey(),
+          queryKey: rbac.myPermissions.get.queryKey(),
           exact: true,
         })
-      }
+      if (isRoleError)
+        void queryClient.refetchQueries({ queryKey: summary.get.queryKey(), exact: true })
     },
   }
 }

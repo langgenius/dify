@@ -75,15 +75,14 @@ function ProviderCardActions({ summary, providerLabel, onUpdate }: ProviderCardA
   const { formatDate } = useTimestamp()
   const dateFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' }).split(' ')[0]!
   const queryClient = useQueryClient()
-  const { canDelete: canDeletePlugin, canInstall: canUpdatePlugin } = usePluginAccess()
+  const { canDelete, canUpdate } = usePluginAccess()
   const pluginID = summary.plugin_id
   const source = pluginSourceMap[summary.source]
   const { version, latestVersion, latestUniqueIdentifier: latestIdentifier } = summary
   const isFromMarketplace = source === PluginSource.marketplace
   const isFromGitHub = source === PluginSource.github
-  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } = useGitHubPluginUpdate(
-    canUpdatePlugin && isFromGitHub,
-  )
+  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } =
+    useGitHubPluginUpdate(isFromGitHub)
   const hasNewVersion = isFromMarketplace && !!latestVersion && latestVersion !== version
   const autoUpgradeSettings = useQuery(
     consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryOptions({
@@ -91,7 +90,7 @@ function ProviderCardActions({ summary, providerLabel, onUpdate }: ProviderCardA
     }),
   )
   const marketplace = useMarketplace()
-  const canChangeVersion = canUpdatePlugin && isFromMarketplace && marketplace !== null
+  const canChangeVersion = canUpdate && isFromMarketplace && marketplace !== null
   const policy = autoUpgradeSettings.data?.auto_upgrade
   const autoUpgradeEnabled =
     marketplace !== null &&
@@ -163,12 +162,12 @@ function ProviderCardActions({ summary, providerLabel, onUpdate }: ProviderCardA
     }
   }
   const handleUpdate = async () => {
-    if (!canUpdatePlugin) return
     try {
       if (isFromGitHub) {
         await checkUpdate(loadDetail)
         return
       }
+      if (!canUpdate) return
       const isCurrent = beginGitHubPluginIntent(queryClient)
       const loaded = await loadDetail()
       if (!loaded || !isCurrent()) return
@@ -289,7 +288,7 @@ function ProviderCardActions({ summary, providerLabel, onUpdate }: ProviderCardA
           {t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}
         </Badge>
       )}
-      {((canUpdatePlugin && hasNewVersion) || showCheckVersion) && (
+      {((canUpdate && hasNewVersion) || showCheckVersion) && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -325,7 +324,7 @@ function ProviderCardActions({ summary, providerLabel, onUpdate }: ProviderCardA
         destructiveRemove
         showCheckVersion={showCheckVersion}
         requiresUpgrade={requiresUpgrade}
-        showRemove={canDeletePlugin}
+        showRemove={canDelete}
       />
       <AlertDialog
         open={showDeleteConfirm}
@@ -349,7 +348,7 @@ function ProviderCardActions({ summary, providerLabel, onUpdate }: ProviderCardA
             </AlertDialogCancelButton>
             <AlertDialogConfirmButton
               loading={remove.isPending}
-              disabled={!canDeletePlugin}
+              disabled={!canDelete}
               onClick={() =>
                 remove.mutate({
                   body: {

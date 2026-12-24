@@ -26,7 +26,7 @@ async function resolveMarketplaceUniqueIdentifier(packageId: string) {
 }
 
 export const useInstallFromMarketplaceQuery = () => {
-  const { canInstall, isError, isPending, retry } = usePluginAccess()
+  const { canInstall, isInstallError, isInstallPending, retryInstall } = usePluginAccess()
   const [{ packageId, bundleInfo }, setInstallState] = usePluginInstallation()
   const [marketplaceInstall, setMarketplaceInstall] = useState<MarketplaceInstall | null>(null)
   const [dependencies, setDependencies] = useState<Dependency[]>([])
@@ -36,7 +36,7 @@ export const useInstallFromMarketplaceQuery = () => {
     if (!packageId && !bundleInfo) return
 
     // Not a refusal: the link stays until the answer is known.
-    if (isPending || isError) return
+    if (isInstallPending || isInstallError) return
 
     if (!canInstall) {
       setInstallState(null)
@@ -88,7 +88,7 @@ export const useInstallFromMarketplaceQuery = () => {
     return () => {
       ignore = true
     }
-  }, [bundleInfo, canInstall, isError, isPending, packageId, setInstallState])
+  }, [bundleInfo, canInstall, isInstallError, isInstallPending, packageId, setInstallState])
 
   const hideInstallFromMarketplace = () => {
     setMarketplaceInstall(null)
@@ -98,12 +98,12 @@ export const useInstallFromMarketplaceQuery = () => {
   }
 
   return {
-    accessFailed: isError && Boolean(packageId || bundleInfo),
+    accessFailed: isInstallError && Boolean(packageId || bundleInfo),
     bundleInfo,
     dependencies,
     hideInstallFromMarketplace,
     isShowInstallFromMarketplace,
     marketplaceInstall: marketplaceInstall?.packageId === packageId ? marketplaceInstall : null,
-    retryAccess: retry,
+    retryAccess: retryInstall,
   }
 }
