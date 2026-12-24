@@ -503,6 +503,25 @@ def test_fixture_is_followed_by_its_declared_name(before: str | None) -> None:
     assert _names(selection) == {"test_direct.py", "test_nested.py"}
 
 
+@pytest.mark.parametrize("module", ["class Kind(StrEnum):\n    A = 'a'\n", "def unused(): ...\n"])
+def test_new_import_in_a_module_nobody_executes_reaches_its_importers(module: str) -> None:
+    path = "api/libs/kinds.py"
+    direct, through = f"{UNIT}/test_direct_import.py", f"{UNIT}/test_through_import.py"
+    after = f"import missing\n\n{module}\ndef helper():\n    return missing\n"
+    sources = {
+        path: after,
+        "api/libs/uses_kinds.py": "from libs import kinds\n\ndef use(): ...\n",
+        direct: "from libs.kinds import helper\n",
+        through: "",
+    }
+    executed = {
+        path: {"unused": set[str]()} if "unused" in module else {},
+        "api/libs/uses_kinds.py": {"use": {through}},
+    }
+    record = CoverageMap({direct, through}, executed, {}, _digests(sources))
+    assert Selector(sources, record, record.tests).select([Change(path, module, after)]).tests == {direct, through}
+
+
 def test_production_change_runs_tests_that_start_python() -> None:
     path = "api/services/uses_max.py"
     direct, indirect = f"{UNIT}/test_child_process.py", f"{UNIT}/test_worker_process.py"

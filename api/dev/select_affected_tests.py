@@ -846,7 +846,7 @@ class Selector:
     def _executing_module(self, path: str) -> set[str]:
         """Tests that ran any function of a module.
 
-        `.coveragerc` omits some modules, and others are newer than the record. Something has to
+        `.coveragerc` omits some modules, others are newer than the record or have no functions. Something has to
         import such a module to call it, so the tests that run its importers stand in for its own.
         """
         record = self._record()
@@ -857,8 +857,9 @@ class Selector:
         pending = [path]
         while pending:
             current = pending.pop()
-            if current in record.functions:
-                result = result.union(*record.functions[current].values())
+            # A module without functions, such as one with only enums, leaves nothing in the record.
+            if functions := record.functions.get(current):
+                result = result.union(*functions.values())
                 continue
             if current not in self.sources:
                 raise RunEverythingError(f"{current} was not measured")
@@ -1029,8 +1030,8 @@ class Selector:
         return result
 
     def _loading(self, path: str) -> set[str]:
-        """Tests that execute a module, or anything in its package if it is the initializer."""
-        result = set(self._executing_module(path))
+        """Tests that import a module, or anything in its package if it is the initializer."""
+        result = set(self._executing_module(path)) or self._importing(path)
         if path.endswith("/__init__.py"):
             directory = path.removesuffix("__init__.py")
             for source in self.sources:
@@ -1038,15 +1039,16 @@ class Selector:
                     result |= self._executing_module(source)
         return result
 
+    def _importing(self, path: str) -> set[str]:
+        """Tests that execute a direct importer of a module."""
+        result: set[str] = set()
+        for importer, _, _ in self.importers.get(path, ()):
+            result |= self._test_closure(importer) if _is_support(importer) else self._executing_module(importer)
+        return result
+
     def _reaching_module(self, path: str) -> set[str]:
         """Tests that execute a module or one of its direct importers."""
-        result = self._loading(path)
-        for importer, _, _ in self.importers.get(path, ()):
-            if _is_support(importer):
-                result |= self._test_closure(importer)
-            else:
-                result |= self._executing_module(importer)
-        return result
+        return self._loading(path) | self._importing(path)
 
     def _tracing(self, path: str, name: str) -> set[str]:
         """Tests that execute a function mentioning a name, followed through imports and definitions."""
