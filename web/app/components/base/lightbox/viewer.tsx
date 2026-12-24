@@ -3,7 +3,7 @@ import type { Point } from './zoom'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogClose, DialogPopup } from '@langgenius/dify-ui/dialog'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
-import { useRef, useState } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
@@ -41,6 +41,18 @@ export function LightboxViewer() {
   const result = item?.src ? settled : { size: null }
   const zoom = useImageZoom(popupRef, imageKey)
   const { scrollerRef, imageRef } = zoom
+
+  const handleLoad = (image: HTMLImageElement) => {
+    setSettled({ imageKey, size: { width: image.naturalWidth, height: image.naturalHeight } })
+    if (!settled) zoom.openStrip()
+    for (const neighbour of [previous, next]) if (neighbour) new Image().src = neighbour.src
+  }
+  const showCachedImage = useEffectEvent((key: string) => {
+    const image = imageRef.current
+    if (settled?.imageKey !== key && image?.complete && image.naturalWidth) handleLoad(image)
+  })
+  // The load event of a cached image comes after the first paint, which would flash the spinner.
+  useLayoutEffect(() => showCachedImage(imageKey), [imageKey])
 
   const handleKeyDown = (event: KeyboardEvent) => {
     // A focused control at the first or last image is disabled, which prevents the default of its keys.
@@ -123,18 +135,14 @@ export function LightboxViewer() {
               ref={imageRef}
               src={item.src || undefined}
               alt={label}
+              decoding="sync"
               draggable={false}
               className={cn(
                 'm-auto max-h-full max-w-full shrink-0 cursor-zoom-in select-none data-zoomed:max-h-none data-zoomed:max-w-none data-zoomed:cursor-zoom-out data-zoomed:active:cursor-grabbing',
                 !result && 'invisible',
                 result && !result.size && 'hidden',
               )}
-              onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
-                setSettled({ imageKey, size: { width, height } })
-                if (!settled) zoom.openStrip()
-                for (const neighbour of [previous, next])
-                  if (neighbour) new Image().src = neighbour.src
-              }}
+              onLoad={(event) => handleLoad(event.currentTarget)}
               onError={() => setSettled({ imageKey, size: null })}
               {...zoom.imageHandlers}
             />

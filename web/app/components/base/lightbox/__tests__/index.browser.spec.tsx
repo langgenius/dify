@@ -75,6 +75,20 @@ it('moves between images with the buttons, stops at the ends and keeps focus', a
   ])
 })
 
+it('shows a preloaded image in the first frame, without a spinner', async () => {
+  await render(<Gallery defaultOpen />)
+  await expect.element(viewer('first.svg').getByRole('img')).toBeVisible()
+  const preloaded = new Image()
+  preloaded.src = items[1]!.src
+  await preloaded.decode()
+  viewer('first.svg')
+    .element()
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await new Promise(requestAnimationFrame)
+  expect(viewer('second.svg').getByRole('img').query()).toBeVisible()
+  expect(page.getByRole('progressbar').query()).toBeNull()
+})
+
 it('moves one image per arrow press, however long the key is held', async () => {
   await render(<Gallery defaultOpen />)
   await expect.element(viewer('first.svg')).toHaveFocus()
