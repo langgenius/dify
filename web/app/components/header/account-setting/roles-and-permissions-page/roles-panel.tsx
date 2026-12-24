@@ -30,12 +30,15 @@ export function RolesPanel() {
   const [deleteHandle] = useState(() => createAlertDialogHandle<RbacRole>())
   const [duplicateHandle] = useState(() => createAlertDialogHandle<RbacRole>())
   const { data: members } = useQuery(memberListOptions(getAccessControlTemplateLanguage(locale)))
+  // An added item can land below the fold, so its row scrolls into view.
+  const [addedId, setAddedId] = useState<string>()
   const client = useQueryClient()
   const api = consoleQuery.workspaces.current.rbac.roles.byRoleId
   const duplication = useMutation(api.copy.post.mutationOptions())
   const viewerCoversList = useViewerCoversList()
   // The copy is in the list by then, which a narrow window shows only without the sheet.
-  const showCopy = () => {
+  const showCopy = (id: string) => {
+    setAddedId(id)
     if (viewerCoversList) viewerHandle.close()
   }
   const duplicateRole = (role: RbacRole) => {
@@ -44,7 +47,7 @@ export function RolesPanel() {
     if (hasNoMembers)
       duplication.mutate(
         { params: { role_id: role.id }, body: { copy_member: false } },
-        { onSuccess: showCopy },
+        { onSuccess: ({ id }) => showCopy(id) },
       )
     else duplicateHandle.openWithPayload(role)
   }
@@ -71,6 +74,7 @@ export function RolesPanel() {
         <RoleList
           editorHandle={editorHandle}
           viewerHandle={viewerHandle}
+          addedId={addedId}
           onDuplicate={duplicateRole}
           onDelete={(role) => deleteHandle.openWithPayload(role)}
         />
@@ -93,7 +97,14 @@ export function RolesPanel() {
         }}
       >
         {(target, refs) => (
-          <RoleEditor {...target} {...refs} onSaved={() => editorHandle.close()} />
+          <RoleEditor
+            {...target}
+            {...refs}
+            onSaved={(id) => {
+              setAddedId(id)
+              editorHandle.close()
+            }}
+          />
         )}
       </EditorSheet>
     </>

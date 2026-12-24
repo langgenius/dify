@@ -7,55 +7,93 @@ beforeEach(() => {
   data = createWorkspaceData()
 })
 
-it('shows access for a role that can only create apps', async () => {
-  data.roles = [{ ...customRole, permission_keys: ['app.create_and_management'] }]
-  const { screen } = await renderPage()
-  await expect
-    .element(
-      screen
-        .getByRole('row', { name: /^Support/ })
-        .getByRole('cell')
-        .nth(0),
-    )
-    .toHaveTextContent('permission.level.custom+1')
-})
+const support = (screen: Awaited<ReturnType<typeof renderPage>>['screen']) =>
+  screen.getByRole('row', { name: /^Support/ })
 
 it.each([
-  {
-    title: 'names the two most sensitive areas and counts the rest',
-    keys: [
-      'customization.manage',
-      'billing.subscription.manage',
-      'workspace.member.manage',
-      'workspace.role.manage',
-      'ip_policy.view',
-    ],
-    text: 'navigation.settings.memberspermission.role.tab+2',
-  },
-  {
-    title: 'names another area when it is the only one',
-    keys: ['customization.manage'],
-    text: 'permissionKeys.customization.manage:{"defaultValue":"customization.manage"}',
-  },
-  {
-    title: 'says when a role manages nothing',
-    keys: ['ip_policy.view'],
-    text: 'permission.role.managesNothing—',
-  },
-  {
-    title: 'leaves out permissions that Enterprise hides',
-    keys: ['ip_policy.manage'],
-    text: 'permission.role.managesNothing—',
-  },
-])('$title', async ({ keys, text }) => {
+  { title: 'only create apps', keys: ['app.create_and_management'], text: '1/5' },
+  { title: 'delete apps it cannot see', keys: ['app.acl.edit', 'app.acl.delete'], text: '2/5' },
+])('counts the permissions of a role that can $title', async ({ keys, text }) => {
   data.roles = [{ ...customRole, permission_keys: keys }]
-  const { screen } = await renderPage({ systemFeatures: { deployment_edition: 'ENTERPRISE' } })
+  const { screen } = await renderPage()
   await expect
-    .element(
-      screen
-        .getByRole('row', { name: /^Support/ })
-        .getByRole('cell')
-        .nth(3),
+    .element(support(screen).getByRole('cell').nth(0))
+    .toHaveTextContent(`permission.level.custom${text}`)
+})
+
+it('names what a role can do beyond its access level, starting with deleting', async () => {
+  data.sets.app[0]!.policy.permission_keys = [
+    'app.acl.preview',
+    'app.acl.edit',
+    'app.acl.monitor',
+    'app.acl.delete',
+    'app.acl.deploy',
+  ]
+  data.roles = [
+    {
+      ...customRole,
+      permission_keys: ['app.acl.preview', 'app.acl.edit', 'app.acl.monitor', 'app.acl.delete'],
+    },
+  ]
+  const { screen } = await renderPage()
+  const access = support(screen).getByRole('cell').nth(0)
+  await expect.element(access).toMatchTextContent('permission.level.edit')
+  await expect.element(access).toMatchTextContent(/level\.extras.*app\.acl\.delete.*"total":2/)
+
+  await screen.getByRole('button', { name: 'Support', exact: true }).click()
+  await expect
+    .element(screen.getByRole('dialog').getByRole('button', { name: /^permission.group.app/ }))
+    .toMatchTextContent('permission.level.edit')
+})
+
+it('says who can manage members and roles, and leaves other areas to the sheet', async () => {
+  data.roles = [
+    { ...customRole, permission_keys: ['workspace.role.manage', 'workspace.member.manage'] },
+    { ...customRole, id: 'branding', name: 'Branding', permission_keys: ['customization.manage'] },
+  ]
+  const { screen } = await renderPage()
+  await expect
+    .element(support(screen))
+    .toMatchTextContent(
+      'role.manages:{"areas":"navigation.settings.members and permission.role.tab"}',
     )
-    .toHaveTextContent(text)
+  await expect
+    .element(screen.getByRole('row', { name: /^Branding/ }).getByText(/role\.manages/))
+    .not.toBeInTheDocument()
+})
+
+it('scrolls to a duplicate that lands below the fold', async () => {
+  data.members = []
+  data.roles.push(
+    ...Array.from({ length: 12 }, (_, index) => ({
+      ...customRole,
+      id: `role-${index}`,
+      name: `Role ${index}`,
+    })),
+  )
+  const { screen } = await renderPage()
+  await screen.getByRole('button', { name: 'common.operation.moreActions Support' }).click()
+  await screen.getByRole('menuitem', { name: 'permission.common.duplicateAction' }).click()
+  await expect
+    .element(screen.getByRole('button', { name: 'Support copy', exact: true }))
+    .toBeInViewport()
+})
+
+it('scrolls to a new role once the sheet has closed', async () => {
+  data.roles.push(
+    ...Array.from({ length: 12 }, (_, index) => ({
+      ...customRole,
+      id: `role-${index}`,
+      name: `Role ${index}`,
+    })),
+  )
+  const { screen } = await renderPage()
+  await screen.getByRole('button', { name: 'permission.role.addRole' }).click()
+  const sheet = screen.getByRole('dialog')
+  await sheet.getByRole('textbox', { name: 'permission.role.modal.nameLabel' }).fill('Reviewer')
+  await sheet.getByRole('button', { name: 'common.operation.create' }).click()
+  await expect.element(sheet).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('button', { name: 'Reviewer', exact: true }))
+    .toBeInViewport()
 })

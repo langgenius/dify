@@ -26,10 +26,14 @@ export function RoleEditor({
   role,
   onSaved,
   ...refs
-}: RoleEditorTarget & EditorRefs & { onSaved: () => void }) {
+}: RoleEditorTarget & EditorRefs & { onSaved: (id: string) => void }) {
   const { t } = useTranslation(['permission'])
   const roles = consoleQuery.workspaces.current.rbac.roles
-  const createRole = useMutation(roles.post.mutationOptions({ meta: { errorToast: false } }))
+  const createRole = useMutation(
+    roles.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const updateRole = useMutation(
     roles.byRoleId.put.mutationOptions({ meta: { errorToast: false } }),
   )
@@ -58,8 +62,11 @@ export function RoleEditor({
       isSaving={createRole.isPending || updateRole.isPending}
       onSave={(body) => {
         if (role)
-          updateRole.mutate({ params: { role_id: role.id }, body }, { onSuccess: () => onSaved() })
-        else createRole.mutate({ body }, { onSuccess: () => onSaved() })
+          updateRole.mutate(
+            { params: { role_id: role.id }, body },
+            { onSuccess: ({ id }) => onSaved(id) },
+          )
+        else createRole.mutate({ body }, { onSuccess: ({ id }) => onSaved(id) })
       }}
     >
       {(keys, onKeysChange) =>

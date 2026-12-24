@@ -16,12 +16,14 @@ import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { ItemMenu } from './item-menu'
 import { roleListOptions } from './queries'
+import { scrollIntoView } from './scroll-into-view'
 
 export function PermissionSetList({
   matrix,
   resourceType,
   editorHandle,
   viewerHandle,
+  addedId,
   onDuplicate,
   onDelete,
 }: {
@@ -29,6 +31,7 @@ export function PermissionSetList({
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
+  addedId?: string
   onDuplicate: (policy: AccessPolicy) => void
   onDelete: (policy: AccessPolicy) => void
 }) {
@@ -50,6 +53,7 @@ export function PermissionSetList({
               resourceType={resourceType}
               editorHandle={editorHandle}
               viewerHandle={viewerHandle}
+              isAdded={policy.id === addedId}
               onDuplicate={() => onDuplicate(policy)}
               onDelete={() => onDelete(policy)}
             />
@@ -63,6 +67,7 @@ function PermissionSetRow({
   policy,
   roles,
   resourceType,
+  isAdded,
   editorHandle,
   viewerHandle,
   onDuplicate,
@@ -72,6 +77,7 @@ function PermissionSetRow({
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
+  isAdded: boolean
   onDuplicate: () => void
   onDelete: () => void
 }) {
@@ -81,7 +87,10 @@ function PermissionSetRow({
   const target = { resourceType, policy }
 
   return (
-    <li className="relative flex items-center gap-4 border-b border-divider-subtle px-3 py-3 hover:bg-state-base-hover-subtle has-data-popup-open:bg-state-base-hover-subtle">
+    <li
+      ref={isAdded ? scrollIntoView : undefined}
+      className="relative flex items-center gap-4 border-b border-divider-subtle px-3 py-3 hover:bg-state-base-hover-subtle has-data-popup-open:bg-state-base-hover-subtle"
+    >
       {policy.is_builtin ? (
         <SheetTrigger<PermissionSetViewerTarget>
           handle={viewerHandle}

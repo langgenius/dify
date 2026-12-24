@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RESOURCE_TYPES } from './access-levels'
 
-export const ROLE_TABLE_COLUMNS = 7
+export const ROLE_TABLE_COLUMNS = 6
 
 export function RoleTable({ children, isBusy }: { children: ReactNode; isBusy?: boolean }) {
   const { t } = useTranslation(['permission'])
@@ -21,13 +21,10 @@ export function RoleTable({ children, isBusy }: { children: ReactNode; isBusy?: 
               {t(($) => $['role.columns.role'])}
             </th>
             {RESOURCE_TYPES.map((resourceType) => (
-              <th key={resourceType} scope="col" className="w-28 py-2 pe-2 text-start font-medium">
+              <th key={resourceType} scope="col" className="w-33 py-2 pe-3 text-start font-medium">
                 <span className="block truncate">{t(($) => $[`group.${resourceType}`])}</span>
               </th>
             ))}
-            <th scope="col" className="w-34 py-2 pe-2 text-start font-medium">
-              <span className="block truncate">{t(($) => $['role.columns.canManage'])}</span>
-            </th>
             <th scope="col" className="w-16 py-2 text-start font-medium">
               <span className="block truncate">{t(($) => $['role.columns.members'])}</span>
             </th>

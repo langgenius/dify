@@ -34,7 +34,7 @@ it('shows the access a role has through its own permissions and its default perm
       screen
         .getByRole('row', { name: /^Support/ })
         .getByRole('cell')
-        .nth(4),
+        .nth(3),
     )
     .toHaveTextContent('2')
 
@@ -325,7 +325,7 @@ it('duplicates a role without members at once', async () => {
       screen
         .getByRole('row', { name: /^Support/ })
         .getByRole('cell')
-        .nth(4),
+        .nth(3),
     )
     .toHaveTextContent('0')
   await openMenu(screen, 'Support', 'permission.common.duplicateAction')
