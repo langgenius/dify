@@ -189,7 +189,7 @@ def _names(selection: Selection) -> set[str]:
         ("api/services/plans.yaml", None, None, {"test_load.py"}),
         ("api/locales/email/en-US.json", None, None, {"test_mail.py"}),
         ("api/migrations/versions/a.py", None, "def upgrade(): ...\n", {"test_migrate.py"}),
-        # A new override replaces an inherited method that only some tests call on the subclass.
+        # A new method may override one from a base class, which can come from a dependency.
         (
             "api/services/child.py",
             "    def go",

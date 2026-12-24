@@ -678,11 +678,9 @@ class Selector:
             if owner is None:
                 # A name that keeps its spelling but becomes something else.
                 traced |= {name} & known
-            elif owner in old.defined and method.startswith("__"):
-                # Python calls special methods implicitly.
+            elif owner in old.defined and (method.startswith("__") or owner in new.classes_with_bases):
+                # The method may replace an inherited one, and every class inherits special methods.
                 traced.add(owner)
-            elif owner in old.defined and owner in new.classes_with_bases:
-                result |= self._overriding(path, owner, method)
         for name in traced:
             result |= self._tracing(path, name)
         if registers or (not result and _import_time(old) != _import_time(new)):
@@ -712,18 +710,6 @@ class Selector:
                     for defined in statement.defines:
                         result |= self._tracing(source, defined)
         return result
-
-    def _overriding(self, path: str, owner: str, method: str) -> set[str]:
-        """Tests that could now call a new method where they called an inherited one before."""
-        inherited = [
-            tests
-            for functions in self._record().functions.values()
-            for name, tests in functions.items()
-            if name.rsplit(".", 1)[-1] == method
-        ]
-        users = self._tracing(path, owner)
-        # The method may override a dependency's, which the record does not contain.
-        return users & set[str]().union(*inherited) if inherited else users
 
     def _reaching_module(self, path: str) -> set[str]:
         """Tests that execute a module or one of its direct importers."""
