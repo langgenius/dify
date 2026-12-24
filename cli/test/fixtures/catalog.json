@@ -1356,15 +1356,11 @@
       "summary": "List runs of a workflow or advanced-chat app, newest first"
     },
     "get.run.node": {
-      "bind": { "app_id": "path", "run_id": "path",
-        "node_id": "query",
-        "brief": "query" },
+      "bind": { "app_id": "path", "run_id": "path", "node_id": "query", "brief": "query" },
       "deprecated": false,
       "input": {
         "type": "object",
-        "properties": { "app_id": {}, "run_id": {},
-          "node_id": {},
-          "brief": { "type": "boolean" } },
+        "properties": { "app_id": {}, "run_id": {}, "node_id": {}, "brief": { "type": "boolean" } },
         "required": ["app_id", "run_id"]
       },
       "internal": false,
