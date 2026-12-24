@@ -49,7 +49,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   // searchParams.get('category') === 'workflow'
   const { t } = useTranslation(['tools', 'navigation'])
   const { getTagLabel } = useTags()
-  const { canDelete, canInstall, canSetPreferences } = usePluginAccess()
+  const { canSetPreferences } = usePluginAccess()
   const canManageTools = useCanManageTools()
   const canManageMCP = useCanManageMCP()
   const marketplace = useMarketplace()
@@ -253,8 +253,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
           void invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
         }}
         onHide={() => setCurrentProviderId(undefined)}
-        canDeletePlugin={canDelete}
-        canUpdatePlugin={canInstall}
       />
     </>
   )

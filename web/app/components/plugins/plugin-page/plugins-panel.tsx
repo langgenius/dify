@@ -23,7 +23,6 @@ import {
 } from '@/service/use-plugins'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { usePluginsWithLatestVersion } from '../hooks'
-import { usePluginAccess } from '../plugin-access'
 import Empty from './empty'
 import FilterManagement from './filter-management'
 import PluginsPanelResults from './plugins-panel-results'
@@ -78,7 +77,6 @@ const PluginsPanel = ({
   const locale = useGetLanguage()
   const marketplace = useMarketplace()
   const queryClient = useQueryClient()
-  const { canDelete, canInstall } = usePluginAccess()
   const { refreshPluginList } = useRefreshPluginList()
   const containerRef = useRef<HTMLDivElement>(null)
   const toolbarRef = useRef<HTMLDivElement>(null)
@@ -215,8 +213,6 @@ const PluginsPanel = ({
           void invalidateInstalledPluginList(queryClient, category)
         }}
         onHide={() => setSelection(undefined)}
-        canDeletePlugin={canDelete}
-        canUpdatePlugin={canInstall}
       />
       <ProviderDetail
         collection={

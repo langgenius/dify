@@ -96,7 +96,7 @@ const render = createNuqsTestRenderer((ui: ReactElement) => {
     queryClient,
     features: { plugin_github_install_enabled: true },
     systemFeatures: { enable_marketplace: true, rbac_enabled: true },
-    workspacePermissionKeys: ['plugin.install', 'plugin.delete'],
+    workspacePermissionKeys: ['plugin.install', 'plugin.model_config', 'plugin.delete'],
   })
 })
 function setup(

@@ -5,6 +5,7 @@ import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/re
 import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
@@ -155,6 +156,7 @@ const Installed = ({
     )
   }, [currentVersion, pluginDeclaration])
 
+  const { canUpdate } = usePluginAccess()
   const { canInstall } = useInstallPluginLimit({
     ...payload,
     from: 'marketplace',
@@ -201,7 +203,7 @@ const Installed = ({
         <Button
           variant="primary"
           className="flex min-w-18"
-          disabled={isInstalling || isLoading || !canInstall}
+          disabled={isInstalling || isLoading || !canInstall || (hasInstalled && !canUpdate)}
           onClick={handleInstall}
         >
           {isInstalling && (

@@ -49,6 +49,7 @@ const isCurrentWorkspaceManagerAtom = atom(false)
 const isCurrentWorkspaceOwnerAtom = atom(false)
 const isCurrentWorkspaceDatasetOperatorAtom = atom(false)
 const currentWorkspaceLoadingAtom = atom(false)
+const currentWorkspaceLoadErrorAtom = atom<unknown>(null)
 const refreshCurrentWorkspaceCallbackAtom = atom({ callback: () => {} })
 const refreshCurrentWorkspaceAtom = atom(null, (get) =>
   get(refreshCurrentWorkspaceCallbackAtom).callback(),
@@ -151,6 +152,7 @@ export const createWorkspaceStateModuleMock = (getState: ConsoleStateFixtureReso
     isCurrentWorkspaceOwnerAtom,
     isCurrentWorkspaceDatasetOperatorAtom,
     currentWorkspaceLoadingAtom,
+    currentWorkspaceLoadErrorAtom,
     refreshCurrentWorkspaceAtom,
   }
 }
