@@ -986,6 +986,20 @@ class _CheckDependenciesServices:
     rbac: object
 
 
+_CHECK_DEPS_HTTP_APP: Flask | None = None
+
+
+def _get_check_deps_http_app() -> Flask:
+    global _CHECK_DEPS_HTTP_APP
+    if _CHECK_DEPS_HTTP_APP is None:
+        http_app = Flask(__name__)
+        http_app.config["TESTING"] = True
+        api = ExternalApi(http_app)
+        api.add_resource(controller.AppImportCheckDependenciesApi, "/apps/imports/<string:app_id>/check-dependencies")
+        _CHECK_DEPS_HTTP_APP = http_app
+    return _CHECK_DEPS_HTTP_APP
+
+
 class TestAppImportCheckDependenciesRBACCases:
     """check-dependencies enforces PlainApp and AgentBehindApp RBAC checks with owner bypass."""
 
@@ -1019,11 +1033,8 @@ class TestAppImportCheckDependenciesRBACCases:
         services = _CheckDependenciesServices(apps=app_query_services.apps, rbac=rbac_domain.rbac)
         monkeypatch.setattr(locators, "application_services", lambda: services)
 
-        http_app = Flask(__name__)
-        http_app.config["TESTING"] = True
-        http_app.extensions["application_services"] = services
-        api = ExternalApi(http_app)
-        api.add_resource(controller.AppImportCheckDependenciesApi, "/apps/imports/<string:app_id>/check-dependencies")
+        http_app = _get_check_deps_http_app()
+        monkeypatch.setitem(http_app.extensions, "application_services", services)
         return http_app
 
     @staticmethod

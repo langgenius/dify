@@ -51,8 +51,18 @@ def usage_config() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(scope="module")
+def _runtime_usage_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(inner_api_bp)
+    return app
+
+
 @pytest.fixture
-def client_factory(sqlite_session_factory: sessionmaker[Session]) -> Iterator[Callable[[], FlaskClient]]:
+def client_factory(
+    _runtime_usage_app: Flask, sqlite_session_factory: sessionmaker[Session]
+) -> Iterator[Callable[[], FlaskClient]]:
     """Wire a real Inner API, capturing metering configuration over the test database."""
     with Redis() as connection:
         redis = RedisClientWrapper()
@@ -60,16 +70,13 @@ def client_factory(sqlite_session_factory: sessionmaker[Session]) -> Iterator[Ca
 
         def build_client() -> FlaskClient:
             """Build a client with the configuration in effect when this factory is called."""
-            app = Flask(__name__)
-            app.config["TESTING"] = True
-            app.extensions["application_services"] = build_application_services(
+            _runtime_usage_app.extensions["application_services"] = build_application_services(
                 database_client=sqlite_session_factory,
                 deployment_edition=DeploymentEdition.COMMUNITY,
                 initialization_password="",
                 redis=redis,
             )
-            app.register_blueprint(inner_api_bp)
-            return app.test_client()
+            return _runtime_usage_app.test_client()
 
         yield build_client
 
