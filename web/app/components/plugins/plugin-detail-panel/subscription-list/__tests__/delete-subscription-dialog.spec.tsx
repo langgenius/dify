@@ -7,12 +7,13 @@ import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
 import { deleteTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { DeleteSubscriptionDialogContent } from '../delete-subscription-dialog'
 
-const requests = vi.hoisted(() => ({ remove: vi.fn() }))
+const requests = vi.hoisted(() => ({ remove: vi.fn(), list: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -21,33 +22,40 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.triggerProvider.bySubscriptionId.subscriptions.delete.post':
         requests.remove,
+      'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': requests.list,
     }),
   }
 })
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 const confirmName = 'pluginTrigger.subscription.list.item.actions.deleteConfirm.confirm'
-beforeEach(() => requests.remove.mockResolvedValue({}))
+const confirm = () => screen.findByRole('button', { name: confirmName })
+const cachedSubscription: TriggerSubscription = {
+  id: 'sub-1',
+  name: 'Subscription One',
+  provider: 'provider-1',
+  credential_type: TriggerCredentialType.ApiKey,
+  credentials: {},
+  endpoint: '',
+  parameters: {},
+  properties: {},
+  workflows_in_use: 0,
+}
+const respondWithUsage = (workflowsInUse: number) =>
+  requests.list.mockResolvedValue([{ ...cachedSubscription, workflows_in_use: workflowsInUse }])
+beforeEach(() => {
+  requests.remove.mockResolvedValue({})
+  respondWithUsage(0)
+})
 
-function DeleteDialog({ workflowsInUse }: { workflowsInUse: number }) {
+function DeleteDialog() {
   const actionsRef = useRef<AlertDialogActions>(null)
   const { mutate, isPending } = useMutation(
     deleteTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
   )
-  const subscription: TriggerSubscription = {
-    id: 'sub-1',
-    name: 'Subscription One',
-    provider: 'provider-1',
-    credential_type: TriggerCredentialType.ApiKey,
-    credentials: {},
-    endpoint: '',
-    parameters: {},
-    properties: {},
-    workflows_in_use: workflowsInUse,
-  }
   return (
     <AlertDialog defaultOpen actionsRef={actionsRef}>
       <DeleteSubscriptionDialogContent
-        subscription={subscription}
+        subscription={cachedSubscription}
         deleteSubscription={mutate}
         isDeleting={isPending}
         onDeleted={() => actionsRef.current?.close()}
@@ -56,12 +64,24 @@ function DeleteDialog({ workflowsInUse }: { workflowsInUse: number }) {
   )
 }
 
+const listKey =
+  consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.list.get.queryKey({
+    input: { params: { provider: 'provider-1' } },
+  })
+function seedCachedList() {
+  const queryClient = createConsoleQueryClient()
+  queryClient.setQueryData(listKey, [cachedSubscription])
+  return queryClient
+}
+
 it('requires the subscription name and prevents repeated submission while deletion is pending', async () => {
   const user = userEvent.setup()
   const request = createDeferred<object>()
   requests.remove.mockReturnValue(request.promise)
-  renderWithConsoleQuery(<DeleteDialog workflowsInUse={1} />)
-  await user.click(screen.getByRole('button', { name: confirmName }))
+  respondWithUsage(1)
+  renderWithConsoleQuery(<DeleteDialog />)
+  await waitFor(async () => expect(await confirm()).toBeEnabled())
+  await user.click(await confirm())
   expect(requests.remove).not.toHaveBeenCalled()
   expect(toast.error).toHaveBeenCalledWith(
     'pluginTrigger.subscription.list.item.actions.deleteConfirm.confirmInputWarning',
@@ -80,10 +100,39 @@ it('requires the subscription name and prevents repeated submission while deleti
 it('reports a failed deletion and allows retry without closing', async () => {
   const user = userEvent.setup()
   requests.remove.mockRejectedValueOnce(new Error('network error'))
-  renderWithConsoleQuery(<DeleteDialog workflowsInUse={0} />)
-  await user.click(screen.getByRole('button', { name: confirmName }))
+  renderWithConsoleQuery(<DeleteDialog />)
+  await waitFor(async () => expect(await confirm()).toBeEnabled())
+  await user.click(await confirm())
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('network error'))
   expect(screen.getByRole('alertdialog')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: confirmName }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+})
+
+it('asks for the name when a workflow started using the subscription after the list was read', async () => {
+  const user = userEvent.setup()
+  const request = createDeferred<TriggerSubscription[]>()
+  requests.list.mockReturnValue(request.promise)
+  const { queryClient } = renderWithConsoleQuery(<DeleteDialog />, {
+    queryClient: seedCachedList(),
+  })
+  expect(queryClient.getQueryData(listKey)).toHaveLength(1)
+  expect(await confirm()).toBeDisabled()
+
+  request.resolve([{ ...cachedSubscription, workflows_in_use: 1 }])
+  expect(await screen.findByRole('textbox', { name: /confirmInputTip/ })).toBeVisible()
+  await user.click(await confirm())
+  expect(requests.remove).not.toHaveBeenCalled()
+})
+
+it('offers a retry instead of deleting when the usage cannot be read', async () => {
+  const user = userEvent.setup()
+  requests.list.mockRejectedValueOnce(new Error('unavailable'))
+  renderWithConsoleQuery(<DeleteDialog />, { queryClient: seedCachedList() })
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(await confirm()).toBeDisabled()
+
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  await waitFor(async () => expect(await confirm()).toBeEnabled())
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })

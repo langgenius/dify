@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { setupFakeApi } from '@/test/fake-api'
 import SubscriptionCard from '../subscription-card'
 import { createTriggerPluginDetail } from './trigger-plugin-fixture'
 
@@ -30,6 +31,18 @@ const createSubscription = (overrides: Partial<TriggerSubscription> = {}): Trigg
   properties: {},
   workflows_in_use: 0,
   ...overrides,
+})
+
+setupFakeApi({
+  console: {
+    workspaces: {
+      current: {
+        triggerProvider: {
+          byProvider: { subscriptions: { list: { get: () => [createSubscription()] } } },
+        },
+      },
+    },
+  },
 })
 
 beforeEach(() => {

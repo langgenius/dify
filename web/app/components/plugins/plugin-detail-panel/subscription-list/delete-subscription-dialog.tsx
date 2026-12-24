@@ -12,10 +12,14 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
+import { triggerSubscriptionsQueryOptions } from '@/service/trigger-queries'
 import { getErrorMessage } from '@/utils/error-message'
+import { LoadError } from './load-error'
 
 const tPrefix = 'subscription.list.item.actions.deleteConfirm'
 
@@ -40,12 +44,30 @@ function DeleteSubscriptionForm({
   isDeleting,
   onDeleted,
 }: DeleteSubscriptionDialogContentProps) {
-  const { id, name, workflows_in_use: workflowsInUse } = subscription
+  const { id, name, provider } = subscription
   const { t } = useTranslation(['common', 'pluginTrigger'])
   const [inputName, setInputName] = useState('')
+  const subscriptionsQuery = useQuery({
+    ...triggerSubscriptionsQueryOptions(provider),
+    refetchOnMount: 'always',
+    meta: { errorToast: false },
+  })
+  // Deleting stops the published workflows that use the subscription, and anyone can publish one,
+  // so the confirmation is based on a read made after the dialog opened. It then stays as it is,
+  // also when the deleted subscription leaves the list.
+  const [workflowsInUse, setWorkflowsInUse] = useState<number>()
+  if (
+    workflowsInUse === undefined &&
+    subscriptionsQuery.isFetchedAfterMount &&
+    subscriptionsQuery.isSuccess
+  )
+    setWorkflowsInUse(subscriptionsQuery.data.find((item) => item.id === id)?.workflows_in_use ?? 0)
+  const isUsageKnown = workflowsInUse !== undefined
+  const hasLoadError =
+    !isUsageKnown && subscriptionsQuery.isFetchedAfterMount && subscriptionsQuery.isError
 
   const handleSubmit = () => {
-    if (isDeleting) return
+    if (isDeleting || !isUsageKnown) return
 
     if (workflowsInUse > 0 && inputName !== name) {
       toast.error(t(($) => $[`${tPrefix}.confirmInputWarning`], { ns: 'pluginTrigger' }))
@@ -73,16 +95,30 @@ function DeleteSubscriptionForm({
         <AlertDialogTitle>
           {t(($) => $[`${tPrefix}.title`], { ns: 'pluginTrigger', name })}
         </AlertDialogTitle>
-        <AlertDialogDescription>
-          {workflowsInUse > 0
-            ? t(($) => $[`${tPrefix}.contentWithApps`], {
-                ns: 'pluginTrigger',
-                count: workflowsInUse,
-              })
-            : t(($) => $[`${tPrefix}.content`], { ns: 'pluginTrigger' })}
-        </AlertDialogDescription>
+        {isUsageKnown && (
+          <AlertDialogDescription>
+            {workflowsInUse > 0
+              ? t(($) => $[`${tPrefix}.contentWithApps`], {
+                  ns: 'pluginTrigger',
+                  count: workflowsInUse,
+                })
+              : t(($) => $[`${tPrefix}.content`], { ns: 'pluginTrigger' })}
+          </AlertDialogDescription>
+        )}
       </AlertDialogHeader>
-      {workflowsInUse > 0 && (
+      {!isUsageKnown && (
+        <AlertDialogBody>
+          {hasLoadError ? (
+            <LoadError
+              isRetrying={subscriptionsQuery.isFetching}
+              onRetry={() => void subscriptionsQuery.refetch()}
+            />
+          ) : (
+            <LoadingPlaceholder />
+          )}
+        </AlertDialogBody>
+      )}
+      {isUsageKnown && workflowsInUse > 0 && (
         <AlertDialogBody>
           <Field name="confirmation">
             <FieldLabel>
@@ -103,7 +139,7 @@ function DeleteSubscriptionForm({
         <AlertDialogCancelButton disabled={isDeleting}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>
-        <AlertDialogConfirmButton type="submit" loading={isDeleting}>
+        <AlertDialogConfirmButton type="submit" disabled={!isUsageKnown} loading={isDeleting}>
           {t(($) => $[`${tPrefix}.confirm`], { ns: 'pluginTrigger' })}
         </AlertDialogConfirmButton>
       </AlertDialogFooter>
