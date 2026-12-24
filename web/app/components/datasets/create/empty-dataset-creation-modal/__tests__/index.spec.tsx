@@ -26,13 +26,16 @@ vi.mock('@/app/notifications', () => ({
   toast: mockToast,
 }))
 
-// Mock Next.js router
+// Mock router
 const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: mockPush,
+    }),
+  })
+})
 
 const mockCreate = vi.hoisted(() =>
   vi.fn<typeof import('@/service/console').consoleClient.datasets.post>(),

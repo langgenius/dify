@@ -4,6 +4,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vite-plus/test'
 import CreatorProfileView from '../view'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const profile: CreatorProfileViewModel = {
   profile: {
     kind: 'individual',

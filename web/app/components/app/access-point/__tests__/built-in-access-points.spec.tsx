@@ -16,6 +16,11 @@ import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response
 import { createTestQueryClient } from '@/test/query-client'
 import { BuiltInAccessPoints } from '../built-in-access-points'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const fetchPublishedWorkflow = vi.hoisted(() => vi.fn<() => Promise<PublishedWorkflow>>())
 
 vi.mock('@/context/i18n', () => ({
@@ -30,7 +35,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.workflows.publish.get': fetchPublishedWorkflow,
-      'enterprise.webAppAuth.getWebAppWhitelistSubjects': () => ({ groups: [], members: [] }),
+      'apps.byAppId.webappAccess.subjects.get': () => ({ groups: [], members: [] }),
       'enterprise.webAppAuth.isUserAllowedToAccessWebApp': () => ({ result: true }),
     }),
   }

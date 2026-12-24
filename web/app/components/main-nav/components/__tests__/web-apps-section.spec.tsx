@@ -2,7 +2,12 @@ import { renderToReadableStream } from 'react-dom/server.node'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import WebAppsSection from '../web-apps-section'
 
-vi.mock('@/next/navigation', () => ({ usePathname: () => '/published-apps' }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/published-apps',
+  })
+})
 
 async function renderWebAppsHtml(permissions: string[]) {
   const { wrapper: Wrapper } = createConsoleQueryWrapper({

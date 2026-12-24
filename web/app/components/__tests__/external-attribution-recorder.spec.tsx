@@ -7,27 +7,31 @@ import {
   setAnalyticsConsent,
 } from '@/app/components/base/analytics-consent/consent-store'
 import ExternalAttributionRecorder from '@/app/components/external-attribution-recorder'
-import { useSearchParams } from '@/next/navigation'
 
 const { mockRememberCreateAppExternalAttribution } = vi.hoisted(() => ({
   mockRememberCreateAppExternalAttribution: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: vi.fn(),
+const mockRouter = vi.hoisted(() => ({
+  searchParams: vi.fn(),
 }))
+
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    searchParams: mockRouter.searchParams,
+  })
+})
 
 vi.mock('@/utils/create-app-tracking', () => ({
   rememberCreateAppExternalAttribution: (...args: unknown[]) =>
     mockRememberCreateAppExternalAttribution(...args),
 }))
 
-const mockUseSearchParams = vi.mocked(useSearchParams)
+const mockUseSearchParams = mockRouter.searchParams
 
 const setSearchParams = (search = '') => {
-  mockUseSearchParams.mockReturnValue(
-    new URLSearchParams(search) as ReturnType<typeof useSearchParams>,
-  )
+  mockUseSearchParams.mockReturnValue(new URLSearchParams(search))
 }
 
 const getUtmInfoCookie = () => {

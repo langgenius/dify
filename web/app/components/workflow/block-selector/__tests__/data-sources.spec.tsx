@@ -10,6 +10,11 @@ import { DEFAULT_FILE_EXTENSIONS_IN_LOCAL_FILE_DATA_SOURCE } from '../constants'
 import DataSources from '../data-sources'
 import { createPlugin } from './factories'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const { marketplaceQuery, language, trackEvent } = vi.hoisted(() => ({
   marketplaceQuery: vi.fn(
     (

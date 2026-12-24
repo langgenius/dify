@@ -100,15 +100,10 @@ def test_datasource_provider_api_entity_to_dict() -> None:
     assert result["datasources"][0]["parameters"][0]["type"] == "files"
 
 
-def test_datasource_provider_api_entity_to_dict_no_params() -> None:
+def _provider_with(parameters: list[DatasourceParameter] | None) -> DatasourceProviderApiEntity:
     description = I18nObject(en_US="desc", zh_Hans="描述")
     label = I18nObject(en_US="label", zh_Hans="标签")
-
-    ds_entity = DatasourceApiEntity(
-        author="author", name="ds_name", label=label, description=description, parameters=None
-    )
-
-    provider_entity = DatasourceProviderApiEntity(
+    return DatasourceProviderApiEntity(
         id="id",
         author="author",
         name="name",
@@ -116,35 +111,23 @@ def test_datasource_provider_api_entity_to_dict_no_params() -> None:
         icon="icon",
         label=label,
         type="type",
-        datasources=[ds_entity],
+        datasources=[
+            DatasourceApiEntity(
+                author="author", name="ds_name", label=label, description=description, parameters=parameters
+            )
+        ],
     )
 
-    result = provider_entity.to_dict()
+
+def test_datasource_provider_api_entity_to_dict_no_params() -> None:
+    result = _provider_with(None).to_dict()
     assert result["datasources"][0]["parameters"] is None
 
 
 def test_datasource_provider_api_entity_to_dict_other_param_type() -> None:
-    description = I18nObject(en_US="desc", zh_Hans="描述")
-    label = I18nObject(en_US="label", zh_Hans="标签")
-
     param = DatasourceParameter.get_simple_instance(
         name="test_param", typ=DatasourceParameter.DatasourceParameterType.STRING, required=True
     )
 
-    ds_entity = DatasourceApiEntity(
-        author="author", name="ds_name", label=label, description=description, parameters=[param]
-    )
-
-    provider_entity = DatasourceProviderApiEntity(
-        id="id",
-        author="author",
-        name="name",
-        description=description,
-        icon="icon",
-        label=label,
-        type="type",
-        datasources=[ds_entity],
-    )
-
-    result = provider_entity.to_dict()
+    result = _provider_with([param]).to_dict()
     assert result["datasources"][0]["parameters"][0]["type"] == "string"

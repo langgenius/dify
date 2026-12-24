@@ -3,9 +3,12 @@ import { IntegrationsRoutePage } from '../route-page'
 
 let mockPathname = '/integrations/model-provider'
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mockPathname,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => mockPathname,
+  })
+})
 vi.mock('../index', () => ({
   default: ({ section }: { section: string }) => <p>{`section: ${section}`}</p>,
 }))

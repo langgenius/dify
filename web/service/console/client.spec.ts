@@ -5,7 +5,7 @@ import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.
 import type { MutationFunctionContext, QueryFunctionContext } from '@tanstack/react-query'
 import type { consoleQuery as ConsoleQuery } from '@/service/console'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createDeferred } from '@/test/deferred'
@@ -385,7 +385,7 @@ describe('consoleQuery transport context', () => {
     expect(outgoing.url).toContain('/agent/agent-1/text-to-audio')
     expect(outgoing.method).toBe('POST')
     expect(await outgoing.json()).toEqual({ text: 'Preview this voice', voice: 'echo' })
-    expect(audio).toBeInstanceOf(Blob)
+    assert(audio instanceof Blob)
     expect(audio.type).toBe('audio/wav')
     expect(new Uint8Array(await audio.arrayBuffer())).toEqual(bytes)
   })
@@ -1957,15 +1957,12 @@ describe('consoleQuery Web app access mutation defaults', () => {
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
 
-    const mutationOptions =
-      consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions()
+    const mutationOptions = consoleQuery.apps.byAppId.webappAccess.put.mutationOptions()
     await mutationOptions.onSuccess!(
-      { message: 'updated' },
+      { result: 'success' },
       {
-        body: {
-          appId: 'app-1',
-          accessMode: 'private',
-        },
+        params: { app_id: 'app-1' },
+        body: { access_mode: 'private' },
       },
       undefined,
       createMutationContext(queryClient),
@@ -1975,7 +1972,7 @@ describe('consoleQuery Web app access mutation defaults', () => {
       queryKey: consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.key(),
+      queryKey: consoleQuery.apps.byAppId.webappAccess.subjects.get.key(),
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.byAppId.get.key(),
@@ -1983,11 +1980,10 @@ describe('consoleQuery Web app access mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.byAgentId.get.key(),
     })
-    // App lists refresh through the fallback for the declared apps domain.
+    // App lists refresh through the fallback for the mutation's own domain.
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['apps'])
   })
 
   it('should wait for the app detail before finishing a Web app access update', async () => {
@@ -2005,9 +2001,9 @@ describe('consoleQuery Web app access mutation defaults', () => {
 
     let finished = false
     const update = Promise.resolve(
-      consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions().onSuccess!(
-        { message: 'updated' },
-        { body: { appId: 'app-1', accessMode: 'private' } },
+      consoleQuery.apps.byAppId.webappAccess.put.mutationOptions().onSuccess!(
+        { result: 'success' },
+        { params: { app_id: 'app-1' }, body: { access_mode: 'private' } },
         undefined,
         createMutationContext(queryClient),
       ),

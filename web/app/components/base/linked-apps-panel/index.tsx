@@ -1,10 +1,8 @@
-'use client'
-
 import type { RelatedAppResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 
 type ILikedItemProps = {
   appStatus?: boolean
@@ -27,7 +25,7 @@ const LikedItem = ({ detail, compact }: ILikedItemProps) => {
         'group/link-item flex h-8 w-full items-center justify-between rounded-lg px-2 hover:bg-state-base-hover',
         compact && 'justify-center',
       )}
-      href={`/app/${detail?.id}/overview`}
+      to={`/app/${detail?.id}/overview`}
     >
       <div className="flex items-center">
         <div className={cn('relative size-6 rounded-md')}>

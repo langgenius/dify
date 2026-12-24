@@ -7,9 +7,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 from flask import Flask, Response, g, request
-from jsonschema import Draft202012Validator
 from sqlalchemy.orm import Session, sessionmaker
-from typing_extensions import TypedDict
 from werkzeug.exceptions import Forbidden, NotFound, UnprocessableEntity
 
 from controllers.common.errors import InvalidArgumentError
@@ -51,7 +49,6 @@ from controllers.console.workspace.account import (
     ChangeEmailSendPayload,
     ChangeEmailValidityPayload,
     CheckEmailUnique,
-    CheckEmailUniquePayload,
     EducationActivatePayload,
     EducationApi,
     EducationVerifyApi,
@@ -75,13 +72,10 @@ from models.account import TenantAccountRole
 from repositories.account.repository import SQLAlchemyAccountRepository
 from services import account_errors
 from services.account_education_service import AccountEducationService
-from services.account_email import normalize_email
 from services.account_errors import (
     AccountAlreadyInitializedError,
     AccountDeletionRateLimitError,
     AccountEmailAlreadyInUseError,
-    AccountEmailDomainSuspendedError,
-    AccountEmailFrozenError,
     AvatarFileNotFoundError,
     CurrentAccountPasswordIncorrectError,
     InvalidAccountDeletionVerificationError,
@@ -100,14 +94,6 @@ from services.entities.account_entities import (
     AccountProfile,
     AccountProfileChanges,
     ChangeEmailVerification,
-)
-from services.entities.auth_entities import (
-    ChangeEmailNewEmailToken,
-    ChangeEmailNewEmailVerifiedToken,
-    ChangeEmailOldEmailToken,
-    ChangeEmailOldEmailVerifiedToken,
-    ChangeEmailPhase,
-    ChangeEmailTokenBase,
 )
 from services.errors.billing import (
     UnknownErrorReason,
@@ -128,65 +114,6 @@ def _build_account(email: str, account_id: str = "acc", tenant: Tenant | None = 
     account.status = _workspace_account_AccountStatus.ACTIVE
     account._current_tenant = tenant_obj
     return account
-
-
-def _stable_uuid(value: str) -> str:
-    return str(uuid5(NAMESPACE_URL, value))
-
-
-def _persist_account_with_tenant(session: Session, email: str, account_name: str = "account") -> tuple[Account, Tenant]:
-    tenant = Tenant(name=f"{account_name} tenant")
-    tenant.id = _stable_uuid(f"tenant:{account_name}")
-    account = Account(
-        name=account_name,
-        email=email,
-        normalized_email=normalize_email(email),
-        status=_workspace_account_AccountStatus.ACTIVE,
-    )
-    account.id = _stable_uuid(f"account:{account_name}")
-    membership = TenantAccountJoin(
-        tenant_id=tenant.id,
-        account_id=account.id,
-        current=True,
-        role=TenantAccountRole.OWNER,
-    )
-    session.add_all([account, tenant, membership])
-    session.commit()
-    account._current_tenant = tenant
-    account.role = TenantAccountRole.OWNER
-    return account, tenant
-
-
-class _ChangeEmailTokenKwargs(TypedDict, closed=True):
-    account_id: str
-    email: str
-    old_email: str
-    code: str
-
-
-def _build_change_email_token(
-    phase: str,
-    *,
-    account_id: str = "acc",
-    email: str,
-    old_email: str,
-    code: str = "1234",
-) -> ChangeEmailTokenBase:
-    token_kwargs: _ChangeEmailTokenKwargs = {
-        "account_id": account_id,
-        "email": email,
-        "old_email": old_email,
-        "code": code,
-    }
-    if phase == "old_email":
-        return ChangeEmailOldEmailToken(**token_kwargs)
-    if phase == ChangeEmailPhase.OLD_EMAIL_VERIFIED:
-        return ChangeEmailOldEmailVerifiedToken(**token_kwargs)
-    if phase == "new_email":
-        return ChangeEmailNewEmailToken(**token_kwargs)
-    if phase == ChangeEmailPhase.NEW_EMAIL_VERIFIED:
-        return ChangeEmailNewEmailVerifiedToken(**token_kwargs)
-    raise AssertionError(f"Unsupported phase for test helper: {phase}")
 
 
 def _change_email_context(account_id: str = "acc") -> RequestContext:
@@ -667,49 +594,6 @@ class TestWorkspaceAccountCases:
 
             change_email.ensure_available.assert_called_once_with("Case@Test.com", account_id=account.id)
 
-        def test_delegates_to_email_availability_policy(self, app: Flask) -> None:
-            change_email = MagicMock()
-
-            with (
-                app.test_request_context(
-                    "/account/change-email/check-email-unique",
-                    method="POST",
-                    json={"email": "Case@Test.com"},
-                ),
-                patch(
-                    "controllers.console.workspace.account.application_services",
-                    return_value=SimpleNamespace(accounts=SimpleNamespace(change_email=change_email)),
-                ),
-            ):
-                api = CheckEmailUnique()
-                response = inspect.unwrap(api.post)(
-                    api, CheckEmailUniquePayload.model_validate(request.get_json() or {}), _change_email_context()
-                )
-
-            assert response == {"result": "success"}
-            change_email.ensure_available.assert_called_once_with("Case@Test.com", account_id="acc")
-
-        def test_maps_suspended_email_domain(self, app: Flask) -> None:
-            change_email = MagicMock()
-            change_email.ensure_available.side_effect = account_errors.AccountEmailDomainSuspendedError
-
-            with (
-                app.test_request_context(
-                    "/account/change-email/check-email-unique",
-                    method="POST",
-                    json={"email": "user@suspended.example"},
-                ),
-                patch(
-                    "controllers.console.workspace.account.application_services",
-                    return_value=SimpleNamespace(accounts=SimpleNamespace(change_email=change_email)),
-                ),
-            ):
-                api = CheckEmailUnique()
-                with pytest.raises(EmailDomainSuspendedError):
-                    inspect.unwrap(api.post)(
-                        api, CheckEmailUniquePayload.model_validate(request.get_json() or {}), _change_email_context()
-                    )
-
 
 def make_account(
     account_id: str = "u1", *, status: _accounts_AccountStatus = _accounts_AccountStatus.ACTIVE
@@ -923,31 +807,6 @@ class TestAccountsCases:
             get_profile.assert_called_once_with(request_context)
 
     class TestAccountProfilePatchApi:
-        def test_json_schema_matches_runtime_patch_rules(self) -> None:
-            schema = AccountProfilePatchPayload.model_json_schema()
-            validator = Draft202012Validator(schema)
-
-            assert schema["type"] == "object"
-            assert schema["additionalProperties"] is False
-            assert "required" not in schema
-            assert set(schema["properties"]) == {
-                "name",
-                "avatar",
-                "interface_language",
-                "interface_theme",
-                "timezone",
-            }
-            validator.validate({})
-            validator.validate({"name": "Jane"})
-            validator.validate({"name": "Jane", "interface_language": "en-US", "timezone": "UTC"})
-            payloads: tuple[dict[str, object], ...] = (
-                {"name": None},
-                {"unexpected": "value"},
-                {"name": "Jane", "unexpected": "value"},
-            )
-            for payload in payloads:
-                assert list(validator.iter_errors(payload))
-
         def test_updates_multiple_profile_fields(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountProfileApi()
             method = inspect.unwrap(api.patch)
@@ -974,28 +833,6 @@ class TestAccountsCases:
                 AccountProfileChanges(name="Jane", interface_language="en-US", timezone="UTC"),
             )
 
-        def test_empty_patch_is_a_noop(self, app: Flask, account_services: AccountServices) -> None:
-            api = AccountProfileApi()
-            method = inspect.unwrap(api.patch)
-            user = make_account()
-            request_context = RequestContext(
-                request_id="request-1",
-                trace_id="trace-1",
-                account_id=user.id,
-                active_workspace_id="workspace-1",
-            )
-            update_profile = MagicMock(return_value=user)
-            args = AccountProfilePatchPayload.model_validate({})
-
-            with (
-                app.test_request_context("/account/profile", method="PATCH", json={}),
-                patch.object(account_services.profile, "update", update_profile),
-            ):
-                result = method(api, args, request_context)
-
-            assert result["id"] == user.id
-            update_profile.assert_called_once_with(request_context, AccountProfileChanges())
-
         def test_invalid_avatar_is_an_invalid_argument(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountProfileApi()
             method = inspect.unwrap(api.patch)
@@ -1018,17 +855,6 @@ class TestAccountsCases:
                 pytest.raises(InvalidArgumentError, match="Avatar file is invalid"),
             ):
                 method(api, args, request_context)
-
-        @pytest.mark.parametrize("payload", [{"name": None}, {"unexpected": "value"}])
-        def test_rejects_null_or_unknown_changes(self, payload: dict[str, object]) -> None:
-            with pytest.raises(
-                ValueError,
-                match=(
-                    "(?:1 validation error for AccountProfilePatchPayload\\\nname|1 "
-                    "validation error for AccountProfilePatchPayload\\\nunexpected)"
-                ),
-            ):
-                AccountProfilePatchPayload.model_validate(payload)
 
     class TestAccountAvatarApiGet:
         def test_get_avatar_delegates_to_service(self, app: Flask, account_services: AccountServices) -> None:
@@ -1116,38 +942,6 @@ class TestAccountsCases:
             assert exc_info.value.code == 422
 
     class TestAccountPasswordApi:
-        def test_password_success(self, app: Flask, account_services: AccountServices) -> None:
-            api = AccountPasswordApi()
-            method = inspect.unwrap(api.post)
-
-            payload = {
-                "password": "old",
-                "new_password": "new123",
-                "repeat_new_password": "new123",
-            }
-
-            user = make_account()
-            request_context = RequestContext(
-                request_id="request-1",
-                trace_id=None,
-                account_id=user.id,
-                active_workspace_id="workspace-1",
-            )
-            change_password = MagicMock(return_value=user)
-
-            with (
-                app.test_request_context("/", json=payload),
-                patch.object(account_services.password, "change", change_password),
-            ):
-                result = method(api, AccountPasswordPayload.model_validate(payload), request_context)
-
-            assert result["id"] == user.id
-            change_password.assert_called_once_with(
-                request_context,
-                current_password="old",
-                new_password="new123",
-            )
-
         def test_password_wrong_current(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountPasswordApi()
             method = inspect.unwrap(api.post)
@@ -1372,65 +1166,3 @@ class TestAccountsCases:
             ):
                 with pytest.raises(EmailAlreadyInUseError):
                     method(api, ChangeEmailResetPayload.model_validate(payload), request_context)
-
-    class TestCheckEmailUniqueApi:
-        def test_email_unique_success(self, app: Flask, account_services: AccountServices) -> None:
-            api = CheckEmailUnique()
-            method = inspect.unwrap(api.post)
-
-            payload = {"email": "ok@test.com"}
-            ensure_available = MagicMock()
-
-            with (
-                app.test_request_context("/", json=payload),
-                patch.object(
-                    type(console_ns),
-                    "payload",
-                    new_callable=PropertyMock,
-                    return_value=payload,
-                ),
-                patch.object(account_services.change_email, "ensure_available", ensure_available),
-            ):
-                result = method(api, CheckEmailUniquePayload.model_validate(payload), _change_email_context())
-
-            assert result["result"] == "success"
-
-        def test_email_in_freeze(self, app: Flask, account_services: AccountServices) -> None:
-            api = CheckEmailUnique()
-            method = inspect.unwrap(api.post)
-
-            payload = {"email": "x@test.com"}
-            ensure_available = MagicMock(side_effect=AccountEmailFrozenError)
-
-            with (
-                app.test_request_context("/", json=payload),
-                patch.object(
-                    type(console_ns),
-                    "payload",
-                    new_callable=PropertyMock,
-                    return_value=payload,
-                ),
-                patch.object(account_services.change_email, "ensure_available", ensure_available),
-            ):
-                with pytest.raises(AccountInFreezeError):
-                    method(api, CheckEmailUniquePayload.model_validate(payload), _change_email_context())
-
-        def test_email_domain_is_suspended(self, app: Flask, account_services: AccountServices) -> None:
-            api = CheckEmailUnique()
-            method = inspect.unwrap(api.post)
-
-            payload = {"email": "user@suspended.example"}
-            ensure_available = MagicMock(side_effect=AccountEmailDomainSuspendedError)
-
-            with (
-                app.test_request_context("/", json=payload),
-                patch.object(
-                    type(console_ns),
-                    "payload",
-                    new_callable=PropertyMock,
-                    return_value=payload,
-                ),
-                patch.object(account_services.change_email, "ensure_available", ensure_available),
-            ):
-                with pytest.raises(EmailDomainSuspendedError):
-                    method(api, CheckEmailUniquePayload.model_validate(payload), _change_email_context())

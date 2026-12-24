@@ -17,10 +17,12 @@ import RagPipelineWrapper from '../index'
 const requests = vi.hoisted(() => ({
   draft: vi.fn<typeof import('@/service/workflow').fetchPipelineWorkflowDraft>(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ datasetId: 'dataset-1' }),
+  })
+})
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   fetchPipelineWorkflowDraft: requests.draft,

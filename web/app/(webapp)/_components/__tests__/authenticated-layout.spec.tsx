@@ -102,13 +102,16 @@ const accountStatusQueryState: QueryState<LoginStatusResponse> = {
   isFetching: false,
 }
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/workflow/share-code',
-  useRouter: () => ({
-    replace,
-  }),
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/workflow/share-code',
+    navigation: () => ({
+      replace,
+    }),
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 const webAppQueryStates: Record<string, QueryState<unknown>> = {
   appInfo: appInfoQueryState,
@@ -294,6 +297,18 @@ describe('AuthenticatedLayout', () => {
 
     expect(screen.getByText(`${name} lookup failed`)).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Workflow draft' })).not.toBeInTheDocument()
+  })
+
+  it('should explain a failed connection without the request address', () => {
+    appInfoQueryState.data = undefined
+    appInfoQueryState.error = Object.assign(new Error('Request failed: GET https://api.dify.ai'), {
+      name: 'NetworkError',
+    })
+
+    renderLayout()
+
+    expect(screen.getByText('requestErrors.generic.network')).toBeInTheDocument()
+    expect(screen.queryByText(/api\.dify\.ai/)).not.toBeInTheDocument()
   })
 
   it('should allow an anonymous user with an App passport to use a Workspace-only App', () => {

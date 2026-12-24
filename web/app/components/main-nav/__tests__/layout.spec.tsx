@@ -3,14 +3,12 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider, useAtomValue, useSetAtom } from 'jotai'
 import { renderToString } from 'react-dom/server'
-import DatasetDocumentCreateFromPipelineDetailSidebarSlot from '@/app/(console)/@detailSidebar/datasets/[datasetId]/documents/create-from-pipeline/page'
-import DatasetDocumentCreateDetailSidebarSlot from '@/app/(console)/@detailSidebar/datasets/[datasetId]/documents/create/page'
+import { DatasetDetailSidebar } from '@/app/components/app-sidebar/dataset-detail-sidebar'
 import {
   detailSidebarModeAtom,
   setDetailSidebarModeAtom,
 } from '@/app/components/detail-sidebar/state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
-import { usePathname } from '@/next/navigation'
 import { render } from '@/test/console/render'
 import MainNavLayout from '../main-nav-layout'
 
@@ -41,12 +39,15 @@ vi.mock('@/features/agent-v2/feature-flag', () => ({
   isAgentV2Enabled: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/next/navigation')>()
-  return {
-    ...actual,
-    usePathname: vi.fn(),
-  }
+const mockRouter = vi.hoisted(() => ({
+  pathname: vi.fn(),
+}))
+
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: mockRouter.pathname,
+  })
 })
 
 vi.mock('../index', () => ({
@@ -72,7 +73,7 @@ describe('MainNavLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
-    ;(usePathname as Mock).mockReturnValue('/apps')
+    mockRouter.pathname.mockReturnValue('/apps')
     mockConsoleState.current = {
       isCurrentWorkspaceDatasetOperator: false,
     }
@@ -87,7 +88,7 @@ describe('MainNavLayout', () => {
     { from: '/datasets/create', to: '/apps', name: 'Apps' },
   ])('preserves navigation focus from $from to $to', async ({ from, to, name }) => {
     const user = userEvent.setup()
-    vi.mocked(usePathname).mockReturnValue(from)
+    mockRouter.pathname.mockReturnValue(from)
     const renderLayout = () => (
       <MainNavLayout initialDetailSidebarMode="expand">
         <div>content</div>
@@ -96,14 +97,14 @@ describe('MainNavLayout', () => {
     const { rerender } = render(renderLayout())
 
     await user.click(screen.getByRole('link', { name }))
-    vi.mocked(usePathname).mockReturnValue(to)
+    mockRouter.pathname.mockReturnValue(to)
     rerender(renderLayout())
 
     expect(screen.getByRole('link', { name })).toHaveFocus()
   })
 
   it('uses the request preference in server-rendered sidebar markup', () => {
-    ;(usePathname as Mock).mockReturnValue('/datasets/dataset-1/documents')
+    mockRouter.pathname.mockReturnValue('/datasets/dataset-1/documents')
 
     const html = renderToString(
       <Provider store={createStore()}>
@@ -121,7 +122,7 @@ describe('MainNavLayout', () => {
 
   it('keeps an interactive change when a cached layout supplies the earlier initial value', async () => {
     const user = userEvent.setup()
-    ;(usePathname as Mock).mockReturnValue('/datasets/dataset-1/documents')
+    mockRouter.pathname.mockReturnValue('/datasets/dataset-1/documents')
 
     const { rerender } = render(
       <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<DetailSidebarModeProbe />}>
@@ -171,7 +172,7 @@ describe('MainNavLayout', () => {
   ])(
     'renders the detail sidebar slot outside the single skip navigation target on route %s',
     (pathname) => {
-      ;(usePathname as Mock).mockReturnValue(pathname)
+      mockRouter.pathname.mockReturnValue(pathname)
 
       render(
         <MainNavLayout
@@ -198,7 +199,7 @@ describe('MainNavLayout', () => {
   it.each(['/datasets/new/knowledge-1/sources', '/datasets/new/create', '/collaboration-demo'])(
     'hides global navigation and ignores a retained legacy detail sidebar on New Knowledge route %s',
     (pathname) => {
-      ;(usePathname as Mock).mockReturnValue(pathname)
+      mockRouter.pathname.mockReturnValue(pathname)
 
       render(
         <MainNavLayout
@@ -220,7 +221,7 @@ describe('MainNavLayout', () => {
   )
 
   it('hides the global main nav on a skill detail route', () => {
-    ;(usePathname as Mock).mockReturnValue('/skills/skill-1')
+    mockRouter.pathname.mockReturnValue('/skills/skill-1')
 
     render(
       <MainNavLayout initialDetailSidebarMode="expand">
@@ -235,7 +236,7 @@ describe('MainNavLayout', () => {
   })
 
   it('keeps the global main nav on the skills collection route', () => {
-    ;(usePathname as Mock).mockReturnValue('/skills')
+    mockRouter.pathname.mockReturnValue('/skills')
 
     render(
       <MainNavLayout initialDetailSidebarMode="expand">
@@ -249,15 +250,12 @@ describe('MainNavLayout', () => {
   })
 
   it.each([
-    ['/datasets/dataset-1/documents/create', DatasetDocumentCreateDetailSidebarSlot],
-    [
-      '/datasets/dataset-1/documents/create-from-pipeline',
-      DatasetDocumentCreateFromPipelineDetailSidebarSlot,
-    ],
+    ['/datasets/dataset-1/documents/create', DatasetDetailSidebar],
+    ['/datasets/dataset-1/documents/create-from-pipeline', DatasetDetailSidebar],
   ] as const)(
     'keeps the Knowledge sidebar on document upload route %s',
     (pathname, SidebarSlot) => {
-      vi.mocked(usePathname).mockReturnValue(pathname)
+      mockRouter.pathname.mockReturnValue(pathname)
 
       render(
         <MainNavLayout initialDetailSidebarMode="expand" detailSidebar={<SidebarSlot />}>
@@ -278,7 +276,7 @@ describe('MainNavLayout', () => {
     '/datasets/connect',
     '/deployments/create',
   ])('keeps the global main nav on collection and creation route %s', (pathname) => {
-    ;(usePathname as Mock).mockReturnValue(pathname)
+    mockRouter.pathname.mockReturnValue(pathname)
 
     render(
       <MainNavLayout
@@ -316,7 +314,7 @@ describe('MainNavLayout', () => {
   ])(
     'keeps global navigation on $pathname (dataset operator: $datasetOperator, agents: $agentV2Enabled)',
     ({ pathname, datasetOperator, agentV2Enabled }) => {
-      vi.mocked(usePathname).mockReturnValue(pathname)
+      mockRouter.pathname.mockReturnValue(pathname)
       vi.mocked(isAgentV2Enabled).mockReturnValue(agentV2Enabled)
       mockConsoleState.current = { isCurrentWorkspaceDatasetOperator: datasetOperator }
       render(

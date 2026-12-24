@@ -13,11 +13,9 @@ vi.mock('@/env', () => ({
   env: mockEnv,
 }))
 
+// happy-dom's Request drops `Sec-*` headers, so pass the two fields the proxy reads.
 const createRequest = (url: string, headers?: HeadersInit) =>
-  ({
-    headers: new Headers(headers),
-    nextUrl: new URL(url),
-  }) as Parameters<typeof proxy>[0]
+  ({ headers: new Headers(headers), url }) as Request
 
 afterEach(() => {
   mockEnv.NEXT_PUBLIC_ALLOW_EMBED = false
@@ -114,8 +112,11 @@ describe('proxy frame options', () => {
 
   it.each([
     '/device/code',
+    '/Device/code',
     '/account/mcp/authorize?client_id=agent-client',
+    '/account/MCP/authorize?client_id=agent-client',
     '/account/oauth/authorize?client_id=marketplace-client',
+    '/Account/OAuth/Authorize?client_id=marketplace-client',
   ])('should protect the consent page %s when global embedding is enabled', async (path) => {
     mockEnv.NEXT_PUBLIC_ALLOW_EMBED = true
     const response = await proxy(createRequest(`https://cloud.dify.ai${path}`))

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AutoAvatarResult } from './spec'
 import type { IconPickerInputValue, IconPickerValue } from '@/app/components/base/icon-picker'
 import { useMutation } from '@tanstack/react-query'

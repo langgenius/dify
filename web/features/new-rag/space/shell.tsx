@@ -1,34 +1,24 @@
-'use client'
-
 import type { CSSProperties, ReactNode } from 'react'
 import type { KnowledgeFsApiAccessStatus } from './api-access-dialog'
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbSeparator,
-} from '@langgenius/dify-ui/breadcrumb'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useFormatForDisplay } from '@tanstack/react-hotkeys'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
-import { Suspense, useState } from 'react'
+import { useAtomValue } from 'jotai'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useLocation } from 'react-router'
+import { DatasetApiKeyDialogContent } from '@/app/components/api-key/dataset-api-key-dialog-content'
+import { useDatasetApiKeyMutations } from '@/app/components/api-key/use-dataset-api-key-mutations'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { DetailSidebarToggleButton } from '@/app/components/detail-sidebar/toggle-button'
-import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
-import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
+import { DetailSidebarTop } from '@/app/components/detail-sidebar/top'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { hasPermission } from '@/utils/permission'
 import { KnowledgeSpaceIcon } from '../components/knowledge-space-icon'
 import {
   newKnowledgeDetailPath,
@@ -40,7 +30,7 @@ import {
   newKnowledgeSettingsPath,
   newKnowledgeTidyPath,
 } from '../routes'
-import { KnowledgeFsApiAccessDialog } from './api-access-dialog'
+import { KnowledgeFsApiAccessDialogContent } from './api-access-dialog'
 import { KnowledgeSpaceProvider } from './provider'
 
 const knowledgeSpacePageTitle = (
@@ -79,16 +69,18 @@ export function KnowledgeSpaceShell({
   children: ReactNode
   knowledgeSpaceId: string
 }) {
-  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const { t: tDataset } = useTranslation(['dataset'])
   const { t: tCommon } = useTranslation(['common', 'navigation'])
-  const { t: tApp } = useTranslation(['app'])
   const describeRequestError = useRequestErrorDescriber()
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
-  // Keep the dialog mounted after first use so closing transitions and its API-key handoff survive.
-  const [apiAccessDialogOpen, setApiAccessDialogOpen] = useState<boolean>()
-  const pathname = usePathname()
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canManageApiKey = hasPermission(workspacePermissionKeys, 'dataset.api_key.manage')
+  const [apiAccessDialog] = useState(() => createDialogHandle())
+  const [apiKeyDialog] = useState(() => createDialogHandle())
+  const apiAccessTriggerRef = useRef<HTMLButtonElement>(null)
+  const apiKeyMutations = useDatasetApiKeyMutations()
+  const { pathname } = useLocation()
   const knowledgeSpaceQuery = useQuery({
     ...consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
       input: { params: { control_space_id: knowledgeSpaceId } },
@@ -164,7 +156,7 @@ export function KnowledgeSpaceShell({
                 )}
           </p>
           <div className="mt-5 flex gap-2">
-            <Link href={newKnowledgeListPath} className={buttonVariants()}>
+            <Link to={newKnowledgeListPath} className={buttonVariants()}>
               {t(($) => $.backToList)}
             </Link>
             {!notFound && (
@@ -194,7 +186,7 @@ export function KnowledgeSpaceShell({
   const qualityActive = pathname === qualityPath || pathname.startsWith(`${qualityPath}/`)
   const settingsActive = pathname === settingsPath || pathname.startsWith(`${settingsPath}/`)
   const navItemLayoutClassName =
-    'flex h-8 shrink-0 items-center gap-2 rounded-lg pr-1 pl-3 system-sm-medium'
+    'flex h-8 shrink-0 items-center gap-2 rounded-lg ps-3 pe-1 system-sm-medium'
   const navItemClassName = cn(
     navItemLayoutClassName,
     'text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid aria-[current=page]:bg-components-menu-item-bg-active aria-[current=page]:font-semibold aria-[current=page]:text-text-accent',
@@ -207,7 +199,7 @@ export function KnowledgeSpaceShell({
 
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background-body py-1"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-background-body py-1"
       style={
         {
           '--new-rag-sidebar-width': sidebarExpanded ? '248px' : '64px',
@@ -215,89 +207,19 @@ export function KnowledgeSpaceShell({
       }
     >
       {pageTitleElement}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-hidden ps-1 sm:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-clip ps-1 sm:flex-row">
         <aside
           className={cn(
             'flex shrink-0 flex-col overflow-hidden rounded-lg bg-components-panel-bg shadow-xs transition-[width] motion-reduce:transition-none',
             sidebarExpanded ? 'sm:w-60' : 'sm:w-14',
           )}
         >
-          <div
-            className={cn(
-              'flex min-w-0 items-center',
-              sidebarExpanded ? 'py-2 ps-1 pe-2' : 'w-full justify-center px-3 pt-2 pb-1',
-            )}
-          >
-            {sidebarExpanded && (
-              <>
-                <Breadcrumb
-                  aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
-                  className="flex-1"
-                >
-                  <BreadcrumbList className="gap-px">
-                    <BreadcrumbItem className="shrink-0">
-                      <BreadcrumbLink
-                        render={<Link href="/" />}
-                        aria-label={tCommon(($) => $['mainNav.home'], { ns: 'navigation' })}
-                        className="gap-0 rounded-lg py-2 ps-0.5 pe-1.5 hover:bg-background-default-hover"
-                      >
-                        <span aria-hidden className="i-ri-arrow-left-s-line size-4" />
-                        <span aria-hidden className="i-custom-vender-main-nav-app-home size-4" />
-                      </BreadcrumbLink>
-                    </BreadcrumbItem>
-                    <BreadcrumbSeparator className="system-md-regular" />
-                    <BreadcrumbItem className="shrink-0">
-                      <BreadcrumbLink
-                        render={<Link href={newKnowledgeListPath} />}
-                        className="rounded-lg px-1.5 py-2 system-sm-semibold-uppercase text-text-secondary hover:bg-background-default-hover hover:text-text-primary"
-                      >
-                        {t(($) => $.knowledge, { ns: 'dataset' })}
-                      </BreadcrumbLink>
-                    </BreadcrumbItem>
-                  </BreadcrumbList>
-                </Breadcrumb>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <DialogTrigger
-                        handle={gotoAnythingDialogHandle}
-                        render={
-                          <IconButton
-                            size="lg"
-                            aria-label={tApp(($) => $['gotoAnything.searchTitle'])}
-                            className="shrink-0"
-                          >
-                            <span
-                              aria-hidden
-                              className="i-custom-vender-main-nav-quick-search size-4"
-                            />
-                          </IconButton>
-                        }
-                      />
-                    }
-                  />
-                  <TooltipContent side="bottom" className="flex items-center gap-1">
-                    <span className="px-0.5">{tApp(($) => $['gotoAnything.quickAction'])}</span>
-                    <KbdGroup>
-                      {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).map((key) => (
-                        <Kbd key={key}>{key}</Kbd>
-                      ))}
-                    </KbdGroup>
-                  </TooltipContent>
-                </Tooltip>
-              </>
-            )}
-            <DetailSidebarToggleButton
-              expand={sidebarExpanded}
-              onToggle={() => setSidebarExpanded((expanded) => !expanded)}
-              icon={
-                <span
-                  aria-hidden
-                  className="i-custom-vender-line-arrows-sidebar-left-arrow size-4"
-                />
-              }
-            />
-          </div>
+          <DetailSidebarTop
+            expand={sidebarExpanded}
+            onToggle={() => setSidebarExpanded((expanded) => !expanded)}
+            returnHref={newKnowledgeListPath}
+            returnLabel={tCommon(($) => $['menus.datasets'], { ns: 'navigation' })}
+          />
           <div className="flex min-w-0 items-center px-1 py-2">
             <div
               className={cn(
@@ -324,7 +246,7 @@ export function KnowledgeSpaceShell({
             aria-label={knowledgeSpaceName}
           >
             <Link
-              href={overviewPath}
+              to={overviewPath}
               aria-label={t(($) => $.overviewTitle)}
               aria-current={overviewActive ? 'page' : undefined}
               className={cn(
@@ -336,7 +258,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $.overviewTitle)}
             </Link>
             <Link
-              href={sourcesPath}
+              to={sourcesPath}
               aria-label={t(($) => $.sourceColumn)}
               aria-current={sourcesActive ? 'page' : undefined}
               className={cn(
@@ -348,7 +270,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $.sourceColumn)}
             </Link>
             <Link
-              href={documentsPath}
+              to={documentsPath}
               aria-label={t(($) => $.documentColumn)}
               aria-current={documentsActive ? 'page' : undefined}
               className={cn(
@@ -360,7 +282,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $.documentColumn)}
             </Link>
             <Link
-              href={retrievalTestPath}
+              to={retrievalTestPath}
               aria-label={t(($) => $['retrievalTest.title'], { ns: 'knowledgeSpace' })}
               aria-current={retrievalTestActive ? 'page' : undefined}
               className={cn(
@@ -372,7 +294,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $['retrievalTest.title'], { ns: 'knowledgeSpace' })}
             </Link>
             <Link
-              href={qualityPath}
+              to={qualityPath}
               aria-label={t(($) => $.quality)}
               aria-current={qualityActive ? 'page' : undefined}
               className={cn(
@@ -384,7 +306,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $.quality)}
             </Link>
             <Link
-              href={tidyPath}
+              to={tidyPath}
               aria-label={t(($) => $['tidy.name'])}
               aria-current={tidyActive ? 'page' : undefined}
               className={cn(
@@ -396,7 +318,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $['tidy.name'])}
             </Link>
             <Link
-              href={settingsPath}
+              to={settingsPath}
               aria-label={tCommon(($) => $['datasetMenus.settings'])}
               aria-current={settingsActive ? 'page' : undefined}
               className={cn(
@@ -409,43 +331,51 @@ export function KnowledgeSpaceShell({
             </Link>
           </nav>
           <div className={cn('shrink-0 py-2', sidebarExpanded ? 'px-3' : 'px-2')}>
-            <Button
-              aria-label={t(($) => $.apiAgentAccess)}
-              variant="ghost"
-              className={cn(
-                navItemLayoutClassName,
-                'w-full border-[0.5px] border-components-panel-border text-text-secondary',
-                sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-              )}
-              onClick={() => setApiAccessDialogOpen(true)}
-            >
-              {navIcon('i-custom-vender-knowledge-api-aggregate')}
-              {sidebarExpanded && (
-                <span className="min-w-0 flex-1 truncate text-start">
-                  {t(($) => $.apiAgentAccess)}
-                </span>
-              )}
-              <span className="sr-only">
-                {apiAccessStatus === 'active'
-                  ? t(($) => $.apiAccessActive)
-                  : apiAccessStatus === 'inactive'
-                    ? t(($) => $.apiAccessInactive)
-                    : tDataset(($) => $.unavailable)}
-              </span>
-              <span
-                aria-hidden
-                className={cn(
-                  'size-2 shrink-0 rounded-full',
-                  apiAccessStatus === 'active'
-                    ? 'bg-util-colors-green-green-500'
-                    : 'bg-text-quaternary',
-                  apiAccessStatus === 'loading' && 'animate-pulse motion-reduce:animate-none',
-                )}
-              />
-            </Button>
+            <DialogTrigger
+              handle={apiAccessDialog}
+              render={
+                <Button
+                  ref={apiAccessTriggerRef}
+                  aria-label={t(($) => $.apiAgentAccess)}
+                  variant="ghost"
+                  className={cn(
+                    navItemLayoutClassName,
+                    'w-full border-[0.5px] border-components-panel-border text-text-secondary',
+                    sidebarExpanded ? 'justify-start' : 'justify-center px-0',
+                  )}
+                >
+                  {navIcon('i-custom-vender-knowledge-api-aggregate')}
+                  {sidebarExpanded && (
+                    <span className="min-w-0 flex-1 truncate text-start">
+                      {t(($) => $.apiAgentAccess)}
+                    </span>
+                  )}
+                  <span className="sr-only">
+                    {apiAccessStatus === 'active'
+                      ? t(($) => $.apiAccessActive)
+                      : apiAccessStatus === 'inactive'
+                        ? t(($) => $.apiAccessInactive)
+                        : tDataset(($) => $.unavailable)}
+                  </span>
+                  {apiAccessStatus === 'loading' ? (
+                    <Skeleton className="size-2 rounded-full" />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'size-2 shrink-0 rounded-full',
+                        apiAccessStatus === 'active'
+                          ? 'bg-util-colors-green-green-500'
+                          : 'bg-text-quaternary',
+                      )}
+                    />
+                  )}
+                </Button>
+              }
+            />
           </div>
         </aside>
-        <section className="@container/knowledge-content mx-1 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-components-panel-bg shadow-xs">
+        <section className="@container/knowledge-content mx-1 flex min-h-0 min-w-0 flex-1 overflow-clip rounded-lg bg-components-panel-bg shadow-xs">
           <KnowledgeSpaceProvider
             space={knowledgeSpaceQuery.data}
             refetch={async () => (await knowledgeSpaceQuery.refetch()).data}
@@ -454,16 +384,29 @@ export function KnowledgeSpaceShell({
           </KnowledgeSpaceProvider>
         </section>
       </div>
-      {apiAccessDialogOpen !== undefined && (
-        <Suspense fallback={null}>
-          <KnowledgeFsApiAccessDialog
-            status={apiAccessStatus}
-            knowledgeSpaceId={knowledgeSpaceId}
-            open={apiAccessDialogOpen}
-            onOpenChange={setApiAccessDialogOpen}
-          />
-        </Suspense>
-      )}
+      <Dialog handle={apiAccessDialog}>
+        <KnowledgeFsApiAccessDialogContent
+          status={apiAccessStatus}
+          knowledgeSpaceId={knowledgeSpaceId}
+          onOpenApiKeys={() => {
+            apiAccessDialog.close()
+            apiKeyDialog.open(null)
+          }}
+        />
+      </Dialog>
+      <Dialog
+        handle={apiKeyDialog}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && apiKeyMutations.pending)
+            details.cancel()
+        }}
+      >
+        <DatasetApiKeyDialogContent
+          canManage={canManageApiKey}
+          finalFocus={apiAccessTriggerRef}
+          mutations={apiKeyMutations}
+        />
+      </Dialog>
     </div>
   )
 }

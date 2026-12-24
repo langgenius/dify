@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import MailAndCodeAuth from '../mail-and-code-auth'
 
 const pushMock = vi.fn()
@@ -10,10 +11,13 @@ const searchParams = new URLSearchParams({
   redirect_url: encodeURIComponent('/chatbot/test-app'),
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: pushMock, replace: replaceMock }),
-  useSearchParams: () => searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: pushMock, replace: replaceMock }),
+    searchParams: () => searchParams,
+  })
+})
 
 vi.mock('@/app/components/signin/storage', () => ({
   COUNT_DOWN_TIME_MS: 60_000,
@@ -28,6 +32,11 @@ vi.mock('@/service/webapp', () => ({
   },
 }))
 
+function MailAndCodeAuthHost() {
+  const [email, setEmail] = useState('')
+  return <MailAndCodeAuth email={email} onEmailChange={setEmail} />
+}
+
 describe('MailAndCodeAuth', () => {
   beforeEach(() => {
     sendWebAppEMailLoginCodeMock
@@ -37,7 +46,7 @@ describe('MailAndCodeAuth', () => {
 
   it('submits from the email field through the native form', async () => {
     const user = userEvent.setup()
-    render(<MailAndCodeAuth />)
+    render(<MailAndCodeAuthHost />)
 
     const emailInput = screen.getByRole('textbox', { name: 'login.email' })
 

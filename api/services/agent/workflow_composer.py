@@ -12,6 +12,7 @@ from services.agent.app_composer import (
 )
 from services.agent.composer_candidates import previous_node_output_candidates, soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
+from services.agent.tool_validation import ToolCatalog, require_valid_tools, tool_validation_result, validate_tools
 from services.agent.workflow_composer_store import (
     WorkflowComposerCreatedApp,
     WorkflowComposerState,
@@ -48,6 +49,7 @@ class WorkflowComposer:
         *,
         store: WorkflowComposerStore,
         workspace_tools: ComposerWorkspaceTools,
+        tool_catalog: ToolCatalog,
         authorize_knowledge: ComposerKnowledgeAuthorization,
         authorize_publication_bindings: Callable[[RequestContext, list[str]], None],
         prepare_app_creation: Callable[[str, CreateAppParams], AppCreationSettings],
@@ -58,6 +60,7 @@ class WorkflowComposer:
         """Use the store for transactions and invoke discovery and authorization outside them."""
         self._store = store
         self._workspace_tools = workspace_tools
+        self._tool_catalog = tool_catalog
         self._authorize_knowledge = authorize_knowledge
         self._authorize_publication_bindings = authorize_publication_bindings
         self._prepare_app_creation = prepare_app_creation
@@ -82,9 +85,15 @@ class WorkflowComposer:
         else:
             ComposerConfigValidator.validate_draft_save_payload(payload)
         if soul is not None:
+            self._tool_catalog.require_app_access(tenant_id, soul)
             self._authorize_knowledge(tenant_id=tenant_id, account_id=context.account_id, soul=soul)
             if publishes:
                 self._require_datasets(tenant_id, soul)
+            if payload.save_strategy in {
+                ComposerSaveStrategy.SAVE_AS_NEW_VERSION,
+                ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION,
+            }:
+                require_valid_tools(validate_tools(tenant_id, soul, self._tool_catalog))
 
         validation = composer_validation_findings(payload)
         match payload.save_strategy:
@@ -122,8 +131,14 @@ class WorkflowComposer:
         self._store.require_target(tenant_id=tenant_id, target=target)
         ComposerConfigValidator.validate_publish_payload(payload)
         if payload.agent_soul is not None:
+            self._tool_catalog.require_app_access(tenant_id, payload.agent_soul)
             self._require_datasets(tenant_id, payload.agent_soul)
-        return {"result": "success", "errors": [], **composer_validation_findings(payload)}
+        issues = (
+            validate_tools(context.active_workspace_id, payload.agent_soul, self._tool_catalog)
+            if payload.agent_soul
+            else []
+        )
+        return {**tool_validation_result(issues), **composer_validation_findings(payload)}
 
     def _require_datasets(self, tenant_id: str, soul: AgentSoulConfig) -> None:
         """Require any explicitly referenced Classic Knowledge datasets to belong to the tenant."""
@@ -182,6 +197,8 @@ class WorkflowComposer:
         """Prepare the authorized roster copy, commit it with the draft, then notify and retire."""
         tenant_id = context.active_workspace_id
         source = self._store.roster_save_source(tenant_id=tenant_id, target=target, node_id=node_id, payload=payload)
+        self._tool_catalog.require_app_access(tenant_id, source.soul)
+        require_valid_tools(validate_tools(tenant_id, source.soul, self._tool_catalog))
         self._authorize_bindings(context, source.soul)
         settings = self._prepare_app_creation(tenant_id, source.params)
         default_model = self._resolve_default_model(tenant_id)

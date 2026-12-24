@@ -1,4 +1,3 @@
-'use client'
 import { useEffect, useEffectEvent, useState } from 'react'
 
 const TICK_INTERVAL_MS = 1000

@@ -1,4 +1,3 @@
-'use client'
 import type { AgentAppCreatePayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Ref } from 'react'
@@ -19,8 +18,8 @@ import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { AgentScope } from '@/features/agent-v2/analytics'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getAgentDetailPath } from '../../agent-detail/routes'
@@ -32,7 +31,7 @@ import {
 } from './agent-form'
 import { AgentFormFields } from './agent-form-fields'
 
-type CreateAgentDialogProps = Pick<DialogProps, 'open' | 'onOpenChange'>
+type CreateAgentDialogProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'>
 
 type CreateAgentFormSessionProps = {
   nameInputRef: Ref<HTMLInputElement>
@@ -104,19 +103,16 @@ function CreateAgentFormSession({
   )
 }
 
-export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps) {
-  const router = useRouter()
+export function CreateAgentDialog({ handle, open, onOpenChange }: CreateAgentDialogProps) {
+  const navigate = useNavigate()
   const actionsRef = useRef<DialogActions>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const preparingRef = useRef(false)
   const mutatingRef = useRef(false)
-  const [isPreparingIcon, setIsPreparingIcon] = useState(false)
   const createAgentMutation = useMutation(consoleQuery.agent.post.mutationOptions())
-  const isPending = isPreparingIcon || createAgentMutation.isPending
 
   const handlePreparingChange = useCallback((preparing: boolean) => {
     preparingRef.current = preparing
-    setIsPreparingIcon(preparing)
   }, [])
 
   const handleSubmit = (formValues: AgentFormValues, resolvedIcon: ResolvedAutoAvatarPayload) => {
@@ -142,7 +138,7 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
             agentScope: AgentScope.Global,
           })
           actionsRef.current?.close()
-          router.push(getAgentDetailPath(createdAgent.id, 'configure'))
+          void navigate(getAgentDetailPath(createdAgent.id, 'configure'))
         },
         onSettled: () => {
           mutatingRef.current = false
@@ -153,13 +149,14 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
 
   return (
     <Dialog
+      handle={handle}
       open={open}
       actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
         if (
           !nextOpen &&
           details.reason !== 'imperative-action' &&
-          (preparingRef.current || isPending)
+          (preparingRef.current || createAgentMutation.isPending)
         ) {
           details.cancel()
           return
@@ -171,7 +168,7 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
       <DialogContent initialFocus={nameInputRef} className="w-130">
         <CreateAgentFormSession
           nameInputRef={nameInputRef}
-          pending={isPending}
+          pending={createAgentMutation.isPending}
           onPreparingChange={handlePreparingChange}
           onSubmit={handleSubmit}
         />

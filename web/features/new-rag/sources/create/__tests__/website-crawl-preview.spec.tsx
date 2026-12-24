@@ -97,10 +97,13 @@ const crawlPreviewPageListApiResponse = vi.hoisted(
 
 const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/sources/new/website',
-  useRouter: () => routerMock,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/datasets/new/space-1/sources/new/website',
+    navigation: () => routerMock,
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

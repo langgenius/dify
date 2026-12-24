@@ -10,6 +10,11 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestQueryClient } from '@/test/query-client'
 import { ServiceApiAccessPointCard } from '../built-in-access-points/service-api-card'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const mocks = vi.hoisted(() => ({
   appInfo: null as AppDetailWithSite | null,
   getAppDetail: vi.fn(),

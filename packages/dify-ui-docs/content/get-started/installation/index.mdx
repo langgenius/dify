@@ -23,7 +23,7 @@ Other projects install the published package from npm:
 pnpm add @langgenius/dify-ui @base-ui/react react react-dom tailwindcss
 ```
 
-`react`, `react-dom`, `@base-ui/react` and `tailwindcss` are peer dependencies, so the consuming project provides them. `@base-ui/react` stays within one minor version, because some components build on Base UI internals. Each component is a public subpath, such as `@langgenius/dify-ui/button`; there is no root barrel, and a bundle contains only the components it imports.
+`react`, `react-dom`, `@base-ui/react` and `tailwindcss` are peer dependencies, so the consuming project provides them. `@base-ui/react` stays within one minor version, because some components build on Base UI internals. The date and time pickers also need the optional peers `@date-fns/tz` and, except `TimePicker`, `@daypicker/react`. Each component is a public subpath, such as `@langgenius/dify-ui/button`; there is no root barrel, and a bundle contains only the components it imports.
 
 ## Set up
 

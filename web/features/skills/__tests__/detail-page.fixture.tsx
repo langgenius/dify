@@ -160,30 +160,27 @@ vi.mock('@/hooks/use-timestamp', () => ({
   }),
 }))
 
-vi.mock('@/features/tag-management/tag-management-dialog', () => ({
-  TagManagementDialog: ({ show }: { show: boolean }) =>
-    show ? <div role="dialog">common.tag.manageTags</div> : null,
-}))
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, href, ...props }: { children: ReactNode; href: string }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}))
+vi.mock('@/features/tag-management/tag-management-dialog', async () => {
+  const { DialogContent } = await import('@langgenius/dify-ui/dialog')
+  return {
+    TagManagementDialogContent: () => <DialogContent>common.tag.manageTags</DialogContent>,
+  }
+})
 
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: mocks.request,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ skillId: mocks.routeSkillId }),
-  useRouter: () => ({
-    push: mocks.routerPush,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ skillId: mocks.routeSkillId }),
+    navigation: () => ({
+      push: mocks.routerPush,
+    }),
+  })
+})
 
 vi.mock('@/utils/download', () => ({
   downloadBlob: mocks.downloadBlob,

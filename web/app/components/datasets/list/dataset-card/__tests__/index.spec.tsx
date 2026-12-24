@@ -20,10 +20,12 @@ const api = vi.hoisted(() => ({
   documents: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.get>(),
   queries: vi.fn<typeof consoleClient.datasets.byDatasetId.queries.get>(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: api.push }),
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
@@ -95,15 +97,17 @@ it('exposes the document entry as a named link reachable by keyboard', async () 
   expect(link).toHaveFocus()
 })
 
-it('omits the unavailable description when embedding is available', () => {
+it('describes the entry with its description when embedding is available', () => {
   setup({ embedding_available: true })
-  expect(screen.getByRole('link', { name: 'Test Dataset' })).not.toHaveAccessibleDescription()
+  expect(screen.getByRole('link', { name: 'Test Dataset' })).toHaveAccessibleDescription(
+    'Test description',
+  )
 })
 
-it('describes the entry as unavailable when embedding is unavailable', () => {
+it('describes the entry as unavailable first when embedding is unavailable', () => {
   setup({ embedding_available: false })
   expect(screen.getByRole('link', { name: 'Test Dataset' })).toHaveAccessibleDescription(
-    'dataset.cornerLabel.unavailable',
+    'dataset.cornerLabel.unavailable Test description',
   )
 })
 

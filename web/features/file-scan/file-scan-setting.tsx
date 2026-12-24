@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type {
   FallbackAction,
@@ -26,9 +24,9 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useFileScanProviderTypeLabel } from './provider-types'
@@ -184,7 +182,7 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
                 {canManageScanners && (
                   <Link
                     className={buttonVariants({ size: 'sm' })}
-                    href={buildIntegrationPath('file-scan')}
+                    to={buildIntegrationPath('file-scan')}
                   >
                     {t(($) => $['policy.openSettings'])}
                   </Link>

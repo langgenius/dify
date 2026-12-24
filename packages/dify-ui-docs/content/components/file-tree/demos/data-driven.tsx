@@ -24,48 +24,43 @@ type DocumentNode = {
 
 const documents: DocumentNode[] = [
   {
-    id: 'product',
-    name: 'product-docs',
+    id: 'travel',
+    name: 'Travel',
     icon: 'folder',
     children: [
-      { id: 'getting-started', name: 'getting-started.md', icon: 'markdown' },
-      { id: 'api-reference', name: 'api-reference.pdf', icon: 'pdf', badge: '12 MB' },
+      { id: 'itinerary', name: 'itinerary.pdf', icon: 'pdf', badge: '2.1 MB' },
+      { id: 'packing-list', name: 'packing-list.md', icon: 'markdown' },
       {
-        id: 'guides',
-        name: 'guides',
+        id: 'photos',
+        name: 'Photos',
         icon: 'folder',
         children: [
-          { id: 'rag-pipeline', name: 'rag-pipeline.md', icon: 'markdown' },
-          {
-            id: 'agent-strategies',
-            name: 'agent-strategies.md',
-            icon: 'markdown',
-            meta: 'indexing',
-          },
+          { id: 'sunrise', name: 'sunrise.jpg', icon: 'image' },
+          { id: 'harbor', name: 'harbor.jpg', icon: 'image', meta: 'uploading' },
         ],
       },
     ],
   },
   {
-    id: 'support',
-    name: 'support',
+    id: 'finance',
+    name: 'Finance',
     icon: 'folder',
     children: [
-      { id: 'faq', name: 'faq.csv', icon: 'table' },
-      { id: 'pricing', name: 'pricing.xlsx', icon: 'table' },
+      { id: 'budget', name: 'budget-2026.xlsx', icon: 'table' },
+      { id: 'receipts', name: 'receipts.csv', icon: 'table' },
     ],
   },
-  { id: 'changelog', name: 'changelog.txt', icon: 'text' },
-  { id: 'export', name: 'workspace-export.zip', icon: 'archive', badge: '48 MB' },
+  { id: 'notes', name: 'notes.txt', icon: 'text' },
+  { id: 'backup', name: 'phone-backup.zip', icon: 'archive', badge: '48 MB' },
 ]
 
 export function FileTreeDataDrivenDemo() {
-  const [selectedId, setSelectedId] = React.useState('getting-started')
+  const [selectedId, setSelectedId] = React.useState('itinerary')
 
   const renderNodes = (nodes: DocumentNode[]) =>
     nodes.map((node) =>
       node.children ? (
-        <FileTreeFolder key={node.id} defaultOpen={node.id !== 'support'}>
+        <FileTreeFolder key={node.id} defaultOpen={node.id !== 'finance'}>
           <FileTreeFolderTrigger>
             <FileTreeIcon type={node.icon} />
             <FileTreeLabel>{node.name}</FileTreeLabel>
@@ -87,7 +82,7 @@ export function FileTreeDataDrivenDemo() {
     )
 
   return (
-    <FileTree aria-label="Product knowledge base documents" className="w-full max-w-80">
+    <FileTree aria-label="My documents" className="w-full max-w-80">
       <FileTreeList>{renderNodes(documents)}</FileTreeList>
     </FileTree>
   )

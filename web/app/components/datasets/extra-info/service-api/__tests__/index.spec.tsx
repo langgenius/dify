@@ -5,6 +5,11 @@ import { render } from '@/test/console/render'
 import { createTestQueryClient } from '@/test/query-client'
 import { ServiceApi } from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 let mockPermissionKeys = ['dataset.api_key.manage']
 
 vi.mock('@/context/permission-state', async () => {

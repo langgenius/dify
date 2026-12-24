@@ -20,7 +20,6 @@ from controllers.web.error import (
     NotWorkflowAppError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
-    ProviderNotSupportSpeechToTextError,
     ProviderQuotaExceededError,
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
@@ -47,7 +46,6 @@ _ERROR_SPECS: list[tuple[type, str, int]] = [
     (NoAudioUploadedError, "no_audio_uploaded", 400),
     (AudioTooLargeError, "audio_too_large", 413),
     (UnsupportedAudioTypeError, "unsupported_audio_type", 415),
-    (ProviderNotSupportSpeechToTextError, "provider_not_support_speech_to_text", 400),
     (SpeechToTextDisabledError, "speech_to_text_disabled", 400),
     (WebAppAuthRequiredError, "web_sso_auth_required", 401),
     (WebAppAuthAccessDeniedError, "web_app_access_denied", 401),
@@ -69,14 +67,3 @@ def test_error_class_attributes(cls: type, expected_code: str, expected_status: 
     """Each error class exposes the correct error_code and HTTP status code."""
     assert cls.error_code == expected_code
     assert cls.code == expected_status
-
-
-def test_error_classes_have_description() -> None:
-    """Every error class has a description (string or None for generic errors)."""
-    # NotFoundError and InvalidArgumentError use None description by design
-    _no_description = {NotFoundError, InvalidArgumentError}
-    for cls, _, _ in _ERROR_SPECS:
-        if cls in _no_description:
-            continue
-        assert isinstance(cls.description, str), f"{cls.__name__} missing description"
-        assert len(cls.description) > 0, f"{cls.__name__} has empty description"

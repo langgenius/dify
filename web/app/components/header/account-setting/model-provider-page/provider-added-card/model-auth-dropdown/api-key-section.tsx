@@ -1,18 +1,18 @@
-import type { Credential, CustomModel, ModelProvider } from '../../declarations'
+import type { Credential, ModelProvider } from '../../declarations'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import CredentialItem from '../../model-auth/authorized/credential-item'
+import CredentialItem from '../../model-auth/credential-menu/credential-item'
 
 type ApiKeySectionProps = {
   provider: ModelProvider
   credentials: Credential[]
   selectedCredentialId: string | undefined
   isActivating?: boolean
-  onItemClick: (credential: Credential, model?: CustomModel) => void
-  onEdit: (credential?: Credential) => void
-  onDelete: (credential?: Credential) => void
+  onItemClick: (credential: Credential) => void
+  onEdit: (credential: Credential) => void
+  onDelete: (credential: Credential) => void
   onAdd: () => void
 }
 
@@ -64,13 +64,10 @@ function ApiKeySection({
               key={credential.credential_id}
               credential={credential}
               disabled={isActivating}
-              showSelectedIcon
-              selectedCredentialId={selectedCredentialId}
-              onItemClick={canUseCredential ? onItemClick : undefined}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              disableEdit={!canManageCredential}
-              disableDelete={!canManageCredential}
+              isSelected={credential.credential_id === selectedCredentialId}
+              onSelect={canUseCredential ? () => onItemClick(credential) : undefined}
+              onEdit={canManageCredential ? () => onEdit(credential) : undefined}
+              onDelete={canManageCredential ? () => onDelete(credential) : undefined}
             />
           ))}
         </div>

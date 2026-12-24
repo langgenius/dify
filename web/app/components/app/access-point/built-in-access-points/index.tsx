@@ -1,17 +1,15 @@
-'use client'
-
 import type { AccessPoint } from '@/models/app-access-point'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
@@ -127,7 +125,7 @@ export function BuiltInAccessPoints({
           </div>
           {canReleaseAndVersion ? (
             <Link
-              href={`/app/${appId}/workflow`}
+              to={`/app/${appId}/workflow`}
               className={cn(
                 buttonVariants({ variant: 'primary', size: 'md' }),
                 'flex items-center gap-1',

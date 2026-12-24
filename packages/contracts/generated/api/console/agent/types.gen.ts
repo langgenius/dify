@@ -90,6 +90,16 @@ export type AgentInviteOptionsResponse = {
   total: number
 }
 
+export type AppInUseError = ErrorResponse & {
+  code: 'app_in_use'
+  status: 409
+}
+
+export type AppDeployUnavailableError = ErrorResponse & {
+  code: 'app_deploy_unavailable'
+  status: 503
+}
+
 export type AgentAppUpdatePayload = {
   description?: string | null
   icon?: string | null
@@ -173,11 +183,6 @@ export type NoAudioUploadedError = ErrorResponse & {
 
 export type ProviderNotInitializeError = ErrorResponse & {
   code: 'provider_not_initialize'
-  status: 400
-}
-
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
   status: 400
 }
 
@@ -330,7 +335,8 @@ export type AgentComposerCandidatesResponse = {
 export type AgentComposerValidateResponse = {
   errors?: Array<string>
   knowledge_retrieval_placeholder?: Array<ComposerKnowledgePlaceholderResponse>
-  result: 'success'
+  result: ComposerValidationResult
+  tool_issues?: Array<AgentToolIssueResponse>
   warnings?: Array<ComposerValidationWarningResponse>
 }
 
@@ -681,11 +687,6 @@ export type TextToSpeechPayload = {
   streaming?: boolean | null
   text: string
   voice?: string | null
-}
-
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
 }
 
 export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
@@ -1176,6 +1177,19 @@ export type ComposerKnowledgePlaceholderResponse = {
   placeholder_name: string
 }
 
+export type ComposerValidationResult = 'invalid' | 'success'
+
+export type AgentToolIssueResponse = {
+  code: string
+  parameter: string | null
+  provider_id: string
+  provider_type: string
+  remediation: string
+  retryable: boolean
+  severity: string
+  tool_name: string | null
+}
+
 export type ComposerValidationWarningResponse = {
   code: string
   id?: string | null
@@ -1318,6 +1332,7 @@ export type AgentLogConversationItemResponse = {
   conversation_id: string
   created_at?: number | null
   end_user_id?: string | null
+  end_user_session_id?: string | null
   id: string
   message_count: number
   operation_rate?: number | null
@@ -2382,6 +2397,8 @@ export type AgentSoulDifyToolConfig = {
       | Array<number>
       | Array<number>
       | Array<boolean>
+      | AgentToolModelSelection
+      | AgentToolAppSelection
       | null
   }
   tool_name?: string | null
@@ -2622,6 +2639,26 @@ export type AgentSoulDifyToolCredentialRef = {
   id?: string | null
   provider?: string | null
   type?: 'provider' | 'tool'
+}
+
+export type AgentToolModelSelection = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  language?: string
+  mode?: string
+  model: string
+  model_type: string
+  provider: string
+  voice?: string
+}
+
+export type AgentToolAppSelection = {
+  app_id: string
+  files?: Array<unknown>
+  inputs?: {
+    [key: string]: unknown
+  }
 }
 
 export type OutputErrorStrategy = 'default_value' | 'fail_branch' | 'stop'
@@ -2979,6 +3016,8 @@ export type DeleteAgentByAgentIdData = {
 export type DeleteAgentByAgentIdErrors = {
   403: ErrorResponse
   404: AgentNotFoundError | ErrorResponse
+  409: AppInUseError | ErrorResponse
+  503: AppDeployUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -3179,7 +3218,6 @@ export type PostAgentByAgentIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -4713,7 +4751,6 @@ export type PostAgentByAgentIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   403: ErrorResponse
@@ -4725,7 +4762,7 @@ export type PostAgentByAgentIdTextToAudioError =
   PostAgentByAgentIdTextToAudioErrors[keyof PostAgentByAgentIdTextToAudioErrors]
 
 export type PostAgentByAgentIdTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostAgentByAgentIdTextToAudioResponse =

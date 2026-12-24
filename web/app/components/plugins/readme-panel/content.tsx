@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { ReadmePanelState } from './store'
 import { skipToken, useQuery } from '@tanstack/react-query'

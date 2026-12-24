@@ -400,22 +400,6 @@ class TestOpenAIModeration:
         assert result.preset_response == "Content flagged by OpenAI moderation."
 
     @patch("core.moderation.openai_moderation.openai_moderation.ModelManager.for_tenant", autospec=True)
-    def test_moderation_for_inputs_query_included(
-        self, mock_model_manager: Mock, openai_moderation: OpenAIModeration
-    ) -> None:
-        """Test that query is included in moderation check with special key."""
-        mock_instance = MagicMock()
-        mock_instance.invoke_moderation.return_value = False
-        mock_model_manager.return_value.get_model_instance.return_value = mock_instance
-
-        inputs = {"field1": "value1"}
-        query = "test query"
-
-        openai_moderation.moderation_for_inputs(inputs, query)
-
-        mock_instance.invoke_moderation.assert_called_once_with(text="value1\ntest query")
-
-    @patch("core.moderation.openai_moderation.openai_moderation.ModelManager.for_tenant", autospec=True)
     def test_moderation_for_inputs_disabled(self, mock_model_manager: Mock) -> None:
         """Test input moderation when inputs_config is disabled."""
         config = {

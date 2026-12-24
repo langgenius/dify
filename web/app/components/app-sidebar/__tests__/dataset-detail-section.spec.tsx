@@ -37,10 +37,12 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
 }
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mockPathname,
-  useSelectedLayoutSegment: () => null,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => mockPathname,
+  })
+})
 
 vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
@@ -49,6 +51,7 @@ vi.mock('@/context/permission-state', async () => {
 
 vi.mock('../dataset-info', () => ({
   default: () => <div>dataset info</div>,
+  DatasetInfoSkeleton: () => null,
 }))
 
 vi.mock('../../datasets/extra-info', () => ({
@@ -218,5 +221,18 @@ describe('DatasetDetailSection', () => {
     render(<DatasetDetailSection expand />)
 
     expect(screen.queryByText('evaluation.title')).not.toBeInTheDocument()
+  })
+
+  it('fills the sidebar with placeholders until the dataset is loaded', async () => {
+    mockDataset = undefined
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+
+    render(<DatasetDetailSection expand />)
+
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    // The request starts asynchronously; keep the pending response in place until then.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    fetchMock.mockRestore()
   })
 })

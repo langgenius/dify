@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { StrictMode, useSyncExternalStore } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
+import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import {
   getAuthenticatedWebAppPassport,
   getWebAppAccessToken,
@@ -17,24 +19,26 @@ import AccountLoginCallback from '../account-login-callback'
 
 const serverRoute = vi.hoisted(() => ({ pathname: '', search: '' }))
 
-vi.mock('@/next/navigation', async (original) => ({
-  ...(await original<typeof import('@/next/navigation')>()),
-  usePathname: () =>
-    typeof window === 'undefined' ? serverRoute.pathname : window.location.pathname,
-  useSearchParams: () => {
-    useSyncExternalStore(
-      (listener) => {
-        window.addEventListener('popstate', listener)
-        return () => window.removeEventListener('popstate', listener)
-      },
-      () => window.location.search,
-      () => serverRoute.search,
-    )
-    return new URLSearchParams(
-      typeof window === 'undefined' ? serverRoute.search : window.location.search,
-    )
-  },
-}))
+function useServerRouteSearchParams() {
+  const search = useSyncExternalStore(
+    (listener) => {
+      window.addEventListener('popstate', listener)
+      return () => window.removeEventListener('popstate', listener)
+    },
+    () => window.location.search,
+    () => serverRoute.search,
+  )
+  return new URLSearchParams(search)
+}
+
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () =>
+      typeof window === 'undefined' ? serverRoute.pathname : window.location.pathname,
+    searchParams: useServerRouteSearchParams,
+  })
+})
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: vi.fn() }))
 
@@ -64,7 +68,9 @@ describe('App user callback owner', () => {
     target = window.location.href
     await beginWebAppAccountLogin('/signin', target)
     setCallback(target)
+    vi.mocked(toast.error).mockClear()
     queryClient = new QueryClient({
+      ...createErrorToastCaches(),
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     })
   })
@@ -173,7 +179,8 @@ describe('App user callback owner', () => {
       ),
     )
     render(content())
-    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Expired login code')
+    expect(toast.error).not.toHaveBeenCalled()
     expect(getWebAppAccessToken()).toBe('')
     await user.click(screen.getByRole('button', { name: 'share.login.backToHome' }))
     expect(replace).toHaveBeenCalledWith(target)
@@ -227,7 +234,7 @@ describe('App user callback owner', () => {
         </QueryClientProvider>,
       )
 
-      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
       await user.click(screen.getByRole('button', { name: 'share.login.backToHome' }))
 
       expect(replace).toHaveBeenCalledWith('/')

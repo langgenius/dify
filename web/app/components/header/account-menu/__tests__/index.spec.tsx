@@ -17,6 +17,11 @@ import { installFakeApi, route } from '@/test/fake-api'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import AccountMenu from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const { logout } = vi.hoisted(() => ({ logout: vi.fn() }))
 
 vi.mock('@/service/console', async (importOriginal) => {

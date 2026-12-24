@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -58,6 +57,7 @@ pytest_plugins = (
     "tests.helpers.unit.audio_runtime_fixtures",
     "tests.helpers.unit.agent_runtime_fixtures",
     "tests.helpers.unit.log_export_fixtures",
+    "tests.helpers.unit.model_provider_daemon_fixtures",
     "tests.helpers.unit.model_provider_fixtures",
 )
 
@@ -212,6 +212,8 @@ def config_overrides(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
 
 # The callable that materializes each live ``_sqlite_engine``'s database file.
 _sqlite_copiers: WeakKeyDictionary[Engine, Callable[[], None]] = WeakKeyDictionary()
+# In-memory cache of the pristine SQLite template bytes per worker to avoid repeated template reads.
+_sqlite_template_bytes: dict[Path, bytes] = {}
 
 
 def _copy_sqlite_template(template: Path, database_path: Path, lock: Lock) -> None:
@@ -222,7 +224,11 @@ def _copy_sqlite_template(template: Path, database_path: Path, lock: Lock) -> No
     """
     with lock:
         if not database_path.exists():
-            shutil.copyfile(template, database_path)
+            payload = _sqlite_template_bytes.get(template)
+            if payload is None:
+                payload = template.read_bytes()
+                _sqlite_template_bytes[template] = payload
+            database_path.write_bytes(payload)
 
 
 @pytest.fixture
@@ -428,22 +434,30 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
 
     from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
     from extensions.application_services.app import build_app_services
-    from extensions.ext_application_services import _build_oauth_server_service
+    from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
     from extensions.ext_redis import redis_client
     from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
     from repositories.app.console_repository import ConsoleAppRepository
     from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
+    from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+    from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
     from services.agent.roster_package import RosterAgentPackageExporter
     from services.app_tracing_config_service import AppTracingConfigService
     from services.recommended_app_package_service import RecommendedAppPackageService
 
     workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     return build_app_services(
+        webapp_access=build_webapp_access(
+            webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
+            webapp_auth_enabled=False,
+        ),
+        definitions=AppDefinitionQueryRepository(session_factory=sqlite_session_factory),
         workspace_skills=workspace_skills,
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
+        rbac_resources=rbac_domain.rbac.queries,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
             # Unit tests never reach a tracing vendor; an unexpected request fails the test.

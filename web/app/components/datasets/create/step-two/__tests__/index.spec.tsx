@@ -29,6 +29,11 @@ import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import StepTwo from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const api = vi.hoisted(() => ({
   create: vi.fn<typeof import('@/service/console').consoleClient.datasets.init.post>(),
   save: vi.fn<

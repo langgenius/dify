@@ -1,5 +1,3 @@
-'use client'
-
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'

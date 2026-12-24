@@ -9,6 +9,11 @@ import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { AgentRosterList } from '../agent-roster-list'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const { duplicateAgentMutationFn } = vi.hoisted(() => ({
   duplicateAgentMutationFn: vi.fn(),
 }))

@@ -10,10 +10,13 @@ import { TransferMethod } from '@/types/app'
 
 const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+    pathname: () => '/',
+  })
+})
 
 vi.mock('@/service/base', () => ({ request }))
 

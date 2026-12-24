@@ -73,7 +73,12 @@ vi.mock('@/service/base', async (importOriginal) => ({
 }))
 const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
 const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mockPush }),
+  })
+})
 
 let mockWebappAuthEnabled = false
 let mockRbacEnabled = true

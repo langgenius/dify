@@ -127,11 +127,7 @@ describe('ImportFromMarketplaceTemplateModal', () => {
       }),
       'app.marketplace.template.importFailed',
     ],
-    [
-      'the localized fallback',
-      new TypeError('Failed to fetch'),
-      'app.marketplace.template.importFailed',
-    ],
+    ['the network reason', new TypeError('Failed to fetch'), 'requestErrors.generic.network'],
   ])('reports %s when the template DSL cannot be imported', async (_case, error, message) => {
     const user = userEvent.setup()
     getTemplateDsl.mockRejectedValueOnce(error)

@@ -15,18 +15,22 @@ const serviceMocks = vi.hoisted(() => ({
   fetchWebSAMLSSOUrl: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: navigationMocks.push,
-    replace: navigationMocks.replace,
-  }),
-  useSearchParams: () => navigationMocks.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: navigationMocks.push,
+      replace: navigationMocks.replace,
+    }),
+    searchParams: () => navigationMocks.searchParams,
+  })
+})
 
 vi.mock('@/service/share', () => serviceMocks)
 
 describe('ExternalMemberSSOAuth redirect security', () => {
   beforeEach(() => {
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     Object.values(serviceMocks).forEach((mock) => mock.mockReset())
     navigationMocks.searchParams = new URLSearchParams({
       redirect_url: 'https://evil.example/chatbot/evil-app',
@@ -75,7 +79,7 @@ describe('ExternalMemberSSOAuth redirect security', () => {
 
     await waitFor(() => {
       expect(serviceMock).toHaveBeenCalledWith('share-app', '/chatbot/share-app?foo=bar')
-      expect(navigationMocks.push).toHaveBeenCalledWith('https://idp.example/authorize')
+      expect(window.location.assign).toHaveBeenCalledWith('https://idp.example/authorize')
     })
   })
 })

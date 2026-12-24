@@ -41,22 +41,15 @@ const multimodalAssetGet = vi.hoisted(() => vi.fn())
 
 // Confirming a reindex has its own spec; here every request to reindex is confirmed at once.
 vi.mock('../../reindex-confirm-dialog', async () => {
-  const { useEffect } = await import('react')
+  const { useEffect, useRef } = await import('react')
   return {
-    ReindexConfirmDialog: ({
-      onConfirm,
-      onOpenChange,
-      open,
-    }: {
-      onConfirm: () => void
-      onOpenChange: (open: boolean) => void
-      open: boolean
-    }) => {
+    ReindexConfirmDialogContent: ({ onConfirm }: { onConfirm: () => void }) => {
+      const confirmedRef = useRef(false)
       useEffect(() => {
-        if (!open) return
-        onOpenChange(false)
+        if (confirmedRef.current) return
+        confirmedRef.current = true
         onConfirm()
-      }, [onConfirm, onOpenChange, open])
+      }, [onConfirm])
       return null
     },
   }
@@ -517,10 +510,13 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('@/app/notifications', () => ({ toast: toastState }))
 // Clipboard access is a browser permission boundary.
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/documents/document-1',
-  useRouter: () => routerMock,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/datasets/new/space-1/documents/document-1',
+    navigation: () => routerMock,
+  })
+})
 
 // happy-dom has no layout, so the virtualizer would render no rows; render the first window.
 vi.mock('@tanstack/react-virtual', () => ({
@@ -756,7 +752,7 @@ const missingReindexResult = (): BulkDocumentReindexResult => ({
 
 describe('DocumentDetailPage', () => {
   beforeAll(async () => {
-    // Load the real renderer before assertions start; next/dynamic otherwise loads it
+    // Load the real renderer before assertions start; React.lazy otherwise loads it
     // during the first Markdown query, which can outlast the DOM query timeout.
     await import('@/app/components/base/markdown/streamdown-wrapper')
   })

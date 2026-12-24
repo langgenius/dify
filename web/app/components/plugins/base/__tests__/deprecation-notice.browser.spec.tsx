@@ -2,8 +2,8 @@ import type { ComponentProps } from 'react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import plugin from '@/i18n/locales/en-US/plugin.json'
+import { render } from '@/test/render-with-router'
 import DeprecationNotice from '../deprecation-notice'
 
 vi.unmock('react-i18next')

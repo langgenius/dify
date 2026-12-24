@@ -15,11 +15,14 @@ let mockWorkspacePermissionKeys: string[] = ['snippets.create_and_modify', 'snip
 const render = (ui: React.ReactElement) =>
   renderWithConsoleQuery(ui, { workspacePermissionKeys: mockWorkspacePermissionKeys })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    replace: mockReplace,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      replace: mockReplace,
+    }),
+  })
+})
 
 vi.mock('@/utils/download', () => ({
   downloadBlob: (args: { data: Blob; fileName: string }) => mockDownloadBlob(args),

@@ -1,6 +1,8 @@
 import type { UseInfiniteQueryResult } from '@tanstack/react-query'
 import type { ComponentProps, ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { noop } from 'es-toolkit/function'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +14,32 @@ type PickerListQuery = ComponentProps<typeof PickerPagination>['query'] &
 
 const feedbackClassName = 'flex min-h-40 flex-col items-center justify-center gap-1 text-center'
 const messageClassName = 'system-xs-regular text-text-tertiary'
+
+export function PickerListFrame({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      {...props}
+      className={cn(
+        'col-span-full mt-2 h-64 overflow-y-auto rounded-lg border border-components-panel-border px-4 py-2',
+        className,
+      )}
+    />
+  )
+}
+
+export function PickerListLoading({ label }: { label: string }) {
+  const { t } = useTranslation(['accountSettings'])
+
+  return (
+    <div className={feedbackClassName}>
+      <SpinnerIcon className="mb-1" />
+      <p className={messageClassName}>{label}</p>
+      <p className={messageClassName}>
+        {t(($) => $['resourceAccessToken.selectionPreservedLoading'])}
+      </p>
+    </div>
+  )
+}
 
 export default function PickerList({
   children,
@@ -38,23 +66,15 @@ export default function PickerList({
   const loadErrorMessage = useRequestErrorMessage(query.error, labels.loadError)
 
   return (
-    <div
+    <PickerListFrame
       ref={listRef}
       tabIndex={-1}
-      className="col-span-full mt-2 h-64 overflow-y-auto rounded-lg border border-components-panel-border px-4 py-2 focus-visible:outline-2 focus-visible:outline-state-accent-solid"
+      className="focus-visible:outline-2 focus-visible:outline-state-accent-solid"
     >
       {children}
       {query.isPending && (
-        <div className={feedbackClassName} aria-busy="true">
-          <p className={messageClassName}>{labels.loading}</p>
-          <p className={messageClassName}>
-            {t(($) => $['resourceAccessToken.selectionPreservedLoading'])}
-          </p>
-          <div className="mt-1 flex w-full max-w-68 flex-col gap-1.5" aria-hidden="true">
-            <div className="h-1.5 rounded-full bg-background-section" />
-            <div className="h-1.5 rounded-full bg-background-section" />
-            <div className="h-1.5 rounded-full bg-background-section" />
-          </div>
+        <div role="status">
+          <PickerListLoading label={labels.loading} />
         </div>
       )}
       {loadFailed && (
@@ -90,6 +110,6 @@ export default function PickerList({
           loadMoreLabel={labels.loadMore}
         />
       )}
-    </div>
+    </PickerListFrame>
   )
 }

@@ -5,7 +5,6 @@ import type {
   TenantListItemResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
-import type { Mock } from 'vite-plus/test'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import type { ConsoleStateFixture } from '@/test/console/state-fixture'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -25,7 +24,6 @@ import {
 } from '@/app/components/step-by-step-tour/state'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import {
@@ -68,14 +66,18 @@ vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: mockTrackEvent,
 }))
 
-vi.mock('@/next/navigation', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/next/navigation')>()
-  return {
-    ...actual,
-    usePathname: vi.fn(),
-    useRouter: vi.fn(),
-    useParams: () => ({}),
-  }
+const mockRouter = vi.hoisted(() => ({
+  navigation: vi.fn(),
+  pathname: vi.fn(),
+}))
+
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: mockRouter.navigation,
+    pathname: mockRouter.pathname,
+    params: () => ({}),
+  })
 })
 
 vi.mock('react-i18next', async () => {
@@ -146,6 +148,7 @@ let mockPathname = '/apps'
 let mockWorkspaces: TenantListItemResponse[] = []
 
 const ownerWorkspacePermissionKeys = [
+  'contact.view',
   'workspace.member.manage',
   'workspace.role.manage',
   'app_library.access',
@@ -221,15 +224,18 @@ const renderMainNav = (
     educationStatus?: NonNullable<Parameters<typeof renderWithoutPricing>[1]>['educationStatus']
     skipRecoveryVisible?: boolean
     plan?: CloudPlan
+    pending?: 'workspace' | 'permissions' | 'features'
   } = {},
 ) => {
   const queryClient = createConsoleQueryClient()
   const currentConsoleState = mockConsoleState.current ?? consoleState
   mockConsoleState.current = currentConsoleState
-  queryClient.setQueryData(
-    consoleQuery.workspaces.current.summary.get.queryKey(),
-    currentConsoleState.currentWorkspace as GetWorkspacesCurrentSummaryResponse,
-  )
+  if (options.pending !== 'workspace') {
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.summary.get.queryKey(),
+      currentConsoleState.currentWorkspace as GetWorkspacesCurrentSummaryResponse,
+    )
+  }
   queryClient.setQueryData(userProfileQueryOptions().queryKey, {
     profile: {
       ...mainNavUserProfile,
@@ -275,13 +281,18 @@ const renderMainNav = (
     </JotaiProvider>,
     {
       systemFeatures: resolvedSystemFeatures,
-      features: {
-        billing: { subscription: { plan: options.plan ?? 'sandbox' } },
-        enable_skill: skillEnabled,
-        education: { enabled: educationEnabled },
-      },
+      features:
+        options.pending === 'features'
+          ? null
+          : {
+              billing: { subscription: { plan: options.plan ?? 'sandbox' } },
+              enable_skill: skillEnabled,
+              education: { enabled: educationEnabled },
+            },
       educationStatus: options.educationStatus,
-      workspacePermissionKeys: currentConsoleState.workspacePermissionKeys,
+      currentWorkspace: options.pending === 'workspace' ? null : undefined,
+      workspacePermissionKeys:
+        options.pending === 'permissions' ? null : currentConsoleState.workspacePermissionKeys,
       queryClient,
     },
   )
@@ -322,8 +333,8 @@ describe('MainNav', () => {
     mockStepByStepTour.reset()
     mockIsAgentV2Enabled.mockReturnValue(true)
 
-    ;(usePathname as Mock).mockImplementation(() => mockPathname)
-    ;(useRouter as Mock).mockReturnValue({
+    mockRouter.pathname.mockImplementation(() => mockPathname)
+    mockRouter.navigation.mockReturnValue({
       push: mockPush,
       replace: vi.fn(),
       prefetch: vi.fn(),
@@ -386,6 +397,22 @@ describe('MainNav', () => {
     ])
   })
 
+  it.each([
+    ['workspace' as const, ['/', '/apps', '/agents', '/datasets']],
+    ['permissions' as const, ['/', '/apps', '/agents', '/datasets']],
+    ['features' as const, ['/', '/apps', '/agents', '/datasets', '/contacts']],
+  ])('holds back the links that would move while the %s are loading', async (pending, hrefs) => {
+    const fetchMock = vi.fn(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', fetchMock)
+    renderMainNav(undefined, { pending })
+
+    const nav = screen.getByRole('navigation', { name: 'common.navigation.primary' })
+    const links = within(nav).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(hrefs)
+    // The request starts late; the next test must not see it.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+  })
+
   it('hides Contacts while keeping other navigation available when HITL IM is not released', () => {
     mockConfig.ENABLE_HITL_IM = false
 
@@ -406,6 +433,21 @@ describe('MainNav', () => {
       '/marketplace',
       '/published-apps',
     ])
+  })
+
+  it('shows the Contacts link to a directory reader with a custom workspace role', () => {
+    mockConsoleState.current = {
+      ...consoleState,
+      currentWorkspace: { ...consoleState.currentWorkspace, role: 'normal' },
+      isCurrentWorkspaceManager: false,
+      isCurrentWorkspaceOwner: false,
+      workspacePermissionKeys: ['contact.view'],
+    }
+    renderMainNav({ ...defaultMainNavSystemFeatures, rbac_enabled: true })
+    expect(screen.getByRole('link', { name: /contacts.directory.title/ })).toHaveAttribute(
+      'href',
+      '/contacts',
+    )
   })
 
   it('hides the roster entry when Agent v2 is disabled', () => {

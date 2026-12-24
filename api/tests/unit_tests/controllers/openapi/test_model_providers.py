@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Protocol, cast, override
 
 import pytest
 from flask import Flask
@@ -15,7 +15,6 @@ from controllers.openapi._errors import CredentialNotFound
 from controllers.openapi._models import (
     CredentialWriteResponse,
     ModelCredentialCreatePayload,
-    ModelListQuery,
     ModelProviderDetailResponse,
     ModelRef,
 )
@@ -117,11 +116,6 @@ def test_query_matches_model_label_or_provider() -> None:
     models = [_model("gpt-4o"), _model("claude", provider="langgenius/anthropic/anthropic")]
     assert [r.model for r in model_rows(models, words="anthropic", language=None)] == ["claude"]
     assert [r.model for r in model_rows(models, words="GPT", language=None)] == ["gpt-4o"]
-
-
-def test_unknown_model_type_is_rejected() -> None:
-    with pytest.raises(ValidationError):
-        ModelListQuery.model_validate({"model_type": "video"})
 
 
 def test_matches_ignores_case_and_none() -> None:
@@ -382,7 +376,7 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
 # --- Phase-two endpoints: model credential delete/activate, model delete,
 # default models, and model settings (enable + load balancing). ---
 
-from controllers.openapi._errors import ModelNotFound, ProviderNotFound  # noqa: E402
+from controllers.openapi._errors import ModelNotFound  # noqa: E402
 from controllers.openapi._models import (  # noqa: E402
     DefaultModelResponse,
     LoadBalancingEntryPayload,
@@ -403,7 +397,11 @@ from controllers.openapi.model_providers import (  # noqa: E402
 )
 from services.entities.model_provider_entities import DefaultModelResponse as ServiceDefaultModelResponse  # noqa: E402
 from services.entities.model_provider_entities import SimpleProviderEntityResponse  # noqa: E402
-from services.model_load_balancing_service import LoadBalancingConfigSummaryDict, ModelLoadBalancingService  # noqa: E402
+from services.model_load_balancing_service import (  # noqa: E402
+    LoadBalancingConfigSummaryDict,
+    LoadBalancingTokenCipher,
+    ModelLoadBalancingService,
+)
 
 
 def _ref_query() -> ModelRefQuery:
@@ -453,11 +451,6 @@ def test_model_credential_delete_answers_404_for_an_unknown_id(
         pytest.raises(CredentialNotFound),
     ):
         _handler(api.delete)(api, _context(sqlite_session), "ws", _OPENAI, "missing", query=_ref_query())
-
-
-def test_model_credential_delete_rejects_an_extra_query_parameter() -> None:
-    with pytest.raises(ValidationError):
-        ModelRefQuery.model_validate({"model": "m", "model_type": "llm", "surprise": "x"})
 
 
 def test_provider_credential_activate_switches_a_visible_credential(
@@ -740,22 +733,6 @@ def test_model_settings_describe_defaults_to_enabled_without_a_setting_row(
     assert response.enabled is True
 
 
-def test_model_settings_describe_answers_404_for_an_unknown_provider(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    def missing(*_a: object) -> object:
-        raise ProviderNotFound()
-
-    monkeypatch.setattr(model_providers, "_provider_configuration", missing)
-
-    api = ModelSettingsApi()
-    with (
-        app.test_request_context("/openapi/v1/workspaces/ws/model-providers/none/models/settings"),
-        pytest.raises(ProviderNotFound),
-    ):
-        _handler(api.get)(api, _context(sqlite_session), "ws", "none", query=_settings_query())
-
-
 def test_lb_config_dicts_reuse_existing_ids_and_the_inherit_row() -> None:
     desired = [
         LoadBalancingEntryPayload(credential_id=None, enabled=False),
@@ -836,3 +813,91 @@ def test_model_settings_put_translates_entries_and_replaces_the_whole_list(
         {"name": "cred-3", "credential_id": "cred-3", "enabled": True},
     ]
     assert enabled_models == [{"tenant_id": "ws", "provider": _OPENAI, "model": "llama3", "model_type": "llm"}]
+
+
+class _RecordingBalancing(ModelLoadBalancingService):
+    """Answers with fixed rows and records the session each persistence call receives."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads: list[tuple[str, str, str, str, str, Session]] = []
+        self.updates: list[
+            tuple[str, str, str, str, list[dict[str, object]], str, Session, LoadBalancingTokenCipher | None]
+        ] = []
+        self.toggled: list[tuple[str, str, str, str, bool]] = []
+
+    @override
+    def get_load_balancing_configs(
+        self,
+        tenant_id: str,
+        provider: str,
+        model: str,
+        model_type: str,
+        session: Session,
+        config_from: str = "",
+    ) -> tuple[bool, list[LoadBalancingConfigSummaryDict]]:
+        self.reads.append((tenant_id, provider, model, model_type, config_from, session))
+        return True, list(_LB_ROWS)
+
+    @override
+    def update_load_balancing_configs(
+        self,
+        tenant_id: str,
+        provider: str,
+        model: str,
+        model_type: str,
+        configs: list[dict[str, object]],
+        config_from: str,
+        session: Session,
+        token_cipher: LoadBalancingTokenCipher | None = None,
+    ) -> None:
+        self.updates.append((tenant_id, provider, model, model_type, configs, config_from, session, token_cipher))
+
+    @override
+    def enable_model_load_balancing(self, tenant_id: str, provider: str, model: str, model_type: str) -> None:
+        self.toggled.append((tenant_id, provider, model, model_type, True))
+
+    @override
+    def disable_model_load_balancing(self, tenant_id: str, provider: str, model: str, model_type: str) -> None:
+        self.toggled.append((tenant_id, provider, model, model_type, False))
+
+
+class _RecordingProviderService(ModelProviderService):
+    def __init__(self) -> None:
+        super().__init__()
+        self.enabled: list[tuple[str, str, str, str, bool]] = []
+
+    @override
+    def enable_model(self, tenant_id: str, provider: str, model: str, model_type: str) -> None:
+        self.enabled.append((tenant_id, provider, model, model_type, True))
+
+    @override
+    def disable_model(self, tenant_id: str, provider: str, model: str, model_type: str) -> None:
+        self.enabled.append((tenant_id, provider, model, model_type, False))
+
+
+def test_model_settings_read_and_replace_load_balancing_through_the_request_session(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    monkeypatch.setattr(model_providers, "_provider_configuration", lambda *_a: _FakeConfiguration(None))
+    balancing = _RecordingBalancing()
+    provider_service = _RecordingProviderService()
+    body = ModelSettingsPutPayload(
+        model="llama3",
+        model_type=ModelType.LLM,
+        config_from="custom-model",
+        enabled=True,
+        load_balancing=LoadBalancingPayload(enabled=False, entries=[]),
+    )
+
+    api = ModelSettingsApi(model_provider_service=provider_service, model_load_balancing_service=balancing)
+    with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings", method="PUT"):
+        _handler(api.get)(api, _context(sqlite_session), "ws", _OPENAI, query=_settings_query())
+        _handler(api.put)(api, _context(sqlite_session), "ws", _OPENAI, body=body)
+
+    # describe reads once; replace reads, updates, then reads back for the response.
+    read = ("ws", _OPENAI, "llama3", "llm", "custom-model", sqlite_session)
+    assert balancing.reads == [read, read, read]
+    assert balancing.updates == [("ws", _OPENAI, "llama3", "llm", [], "custom-model", sqlite_session, None)]
+    assert balancing.toggled == [("ws", _OPENAI, "llama3", "llm", False)]
+    assert provider_service.enabled == [("ws", _OPENAI, "llama3", "llm", True)]

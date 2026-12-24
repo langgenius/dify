@@ -3,10 +3,13 @@ import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import DatasetsLayout from './layout'
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn(), pathname: '/datasets' }))
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: navigation.replace }),
-  usePathname: () => navigation.pathname,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: navigation.replace }),
+    pathname: () => navigation.pathname,
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

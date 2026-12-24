@@ -1,17 +1,15 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel, FieldValidity } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import Split from '@/app/(auth)/signin/split'
 import { TextLink } from '@/app/components/base/text-link'
 import { emailRegex } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 
 type Props = {
@@ -25,7 +23,7 @@ type SignupEmailFormValues = {
 export default function SignupEmailForm({ onSuccess }: Props) {
   const { t } = useTranslation(['login'])
   const locale = useLocale()
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const queryString = searchParams.toString()
   const signinHref = queryString ? `/signin?${queryString}` : '/signin'
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
@@ -79,7 +77,7 @@ export default function SignupEmailForm({ onSuccess }: Props) {
 
       <div className="text-[13px] leading-4 font-medium text-text-secondary">
         <span>{t(($) => $['signup.haveAccount'], { ns: 'login' })}</span>
-        <TextLink render={<Link href={signinHref} />}>
+        <TextLink render={<Link to={signinHref} />}>
           {t(($) => $['signup.signIn'], { ns: 'login' })}
         </TextLink>
       </div>
@@ -92,7 +90,7 @@ export default function SignupEmailForm({ onSuccess }: Props) {
             className="system-xs-medium text-text-secondary hover:underline"
             target="_blank"
             rel="noopener noreferrer"
-            href="https://dify.ai/terms"
+            to="https://dify.ai/terms"
           >
             {t(($) => $.tos, { ns: 'login' })}
           </Link>
@@ -101,7 +99,7 @@ export default function SignupEmailForm({ onSuccess }: Props) {
             className="system-xs-medium text-text-secondary hover:underline"
             target="_blank"
             rel="noopener noreferrer"
-            href="https://dify.ai/privacy"
+            to="https://dify.ai/privacy"
           >
             {t(($) => $.pp, { ns: 'login' })}
           </Link>

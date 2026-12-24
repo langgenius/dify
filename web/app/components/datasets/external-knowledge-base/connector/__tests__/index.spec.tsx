@@ -9,14 +9,17 @@ import ExternalKnowledgeBaseConnector from '../index'
 
 const mockRouterBack = vi.fn()
 const mockReplace = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    back: mockRouterBack,
-    replace: mockReplace,
-    push: vi.fn(),
-    refresh: vi.fn(),
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      back: mockRouterBack,
+      replace: mockReplace,
+      push: vi.fn(),
+      refresh: vi.fn(),
+    }),
+  })
+})
 
 // Mock useDocLink hook
 vi.mock('@/context/i18n', () => ({
