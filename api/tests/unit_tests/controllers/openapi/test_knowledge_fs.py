@@ -485,3 +485,104 @@ def test_knowledge_fs_catalog_gate_precedes_request_validation(admitted_bearer: 
     assert refused.status_code == 412
     assert refused.get_json()["code"] == "catalog_stale"
     assert admitted.status_code == 422  # Required path/body absent; the catalog gate admitted it.
+
+
+def test_product_response_adapters_preserve_nested_fields() -> None:
+    from controllers.openapi.knowledge_fs import (
+        KnowledgeFSEntryComparisonResponse,
+        KnowledgeFSEntryContentMatchResponse,
+        KnowledgeFSEntryMetadataResponse,
+        KnowledgeFSEntryResponse,
+        KnowledgeFSEntryTreeNodeResponse,
+    )
+    from services.knowledge_fs import product_dto
+
+    entry = product_dto.KnowledgeFSEntryResponse(
+        kind="resource",
+        metadata={"owner": "legal"},
+        name="policy.md",
+        path="/knowledge/policy.md",
+        resource_type="document",
+        target_id="doc-1",
+        version=2,
+    )
+    adapted_entry = KnowledgeFSEntryResponse.from_product_entry(entry)
+    assert adapted_entry.path == "/knowledge/policy.md"
+    assert adapted_entry.metadata == {"owner": "legal"}
+    assert adapted_entry.version == 2
+
+    tree = product_dto.KnowledgeFSTreeNodeResponse(
+        kind="directory",
+        metadata={"depth": 0},
+        name="knowledge",
+        path="/knowledge",
+        children=[
+            product_dto.KnowledgeFSTreeNodeResponse(
+                kind="resource",
+                metadata={},
+                name="policy.md",
+                path="/knowledge/policy.md",
+                resource_type="document",
+                target_id="doc-1",
+                version=1,
+            )
+        ],
+    )
+    adapted_tree = KnowledgeFSEntryTreeNodeResponse.from_product_tree_node(tree)
+    assert adapted_tree.children is not None
+    assert len(adapted_tree.children) == 1
+    assert adapted_tree.children[0].path == "/knowledge/policy.md"
+
+    match = product_dto.KnowledgeFSGrepMatchResponse(
+        end_offset=12,
+        kind="segment",
+        metadata={"page": 1},
+        node_id="node-1",
+        path="/knowledge/policy.md",
+        segment_id="seg-1",
+        snippet="hello world",
+        start_offset=2,
+    )
+    adapted_match = KnowledgeFSEntryContentMatchResponse.from_product(match)
+    assert adapted_match.segment_id == "seg-1"
+    assert adapted_match.snippet == "hello world"
+
+    diff = product_dto.KnowledgeFSDiffResponse(
+        mode="line",
+        new_path="/knowledge/new.md",
+        old_path="/knowledge/old.md",
+        operations=[product_dto.KnowledgeFSDiffOperationResponse(kind="insert", new_start=1, new_end=2, text="added")],
+        semantic=product_dto.KnowledgeFSSemanticDiffResponse(
+            changes=[
+                product_dto.KnowledgeFSSemanticDiffChangeResponse(
+                    category="policy", evidence=["line 1"], summary="added line"
+                )
+            ],
+            metadata={"tokens": 5},
+            model="gpt-5",
+            summary="one change",
+        ),
+        stats=product_dto.KnowledgeFSDiffStatsResponse(delete=0, equal=1, insert=1),
+    )
+    adapted_diff = KnowledgeFSEntryComparisonResponse.from_product(diff)
+    assert len(adapted_diff.operations) == 1
+    assert adapted_diff.semantic is not None
+    assert adapted_diff.semantic.changes[0].category == "policy"
+    assert adapted_diff.stats.insert == 1
+
+    stat = product_dto.KnowledgeFSStatResponse(
+        consistency_class="path-consistent",
+        content_type="text/markdown",
+        metadata={"source": "upload"},
+        parser_status="parsed",
+        path="/knowledge/policy.md",
+        preview=False,
+        resource_type="document",
+        sha256="abc123",
+        size_bytes=42,
+        target_id="doc-1",
+        version=3,
+    )
+    adapted_stat = KnowledgeFSEntryMetadataResponse.from_product(stat)
+    assert adapted_stat.sha256 == "abc123"
+    assert adapted_stat.size_bytes == 42
