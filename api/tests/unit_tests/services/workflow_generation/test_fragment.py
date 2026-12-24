@@ -1669,13 +1669,13 @@ def test_search_knowledge_bases_and_require_dataset_ids() -> None:
         }
     )
 
-    def kb_search(query: str, offset: int) -> dict[str, object]:
+    def kb_search(query: str, page: int) -> dict[str, object]:
         assert query == "policy"
-        assert offset == 0
+        assert page == 1
         return {
             "knowledge_bases": [{"id": "kb-1", "name": "Policy KB", "document_count": 12, "usable": True}],
             "total": 1,
-            "next_offset": None,
+            "next_page": None,
         }
 
     turns = 0

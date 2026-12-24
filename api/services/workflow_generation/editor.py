@@ -944,7 +944,8 @@ class DraftEditor:
                     entry["max_length"] = 4096
                 node.data.setdefault("variables", []).append(entry)
         elif op.kind == "update":
-            if node.kind != op.node_type:
+            target_kind = {"agent-v2": "agent", "human-input-v2": "human-input"}.get(op.node_type, op.node_type)
+            if node.kind != target_kind:
                 raise EditError("Update target type mismatch.")
             _check_keys(op.config)
             _merge(node.data, op.config)

@@ -739,18 +739,18 @@ class WorkflowFragmentApi(Resource):
             request_id = get_request_id()
             trace_id = get_trace_id() or request.headers.get("X-Trace-Id")
 
-        def search_knowledge_bases(query: str = "", offset: int = 0) -> dict[str, object]:
+        def search_knowledge_bases(query: str = "", page: int = 1) -> dict[str, object]:
             if not account_id:
-                return {"knowledge_bases": [], "total": 0, "next_offset": None}
+                return {"knowledge_bases": [], "total": 0, "next_page": None}
             limit = 20
-            page_num = max(0, offset) // limit + 1
+            page_num = max(1, page)
             context = RequestContext(
                 account_id=account_id,
                 active_workspace_id=tenant_id,
                 request_id=request_id,
                 trace_id=trace_id,
             )
-            page = application_services().knowledge.datasets.list_accessible_datasets(
+            result = application_services().knowledge.datasets.list_accessible_datasets(
                 context,
                 DatasetListFilter(page=page_num, limit=limit, keyword=query.strip() or None),
             )
@@ -763,11 +763,11 @@ class WorkflowFragmentApi(Resource):
                     "document_count": int(row.get("document_count") or 0),
                     "usable": row.get("embedding_available") is not False,
                 }
-                for row in page["data"]
+                for row in result["data"]
             ]
-            total = int(page["total"])
-            next_offset = page_num * limit if page_num * limit < total else None
-            return {"knowledge_bases": items, "total": total, "next_offset": next_offset}
+            total = int(result["total"])
+            next_page = page_num + 1 if page_num * limit < total else None
+            return {"knowledge_bases": items, "total": total, "next_page": next_page}
 
         def generate() -> Generator[str]:
             try:

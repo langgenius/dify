@@ -2,12 +2,11 @@ import type { Session } from './use-session'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { decode } from 'html-entities'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextareaAutosize from 'react-textarea-autosize'
 import { isImeComposing } from '@/utils/ime'
-import TipPopup from '../operator/tip-popup'
 import EffortSelect from './effort-select'
 import Signal from './signal'
 import styles from './signal.module.css'
@@ -147,9 +146,9 @@ export default function Composer({
         ) : (
           <div
             className={cn(
-              'flex items-end gap-1.5 rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur py-1.5 ps-2.5 pe-1.5 shadow-xs transition-colors focus-within:border-components-input-border-active',
+              'flex items-end gap-1.5 rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur py-1.5 ps-2.5 pe-1.5 shadow-xs transition-colors focus-within:border-components-input-border-active focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-text-accent',
               error &&
-                'border-components-input-border-destructive focus-within:border-components-input-border-destructive',
+                'border-components-input-border-destructive focus-within:border-components-input-border-destructive focus-within:outline-text-destructive',
             )}
           >
             {dictating ? (
@@ -168,9 +167,9 @@ export default function Composer({
                 placeholder={
                   followingUp
                     ? replyLabel
-                    : decode(
-                        t(($) => $['chat.inputPlaceholder'], { ns: 'common', botName: '' }),
-                      ).trim()
+                    : t(($) => $['workflowGenerator.instructionPlaceholder'], {
+                        ns: 'workflowGenerator',
+                      })
                 }
                 onKeyDown={(event) => {
                   if (
@@ -193,73 +192,78 @@ export default function Composer({
             )}
             <div className="flex shrink-0 items-center gap-1">
               {(voiceEnabled || dictating) && (
-                <TipPopup title={holdToTalkLabel}>
-                  <IconButton
-                    ref={voiceRef}
-                    type="button"
-                    size="lg"
-                    variant={dictating ? 'secondary-accent' : 'default'}
-                    aria-label={holdToTalkLabel}
-                    aria-pressed={dictating}
-                    className="shrink-0 touch-none select-none"
-                    onContextMenu={(event) => event.preventDefault()}
-                    onPointerDown={(event) => {
-                      if (
-                        phase !== 'review' ||
-                        !origin ||
-                        event.button !== 0 ||
-                        !event.isPrimary ||
-                        pointerRef.current !== null
-                      )
-                        return
-                      event.preventDefault()
-                      pointerRef.current = event.pointerId
-                      event.currentTarget.setPointerCapture(event.pointerId)
-                      void record(origin, true)
-                    }}
-                    onPointerUp={(event) => {
-                      if (pointerRef.current === event.pointerId) void finish(origin)
-                    }}
-                    onPointerCancel={(event) => {
-                      if (pointerRef.current === event.pointerId) cancelRecording()
-                    }}
-                    onLostPointerCapture={(event) => {
-                      if (pointerRef.current === event.pointerId) void finish(origin)
-                    }}
-                    onKeyDown={(event) => {
-                      if (
-                        (event.key === ' ' || event.key === 'Enter') &&
-                        !event.repeat &&
-                        phase === 'review' &&
-                        origin &&
-                        pointerRef.current === null
-                      ) {
-                        event.preventDefault()
-                        holdKeyRef.current = event.key
-                        pointerRef.current = -1
-                        void record(origin, true)
-                      }
-                    }}
-                    onKeyUp={(event) => {
-                      if (holdKeyRef.current === event.key) {
-                        event.preventDefault()
-                        holdKeyRef.current = null
-                        void finish(origin)
-                      }
-                    }}
-                    onBlur={() => {
-                      if (holdKeyRef.current !== null) {
-                        holdKeyRef.current = null
-                        cancelRecording()
-                      }
-                    }}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={dictating ? 'i-ri-mic-fill size-4' : 'i-ri-mic-line size-4'}
-                    />
-                  </IconButton>
-                </TipPopup>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <IconButton
+                        ref={voiceRef}
+                        type="button"
+                        size="lg"
+                        variant={dictating ? 'secondary-accent' : 'default'}
+                        aria-label={holdToTalkLabel}
+                        aria-pressed={dictating}
+                        className="shrink-0 touch-none select-none"
+                        onContextMenu={(event) => event.preventDefault()}
+                        onPointerDown={(event) => {
+                          if (
+                            phase !== 'review' ||
+                            !origin ||
+                            event.button !== 0 ||
+                            !event.isPrimary ||
+                            pointerRef.current !== null
+                          )
+                            return
+                          event.preventDefault()
+                          pointerRef.current = event.pointerId
+                          event.currentTarget.setPointerCapture(event.pointerId)
+                          void record(origin, true)
+                        }}
+                        onPointerUp={(event) => {
+                          if (pointerRef.current === event.pointerId) void finish(origin)
+                        }}
+                        onPointerCancel={(event) => {
+                          if (pointerRef.current === event.pointerId) cancelRecording()
+                        }}
+                        onLostPointerCapture={(event) => {
+                          if (pointerRef.current === event.pointerId) cancelRecording()
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            (event.key === ' ' || event.key === 'Enter') &&
+                            !event.repeat &&
+                            phase === 'review' &&
+                            origin &&
+                            pointerRef.current === null
+                          ) {
+                            event.preventDefault()
+                            holdKeyRef.current = event.key
+                            pointerRef.current = -1
+                            void record(origin, true)
+                          }
+                        }}
+                        onKeyUp={(event) => {
+                          if (holdKeyRef.current === event.key) {
+                            event.preventDefault()
+                            holdKeyRef.current = null
+                            void finish(origin)
+                          }
+                        }}
+                        onBlur={() => {
+                          if (holdKeyRef.current !== null) {
+                            holdKeyRef.current = null
+                            cancelRecording()
+                          }
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={dictating ? 'i-ri-mic-fill size-4' : 'i-ri-mic-line size-4'}
+                        />
+                      </IconButton>
+                    }
+                  />
+                  <TooltipContent>{holdToTalkLabel}</TooltipContent>
+                </Tooltip>
               )}
               <IconButton
                 size="lg"

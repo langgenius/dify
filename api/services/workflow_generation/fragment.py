@@ -2,6 +2,7 @@
 
 import ast
 import json
+import logging
 import operator
 import re
 import time
@@ -44,6 +45,8 @@ from services.model_provider.service import ModelProviderService
 from services.workflow.node_defaults import complete_sub_models, node_data_type
 from services.workflow_generation.editor import DraftEditor, DraftGraph, EditError, GraphChanges
 from services.workflow_service import WorkflowService
+
+logger = logging.getLogger(__name__)
 
 
 class FragmentError(ValueError):
@@ -807,13 +810,14 @@ def generate_fragment(
         choices.update((str(item["provider"]), str(item["name"])) for item in page)
         return {"models": page, "total": len(matches), "next_offset": start + 30 if start + 30 < len(matches) else None}
 
-    def search_knowledge_bases(query: str = "", offset: int = 0) -> dict[str, object]:
+    def search_knowledge_bases(query: str = "", page: int = 1) -> dict[str, object]:
         """Search accessible workspace knowledge bases by name or description. No document content or secrets."""
         if knowledge_base_search is None:
-            return {"knowledge_bases": [], "total": 0, "next_offset": None}
+            return {"knowledge_bases": [], "total": 0, "next_page": None}
         try:
-            return knowledge_base_search(query[:100], max(0, offset))
+            return knowledge_base_search(query[:100], max(1, page))
         except Exception:
+            logger.warning("Knowledge base search failed for tenant %s", tenant_id, exc_info=True)
             return {"error": "Knowledge base search unavailable"}
 
     def search_marketplace(query: str) -> dict[str, object]:
