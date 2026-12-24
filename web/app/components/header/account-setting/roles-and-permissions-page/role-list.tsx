@@ -227,8 +227,7 @@ function ManagedAreas({ keys }: { keys: readonly string[] }) {
     },
   ].filter((area) => held.some(({ key }) => area.keys.includes(key)))
   const others = held.filter(({ key }) => !sensitiveAreas.some((area) => area.keys.includes(key)))
-  const [firstOther] = others
-  if (sensitiveAreas.length === 0 && !firstOther)
+  if (held.length === 0)
     return (
       <span className="text-text-tertiary">
         <span className="sr-only">{t(($) => $['role.managesNothing'])}</span>
@@ -236,19 +235,21 @@ function ManagedAreas({ keys }: { keys: readonly string[] }) {
       </span>
     )
 
-  const names: string[] = sensitiveAreas.map(({ name }) => name)
-  if (names.length === 0 && firstOther)
-    names.push(getPermissionName(t, firstOther.key, firstOther.name))
-  const hiddenCount = sensitiveAreas.length > 0 ? others.length : others.length - 1
+  const names = [
+    ...sensitiveAreas.map(({ name }) => name),
+    ...others.map(({ key, name }) => getPermissionName(t, key, name)),
+  ]
+  const visibleNames = names.slice(0, Math.min(sensitiveAreas.length, 2) || 1)
+  const hiddenCount = names.length - visibleNames.length
 
   return (
-    <span className="flex flex-wrap gap-1">
-      {names.map((name) => (
-        <Badge key={name} className="max-w-full">
+    <span className="flex gap-1">
+      {visibleNames.map((name) => (
+        <Badge key={name} className="min-w-0 shrink">
           <span className="truncate">{name}</span>
         </Badge>
       ))}
-      {hiddenCount > 0 && <Badge>+{hiddenCount}</Badge>}
+      {hiddenCount > 0 && <Badge className="shrink-0">+{hiddenCount}</Badge>}
     </span>
   )
 }

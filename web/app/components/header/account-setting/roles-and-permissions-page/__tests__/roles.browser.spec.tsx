@@ -408,7 +408,7 @@ it('shows access for a role that can only create apps', async () => {
 
 it.each([
   {
-    title: 'names members, roles and billing first and counts the rest',
+    title: 'names the two most sensitive areas and counts the rest',
     keys: [
       'customization.manage',
       'billing.subscription.manage',
@@ -416,7 +416,7 @@ it.each([
       'workspace.role.manage',
       'ip_policy.view',
     ],
-    text: 'navigation.settings.memberspermission.role.tabnavigation.settings.billing+1',
+    text: 'navigation.settings.memberspermission.role.tab+2',
   },
   {
     title: 'names another area when it is the only one',

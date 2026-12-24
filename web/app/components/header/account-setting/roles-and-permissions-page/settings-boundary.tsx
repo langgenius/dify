@@ -18,7 +18,7 @@ export function SettingsBoundary({
   )
 }
 
-export function LoadError({ onRetry }: { onRetry: () => void }) {
+export function LoadError({ isRetrying, onRetry }: { isRetrying?: boolean; onRetry: () => void }) {
   const { t } = useTranslation(['common'])
 
   return (
@@ -26,7 +26,7 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
       <span className="system-sm-regular text-text-tertiary">
         {t(($) => $['api.actionFailed'])}
       </span>
-      <Button size="sm" onClick={onRetry}>
+      <Button size="sm" loading={isRetrying} onClick={onRetry}>
         {t(($) => $['operation.retry'])}
       </Button>
     </div>

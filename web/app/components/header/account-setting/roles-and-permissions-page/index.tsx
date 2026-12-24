@@ -16,7 +16,13 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { createSheetHandle } from '@langgenius/dify-ui/sheet'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { useMutation, usePrefetchQuery, useQueries, useQuery } from '@tanstack/react-query'
+import {
+  useMutation,
+  usePrefetchQuery,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -120,11 +126,16 @@ function RolesPanel() {
   const [viewerHandle] = useState(() => createSheetHandle<RbacRole>())
   const [duplicateHandle] = useState(() => createAlertDialogHandle<RbacRole>())
   const { data: members } = useQuery(memberListOptions(getAccessControlTemplateLanguage(locale)))
-  const duplication = useMutation(
-    consoleQuery.workspaces.current.rbac.roles.byRoleId.copy.post.mutationOptions(),
-  )
+  const client = useQueryClient()
+  const copy = consoleQuery.workspaces.current.rbac.roles.byRoleId.copy.post
+  const duplication = useMutation(copy.mutationOptions())
   const duplicateRole = (role: RbacRole) => {
-    if (duplication.isPending && duplication.variables.params.role_id === role.id) return
+    const isDuplicating = client.isMutating({
+      mutationKey: copy.mutationKey(),
+      predicate: ({ state }) =>
+        (state.variables as typeof duplication.variables)?.params.role_id === role.id,
+    })
+    if (isDuplicating) return
     const hasNoMembers = members && getRoleMembers(members, role.id).length === 0
     if (hasNoMembers)
       duplication.mutate({ params: { role_id: role.id }, body: { copy_member: false } })
@@ -170,7 +181,9 @@ function RolesPanel() {
           <RoleViewer
             key={role.id}
             role={role}
-            isDuplicating={duplication.isPending}
+            isDuplicating={
+              duplication.isPending && duplication.variables.params.role_id === role.id
+            }
             onDuplicate={() => duplicateRole(role)}
           />
         )}
@@ -195,11 +208,16 @@ function PermissionSetsPanel() {
   const language = getAccessControlTemplateLanguage(useLocale())
   const [editorHandle] = useState(() => createSheetHandle<PermissionSetEditorTarget>())
   const [viewerHandle] = useState(() => createSheetHandle<PermissionSetViewerTarget>())
-  const duplication = useMutation(
-    consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.copy.post.mutationOptions(),
-  )
+  const client = useQueryClient()
+  const copy = consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.copy.post
+  const duplication = useMutation(copy.mutationOptions())
   const duplicateSet = (policy: AccessPolicy) => {
-    if (duplication.isPending && duplication.variables.params.policy_id === policy.id) return
+    const isDuplicating = client.isMutating({
+      mutationKey: copy.mutationKey(),
+      predicate: ({ state }) =>
+        (state.variables as typeof duplication.variables)?.params.policy_id === policy.id,
+    })
+    if (isDuplicating) return
     duplication.mutate({ params: { policy_id: policy.id }, query: { language } })
   }
   const lists = useQueries({
@@ -261,10 +279,10 @@ function PermissionSetsPanel() {
                 addSetRef={addSetRef}
                 onDuplicate={duplicateSet}
               />
-            ) : isFirstLoad || list.isPending ? (
-              <PermissionSetListSkeleton />
+            ) : list.errorUpdateCount > 0 ? (
+              <LoadError isRetrying={list.isFetching} onRetry={() => void list.refetch()} />
             ) : (
-              <LoadError onRetry={() => void list.refetch()} />
+              <PermissionSetListSkeleton />
             )}
           </section>
         )
@@ -274,7 +292,9 @@ function PermissionSetsPanel() {
           <PermissionSetViewer
             key={target.policy.id}
             {...target}
-            isDuplicating={duplication.isPending}
+            isDuplicating={
+              duplication.isPending && duplication.variables.params.policy_id === target.policy.id
+            }
             onDuplicate={() => duplicateSet(target.policy)}
           />
         )}
