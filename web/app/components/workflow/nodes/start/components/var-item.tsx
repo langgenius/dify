@@ -1,4 +1,3 @@
-'use client'
 import type { JSX } from 'react'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'

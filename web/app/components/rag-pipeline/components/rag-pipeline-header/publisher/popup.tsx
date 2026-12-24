@@ -19,6 +19,7 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useCallback, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link, useParams } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import { TextLink } from '@/app/components/base/text-link'
@@ -31,16 +32,10 @@ import { useChecklistBeforePublish } from '@/app/components/workflow/hooks/use-c
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  workspacePermissionKeysAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -76,12 +71,8 @@ export function Popup({
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
   const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
   const mutateDatasetRes = useDatasetDetailContextWithSelector((s) => s.mutateDatasetRes)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const [published, setPublished] = useState(false)
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const { handleCheckBeforePublish } = useChecklistBeforePublish()
@@ -98,13 +89,9 @@ export function Popup({
   )
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const apiReferenceUrl = useDatasetApiAccessUrl()
-  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-  }).canUse
+  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset, permissionContext).canUse
   const isAddDocumentsDisabled =
-    !publishedAt || isLoadingWorkspacePermissionKeys || !canAddDocumentsToDataset
+    !publishedAt || isLoadingPermissionContext || !canAddDocumentsToDataset
   const [localConfirmVisible, setLocalConfirmVisible] = useState(false)
   const showLocalConfirm = useCallback(() => setLocalConfirmVisible(true), [])
   const hideLocalConfirm = useCallback(() => setLocalConfirmVisible(false), [])
@@ -152,7 +139,7 @@ export function Popup({
                       CustomLink: (
                         <TextLink
                           className="system-xs-medium"
-                          render={<Link href={`/datasets/${datasetId}/documents`} />}
+                          render={<Link to={`/datasets/${datasetId}/documents`} />}
                           onClick={() => toast.dismiss(toastId)}
                         />
                       ),
@@ -276,7 +263,7 @@ export function Popup({
           </Button>
         ) : (
           <Link
-            href={`/datasets/${datasetId}/documents/create-from-pipeline`}
+            to={`/datasets/${datasetId}/documents/create-from-pipeline`}
             className={cn(
               buttonVariants({ variant: 'tertiary' }),
               'mb-1 w-full hover:bg-state-accent-hover hover:text-text-accent',
@@ -291,7 +278,7 @@ export function Popup({
         )}
         {publishedAt ? (
           <Link
-            href={apiReferenceUrl}
+            to={apiReferenceUrl}
             target="_blank"
             rel="noopener noreferrer"
             className={cn(

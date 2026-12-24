@@ -1,9 +1,7 @@
-'use client'
-
 import type { MarketplaceSearchSelection } from '../home/marketplace-search-autocomplete'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
-import Link from '@/next/link'
 import HomeCatalogTabs from '../home/home-catalog-tabs'
 import HomeGuide from '../home/home-guide'
 import { MarketplaceSearchAutocomplete } from '../home/marketplace-search-autocomplete'
@@ -27,7 +25,7 @@ export default function CreatorProfileHeader({
     <header className="sticky top-0 z-50 flex h-12 w-full shrink-0 items-center gap-4 border-b border-divider-regular bg-background-default px-4 md:px-6">
       <div className="flex min-w-0 flex-1 items-center gap-4">
         <Link
-          href="/marketplace"
+          to="/marketplace"
           aria-label="Dify Marketplace"
           className="flex h-full w-[141.933px] shrink-0 items-center"
         >

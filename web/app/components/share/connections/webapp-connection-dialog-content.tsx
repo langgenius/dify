@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps } from 'react'
 import { ConfigureConnectionsDialogContent } from './configure-connections-dialog-content'
 import { useWebAppConnections } from './use-connections'

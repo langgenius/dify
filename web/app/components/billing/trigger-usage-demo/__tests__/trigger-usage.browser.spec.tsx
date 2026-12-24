@@ -2,10 +2,12 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { PlanUsageCards } from '../../plan/usage-cards'
 
 it('drills into one app on the peak day and returns to the billing card', async () => {
   const closeSettings = vi.fn()
+  const { wrapper } = createConsoleQueryWrapper()
   await render(
     <MenuDialog title="Billing" onClose={closeSettings}>
       <PlanUsageCards
@@ -13,9 +15,9 @@ it('drills into one app on the peak day and returns to the billing card', async 
         features={createFeaturesFixture({
           trigger_event: { usage: 42, limit: 1000, reset_date: -1 },
         })}
-        vectorSpace={undefined}
       />
     </MenuDialog>,
+    { wrapper },
   )
   const trigger = page.getByRole('button', {
     name: /common.operation.viewDetails.*billing.usagePage.triggerEvents/,

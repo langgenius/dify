@@ -9,6 +9,8 @@ import Billing from '../index'
 let currentBillingUrl: string | undefined = 'https://billing.example.com'
 let isManager = true
 let deploymentEdition: 'CLOUD' | 'COMMUNITY' = 'CLOUD'
+let rbacEnabled = false
+let workspacePermissionKeys: string[] = []
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(() => new Promise(() => {})),
@@ -48,7 +50,8 @@ const renderBilling = () => {
       role: isManager ? 'owner' : 'normal',
       metered_balance: createMeteredBalanceFixture(),
     },
-    systemFeatures: { deployment_edition: deploymentEdition },
+    systemFeatures: { deployment_edition: deploymentEdition, rbac_enabled: rbacEnabled },
+    workspacePermissionKeys,
   })
 
   return { ...render(<Billing />, { wrapper }), queryClient }
@@ -60,6 +63,8 @@ describe('Billing', () => {
     currentBillingUrl = 'https://billing.example.com'
     isManager = true
     deploymentEdition = 'CLOUD'
+    rbacEnabled = false
+    workspacePermissionKeys = []
   })
 
   it('keeps the plan and invoices without a metered wallet or usage panel', () => {
@@ -145,5 +150,28 @@ describe('Billing', () => {
     )
     expect(screen.getByText('billing.viewBillingDescription')).toBeInTheDocument()
     expect(screen.queryByText('billing.errors.unavailable')).not.toBeInTheDocument()
+  })
+
+  it('shows the billing portal link under RBAC when billing.subscription.manage is granted', () => {
+    isManager = false
+    rbacEnabled = true
+    workspacePermissionKeys = ['billing.subscription.manage']
+
+    renderBilling()
+
+    expect(screen.getByRole('link', { name: /billing\.viewBillingTitle/ })).toHaveAttribute(
+      'href',
+      'https://billing.example.com',
+    )
+  })
+
+  it('hides the billing portal link under RBAC without billing.subscription.manage', () => {
+    isManager = true
+    rbacEnabled = true
+    workspacePermissionKeys = ['billing.manage']
+
+    renderBilling()
+
+    expect(screen.queryByText('billing.viewBillingTitle')).not.toBeInTheDocument()
   })
 })

@@ -1,15 +1,15 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { MouseEvent } from 'react'
+import type { ComponentProps, MouseEvent, ReactNode } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { PluginManifestInMarket } from '@/app/components/plugins/types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { CreditsOverview } from '@/app/components/billing/hosted-credits/overview'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
@@ -58,6 +58,36 @@ const QuotaInfotip = ({ tipText }: QuotaInfotipProps) => {
         {tipText}
       </PopoverContent>
     </Popover>
+  )
+}
+
+type QuotaPanelFrameProps = Omit<ComponentProps<'div'>, 'className'> & {
+  exhausted?: boolean
+  tip?: ReactNode
+}
+
+function QuotaPanelFrame({ exhausted = false, tip, children, ...props }: QuotaPanelFrameProps) {
+  const { t } = useTranslation(['modelProvider'])
+
+  return (
+    <div
+      {...props}
+      className={cn(
+        'relative h-16 min-w-18 shrink-0 overflow-hidden rounded-xl border-[0.5px] ps-4 pe-2.5 pt-3 pb-2.5 shadow-xs',
+        exhausted
+          ? 'border-state-destructive-border hover:bg-state-destructive-hover'
+          : 'border-components-panel-border bg-third-party-model-bg-default',
+      )}
+    >
+      <div className={cn('pointer-events-none absolute inset-0', styles.gridBg)} />
+      <div className="relative">
+        <div className="mb-0.5 flex h-4 items-center system-xs-medium-uppercase text-text-tertiary">
+          {t(($) => $['modelProvider.quotaLabel'], { ns: 'modelProvider' })}
+          {tip}
+        </div>
+        <div className="flex h-6 items-center justify-between gap-3">{children}</div>
+      </div>
+    </div>
   )
 }
 
@@ -167,21 +197,9 @@ const QuotaPanel = ({ providers, onViewUsage }: QuotaPanelProps) => {
 
   if (isLoading || (isCloud && isTrialModelsPending)) {
     return (
-      <div
-        role="status"
-        aria-label={t(($) => $.loading, { ns: 'common' })}
-        className="relative h-16 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-third-party-model-bg-default ps-4 pe-2.5 pt-3 pb-2.5 shadow-xs"
-      >
-        <div className={cn('pointer-events-none absolute inset-0', styles.gridBg)} />
-        <div className="relative">
-          <div className="mb-0.5 flex h-4 items-center system-xs-medium-uppercase text-text-tertiary">
-            {t(($) => $['modelProvider.quotaLabel'], { ns: 'modelProvider' })}
-          </div>
-          <div className="flex h-6 items-center motion-safe:animate-pulse">
-            <SkeletonRectangle className="my-0 h-5 w-48" />
-          </div>
-        </div>
-      </div>
+      <QuotaPanelFrame role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
+        <SkeletonText className="w-48 system-xl-semibold" />
+      </QuotaPanelFrame>
     )
   }
 
@@ -255,75 +273,59 @@ const QuotaPanel = ({ providers, onViewUsage }: QuotaPanelProps) => {
           onViewUsage={onViewUsage}
         />
       ) : (
-        <div
-          className={cn(
-            'relative h-16 min-w-18 shrink-0 overflow-hidden rounded-xl border-[0.5px] ps-4 pe-2.5 pt-3 pb-2.5 shadow-xs',
-            isExhausted
-              ? 'border-state-destructive-border hover:bg-state-destructive-hover'
-              : 'border-components-panel-border bg-third-party-model-bg-default',
-          )}
-        >
-          <div className={cn('pointer-events-none absolute inset-0', styles.gridBg)} />
-          <div className="relative">
-            <div className="mb-0.5 flex h-4 items-center system-xs-medium-uppercase text-text-tertiary">
-              {t(($) => $['modelProvider.quotaLabel'], { ns: 'modelProvider' })}
-              <QuotaInfotip tipText={tipText} />
+        <QuotaPanelFrame exhausted={isExhausted} tip={<QuotaInfotip tipText={tipText} />}>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-baseline gap-1">
+              {isUnlimited ? (
+                <span className="system-xl-semibold text-text-secondary">
+                  {t(($) => $['license.unlimited'], { ns: 'common' })}
+                </span>
+              ) : (
+                <>
+                  <span className={cn('system-xl-semibold', creditUsageTextClassName)}>
+                    {formatNumber(usedCredits)}
+                  </span>
+                  <span className="text-base leading-6 font-normal text-text-tertiary">/</span>
+                  <span className={cn('system-xl-semibold', creditUsageTextClassName)}>
+                    {formatNumber(totalCredits)}
+                  </span>
+                  <span className={cn('system-md-medium', creditUsageTextClassName)}>
+                    {t(($) => $['modelProvider.used'], { ns: 'modelProvider' })}
+                  </span>
+                </>
+              )}
             </div>
-            <div className="flex h-6 items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <div className="flex shrink-0 items-baseline gap-1">
-                  {isUnlimited ? (
-                    <span className="system-xl-semibold text-text-secondary">
-                      {t(($) => $['license.unlimited'], { ns: 'common' })}
-                    </span>
-                  ) : (
-                    <>
-                      <span className={cn('system-xl-semibold', creditUsageTextClassName)}>
-                        {formatNumber(usedCredits)}
-                      </span>
-                      <span className="text-base leading-6 font-normal text-text-tertiary">/</span>
-                      <span className={cn('system-xl-semibold', creditUsageTextClassName)}>
-                        {formatNumber(totalCredits)}
-                      </span>
-                      <span className={cn('system-md-medium', creditUsageTextClassName)}>
-                        {t(($) => $['modelProvider.used'], { ns: 'modelProvider' })}
-                      </span>
-                    </>
-                  )}
-                </div>
-                {isExhausted && exhaustedAt ? (
-                  <>
-                    <span aria-hidden className="shrink-0 system-sm-regular text-text-tertiary">
-                      ·
-                    </span>
-                    <span className="min-w-0 truncate system-sm-regular text-text-tertiary">
-                      {t(($) => $['modelProvider.ranOutDate'], {
-                        ns: 'modelProvider',
-                        date: formatMonthDay(exhaustedAt),
-                        interpolation: { escapeValue: false },
-                      })}
-                    </span>
-                  </>
-                ) : null}
-                {nextCreditResetDate ? (
-                  <>
-                    <span aria-hidden className="shrink-0 system-sm-regular text-text-tertiary">
-                      ·
-                    </span>
-                    <span className="min-w-0 truncate system-sm-regular text-text-tertiary">
-                      {t(($) => $['modelProvider.resetDate'], {
-                        ns: 'modelProvider',
-                        date: formatMonthDay(nextCreditResetDate),
-                        interpolation: { escapeValue: false },
-                      })}
-                    </span>
-                  </>
-                ) : null}
-              </div>
-              {icons}
-            </div>
+            {isExhausted && exhaustedAt ? (
+              <>
+                <span aria-hidden className="shrink-0 system-sm-regular text-text-tertiary">
+                  ·
+                </span>
+                <span className="min-w-0 truncate system-sm-regular text-text-tertiary">
+                  {t(($) => $['modelProvider.ranOutDate'], {
+                    ns: 'modelProvider',
+                    date: formatMonthDay(exhaustedAt),
+                    interpolation: { escapeValue: false },
+                  })}
+                </span>
+              </>
+            ) : null}
+            {nextCreditResetDate ? (
+              <>
+                <span aria-hidden className="shrink-0 system-sm-regular text-text-tertiary">
+                  ·
+                </span>
+                <span className="min-w-0 truncate system-sm-regular text-text-tertiary">
+                  {t(($) => $['modelProvider.resetDate'], {
+                    ns: 'modelProvider',
+                    date: formatMonthDay(nextCreditResetDate),
+                    interpolation: { escapeValue: false },
+                  })}
+                </span>
+              </>
+            ) : null}
           </div>
-        </div>
+          {icons}
+        </QuotaPanelFrame>
       )}
       {selectedPlugin && canInstallPlugin && (
         <PluginInstallPermissionProvider

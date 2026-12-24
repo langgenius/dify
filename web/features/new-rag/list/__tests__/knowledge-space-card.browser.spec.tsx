@@ -1,10 +1,10 @@
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
+import { render } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { KnowledgeSpaceCard } from '../knowledge-space-card'
 

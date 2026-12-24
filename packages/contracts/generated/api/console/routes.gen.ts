@@ -2164,6 +2164,10 @@ export const consoleRoutes: ConsoleRoutes = {
           },
         },
       },
+      hostedCredits: {
+        apps: { get: 'GET /workspaces/current/hosted-credits/apps' },
+        ledger: { get: 'GET /workspaces/current/hosted-credits/ledger' },
+      },
       humanInput: {
         v2: {
           channelProviders: { get: 'GET /workspaces/current/human-input/v2/channel-providers' },

@@ -1,4 +1,4 @@
-import { useParams } from '@/next/navigation'
+import { useParams } from 'react-router'
 import Main from './layout-main'
 
 const AppDetailLayout = ({ children }: { children: React.ReactNode }) => {

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccountSettingTab } from './constants'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -16,20 +14,19 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
+import { canViewBillingAtom } from '@/app/components/billing/permissions'
 import CustomPage from '@/app/components/custom/custom-page'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import {
-  currentWorkspaceAtom,
-  isCurrentWorkspaceDatasetOperatorAtom,
-  isCurrentWorkspaceManagerAtom,
-  isCurrentWorkspaceOwnerAtom,
-} from '@/context/workspace-state'
+import { currentWorkspaceAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { env } from '@/env'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { isContactsImPlatformEnabled } from '@/features/contacts/im-platform/feature-flag'
 import { canReadNetworkAccessAtom } from '@/features/network-access/permissions'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import {
+  resourceAccessConfigAvailable,
+  systemFeaturesQueryOptions,
+} from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import { ACCOUNT_SETTING_TAB } from './constants'
@@ -40,6 +37,7 @@ import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
 import { RolesAndPermissionsPage } from './roles-and-permissions-page'
 import WorkflowLogArchivesPage from './workflow-log-archives-page'
+import { canViewWorkflowLogArchivesAtom } from './workflow-log-archives-page/permissions'
 
 const ContactsImPlatformAccountSettingPage = lazy(() =>
   import('@/features/contacts/im-platform/account-setting-page').then((module) => ({
@@ -105,18 +103,15 @@ function AccountSettingContent({
   const docLink = useDocLink()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
-  const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
+  const canViewBilling = useAtomValue(canViewBillingAtom)
+  const canViewWorkflowLogArchives = useAtomValue(canViewWorkflowLogArchivesAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
+  const isResourceAccessConfigAvailable = resourceAccessConfigAvailable(systemFeatures)
   const canViewAccessTokens = env.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN && isCurrentWorkspaceOwner
   const canManageWorkspaceRoles =
     isRbacEnabled && hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-  const canViewBilling =
-    systemFeatures.deployment_edition === 'CLOUD' && !isCurrentWorkspaceDatasetOperator
-  const canViewWorkflowLogArchives =
-    systemFeatures.deployment_edition === 'CLOUD' && isCurrentWorkspaceManager
   const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
     canManageChannels &&
@@ -132,12 +127,12 @@ function AccountSettingContent({
       return ACCOUNT_SETTING_TAB.MEMBERS
     if (activeTab === ACCOUNT_SETTING_TAB.IM_PLATFORM && !canViewContactsImPlatform)
       return ACCOUNT_SETTING_TAB.MEMBERS
-    if (
-      (activeTab === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS ||
-        activeTab === ACCOUNT_SETTING_TAB.PERMISSION_SET) &&
-      !canManageWorkspaceRoles
-    )
+    if (activeTab === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && !canManageWorkspaceRoles)
       return ACCOUNT_SETTING_TAB.MEMBERS
+    if (activeTab === ACCOUNT_SETTING_TAB.PERMISSION_SET) {
+      if (!canManageWorkspaceRoles) return ACCOUNT_SETTING_TAB.MEMBERS
+      if (!isResourceAccessConfigAvailable) return ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS
+    }
     if (activeTab === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && !canViewAccessTokens)
       return ACCOUNT_SETTING_TAB.MEMBERS
     return activeTab

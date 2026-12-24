@@ -1,4 +1,3 @@
-'use client'
 import type { ChangeEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'

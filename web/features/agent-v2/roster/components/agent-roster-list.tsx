@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, RefObject } from 'react'
@@ -21,10 +19,10 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
-import { CardStatus } from '@/app/components/base/card-status'
 import {
   ResourceCard,
   ResourceCardActions,
@@ -35,16 +33,16 @@ import {
   ResourceCardFooterText,
   ResourceCardGrid,
   ResourceCardLink,
+  ResourceCardStatus,
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
+import { getAgentDefaultSection } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
-import { useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
 import useTimestamp from '@/hooks/use-timestamp'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { AgentCardHeader } from './agent-card-header'
@@ -207,10 +205,8 @@ function AgentRosterCard({
   const { t: tApp } = useTranslation(['app'])
   const { formatTime } = useTimestamp()
   const itemRef = useRef<HTMLLIElement>(null)
-  const descriptionId = useId()
-  const draftStatusId = useId()
   const { exportAppDsl, isExporting } = useExportAppDsl()
-  const capabilities = getAgentACLCapabilities(agent.permission_keys)
+  const capabilities = useAgentACLCapabilities(agent.permission_keys)
   const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const hasActions =
@@ -230,12 +226,6 @@ function AgentRosterCard({
   const publishedReferences = agent.published_references ?? []
   const hasPublishedReferences = publishedReferences.length > 0
   const isDraft = agent.active_config_is_published !== true
-  const accessibleDescriptionIds = [
-    isDraft ? draftStatusId : '',
-    agent.description ? descriptionId : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
 
   const handleExport = () => {
     if (!agent.app_id) {
@@ -257,7 +247,7 @@ function AgentRosterCard({
   const cardContent = (
     <>
       <AgentCardHeader icon={agent} name={agent.name} role={agent.role} />
-      <ResourceCardDescription id={descriptionId}>{agent.description}</ResourceCardDescription>
+      <ResourceCardDescription>{agent.description}</ResourceCardDescription>
     </>
   )
 
@@ -266,22 +256,17 @@ function AgentRosterCard({
       ref={itemRef}
       media="avatar"
       interactive={!isPreviewOnly || hasActions}
-      aria-describedby={defaultSection ? undefined : accessibleDescriptionIds || undefined}
       className={isPreviewOnly ? 'opacity-60' : undefined}
     >
       <ContextMenu>
         <ContextMenuTrigger
           render={
             defaultSection ? (
-              <ResourceCardLink
-                render={<Link href={`/agents/${agent.id}/${defaultSection}`} />}
-                aria-describedby={accessibleDescriptionIds || undefined}
-              >
+              <ResourceCardLink render={<Link to={`/agents/${agent.id}/${defaultSection}`} />}>
                 {cardContent}
               </ResourceCardLink>
             ) : isPreviewOnly ? (
               <ResourceCardButton
-                aria-describedby={accessibleDescriptionIds || undefined}
                 className="cursor-not-allowed"
                 onClick={showPreviewOnlyAccessWarning}
               >
@@ -306,9 +291,9 @@ function AgentRosterCard({
         )}
       </ContextMenu>
       {isDraft && (
-        <CardStatus id={draftStatusId}>
+        <ResourceCardStatus>
           {t(($) => $['roster.usageStatus.draft'], { ns: 'agentRoster' })}
-        </CardStatus>
+        </ResourceCardStatus>
       )}
       {hasActions && (
         <ResourceCardActions>

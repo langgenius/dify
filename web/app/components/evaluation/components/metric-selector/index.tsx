@@ -1,5 +1,3 @@
-'use client'
-
 import type { NodeInfo } from '@dify/contracts/api/console/evaluate-target-type/types.gen'
 import type { EvaluationMetric, MetricOption } from '../../types'
 import type { MetricSelectorProps, MetricSelectorSection } from './types'

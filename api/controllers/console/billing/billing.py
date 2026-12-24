@@ -7,6 +7,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, field_serializer, model_validator
 from werkzeug.exceptions import BadRequest
 
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.billing.error import (
@@ -48,6 +49,8 @@ _LEDGER_DETAIL_KEYS = frozenset(
         "plan",
     }
 )
+_BILLING_PLAN_MANAGE_CHECKS = (RBACCheck(RBACPermission.BILLING_MANAGE, Workspace()),)
+_BILLING_PORTAL_MANAGE_CHECKS = (RBACCheck(RBACPermission.BILLING_SUBSCRIPTION_MANAGE, Workspace()),)
 
 
 class SubscriptionQuery(BaseModel):
@@ -233,6 +236,7 @@ class Subscription(Resource):
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
         allowed_roles=_BILLING_PORTAL_ALLOWED_ROLES,
+        rbac_checks=_BILLING_PLAN_MANAGE_CHECKS,
     )
     @model_validate(SubscriptionQuery)
     def get(self, req_data: SubscriptionQuery, request_context: RequestContext):
@@ -265,6 +269,7 @@ class Invoices(Resource):
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
         allowed_roles=_BILLING_PORTAL_ALLOWED_ROLES,
+        rbac_checks=_BILLING_PORTAL_MANAGE_CHECKS,
     )
     def get(self, request_context: RequestContext):
         try:

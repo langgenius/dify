@@ -2,13 +2,17 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import type { ReactNode } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { CardStatus } from '@/app/components/base/card-status'
-import { ResourceCard, ResourceCardGrid } from '@/app/components/base/resource-card'
+import {
+  ResourceCard,
+  ResourceCardGrid,
+  ResourceCardStatus,
+  ResourceCardTitle,
+} from '@/app/components/base/resource-card'
 import { seedDatasetCardPrefetch } from '@/test/console/datasets'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedTags } from '@/test/console/tags'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetCard from '../../index'
@@ -98,8 +102,11 @@ async function renderOperationsMenuScenario(embeddingAvailable: boolean) {
     <Provider>
       <button type="button">Before dataset</button>
       <ResourceCardGrid className="mt-10 w-80">
-        <ResourceCard aria-label="Dataset card">
-          {!embeddingAvailable && <CardStatus>dataset.cornerLabel.unavailable</CardStatus>}
+        <ResourceCard>
+          <ResourceCardTitle>Dataset card</ResourceCardTitle>
+          {!embeddingAvailable && (
+            <ResourceCardStatus>dataset.cornerLabel.unavailable</ResourceCardStatus>
+          )}
           <OperationsMenu
             dataset={dataset}
             openRenameModal={openRenameModal}

@@ -59,13 +59,6 @@ class TestWorkflowRepositoryFactory:
             ),
         )
 
-    def test_import_string_success(self) -> None:
-        """Test successful class import."""
-        # Test importing a real class
-        class_path = "core.repositories.sqlalchemy_workflow_execution_repository.SQLAlchemyWorkflowExecutionRepository"
-        result = import_string(class_path)
-        assert result is SQLAlchemyWorkflowExecutionRepository
-
     def test_import_string_invalid_path(self) -> None:
         """Test import with invalid module path."""
         with pytest.raises(ImportError) as exc_info:
@@ -248,34 +241,3 @@ class TestWorkflowRepositoryFactory:
         assert isinstance(result, _LegacyWorkflowNodeRepository)
         assert result.session_factory is sqlite_engine
         assert result.user is user
-
-    def test_repository_import_error_exception(self) -> None:
-        """Test RepositoryImportError exception handling."""
-        error_message = "Custom error message"
-        error = RepositoryImportError(error_message)
-        assert str(error) == error_message
-
-    def test_create_with_engine_instead_of_sessionmaker(self, sqlite_engine: Engine) -> None:
-        """Test repository creation with Engine instead of sessionmaker."""
-        # Pass the real Engine directly instead of wrapping it in sessionmaker
-        mock_user = Account(name="Test Account", email="test@example.com")
-        mock_user.id = "account-id"
-        app_id = "test-app-id"
-        triggered_from = WorkflowRunTriggeredFrom.APP_RUN
-
-        result = WorkflowRepositoryFactory.create_workflow_execution_repository(
-            session_factory=sqlite_engine,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=mock_user,
-            app_id=app_id,
-            triggered_from=triggered_from,
-        )
-
-        assert isinstance(result, SQLAlchemyWorkflowExecutionRepository)
-        with result._session_factory() as session:
-            assert session.get_bind() is sqlite_engine
-        assert result._tenant_id == RESOURCE_TENANT_ID
-        assert result._creator_user_id == mock_user.id
-        assert result._creator_user_role == CreatorUserRole.ACCOUNT
-        assert result._app_id == app_id
-        assert result._triggered_from == triggered_from

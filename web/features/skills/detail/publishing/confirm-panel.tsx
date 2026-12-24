@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import { SkillReferencesPanel } from '../../references'
@@ -49,6 +47,7 @@ export function SkillPublishConfirmPanel({
           compact
           enabled={open}
           maxHeight="max-h-[240px]"
+          referenceCount={referenceCount}
           skillId={skillId}
           testId="skill-publish-reference-list"
           visibleLimit={5}

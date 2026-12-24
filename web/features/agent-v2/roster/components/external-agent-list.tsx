@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
@@ -29,10 +27,10 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import { CardStatus } from '@/app/components/base/card-status'
 import {
   ResourceCard,
   ResourceCardActions,
@@ -42,17 +40,17 @@ import {
   ResourceCardFooterText,
   ResourceCardGrid,
   ResourceCardLink,
+  ResourceCardStatus,
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import {
   getExternalAgentMonitoringPath,
   getExternalAgentOverviewPath,
   getReferencedAppPath,
 } from '@/features/agent-v2/external-agent/routes'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { AgentCardHeader } from './agent-card-header'
 import { AgentRosterTags } from './agent-roster-tags'
@@ -101,11 +99,9 @@ function ExternalAgentCard({
 }) {
   const { t } = useTranslation(['agentRoster'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const descriptionId = useId()
-  const statusId = useId()
   const itemRef = useRef<HTMLLIElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
-  const canEditTags = getAgentACLCapabilities(agent.permissionKeys).canEdit
+  const canEditTags = useAgentACLCapabilities(agent.permissionKeys).canEdit
   function actionTarget(): ExternalAgentEditRequest {
     return {
       agent,
@@ -115,18 +111,17 @@ function ExternalAgentCard({
   }
 
   return (
-    <ResourceCard ref={itemRef} media="avatar" className={agent.enabled ? undefined : 'opacity-60'}>
+    <ResourceCard ref={itemRef} media="avatar" dimmed={!agent.enabled}>
       <ResourceCardLink
         render={
           <Link
-            href={
+            to={
               canReadDetails
                 ? getExternalAgentOverviewPath(agent.key)
                 : getExternalAgentMonitoringPath(agent.key)
             }
           />
         }
-        aria-describedby={agent.enabled ? descriptionId : `${statusId} ${descriptionId}`}
       >
         <AgentCardHeader
           icon={agent.icon}
@@ -137,10 +132,10 @@ function ExternalAgentCard({
           name={agent.name}
           role={agent.role}
         />
-        <ResourceCardDescription id={descriptionId}>{agent.description}</ResourceCardDescription>
+        <ResourceCardDescription>{agent.description}</ResourceCardDescription>
       </ResourceCardLink>
       {!agent.enabled && (
-        <CardStatus id={statusId}>{t(($) => $['external.filters.disabled'])}</CardStatus>
+        <ResourceCardStatus>{t(($) => $['external.filters.disabled'])}</ResourceCardStatus>
       )}
       {editDialog && confirmation && (
         <ResourceCardActions>
@@ -284,7 +279,7 @@ function ExternalAgentReferencesContent({ agentId }: { agentId: string }) {
           references.data.apps.map((app) => (
             <MenuLinkItem
               key={app.app_id}
-              render={<Link href={getReferencedAppPath(app.app_id)} />}
+              render={<Link to={getReferencedAppPath(app.app_id)} />}
               className="h-auto min-h-8 gap-2 py-2 system-sm-regular"
             >
               <AppIcon

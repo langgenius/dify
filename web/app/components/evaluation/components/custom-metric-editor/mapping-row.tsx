@@ -1,5 +1,3 @@
-'use client'
-
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type {
   ConversationVariable,

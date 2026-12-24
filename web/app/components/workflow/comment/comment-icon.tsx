@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
 import type { PopoverHandle } from '@langgenius/dify-ui/popover'
 import type { PointerEvent as ReactPointerEvent } from 'react'

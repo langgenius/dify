@@ -2,12 +2,15 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ACCOUNT_SETTING_TAB as TAB } from '../constants'
 import { settingsQueryParamName, settingsQueryParser } from '../query-params'
 import { SettingsModal } from '../settings-modal'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const featureFlags = vi.hoisted(() => ({ NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: true }))
 const imPlatformChunkGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
@@ -29,10 +32,6 @@ vi.mock('@/env', async (importOriginal) => {
     },
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: vi.fn() }),
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -111,6 +110,7 @@ function renderSettings(
         'workspace.member.manage',
         'workspace.role.manage',
         'customization.manage',
+        'billing.view',
       ],
       features: {
         billing: { subscription: { plan: 'sandbox' } },
@@ -128,8 +128,10 @@ function renderSettings(
 }
 
 const findSettings = () => screen.findByRole('dialog', { name: 'navigation.settings.settings' })
-const expectMembers = () =>
-  screen.findByRole('columnheader', { name: 'workspaceMembers.members.name' })
+const expectMembers = async () =>
+  within(
+    await screen.findByRole('region', { name: 'navigation.settings.members', busy: false }),
+  ).getByRole('columnheader', { name: 'workspaceMembers.members.name' })
 
 beforeAll(async () => {
   // Load the real dialogs before the tests so cold module transforms run during suite setup.
@@ -196,7 +198,7 @@ it('opens preferences from the URL control, switches real pages, and closes with
   ]
   for (const { name, tab, content } of destinations) {
     await user.click(within(dialog).getByRole('button', { name }))
-    expect(await within(dialog).findByText(content)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByText(content)).toBeInTheDocument())
     expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(name)
     await waitFor(() =>
       expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(tab),
@@ -218,7 +220,9 @@ it('opens preferences from the URL control, switches real pages, and closes with
 
 it('opens a permission set link on its tab of the roles page and links the roles tab back', async () => {
   const user = userEvent.setup()
-  const { onUrlUpdate } = renderSettings(TAB.PERMISSION_SET)
+  const { onUrlUpdate } = renderSettings(TAB.PERMISSION_SET, {
+    systemFeatures: { deployment_edition: 'ENTERPRISE' },
+  })
   const dialog = await findSettings()
   expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
     'navigation.settings.rolesAndPermissions',
@@ -232,6 +236,23 @@ it('opens a permission set link on its tab of the roles page and links the roles
       TAB.ROLES_AND_PERMISSIONS,
     ),
   )
+})
+
+it('hides the permission set tab and falls back to roles on Cloud', async () => {
+  renderSettings(TAB.PERMISSION_SET, {
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+  })
+  const dialog = await findSettings()
+  expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
+    'navigation.settings.rolesAndPermissions',
+  )
+  expect(
+    await within(dialog).findByText('permission.role.workspaceRoles.description'),
+  ).toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole('tab', { name: 'navigation.settings.permissionSet' }),
+  ).not.toBeInTheDocument()
+  expect(within(dialog).queryByRole('tab', { name: 'permission.role.tab' })).not.toBeInTheDocument()
 })
 
 it.each([
@@ -286,8 +307,18 @@ it.each([
     options: { systemFeatures: { deployment_edition: 'COMMUNITY' as const } },
   },
   {
-    reason: 'a regular member with role-management permission',
-    options: { currentWorkspace: { role: 'normal' as const } },
+    reason: 'an admin without role-management permission under RBAC',
+    options: {
+      currentWorkspace: { role: 'admin' as const },
+      workspacePermissionKeys: [],
+    },
+  },
+  {
+    reason: 'a regular member when RBAC is disabled',
+    options: {
+      currentWorkspace: { role: 'normal' as const },
+      systemFeatures: { rbac_enabled: false },
+    },
   },
 ])('hides archives and rejects their direct destination for $reason', async ({ options }) => {
   renderSettings(TAB.WORKFLOW_LOG_ARCHIVES, options)
@@ -299,8 +330,23 @@ it.each([
   expect(within(dialog).queryByText('appLog.archives.upgradeTip.title')).not.toBeInTheDocument()
 })
 
+it('opens archives for a member with role-management permission under RBAC regardless of legacy role', async () => {
+  renderSettings(TAB.WORKFLOW_LOG_ARCHIVES, {
+    currentWorkspace: { role: 'normal' },
+    workspacePermissionKeys: ['workspace.role.manage'],
+  })
+  const dialog = await findSettings()
+  expect(await within(dialog).findByText('appLog.archives.upgradeTip.title')).toBeInTheDocument()
+  expect(
+    within(dialog).getByRole('button', { name: 'appLog.archives.title', current: 'page' }),
+  ).toBeInTheDocument()
+})
+
 it('allows regular members to read billing without management permissions', async () => {
-  renderSettings(TAB.BILLING, { currentWorkspace: { role: 'normal' }, workspacePermissionKeys: [] })
+  renderSettings(TAB.BILLING, {
+    currentWorkspace: { role: 'normal' },
+    workspacePermissionKeys: ['billing.view'],
+  })
   const dialog = await findSettings()
   expect(await within(dialog).findByText('billing.plans.sandbox.name')).toBeInTheDocument()
   expect(
@@ -328,8 +374,18 @@ it('exposes the customization page and preview through heading navigation', asyn
 
 it.each([
   {
-    reason: 'dataset operators',
-    options: { currentWorkspace: { role: 'dataset_operator' as const } },
+    reason: 'dataset operators when RBAC is disabled',
+    options: {
+      currentWorkspace: { role: 'dataset_operator' as const },
+      systemFeatures: { rbac_enabled: false },
+    },
+  },
+  {
+    reason: 'members without billing view permission under RBAC',
+    options: {
+      currentWorkspace: { role: 'owner' as const },
+      workspacePermissionKeys: [],
+    },
   },
   {
     reason: 'Community edition',

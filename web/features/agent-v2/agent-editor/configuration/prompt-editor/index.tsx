@@ -1,5 +1,3 @@
-'use client'
-
 import type { LexicalNode } from 'lexical'
 import type {
   MouseEvent,

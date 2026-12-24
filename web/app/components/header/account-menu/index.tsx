@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactElement, ReactNode } from 'react'
 import type { ThemePreference } from '@/features/theme/theme'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
@@ -20,8 +18,8 @@ import {
 } from '@langgenius/dify-ui/menu'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import {
   settingsQueryParamName,
@@ -30,7 +28,6 @@ import {
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useThemePreference } from '@/features/theme/hooks'
 import { themeOptions } from '@/features/theme/theme'
-import Link from '@/next/link'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
@@ -42,10 +39,6 @@ type AccountMenuProps = {
 }
 
 const mainNavMenuPopupClassName = 'w-60 overflow-hidden p-0'
-
-const subscribeHydrationState = () => () => {}
-const getHydrationSnapshot = () => false
-const getServerHydrationSnapshot = () => true
 
 type MainNavRadioItemContentProps = {
   iconClassName?: string
@@ -159,7 +152,7 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
         </div>
       </MenuGroup>
       <MenuGroup className="py-1">
-        <MenuLinkItem className="justify-between px-3 py-1" render={<Link href="/account" />}>
+        <MenuLinkItem className="justify-between px-3 py-1" render={<Link to="/account" />}>
           <MenuItemContent
             iconClassName="i-ri-account-circle-line"
             label={t(($) => $['account.account'], { ns: 'accountSettings' })}
@@ -183,11 +176,6 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
 }
 
 export default function AccountMenu({ trigger }: AccountMenuProps) {
-  const isHydrating = useSyncExternalStore(
-    subscribeHydrationState,
-    getHydrationSnapshot,
-    getServerHydrationSnapshot,
-  )
   const { t } = useTranslation(['accountSettings'])
 
   const { mutate: logout } = useMutation(logoutMutationOptions())
@@ -196,7 +184,6 @@ export default function AccountMenu({ trigger }: AccountMenuProps) {
     <div>
       <Menu>
         <MenuTrigger
-          disabled={isHydrating}
           render={trigger({
             ariaLabel: t(($) => $['account.account'], { ns: 'accountSettings' }),
           })}

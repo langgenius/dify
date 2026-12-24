@@ -1,5 +1,3 @@
-'use client'
-
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { PluginCategoryEnum, UpdatePluginPayload } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'

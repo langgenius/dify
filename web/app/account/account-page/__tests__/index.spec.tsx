@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
@@ -41,11 +42,14 @@ const renderPage = ({
   isPasswordSet = false,
   passwordLoginEnabled = true,
   withFallback = false,
+  withErrorToasts = false,
 } = {}) => {
   // `withFallback`: like the app's client, a write refreshes its domain in the background.
-  const queryClient = createConsoleQueryClient(
-    withFallback ? { invalidation: createMutationInvalidation() } : undefined,
-  )
+  // `withErrorToasts`: like the app's client, its caches report failed requests.
+  const queryClient = createConsoleQueryClient({
+    ...(withFallback && { invalidation: createMutationInvalidation() }),
+    ...(withErrorToasts && { caches: createErrorToastCaches() }),
+  })
   queryClient.setQueryData(
     consoleQuery.account.personalAccessTokens.get.queryOptions({
       input: { query: { page: 1, limit: 20 } },
@@ -421,23 +425,26 @@ describe('AccountPage', () => {
     ).toBeInTheDocument()
   })
 
-  it.each(['name', 'password'])(
-    'leaves a server-reported %s failure to the request layer',
-    async (field) => {
-      // The request layer reports the server message and rejects with an ORPCError.
+  it.each([
+    { field: 'name', failure: 'rejected', message: 'Rejected' },
+    { field: 'name', failure: 'unsent', message: 'requestErrors.generic.network' },
+    { field: 'password', failure: 'rejected', message: 'Rejected' },
+    { field: 'password', failure: 'unsent', message: 'requestErrors.generic.network' },
+  ])(
+    'reports a $failure $field change once and keeps the dialog open',
+    async ({ field, failure, message }) => {
       const error = vi.spyOn(toast, 'error')
       const user = userEvent.setup()
       mocks.request.mockRejectedValueOnce(
-        await httpErrorFromResponse(
-          new Response(
-            JSON.stringify({ code: 'invalid_param', message: 'Rejected', status: 400 }),
-            {
-              status: 400,
-            },
-          ),
-        ),
+        failure === 'rejected'
+          ? await httpErrorFromResponse(
+              Response.json({ code: 'invalid_param', message: 'Rejected' }, { status: 400 }),
+            )
+          : Object.assign(new Error('Request failed due to a network error'), {
+              name: 'NetworkError',
+            }),
       )
-      renderPage({ isPasswordSet: true })
+      renderPage({ isPasswordSet: true, withErrorToasts: true })
 
       if (field === 'name') {
         await user.click(screen.getByRole('button', { name: 'common.operation.edit' }))
@@ -468,7 +475,8 @@ describe('AccountPage', () => {
         name: field === 'name' ? 'common.operation.save' : 'common.operation.reset',
       })
       await waitFor(() => expect(submit).not.toHaveAttribute('aria-disabled', 'true'))
-      expect(error).not.toHaveBeenCalled()
+      expect(error).toHaveBeenCalledOnce()
+      expect(error.mock.lastCall?.[0]).toBe(message)
     },
   )
 

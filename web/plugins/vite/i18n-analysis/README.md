@@ -1,8 +1,8 @@
 # i18n build analysis
 
 `i18nAnalysisPlugin()` prints a compact summary during production Vite builds,
-before the existing unused-key check. With Vinext it reports once, after combining
-the completed client, SSR and RSC graphs. Development does not run the analysis.
+before the existing unused-key check. It reports once, after combining the graphs
+of every completed build environment. Development does not run the analysis.
 Reference scans explicitly marked by the RSC plugin API are skipped; ordinary
 `build.write: false` builds still receive the full analysis.
 

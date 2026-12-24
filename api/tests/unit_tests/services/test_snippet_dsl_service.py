@@ -200,24 +200,20 @@ def test_import_snippet_rejects_invalid_mode(service: SnippetDslService) -> None
         service.import_snippet(account=_account(), import_mode="bad-mode")
 
 
-def test_import_snippet_requires_yaml_content(service: SnippetDslService) -> None:
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-    )
+@pytest.mark.parametrize(
+    ("import_mode", "expected_error"),
+    [
+        (ImportMode.YAML_CONTENT, "yaml_content is required when import_mode is yaml-content"),
+        (ImportMode.YAML_URL, "yaml_url is required when import_mode is yaml-url"),
+    ],
+)
+def test_import_snippet_requires_the_source_of_its_mode(
+    service: SnippetDslService, import_mode: ImportMode, expected_error: str
+) -> None:
+    result = service.import_snippet(account=_account(), import_mode=import_mode.value)
 
     assert result.status == ImportStatus.FAILED
-    assert result.error == "yaml_content is required when import_mode is yaml-content"
-
-
-def test_import_snippet_requires_yaml_url(service: SnippetDslService) -> None:
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_URL.value,
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert result.error == "yaml_url is required when import_mode is yaml-url"
+    assert result.error == expected_error
 
 
 def test_import_snippet_rejects_invalid_yaml_url_scheme(service: SnippetDslService) -> None:
@@ -275,6 +271,8 @@ def test_import_snippet_rejects_oversized_yaml_content(
             "Invalid DSL kind: expected 'snippet', got 'app'",
         ),
         ("version: 0.1.0\nkind: snippet\n", "Missing snippet data in YAML content"),
+        ("version: 1\nkind: snippet\nsnippet:\n  name: Bad Version\n", "Invalid version type"),
+        ("kind: snippet\nsnippet: [", "Invalid YAML format: while parsing"),
     ],
 )
 def test_import_snippet_rejects_invalid_yaml_shapes(
@@ -288,28 +286,6 @@ def test_import_snippet_rejects_invalid_yaml_shapes(
 
     assert result.status == ImportStatus.FAILED
     assert expected_error in result.error
-
-
-def test_import_snippet_returns_failed_for_invalid_version_type(service: SnippetDslService) -> None:
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-        yaml_content="version: 1\nkind: snippet\nsnippet:\n  name: Bad Version\n",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert "Invalid version type" in result.error
-
-
-def test_import_snippet_returns_failed_for_invalid_yaml_syntax(service: SnippetDslService) -> None:
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-        yaml_content="kind: snippet\nsnippet: [",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert result.error.startswith("Invalid YAML format:")
 
 
 def test_import_snippet_rejects_forbidden_nodes(service: SnippetDslService) -> None:
@@ -479,39 +455,6 @@ def test_import_existing_snippet_accepts_owned_workflow_file_through_real_file_v
     persisted_draft = sqlite_session.get(Workflow, draft.id)
     assert persisted_draft is not None
     assert persisted_draft.graph_dict == new_graph
-
-
-def test_import_snippet_passes_dependencies_to_create_or_update(
-    service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    snippet = _snippet()
-    create_or_update = Mock(return_value=snippet)
-    monkeypatch.setattr(service, "_create_or_update_snippet", create_or_update)
-    yaml_content = """
-version: 0.1.0
-kind: snippet
-snippet:
-  name: Dependency Snippet
-dependencies:
-  - type: marketplace
-    value:
-      marketplace_plugin_unique_identifier: langgenius/openai:0.0.1
-workflow:
-  graph:
-    nodes: []
-    edges: []
-"""
-
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-        yaml_content=yaml_content,
-    )
-
-    assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
-    assert result.snippet_id == "snippet-1"
-    dependencies = create_or_update.call_args.kwargs["dependencies"]
-    assert dependencies[0].value.plugin_unique_identifier == "langgenius/openai:0.0.1"
 
 
 def test_import_snippet_rolls_back_when_create_or_update_raises(

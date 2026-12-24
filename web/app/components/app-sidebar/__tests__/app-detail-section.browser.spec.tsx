@@ -14,7 +14,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { installFakeApi, route } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AppDetailSection from '../app-detail-section'
@@ -23,12 +23,14 @@ async function renderSection({
   mode = 'chat',
   permissions = [],
   rbacEnabled = true,
+  deploymentEdition = 'ENTERPRISE',
   evaluation = 'unavailable',
   publishedWorkflow = false,
 }: {
   mode?: AppDetailWithSite['mode']
   permissions?: string[]
   rbacEnabled?: boolean
+  deploymentEdition?: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD'
   evaluation?: 'enabled' | 'upgrade' | 'unavailable'
   publishedWorkflow?: boolean
 } = {}) {
@@ -36,6 +38,7 @@ async function renderSection({
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
   seedSystemFeatures(queryClient, {
     rbac_enabled: rbacEnabled,
+    deployment_edition: deploymentEdition,
     enable_app_deploy: false,
   })
   seedFeatures(queryClient, {
@@ -191,6 +194,18 @@ describe('AppDetailSection', () => {
     const screen = await renderSection({
       permissions: [AppACLPermission.AccessConfig],
       rbacEnabled: false,
+    })
+
+    await expect
+      .element(screen.getByRole('link', { name: 'navigation.settings.resourceAccess' }))
+      .not.toBeInTheDocument()
+  })
+
+  it('hides resource access on Cloud even when RBAC is enabled', async () => {
+    const screen = await renderSection({
+      permissions: [AppACLPermission.AccessConfig],
+      rbacEnabled: true,
+      deploymentEdition: 'CLOUD',
     })
 
     await expect

@@ -1,11 +1,10 @@
-'use client'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useParams } from 'react-router'
 import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
-import { useParams, usePathname } from '@/next/navigation'
 
 type AudioBtnProps = {
   id?: string
@@ -20,7 +19,7 @@ const AudioBtn = ({ id, voice, value }: AudioBtnProps) => {
   const [audioState, setAudioState] = useState<AudioState>('initial')
 
   const params = useParams<{ appId?: string; token?: string }>()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const audio_finished_call = (event: string): void => {
     switch (event) {
       case 'ended':

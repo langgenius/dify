@@ -40,7 +40,7 @@ jobs:
       - name: Freeze file assignments for every shard
         run: |
           uv run --project api --no-sync python api/dev/pytest_sharding.py \
-            --shard-index 1 --shard-total 3 \
+            --shard-index 1 --shard-total 2 \
             --durations unit-test-durations.json \
             --write-plan unit-test-plan.json \
             --split-threshold 60 \
@@ -51,7 +51,7 @@ jobs:
             api/providers/vdb/*/tests/unit_tests \
             api/providers/trace/*/tests/unit_tests
           uv run --project api --no-sync python api/dev/pytest_sharding.py \
-            --shard-index 1 --shard-total 3 \
+            --shard-index 1 --shard-total 2 \
             --durations unit-test-durations.json \
             --write-plan controller-test-plan.json \
             --split-threshold 60 \
@@ -86,9 +86,8 @@ jobs:
         shardIndex:
           - 1
           - 2
-          - 3
         shardTotal:
-          - 3
+          - 2
 
     steps:
       - name: Checkout code
@@ -203,9 +202,8 @@ jobs:
         shardIndex:
           - 1
           - 2
-          - 3
         shardTotal:
-          - 3
+          - 2
 
     steps:
       - name: Checkout code

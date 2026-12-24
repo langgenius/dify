@@ -18,8 +18,11 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { submitHumanInputForm } from '@/service/workflow'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import WorkflowPreview from '../workflow-preview'
+
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter)
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
@@ -613,6 +616,35 @@ it.each([false, true])('shows progress while waiting for run data, listening=%s'
   renderPreview({ initialStoreState: { isListening, workflowRunningData: undefined } })
   expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
 })
+
+it.each([WorkflowRunningStatus.Failed, WorkflowRunningStatus.Stopped])(
+  'does not keep loading the trace of a run that %s before its first node',
+  async (status) => {
+    const user = userEvent.setup()
+    const { store } = renderPreview({
+      initialStoreState: {
+        workflowRunningData: createPreviewRunningData({
+          result: createWorkflowResult(),
+          tracing: [],
+        }),
+      },
+    })
+    await user.click(screen.getByText('runLog.tracing'))
+    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+
+    act(() =>
+      store.setState({
+        workflowRunningData: {
+          ...store.getState().workflowRunningData!,
+          result: createWorkflowResult({ status }),
+        },
+      }),
+    )
+    await user.click(screen.getByText('runLog.tracing'))
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.getByText('common.noData')).toBeInTheDocument()
+  },
+)
 
 it('keeps the input form available until a run exists, then exposes results and node traces', async () => {
   const user = userEvent.setup()

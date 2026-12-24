@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
@@ -17,6 +15,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { getErrorMessage } from '@/utils/error-message'
 import { handleUpload } from '../../hooks'
 
 const i18nPrefix = 'installFromGitHub'
@@ -71,8 +70,7 @@ const SelectPackage = ({
         })
       })
     } catch (e) {
-      if (e instanceof Error && e.message) onFailed(e.message)
-      else onFailed(t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' }))
+      onFailed(getErrorMessage(e) ?? t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' }))
     } finally {
       setIsUploading(false)
     }

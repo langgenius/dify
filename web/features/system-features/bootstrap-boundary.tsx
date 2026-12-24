@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
@@ -20,6 +18,7 @@ export function SystemFeaturesBootstrapBoundary({ children }: { children: ReactN
 
   return (
     <div className="flex min-h-dvh w-full flex-1 flex-col items-center justify-center gap-4 bg-background-body">
+      <title>{t(($) => $['errorBoundary.title'])}</title>
       <div role="alert" className="system-sm-regular text-text-tertiary">
         {t(($) => $['errorBoundary.message'])}
       </div>

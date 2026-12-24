@@ -1,12 +1,10 @@
-'use client'
-
 import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CardStatus } from '@/app/components/base/card-status'
+import { Link } from 'react-router'
 import {
   ResourceCard,
   ResourceCardDescription,
@@ -15,11 +13,11 @@ import {
   ResourceCardFooterText,
   ResourceCardLink,
   ResourceCardStat,
+  ResourceCardStatus,
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import DatasetCardHeader from '@/app/components/datasets/list/dataset-card/components/dataset-card-header'
 import { toast } from '@/app/notifications'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { newKnowledgeOverviewPath } from '../routes'
@@ -131,22 +129,20 @@ export function KnowledgeUpgradeCard({
   return (
     <ResourceCard interactive={false} dimmed={active || failed} highlighted={highlighted}>
       {succeeded && job.new_control_space_id ? (
-        <ResourceCardLink
-          render={<Link href={newKnowledgeOverviewPath(job.new_control_space_id)} />}
-        >
+        <ResourceCardLink render={<Link to={newKnowledgeOverviewPath(job.new_control_space_id)} />}>
           {headline}
         </ResourceCardLink>
       ) : (
         headline
       )}
       {(active || failed) && (
-        <CardStatus
+        <ResourceCardStatus
           tone={active ? 'accent' : 'destructive'}
           icon={
             active ? (
               <span
                 aria-hidden
-                className="i-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
+                className="i-ri-loader-2-line size-3 animate-spin text-text-accent motion-reduce:animate-none"
               />
             ) : undefined
           }
@@ -154,7 +150,7 @@ export function KnowledgeUpgradeCard({
           {active
             ? t(($) => $['upgrade.statusUpgrading'], { ns: 'knowledgeUpgrade' })
             : t(($) => $['upgrade.statusFailed'], { ns: 'knowledgeUpgrade' })}
-        </CardStatus>
+        </ResourceCardStatus>
       )}
       <ResourceCardTags className="gap-1 overflow-hidden px-1 pt-1">
         {dataset.tags.slice(0, 3).map((tag) => (

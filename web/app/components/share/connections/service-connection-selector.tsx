@@ -1,5 +1,3 @@
-'use client'
-
 import type { RefObject } from 'react'
 import type { ApiKeyValues } from './api-key-form'
 import type { RequiredConnectionService } from './required-services'

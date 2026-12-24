@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
@@ -26,14 +24,15 @@ import { Suspense, useCallback, useDeferredValue, useMemo, useState } from 'reac
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
+import { ResourceCardGrid, ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { retryUnlessRefused } from '@/service/prefetch-query'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { getErrorMessage } from '@/utils/error-message'
 import { AppCard } from './app-card'
-import { AppCardSkeleton } from './app-card-skeleton'
 import { AppListDialogs } from './app-list-dialogs'
 import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_GRID_CLASS_NAME } from './constants'
@@ -89,9 +88,9 @@ function CatalogSkeleton() {
 
   return (
     <div className="relative grow" role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-      <ul aria-hidden className={APP_LIST_GRID_CLASS_NAME}>
-        <AppCardSkeleton count={6} />
-      </ul>
+      <div className={APP_LIST_GRID_CLASS_NAME}>
+        <ResourceCardSkeleton subtitle />
+      </div>
     </div>
   )
 }
@@ -137,9 +136,7 @@ function AppListCatalogContent({
     (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
       deleteDialog.openWithPayload({
         ...app,
-        adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-          sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-        ),
+        adjacentFocusTargets: getAdjacentResourceCardEntries(item),
         fallbackFocus: { current: null },
       }),
     [deleteDialog],
@@ -231,18 +228,13 @@ function AppListCatalogContent({
             aria-busy={isFetching}
             className={cn('relative grow', !hasAnyApp && 'overflow-hidden')}
           >
+            {hasAnyApp && starredApps.length === 0 && (
+              <h2 id={ALL_APPS_HEADING_ID} className="sr-only">
+                {t(($) => $['studio.allApps'], { ns: 'app' })}
+              </h2>
+            )}
             {hasAnyApp ? (
-              <ul
-                // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-                role="list"
-                aria-label={
-                  starredApps.length === 0
-                    ? t(($) => $['studio.allApps'], { ns: 'app' })
-                    : undefined
-                }
-                aria-labelledby={starredApps.length > 0 ? ALL_APPS_HEADING_ID : undefined}
-                className={APP_LIST_GRID_CLASS_NAME}
-              >
+              <ResourceCardGrid aria-labelledby={ALL_APPS_HEADING_ID} className="px-8 pt-2">
                 {apps.map((app, index) => (
                   <AppCard
                     key={app.id}
@@ -275,8 +267,12 @@ function AppListCatalogContent({
                     }
                   />
                 ))}
-                {hasNextPage && <AppCardSkeleton count={3} />}
-              </ul>
+                {hasNextPage && (
+                  <li aria-hidden className="contents">
+                    <ResourceCardSkeleton count={3} subtitle />
+                  </li>
+                )}
+              </ResourceCardGrid>
             ) : (
               <div className={`content-start ${APP_LIST_GRID_CLASS_NAME}`}>
                 <Empty
@@ -293,7 +289,7 @@ function AppListCatalogContent({
               <>
                 {isFetchNextPageError && (
                   <div
-                    className="absolute inset-x-0 bottom-0 flex h-40 items-center justify-center gap-2 bg-background-body system-xs-regular text-text-tertiary"
+                    className="absolute inset-x-0 bottom-0 flex h-41.5 items-center justify-center gap-2 bg-background-body system-xs-regular text-text-tertiary"
                     role="alert"
                   >
                     <span>{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
@@ -355,7 +351,7 @@ function AppListCatalogContent({
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
-                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${deletion.error.message}`
+                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${getErrorMessage(deletion.error) ?? ''}`
                     : undefined
                 }
                 onSubmit={() => {

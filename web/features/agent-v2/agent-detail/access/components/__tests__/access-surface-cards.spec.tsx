@@ -1083,6 +1083,7 @@ describe('Agent access surface cards', () => {
       const dialog = await screen.findByRole('dialog', { name: 'appApi.apiKeyModal.apiSecretKey' })
       const keyTable = await within(dialog).findByRole('table', {
         name: 'appApi.apiKeyModal.apiSecretKey',
+        busy: false,
       })
       expect(
         within(keyTable).getByRole('columnheader', { name: 'appApi.apiKeyModal.secretKey' }),

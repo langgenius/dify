@@ -1,12 +1,10 @@
-'use client'
-
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CardStatus } from '@/app/components/base/card-status'
+import { Link, useNavigate } from 'react-router'
 import {
   ResourceCard,
   ResourceCardActions,
@@ -17,14 +15,13 @@ import {
   ResourceCardHeader,
   ResourceCardHeading,
   ResourceCardLink,
+  ResourceCardStatus,
   ResourceCardSubtitle,
   ResourceCardTags,
   ResourceCardTitle,
 } from '@/app/components/base/resource-card'
 import { toast } from '@/app/notifications'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -56,10 +53,8 @@ export function SkillCard({
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const router = useRouter()
+  const navigate = useNavigate()
   const cardRef = useRef<HTMLLIElement>(null)
-  const descriptionId = useId()
-  const draftStatusId = useId()
   const duplicateMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.duplicate.post.mutationOptions({
       meta: { errorToast: false },
@@ -76,7 +71,6 @@ export function SkillCard({
     },
   })
   const isDraft = !skill.latest_published_version_id
-  const accessibleDescriptionIds = isDraft ? `${draftStatusId} ${descriptionId}` : descriptionId
   const updatedAt = formatTimeFromNow(skill.updated_at * 1000)
   const publishedAt = skill.latest_published_at
     ? formatTimeFromNow(skill.latest_published_at * 1000)
@@ -93,7 +87,7 @@ export function SkillCard({
       },
       {
         onSuccess: (copiedSkill) => {
-          router.push(`/skills/${copiedSkill.id}?rename=true`)
+          void navigate(`/skills/${copiedSkill.id}?rename=true`)
         },
         onError: (error) => {
           toast.error(
@@ -114,10 +108,7 @@ export function SkillCard({
 
   return (
     <ResourceCard ref={cardRef}>
-      <ResourceCardLink
-        render={<Link href={`/skills/${skill.id}`} />}
-        aria-describedby={accessibleDescriptionIds}
-      >
+      <ResourceCardLink render={<Link to={`/skills/${skill.id}`} />}>
         <ResourceCardHeader>
           <SkillIcon />
           <ResourceCardHeading>
@@ -127,15 +118,13 @@ export function SkillCard({
             )}
           </ResourceCardHeading>
         </ResourceCardHeader>
-        <ResourceCardDescription id={descriptionId}>
+        <ResourceCardDescription>
           {skill.description.trim()
             ? skill.description
             : t(($) => $['skillManagement.noDescription'])}
         </ResourceCardDescription>
       </ResourceCardLink>
-      {isDraft && (
-        <CardStatus id={draftStatusId}>{t(($) => $['skillManagement.draft'])}</CardStatus>
-      )}
+      {isDraft && <ResourceCardStatus>{t(($) => $['skillManagement.draft'])}</ResourceCardStatus>}
       <ResourceCardActions>
         <Menu modal={false}>
           <MenuTrigger
@@ -187,6 +176,7 @@ export function SkillCard({
       <ResourceCardTags>
         <SkillCardTags
           skillId={skill.id}
+          skillName={skill.display_name}
           tags={skill.tags ?? []}
           onOpenTagManagement={onOpenTagManagement}
         />

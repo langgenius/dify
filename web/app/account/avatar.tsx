@@ -1,4 +1,3 @@
-'use client'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -12,7 +11,6 @@ import { getAvatarInitial } from '@/utils/avatar'
 
 export default function AppSelector() {
   const { t } = useTranslation(['common'])
-  // Cache is hydrated by ConsoleHydrationBoundary; this hits cache synchronously.
   const { data: userProfileResp } = useSuspenseQuery(userProfileQueryOptions())
   const userProfile = userProfileResp.profile
   const { data: enableEducationPlan } = useQuery(

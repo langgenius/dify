@@ -2,11 +2,20 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import AppDetailSection from '../../app-detail-section'
 
-let pathname = `/app/${TEST_APP_ID}/configuration`
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 let currentApp = createAppDetailFixture({ name: 'First app' })
 const mockConsoleState = vi.hoisted(() => ({
   current: {
@@ -20,12 +29,6 @@ vi.mock('@/context/permission-state', async () => {
   return createPermissionStateModuleMock(() => mockConsoleState.current)
 })
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => pathname,
-  useSelectedLayoutSegment: () => pathname.split('/').at(-1),
-  useRouter: () => ({ replace: vi.fn() }),
-}))
-
 vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   useExportAppDsl: () => ({ exportAppDsl: vi.fn(), isExporting: false }),
   useExportWorkflowAppDsl: () => ({ exportWorkflowAppDsl: vi.fn(), isExporting: false }),
@@ -37,7 +40,7 @@ vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', ()
 
 describe('AppInfoView identity in the app detail sidebar', () => {
   beforeEach(() => {
-    pathname = `/app/${TEST_APP_ID}/configuration`
+    navigation.navigate(`/app/${TEST_APP_ID}/configuration`)
     currentApp = createAppDetailFixture({
       name: 'First app',
       permission_keys: ['app.acl.edit', 'app.acl.view_layout'],
@@ -75,8 +78,8 @@ describe('AppInfoView identity in the app detail sidebar', () => {
     expect(name).toHaveFocus()
 
     currentApp = createAppDetailFixture({ id: 'app-2', name: 'Second app' })
-    pathname = '/app/app-2/configuration'
     seed()
+    act(() => navigation.navigate('/app/app-2/configuration'))
     view.rerender(<AppDetailSection />)
     expect(screen.getByText('Second app')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

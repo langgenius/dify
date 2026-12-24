@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { useAgentConfigureData } from './data'
 import type { AgentPreviewChatController } from './preview/chat-conversation'
@@ -24,6 +22,7 @@ import {
   trackAgentPreviewModeRun,
 } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { AgentCollaborationContext } from './collaboration/context'
 import { AgentCollaborators } from './collaboration/presence'
 import { useAgentCollaboration } from './collaboration/use-agent-collaboration'
@@ -165,7 +164,7 @@ function AgentRosterEditorSession({
     refreshDebugConversationRequest(
       { params: { agent_id: agentId } },
       {
-        onError: (error) => toast.error(error.message),
+        onError: (error) => toast.error(getErrorMessage(error)),
       },
     )
   }
@@ -295,7 +294,7 @@ function AgentRosterEditorContent({
     bindComposer: !selectedVersionId && !buildDraft.isActive,
     baseConfig: agentSoulConfig,
   })
-  const { isPublishing, publishDraft, saveDraft } = useAgentConfigureSync({
+  const { isPublishing, publishDraft, saveDraft, preparePreview } = useAgentConfigureSync({
     collaboration,
     agentId,
     agentName: agentQuery.data?.name,
@@ -457,7 +456,7 @@ function AgentRosterEditorContent({
           return preparedBuildDraft
         }
       : async () => {
-          await saveDraft()
+          await preparePreview()
           trackAgentPreviewModeRun(AgentScope.Global)
         }
   const handleSendInterrupted = () => {

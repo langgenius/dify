@@ -5,20 +5,20 @@ import { Suspense } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import AppDetailLayout from '../layout'
 
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const mocks = vi.hoisted(() => ({
   getApp: vi.fn(),
-  pathname: '/app/app-1/workflow',
-  usePathname: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mocks.usePathname(),
-  useParams: () => ({ appId: 'app-1' }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -56,8 +56,6 @@ describe('AppDetailLayout (SPA)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     document.title = ''
-    mocks.pathname = '/app/app-1/workflow'
-    mocks.usePathname.mockImplementation(() => mocks.pathname)
     mocks.getApp.mockResolvedValue(createAppDetail())
   })
 
@@ -106,7 +104,7 @@ describe('AppDetailLayout (SPA)', () => {
   it('redirects to /apps when client fetch returns 404', async () => {
     mocks.getApp.mockRejectedValue(createHttpError(new Response(null, { status: 404 })))
 
-    renderWithConsoleQuery(
+    renderWithConsoleQueryWithoutRouter(
       <MemoryRouter initialEntries={['/app/app-1/workflow']}>
         <Routes>
           <Route path="/apps" element={<div>Studio list</div>} />

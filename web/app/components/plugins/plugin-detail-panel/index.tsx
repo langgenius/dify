@@ -1,4 +1,3 @@
-'use client'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { useCallback, useEffect, useState } from 'react'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { SessionControllerContext } from './controller-types'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSetAtom, useStore } from 'jotai'

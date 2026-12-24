@@ -5,7 +5,7 @@ import { useRememberStudioListHref } from '@/app/components/apps/list-navigation
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import MainNavLink from '../components/nav-link'
 
@@ -83,7 +83,7 @@ it('prefetches remembered route queries on focus and navigates without scroll or
 
   expect(router.push).toHaveBeenCalledWith(
     '/apps?category=workflow&tagIDs=tag-1',
-    expect.objectContaining({ scroll: false }),
+    expect.objectContaining({ preventScrollReset: true }),
   )
   await expect.element(link).toHaveFocus()
   queryClient.clear()

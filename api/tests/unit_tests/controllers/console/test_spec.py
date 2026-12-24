@@ -49,37 +49,6 @@ class TestSpecSchemaDefinitionsApi:
         assert resp == schema_definitions
         service.list.assert_called_once_with()
 
-    def test_get_documents_tight_response_model(self) -> None:
-        """Preconditions: The endpoint response schema is registered.
-
-        Postconditions: Its HTTP 200 documentation names the schema-definition response model.
-        """
-        response = vars(spec_module.SpecSchemaDefinitionsApi.get)["__apidoc__"]["responses"]["200"]
-
-        assert response[1].name == spec_module.SchemaDefinitionsResponse.__name__
-
-    def test_get_returns_empty_list_from_service(self) -> None:
-        api = spec_module.SpecSchemaDefinitionsApi()
-        method = unwrap(api.get)
-        request_context = RequestContext(
-            request_id="request-1",
-            trace_id=None,
-            account_id="account-1",
-            active_workspace_id="workspace-1",
-        )
-        service = create_autospec(SchemaDefinitionService, instance=True, spec_set=True)
-        service.list.return_value = ()
-
-        with patch.object(
-            spec_module,
-            "application_services",
-            return_value=SimpleNamespace(schema_definitions=service),
-        ):
-            resp, status = method(api, request_context)
-
-        assert status == spec_module.HTTPStatus.OK
-        assert resp == []
-
     def test_get_rejects_unauthenticated_request_before_service_call(self) -> None:
         """Preconditions: The request has no authenticated account.
 

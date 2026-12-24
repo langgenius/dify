@@ -1,7 +1,4 @@
-import type {
-  GetFeaturesResponse,
-  VectorSpaceLimitationModel,
-} from '@dify/contracts/api/console/features/types.gen'
+import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import type { BillingQuota } from '../quota'
 import type { UsageKind } from '../usage-demo'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -28,7 +25,6 @@ const UsageDemo = lazy(() => import('../usage-demo'))
 
 type Props = {
   features: GetFeaturesResponse
-  vectorSpace: VectorSpaceLimitationModel | undefined
   isCloudEdition: boolean
 }
 
@@ -44,7 +40,7 @@ type Card =
 
 type Detail = { kind: UsageKind; name: string; iconClassName: string }
 
-export function PlanUsageCards({ features, vectorSpace, isCloudEdition }: Props) {
+export function PlanUsageCards({ features, isCloudEdition }: Props) {
   const { t } = useTranslation(['billing', 'common'])
   const plan = features.billing.subscription.plan
   const cards: (Card | undefined)[] = [
@@ -89,12 +85,7 @@ export function PlanUsageCards({ features, vectorSpace, isCloudEdition }: Props)
       : undefined
     const entry =
       card.kind === 'vectorSpace' ? (
-        <VectorSpaceInfo
-          key={kind}
-          className={className}
-          isSandboxPlan={plan === 'sandbox'}
-          vectorSpace={vectorSpace}
-        />
+        <VectorSpaceInfo key={kind} className={className} isSandboxPlan={plan === 'sandbox'} />
       ) : (
         <UsageInfo
           key={kind}

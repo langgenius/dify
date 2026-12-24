@@ -1,4 +1,3 @@
-'use client'
 import type { GetBillingSubscriptionData } from '@dify/contracts/api/console/billing/types.gen'
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
@@ -19,9 +18,9 @@ import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
 import { ALL_PLANS } from '../../config'
+import { canChangePlanAtom, canManageBillingPortalAtom } from '../../permissions'
 import { CloudPlanFeatures } from './features'
 import { RollingPrice } from './rolling-price'
 
@@ -41,7 +40,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const currentPlan = billing?.currentPlan
   const isEducationDiscountEligible = billing?.isEducationDiscountEligible
   const { t } = useTranslation(['billing', 'common', 'education'])
-  const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canChangePlan = useAtomValue(canChangePlanAtom)
+  const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
   const permissionNoteId = useId()
   const redirectTo = ({ url }: { url: string }) => {
     if (url) window.location.href = url
@@ -82,10 +82,12 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const needsEducationNotice =
     isEducationDiscountEligible && !isFreePlan && !isEducationDiscountSupportedPlan
   const needsCycleNotice =
-    canManageBilling &&
+    canChangePlan &&
     isCurrentPaidPlan &&
     (billing?.currentBillingInterval === 'month' || billing?.currentBillingInterval === 'year') &&
     !isCurrentSubscription
+  const isPortalAction = isCurrentPaidPlan && !needsCycleNotice
+  const canManageBilling = isPortalAction ? canManageBillingPortal : canChangePlan
   const badge = isCurrentSubscription
     ? t(($) => $['plansCommon.currentPlan'], { ns: 'billing' })
     : currentPlan === 'sandbox' && plan === 'professional'
@@ -109,11 +111,17 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         : t(($) => $['plansCommon.upgradeToProfessional'], { ns: 'billing' })
 
   const runPlanAction = (action: 'plan' | 'education') => {
-    if (pendingAction || isPlanDisabled || !canManageBilling || plan === 'sandbox') return
-    if (action === 'education')
+    if (pendingAction || isPlanDisabled || plan === 'sandbox') return
+    if (action === 'education') {
+      if (!canChangePlan) return
       educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
-    else if (isCurrentPaidPlan && !needsCycleNotice) billingPortal.mutate(undefined)
-    else planCheckout.mutate({ query: { plan, interval: billingInterval } })
+    } else if (isPortalAction) {
+      if (!canManageBillingPortal) return
+      billingPortal.mutate(undefined)
+    } else {
+      if (!canChangePlan) return
+      planCheckout.mutate({ query: { plan, interval: billingInterval } })
+    }
   }
   const planButton = (
     <Button

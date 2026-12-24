@@ -1,23 +1,16 @@
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import Cookies from 'js-cookie'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { clearOAuthRegistrationGAGuard } from '@/app/components/base/amplitude/registration-session-state'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { flushEndUserRegistrationBeforeHandoff } from '@/app/components/base/amplitude/registration-tracking'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
-import {
-  OAUTH_NEW_USER_PARAM,
-  removeOAuthNewUserParam,
-  reportOAuthRegistrationIfNewUser,
-} from '@/app/components/oauth-registration-attribution'
+import { reportOAuthRegistration } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
@@ -45,8 +38,8 @@ type EndUserHandoff = {
 
 function NormalForm() {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isEndUser = isEndUserSignIn(searchParams)
   const accountInput = getEndUserLoginContext(searchParams, systemFeatures.webapp_url)
@@ -136,9 +129,8 @@ function NormalForm() {
     if (isEndUser) {
       if (!accountSession.data?.logged_in || !accountCallback) return
 
-      const oauthStatus = searchParams.get(OAUTH_NEW_USER_PARAM)
       if (endUserHandoffRef.current?.href !== accountCallback) {
-        const persisted = reportOAuthRegistrationIfNewUser(searchParams, 'end_user')
+        const persisted = reportOAuthRegistration('end_user')
         endUserHandoffRef.current = {
           href: accountCallback,
           registrationDelivery: persisted ? flushEndUserRegistrationBeforeHandoff() : undefined,
@@ -152,13 +144,8 @@ function NormalForm() {
       const redirect = () => {
         if (!active) return
         handoff.redirected = true
-        if (oauthStatus !== null) {
-          if (oauthStatus === 'true') Cookies.remove('utm_info')
-          else clearOAuthRegistrationGAGuard()
-          removeOAuthNewUserParam()
-        }
         if (!accountInput?.app_code && !accountInput?.code_challenge) startWebAppAccountSession()
-        replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, router.replace, basePath)
+        replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, navigate, basePath)
       }
 
       if (!handoff.registrationDelivery) {
@@ -172,12 +159,12 @@ function NormalForm() {
     }
     if (isInviteLink) {
       if (!isInvitationForCurrentAccount) return
-      router.replace(`/signin/invite-settings?${searchParams.toString()}`)
+      void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
       return
     }
     if (!isLoggedIn) return
 
-    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
   }, [
     accountSession.data,
     accountCallback,
@@ -187,7 +174,7 @@ function NormalForm() {
     isInvitationForCurrentAccount,
     isInviteLink,
     isLoggedIn,
-    router,
+    navigate,
     searchParams,
   ])
 
@@ -359,7 +346,7 @@ function NormalForm() {
         {!isEndUser && systemFeatures.is_allow_register && authType === 'password' && (
           <div className="mb-3 text-[13px] leading-4 font-medium text-text-secondary">
             <span>{t(($) => $['signup.noAccount'], { ns: 'login' })}</span>
-            <TextLink render={<Link href={signupHref} />}>
+            <TextLink render={<Link to={signupHref} />}>
               {t(($) => $['signup.signUp'], { ns: 'login' })}
             </TextLink>
           </div>
@@ -393,7 +380,7 @@ function NormalForm() {
                 className="system-xs-medium text-text-secondary hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
-                href="https://dify.ai/terms"
+                to="https://dify.ai/terms"
               >
                 {t(($) => $.tos, { ns: 'login' })}
               </Link>
@@ -402,7 +389,7 @@ function NormalForm() {
                 className="system-xs-medium text-text-secondary hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
-                href="https://dify.ai/privacy"
+                to="https://dify.ai/privacy"
               >
                 {t(($) => $.pp, { ns: 'login' })}
               </Link>
@@ -413,7 +400,7 @@ function NormalForm() {
                 &nbsp;
                 <Link
                   className="system-xs-medium text-text-secondary hover:underline"
-                  href="/install"
+                  to="/install"
                 >
                   {t(($) => $.setAdminAccount, { ns: 'login' })}
                 </Link>

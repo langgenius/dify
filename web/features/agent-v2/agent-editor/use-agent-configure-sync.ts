@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentPublishResponse,
   AgentSoulConfig,
@@ -7,7 +5,8 @@ import type {
 import type { useAgentCollaboration } from './collaboration/use-agent-collaboration'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useAtomValue, useStore } from 'jotai'
+import isEqual from 'fast-deep-equal'
+import { useStore } from 'jotai'
 import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -19,14 +18,11 @@ import {
   validateKnowledgeRetrievals,
 } from '@/features/agent-v2/agent-composer/knowledge-validation'
 import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store'
-import { agentComposerToolPresentationIdentitiesAtom } from '@/features/agent-v2/agent-composer/store-modules/tools'
-import { consoleQuery } from '@/service/console'
+import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import {
-  getAgentToolPublishIssue,
-  useAgentToolPresentation,
-  useAgentToolProviderCatalog,
-} from './tool-provider-catalog'
+import { getErrorMessage } from '@/utils/error-message'
+import { useToolPreflight } from './use-tool-preflight'
 
 export type AgentConfigurePublishResult = {
   kind: AgentPublishResponse['publication_kind']
@@ -49,12 +45,23 @@ export function useAgentConfigureSync({
 }) {
   const { config: sharedConfig, flush } = collaboration
   const { t: tCommon } = useTranslation(['common', 'modelProvider'])
-  const { t: tWorkflow } = useTranslation(['workflow'])
   const describeRequestError = useRequestErrorDescriber()
   const getKnowledgeValidationMessage = useKnowledgeValidationMessage()
-  const toolPresentationIdentities = useAtomValue(agentComposerToolPresentationIdentitiesAtom)
-  const toolProviderCatalog = useAgentToolProviderCatalog()
-  const toolPresentation = useAgentToolPresentation(toolPresentationIdentities, toolProviderCatalog)
+  const preflight = useToolPreflight()
+  const checkTools = useCallback(
+    (draft: AgentSoulConfigFormState, snapshot: AgentSoulConfig) =>
+      preflight(draft, () =>
+        consoleClient.agent.byAgentId.composer.validate.post({
+          params: { agent_id: agentId },
+          body: {
+            variant: 'agent_app',
+            save_strategy: 'save_to_current_version',
+            agent_soul: snapshot,
+          },
+        }),
+      ),
+    [agentId, preflight],
+  )
   const queryClient = useQueryClient()
   const store = useStore()
   const publishInFlightRef = useRef(false)
@@ -64,12 +71,22 @@ export function useAgentConfigureSync({
         queryClient.getQueryData(
           consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: agentId } } }),
         )?.permission_keys,
+        { resourceAccessConfigAvailable: store.get(resourceAccessConfigAvailableAtom) },
       ),
-    [agentId, queryClient],
+    [agentId, queryClient, store],
   )
   const { mutateAsync: publishAgent, isPending: isPublishing } = useMutation(
     consoleQuery.agent.byAgentId.publish.post.mutationOptions({ meta: { errorToast: false } }),
   )
+  // Every collaboration message replaces the draft object, so drafts are compared by their config.
+  const getDraftConfig = useCallback(() => {
+    const draft = store.get(agentComposerDraftAtom)
+    return formStateToAgentSoulConfig({
+      baseConfig: sharedConfig ?? baseConfig,
+      formState: draft,
+      currentModel: draft.model,
+    })
+  }, [baseConfig, sharedConfig, store])
   const saveDraft = useCallback(async () => {
     try {
       await flush()
@@ -92,31 +109,9 @@ export function useAgentConfigureSync({
     )
       return false
     const draft = store.get(agentComposerDraftAtom)
-    const configSnapshot = formStateToAgentSoulConfig({
-      baseConfig: sharedConfig ?? baseConfig,
-      formState: draft,
-      currentModel: draft.model,
-    })
+    const configSnapshot = getDraftConfig()
     if (!configSnapshot.model?.model_provider || !configSnapshot.model.model) {
       toast.error(tCommon(($) => $['modelProvider.selectModel'], { ns: 'modelProvider' }))
-      return false
-    }
-    const toolPublishIssue = getAgentToolPublishIssue(draft.tools, toolProviderCatalog)
-    if (toolPublishIssue) {
-      const toolName =
-        toolPresentation.toolDisplayNameById.get(toolPublishIssue.tool.id) ??
-        toolPublishIssue.tool.name
-      toast.error(
-        toolPublishIssue.type === 'uninstalled'
-          ? tWorkflow(($) => $['nodes.agent.toolNotInstallTooltip'], {
-              ns: 'workflow',
-              tool: toolName,
-            })
-          : tWorkflow(($) => $['nodes.agent.toolNotAuthorizedTooltip'], {
-              ns: 'workflow',
-              tool: toolName,
-            }),
-      )
       return false
     }
 
@@ -131,6 +126,8 @@ export function useAgentConfigureSync({
 
     publishInFlightRef.current = true
     try {
+      if (draft.tools.length && !(await checkTools(draft, configSnapshot))) return false
+      if (!isEqual(getDraftConfig(), configSnapshot)) return false
       // The server serializes publication with edits; only acknowledged updates are guaranteed to be included.
       await flush()
       if (!getCurrentPermissions().canReleaseAndVersion) return false
@@ -143,7 +140,7 @@ export function useAgentConfigureSync({
       })
       return { kind: published.publication_kind, draft }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : tCommon(($) => $['api.actionFailed']))
+      toast.error(getErrorMessage(error) ?? tCommon(($) => $['api.actionFailed']))
       throw error
     } finally {
       publishInFlightRef.current = false
@@ -151,19 +148,26 @@ export function useAgentConfigureSync({
   }, [
     agentId,
     agentName,
-    baseConfig,
-    sharedConfig,
     flush,
     getCurrentPermissions,
+    getDraftConfig,
     getKnowledgeValidationMessage,
     publishAgent,
     publishEnabled,
     store,
     tCommon,
-    toolProviderCatalog,
-    toolPresentation.toolDisplayNameById,
-    tWorkflow,
+    checkTools,
   ])
 
-  return { isPublishing, publishDraft, saveDraft }
+  const preparePreview = async () => {
+    await saveDraft()
+    const snapshot = getDraftConfig()
+    if (
+      !(await checkTools(store.get(agentComposerDraftAtom), snapshot)) ||
+      !isEqual(getDraftConfig(), snapshot)
+    )
+      throw new Error('Agent tool validation failed or the draft changed.')
+  }
+
+  return { preparePreview, isPublishing, publishDraft, saveDraft }
 }

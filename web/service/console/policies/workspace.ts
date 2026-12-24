@@ -7,6 +7,7 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
+import { retryUnlessRefused } from '@/service/prefetch-query'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { humanInputPolicies } from './human-input'
 import { workspacePluginPolicies } from './plugins'
@@ -122,6 +123,8 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
           },
         },
         bySnippetId: {
+          // A missing snippet returns to the list at once.
+          get: { queryOptions: { retry: retryUnlessRefused } },
           patch: {
             mutationOptions: {
               meta: { alsoInvalidate: ['snippets'] },

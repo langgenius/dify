@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from functools import cache
 from typing import Unpack, override
 from uuid import uuid4
 
@@ -130,27 +131,45 @@ def uid() -> str:
     return str(uuid4())
 
 
+_DOMAIN_MODELS = (
+    Account,
+    App,
+    EndUser,
+    Tenant,
+    TenantAccountJoin,
+    Agent,
+    ExternalAgentHead,
+    ExternalAgentConnectionRevision,
+    ExternalAgentCommand,
+    ExternalAgentContextSlot,
+    ExternalAgentFileLease,
+    ExternalAgentInvocation,
+    ExternalWorkflowBudget,
+    ExternalAgentDataTombstone,
+    ExternalAgentTraceUsageSummary,
+    Workflow,
+    WorkflowRun,
+    WorkflowNodeExecutionModel,
+    WorkflowPause,
+    Conversation,
+    WorkflowAgentNodeBinding,
+    WorkflowNodeExecutionOffload,
+    WorkflowDraftVariable,
+    WorkflowDraftVariableFile,
+)
+_DOMAIN_TABLES = tuple(TypeBase.metadata.tables[model.__tablename__] for model in _DOMAIN_MODELS)
+
+
+@cache
+def _get_runtime_engine() -> Engine:
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    TypeBase.metadata.create_all(engine, tables=list(_DOMAIN_TABLES))
+    return engine
+
+
 @pytest.fixture
 def domain() -> Iterator[Domain]:
-    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    models = (
-        Account,
-        App,
-        EndUser,
-        Tenant,
-        TenantAccountJoin,
-        Agent,
-        ExternalAgentHead,
-        ExternalAgentConnectionRevision,
-        ExternalAgentCommand,
-        ExternalAgentContextSlot,
-        ExternalAgentFileLease,
-        ExternalAgentInvocation,
-        ExternalWorkflowBudget,
-        ExternalAgentDataTombstone,
-        ExternalAgentTraceUsageSummary,
-    )
-    TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in models])
+    engine = _get_runtime_engine()
     sessions = sessionmaker(engine, expire_on_commit=False)
     with sessions.begin() as session:
         tenant, account = Tenant(name="workspace"), Account(name="owner", email="runtime@example.com")
@@ -188,8 +207,18 @@ def domain() -> Iterator[Domain]:
         session.add(
             ExternalAgentHead(agent_id=agent.id, tenant_id=tenant.id, active_connection_revision_id=revision.id)
         )
-    yield ExternalRuntimeRepository(sessions, RuntimeSettings()), sessions, scope, agent.id, revision.id
-    engine.dispose()
+    try:
+        yield ExternalRuntimeRepository(sessions, RuntimeSettings()), sessions, scope, agent.id, revision.id
+    finally:
+        with engine.begin() as conn:
+            table_names = [
+                row[0]
+                for row in conn.exec_driver_sql(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                )
+            ]
+            for name in reversed(table_names):
+                conn.exec_driver_sql(f'DELETE FROM "{name}"')
 
 
 def draft(agent_id: str, **changes: Unpack[DraftChanges]) -> InvocationDraft:
@@ -1361,21 +1390,6 @@ def test_explicit_cancel_reapplies_after_a_real_concurrent_state_cas(domain: Dom
 @pytest.fixture
 def workflow_domain(domain: Domain) -> WorkflowDomain:
     repo, sessions, scope, agent, revision = domain
-    TypeBase.metadata.create_all(
-        bound_engine(sessions),
-        tables=[
-            TypeBase.metadata.tables[model.__tablename__]
-            for model in (
-                App,
-                Workflow,
-                WorkflowRun,
-                WorkflowNodeExecutionModel,
-                WorkflowPause,
-                Conversation,
-                WorkflowAgentNodeBinding,
-            )
-        ],
-    )
     app_id, workflow_id, run_id, execution_id = uid(), uid(), uid(), uid()
     from services.external_agents.workflow_runtime import ExternalNodeJob
 
@@ -1609,9 +1623,6 @@ def test_external_result_consumption_mirrors_exact_caller_before_async_history_a
 
     domain, identity, workflow_id, _ = workflow_domain
     _, sessions, scope, *_ = domain
-    TypeBase.metadata.create_all(
-        bound_engine(sessions), tables=[TypeBase.metadata.tables[WorkflowNodeExecutionOffload.__tablename__]]
-    )
     with sessions() as session:
         account = stored(session, Account, scope.initiator_id)
 
@@ -1886,17 +1897,6 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
 
     domain, identity, workflow_id, job = workflow_domain
     repo, sessions, scope, agent, _ = domain
-    TypeBase.metadata.create_all(
-        bound_engine(sessions),
-        tables=[
-            TypeBase.metadata.tables[model.__tablename__]
-            for model in (
-                WorkflowDraftVariable,
-                WorkflowDraftVariableFile,
-                WorkflowNodeExecutionOffload,
-            )
-        ],
-    )
     scope = replace(scope, origin=ExternalOrigin.NODE_DEBUG)
     caller_pk = uid() if distinct_caller_pk else identity.execution_id
     with sessions.begin() as session:
