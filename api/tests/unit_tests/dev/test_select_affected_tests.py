@@ -600,6 +600,22 @@ def test_changed_definition_counts_when_defining_it_runs_code(before: str, after
     assert selector.select([Change(path, before + used, after + used)]).tests == ({test} if expected else set())
 
 
+def test_deleted_module_is_followed_through_importers_that_no_test_executes() -> None:
+    path, test = "api/libs/gone.py", f"{UNIT}/test_plugins.py"
+    sources = {
+        "api/libs/middle.py": "import libs.gone\n\ndef idle(): ...\n",
+        "api/libs/top.py": "import libs.middle\n\ndef use(): ...\n",
+        test: "",
+    }
+    functions = {
+        path: {"unused": set[str]()},
+        "api/libs/middle.py": {"idle": set[str]()},
+        "api/libs/top.py": {"use": {test}},
+    }
+    selector = Selector(sources, CoverageMap({test}, functions, {}, {}), {test}, [path])
+    assert selector.select([Change(path, "def unused(): ...\n", None)]).tests == {test}
+
+
 def test_changed_registration_reaches_the_module_even_if_its_name_is_unused() -> None:
     path, test = "api/libs/plugins.py", f"{UNIT}/test_plugins.py"
     before = "ENTRY = registry.register('a')\n\ndef load(): ...\n"

@@ -868,8 +868,9 @@ class Selector:
     def _executing_module(self, path: str) -> set[str]:
         """Tests that ran any function of a module.
 
-        `.coveragerc` omits some modules, others are newer than the record or have no functions. Something has to
-        import such a module to call it, so the tests that run its importers stand in for its own.
+        `.coveragerc` omits some modules, others are newer than the record or have no executed function.
+        Something has to import such a module to use it, so the tests that run its importers stand in
+        for its own.
         """
         record = self._record()
         if path in self._executed:
@@ -879,9 +880,9 @@ class Selector:
         pending = [path]
         while pending:
             current = pending.pop()
-            # A module without functions, such as one with only enums, leaves nothing in the record.
-            if functions := record.functions.get(current):
-                result = result.union(*functions.values())
+            # Tests may import a module without executing any function of it, such as one with only enums.
+            if executed := set[str]().union(*record.functions.get(current, {}).values()):
+                result |= executed
                 continue
             if current not in self.sources and current not in record.functions:
                 raise RunEverythingError(f"{current} was not measured")
