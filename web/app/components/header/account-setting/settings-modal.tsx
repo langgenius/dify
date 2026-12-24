@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccountSettingTab } from './constants'
 import type { SettingsDestination } from './query-params'
 import type { IntegrationSection } from '@/app/components/integrations/routes'

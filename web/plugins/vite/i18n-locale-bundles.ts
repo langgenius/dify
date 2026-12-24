@@ -10,6 +10,10 @@ const BUNDLE_PREFIX = 'virtual:i18n-locale-bundle/'
 /** Whether `id` is a generated bundle module, which holds messages but no translation usage. */
 export const isLocaleBundleModule = (id: string) => id.startsWith('\0virtual:i18n-locale-bundle')
 
+/** The locale whose messages the module `id` holds, if it is a generated bundle. */
+export const getBundledLocale = (id: string) =>
+  id.startsWith(`\0${BUNDLE_PREFIX}`) ? id.slice(BUNDLE_PREFIX.length + 1) : undefined
+
 type Messages = Record<string, string>
 
 type LocaleBundlesOptions = {
@@ -61,9 +65,9 @@ export function i18nLocaleBundlesPlugin({
         )
         return `export default {\n${loaders.join('\n')}\n}\n`
       }
-      if (!id.startsWith(`\0${BUNDLE_PREFIX}`)) return
+      const locale = getBundledLocale(id)
+      if (locale === undefined) return
 
-      const locale = id.slice(BUNDLE_PREFIX.length + 1)
       const fileNames = (await fs.readdir(path.join(localesDir, defaultLocale))).filter((name) =>
         name.endsWith('.json'),
       )

@@ -206,6 +206,9 @@ class TestAdvancedChatGenerateResponseConverter:
         assert isinstance(converted[1], dict)
         assert isinstance(converted[2], dict)
         assert isinstance(converted[3], dict)
+        assert isinstance(converted[4], dict)
         assert converted[1]["event"] == "node_started"
         assert converted[2]["event"] == "node_finished"
         assert converted[3]["event"] == "error"
+        assert converted[4]["event"] == "message_end"
+        assert len(converted) == 5

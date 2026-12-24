@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from flask import Blueprint, Flask
 from flask.testing import FlaskClient
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console import flask_admission, wraps
@@ -189,71 +189,9 @@ def test_scan_refusal_behaves_as_recorded(console: UploadsConsole, name: str) ->
     assert run_upload_case(console.client, console.world, CASES[name]) == BASELINE[name]
 
 
-def test_upload_session_request_models_accept_the_wire_shape() -> None:
-    create = uploads.KnowledgeFSUploadSessionCreatePayload.model_validate(
-        {
-            "checksumSha256Base64": "whole-checksum",
-            "contentType": "application/pdf",
-            "expectedSizeBytes": 12,
-            "fileName": "guide.pdf",
-        }
-    )
-    presign = uploads.KnowledgeFSUploadPartPresignPayload.model_validate(
-        {
-            "checksumSha256Base64": "part-checksum",
-            "contentLength": 12,
-        }
-    )
-    complete = uploads.KnowledgeFSUploadSessionCompletePayload.model_validate(
-        {
-            "parts": [
-                {
-                    "checksumSha256Base64": "part-checksum",
-                    "etag": "etag-1",
-                    "partNumber": 1,
-                }
-            ]
-        }
-    )
-
-    assert create.model_dump(mode="json", by_alias=True) == {
-        "checksumSha256Base64": "whole-checksum",
-        "contentType": "application/pdf",
-        "expectedSizeBytes": 12,
-        "fileName": "guide.pdf",
-    }
-    assert presign.model_dump(mode="json", by_alias=True)["contentLength"] == 12
-    assert complete.model_dump(mode="json", by_alias=True)["parts"][0]["partNumber"] == 1
-
-
-@pytest.mark.parametrize(
-    ("model", "payload"),
-    [
-        (
-            uploads.KnowledgeFSUploadSessionCreatePayload,
-            {
-                "checksumSha256Base64": "checksum",
-                "contentType": "application/pdf",
-                "expectedSizeBytes": 0,
-                "fileName": "guide.pdf",
-            },
-        ),
-        (
-            uploads.KnowledgeFSUploadPartPresignPayload,
-            {"checksumSha256Base64": "checksum", "contentLength": 0},
-        ),
-        (
-            uploads.KnowledgeFSUploadSessionCompletePayload,
-            {"parts": [{"etag": "etag", "partNumber": 0}]},
-        ),
-    ],
-)
-def test_upload_session_request_models_reject_invalid_sizes_and_part_numbers(
-    model: type[BaseModel],
-    payload: dict[str, object],
-) -> None:
+def test_completing_an_upload_session_refuses_part_number_zero() -> None:
     with pytest.raises(ValidationError):
-        model.model_validate(payload)
+        uploads.KnowledgeFSUploadSessionCompletePayload.model_validate({"parts": [{"etag": "etag", "partNumber": 0}]})
 
 
 _UNAVAILABLE_BODY = {

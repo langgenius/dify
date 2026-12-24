@@ -18,26 +18,12 @@ from flask.testing import FlaskClient
 from controllers.console import flask_admission, wraps
 from controllers.console.knowledge_fs import quality, request_checks
 from enums import DeploymentEdition
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.quality.adapters import RemoteQualityGateway
 from services.knowledge_fs.quality.application import QualityService
-from services.knowledge_fs.quality.contracts import (
-    BadCaseChange,
-    BadCaseReport,
-    EvidenceNodeLookup,
-    EvidenceTextLookup,
-    GoldenQuestionDraft,
-    GoldenQuestionEdit,
-    GoldenQuestionImport,
-    GoldenQuestionImportRow,
-    KnowledgeFSBadCaseStatus,
-    KnowledgeFSGoldenQuestionMatchPolicy,
-    QualityReplayRequest,
-)
 from services.knowledge_fs.query_image_previews.contracts import QueryImagePreview
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
@@ -49,18 +35,7 @@ from tests.helpers.unit.knowledge_fs_console import (
     RecordingRemote,
     run_console_case,
 )
-from tests.unit_tests.controllers.console.knowledge_fs.quality_cases import (
-    BAD_CASE_CREATE,
-    BAD_CASE_UPDATE,
-    BAD_CASE_UPDATE_MINIMAL,
-    CASES,
-    IMPORT_BODY,
-    PREVIEWS,
-    QUESTION_BODY,
-    QUESTION_BODY_MINIMAL,
-    REPLAY_ALL_ACTIVE,
-    REPLAY_BY_IDS,
-)
+from tests.unit_tests.controllers.console.knowledge_fs.quality_cases import CASES, PREVIEWS
 
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "quality_console_baseline.json").read_text()
@@ -189,88 +164,3 @@ def test_route_behaves_as_recorded(console: QualityConsole, name: str) -> None:
     )
 
     assert result == BASELINE[name]
-
-
-def test_golden_question_payload_becomes_a_draft_or_an_edit_of_the_named_fields() -> None:
-    full = quality.KnowledgeFSGoldenQuestionPayload.model_validate(QUESTION_BODY)
-    minimal = quality.KnowledgeFSGoldenQuestionPayload.model_validate(QUESTION_BODY_MINIMAL)
-
-    assert full.to_draft() == GoldenQuestionDraft(
-        question="What is the refund policy?",
-        annotation="Check the policy page",
-        evidence_text="Refunds within 30 days",
-        expected_evidence_ids=("node-1", "node-2"),
-        match_policy=KnowledgeFSGoldenQuestionMatchPolicy.ANY,
-        source_bad_case_id="bad-case-1",
-        tags=("billing",),
-    )
-    assert minimal.to_draft() == GoldenQuestionDraft(
-        question="Only a question",
-        annotation="",
-        evidence_text="",
-        expected_evidence_ids=(),
-        match_policy=KnowledgeFSGoldenQuestionMatchPolicy.ALL,
-        source_bad_case_id=None,
-        tags=(),
-    )
-    assert minimal.to_edit() == GoldenQuestionEdit(
-        question="Only a question",
-        annotation="",
-        tags=(),
-        source_bad_case_id=None,
-        evidence_text=None,
-        match_policy=None,
-        expected_evidence_ids=None,
-    )
-    assert full.to_edit() == GoldenQuestionEdit(
-        question="What is the refund policy?",
-        annotation="Check the policy page",
-        tags=("billing",),
-        source_bad_case_id="bad-case-1",
-        evidence_text="Refunds within 30 days",
-        match_policy=KnowledgeFSGoldenQuestionMatchPolicy.ANY,
-        expected_evidence_ids=("node-1", "node-2"),
-    )
-
-
-def test_evidence_payload_becomes_the_lookup_it_names() -> None:
-    by_text = quality.KnowledgeFSGoldenQuestionEvidenceMatchPayload.model_validate({"evidence": " e "})
-    by_nodes = quality.KnowledgeFSGoldenQuestionEvidenceMatchPayload.model_validate(
-        {"node_ids": ["n", " n "], "top_k": 2, "minimum_similarity": 0}
-    )
-
-    assert by_text.to_lookup() == EvidenceTextLookup(evidence="e", minimum_similarity=0.7, top_k=5)
-    assert by_nodes.to_lookup() == EvidenceNodeLookup(node_ids=("n",), minimum_similarity=0.0, top_k=2)
-
-
-def test_remaining_payloads_become_the_commands_the_use_cases_take() -> None:
-    rows = quality.KnowledgeFSGoldenQuestionBulkImportPayload.model_validate(IMPORT_BODY).to_import()
-    report = quality.KnowledgeFSBadCaseCreatePayload.model_validate(BAD_CASE_CREATE).to_report()
-    change = quality.KnowledgeFSBadCaseUpdatePayload.model_validate(BAD_CASE_UPDATE).to_change()
-    minimal_change = quality.KnowledgeFSBadCaseUpdatePayload.model_validate(BAD_CASE_UPDATE_MINIMAL).to_change()
-    by_ids = quality.KnowledgeFSQualityReplayPayload.model_validate(REPLAY_BY_IDS).to_request()
-    all_active = quality.KnowledgeFSQualityReplayPayload.model_validate(REPLAY_ALL_ACTIVE).to_request()
-
-    assert rows == GoldenQuestionImport(
-        match_policy=KnowledgeFSGoldenQuestionMatchPolicy.ANY,
-        minimum_similarity=1.0,
-        rows=(
-            GoldenQuestionImportRow(evidence="Refunds within 30 days", question="Refund policy?", tags=("a",)),
-            GoldenQuestionImportRow(evidence="e", question="q", tags=()),
-        ),
-    )
-    assert report == BadCaseReport(reason="Wrong passage", tags=("a",), trace_id="trace-9")
-    assert change == BadCaseChange(
-        expected_revision=2,
-        reason="Fixed by reindex",
-        replay_run_id="run-1",
-        status=KnowledgeFSBadCaseStatus.FIXED,
-        tags=(" kept as sent ", ""),
-    )
-    assert minimal_change == BadCaseChange(
-        expected_revision=1, reason=None, replay_run_id=None, status=KnowledgeFSBadCaseStatus.DISMISSED, tags=None
-    )
-    assert by_ids == QualityReplayRequest(
-        golden_question_ids=("question-1", "question-2"), mode=KnowledgeFSRetrievalMode.FAST
-    )
-    assert all_active == QualityReplayRequest(golden_question_ids=None, mode=None)

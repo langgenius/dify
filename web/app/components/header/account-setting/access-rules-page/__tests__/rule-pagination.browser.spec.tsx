@@ -124,3 +124,27 @@ it('loads the next page after an active refresh has updated the first page', asy
   await expect.element(screen.getByText(next.policy.name, { exact: true })).toBeInTheDocument()
   expect(list.mock.calls.map(([input]) => input?.query?.page)).toEqual([1, 1, 2])
 })
+
+it('counts the permission sets only once they are known', async () => {
+  const pending = createDeferred<ReturnType<typeof rulePage>>()
+  const fake = installFakeApi({
+    console: {
+      workspaces: {
+        current: {
+          rbac: { workspace: { datasets: { accessPolicy: { get: () => pending.promise } } } },
+        },
+      },
+    },
+  })
+  onTestFinished(fake)
+  const { screen, queryClient } = await renderAccessRule('dataset', false)
+  onTestFinished(() => queryClient.clear())
+  const summary = screen.getByText(/^permission.accessRule.summary/)
+  await expect
+    .element(screen.getByRole('button', { name: /^permission.accessRule.datasetTitle/ }))
+    .toBeVisible()
+  await expect.element(summary).not.toBeInTheDocument()
+
+  pending.resolve(rulePage([ruleFor('dataset')]))
+  await expect.element(summary).toMatchTextContent('"count":1')
+})

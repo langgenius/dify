@@ -1,5 +1,3 @@
-'use client'
-
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'

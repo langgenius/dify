@@ -1,5 +1,3 @@
-'use client'
-
 import type { JSX, ReactNode } from 'react'
 import type { ModelConfig, Node, NodeOutPutVar, Variable } from '../../../../types'
 import { cn } from '@langgenius/dify-ui/cn'

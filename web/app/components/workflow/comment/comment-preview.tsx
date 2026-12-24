@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'

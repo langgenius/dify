@@ -6,13 +6,12 @@ import { useAtomValue } from 'jotai'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import { Empty } from './empty'
-import { Item } from './item'
+import { Item, ItemSkeleton } from './item'
 import { ApiBasedExtensionModal } from './modal'
 
 type ApiBasedExtensionDialogState =
@@ -33,23 +32,9 @@ function ApiBasedExtensionListSkeleton() {
   const { t } = useTranslation(['common'])
 
   return (
-    <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })} className="space-y-2">
+    <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
       {Array.from({ length: 2 }, (_, index) => (
-        <div
-          key={index}
-          className="rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg p-4 shadow-xs"
-        >
-          <SkeletonContainer className="h-16">
-            <SkeletonRow>
-              <SkeletonRectangle className="size-8 shrink-0 animate-pulse rounded-lg" />
-              <div className="flex flex-1 flex-col gap-1">
-                <SkeletonRectangle className="h-4 w-1/3 animate-pulse" />
-                <SkeletonRectangle className="h-3 w-1/2 animate-pulse" />
-              </div>
-              <SkeletonRectangle className="h-8 w-8 animate-pulse rounded-lg" />
-            </SkeletonRow>
-          </SkeletonContainer>
-        </div>
+        <ItemSkeleton key={index} />
       ))}
     </div>
   )

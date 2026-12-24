@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { noop } from 'es-toolkit/function'
 import { useId, useMemo } from 'react'

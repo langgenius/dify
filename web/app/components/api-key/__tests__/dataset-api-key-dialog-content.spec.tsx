@@ -102,9 +102,8 @@ describe('DatasetApiKeyDialogContent', () => {
     const user = userEvent.setup()
     renderDialog()
 
-    await user.click(
-      await screen.findByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
-    )
+    await screen.findByRole('table', { busy: false })
+    await user.click(screen.getByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }))
     await user.click(await screen.findByRole('button', { name: 'common.operation.create' }))
 
     await waitFor(() =>
@@ -122,9 +121,8 @@ describe('DatasetApiKeyDialogContent', () => {
     const user = userEvent.setup()
     renderDialog()
 
-    await user.click(
-      await screen.findByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
-    )
+    await screen.findByRole('table', { busy: false })
+    await user.click(screen.getByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }))
     await user.click(await screen.findByText('appApi.apiKeyModal.scopeSpecificDatasets'))
     await user.click(
       screen.getByRole('combobox', { name: 'appApi.apiKeyModal.selectedKnowledgeBases' }),
@@ -154,9 +152,8 @@ describe('DatasetApiKeyDialogContent', () => {
     const user = userEvent.setup()
     renderDialog()
 
-    await user.click(
-      await screen.findByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
-    )
+    await screen.findByRole('table', { busy: false })
+    await user.click(screen.getByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }))
     await user.click(await screen.findByText('appApi.apiKeyModal.scopeSpecificDatasets'))
     await user.click(
       screen.getByRole('combobox', { name: 'appApi.apiKeyModal.selectedKnowledgeBases' }),
@@ -190,9 +187,8 @@ describe('DatasetApiKeyDialogContent', () => {
     const user = userEvent.setup()
     renderDialog()
 
-    await user.click(
-      await screen.findByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
-    )
+    await screen.findByRole('table', { busy: false })
+    await user.click(screen.getByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }))
     await user.click(await screen.findByText('appApi.apiKeyModal.scopeSpecificDatasets'))
     await user.click(
       screen.getByRole('combobox', { name: 'appApi.apiKeyModal.selectedKnowledgeBases' }),

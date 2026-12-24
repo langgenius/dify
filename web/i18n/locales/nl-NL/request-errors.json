@@ -190,6 +190,7 @@
   "generic.server": "Er is een probleem opgetreden op de server. Probeer het later opnieuw.",
   "generic.timeout": "Er is een time-out opgetreden voor het verzoek. Probeer het opnieuw.",
   "generic.unknown": "Er is iets misgegaan. Probeer het opnieuw.",
+  "offline.paused": "Je bent offline. Dit gaat verder zodra je weer online bent.",
   "planLimit.annotation": "Het annotatiequotum van je abonnement is bereikt. Upgrade je abonnement om meer toe te voegen.",
   "planLimit.apps": "De app-limiet van je abonnement is bereikt. Upgrade je abonnement om meer apps te maken.",
   "planLimit.documents": "De documentlimiet van je abonnement is bereikt. Upgrade je abonnement om meer documenten te uploaden.",

@@ -225,7 +225,7 @@ describe('Plugin list panel', () => {
     }>()
     requests.list.mockReturnValue(request.promise)
     const rendered = renderPanel()
-    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
     expect(screen.queryByText('plugin.list.noInstalled')).not.toBeInTheDocument()
     await act(async () => request.resolve({ plugins: [], total: 0 }))
     await rendered
@@ -390,6 +390,49 @@ describe('Plugin list panel', () => {
     expect(screen.getByRole('button', { name: /Beta Builtin/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Alpha Builtin/ })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Tool marketplace' })).toHaveTextContent('beta')
+  })
+
+  it('keeps the previous results and the marketplace on screen while a search loads', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const search = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
+    plugins = [createPlugin('alpha-plugin', 'Alpha Plugin')]
+    await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
+    const marketplace = screen.getByRole('region', { name: 'Tool marketplace' })
+    requests.list.mockReturnValueOnce(search.promise)
+
+    await user.type(screen.getByRole('searchbox', { name: 'plugin.search' }), 'beta')
+    await act(async () => vi.advanceTimersByTimeAsync(600))
+    expect(requests.list).toHaveBeenCalledTimes(2)
+    expect(pluginButton('Alpha Plugin')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
+    expect(marketplace).toBeInTheDocument()
+    expect(marketplace).toHaveTextContent('beta')
+
+    await act(async () => search.resolve({ plugins: [createPlugin('beta-plugin', 'Beta Plugin')] }))
+    expect(await screen.findByRole('button', { name: 'Beta Plugin' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Alpha Plugin' })).not.toBeInTheDocument()
+    expect(marketplace).toBeInTheDocument()
+  })
+
+  it('waits for the full list after an empty search instead of reporting nothing installed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const fullList = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
+    await renderPanel(
+      { fixedCategory: PluginCategoryEnum.trigger },
+      { ...initialFilters, searchQuery: 'missing' },
+    )
+    requests.list.mockReturnValueOnce(fullList.promise)
+
+    await user.clear(screen.getByRole('searchbox', { name: 'plugin.search' }))
+    await act(async () => vi.advanceTimersByTimeAsync(600))
+    expect(requests.list).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
+    expect(screen.queryByText('plugin.list.noTriggerFound')).not.toBeInTheDocument()
+
+    await act(async () => fullList.resolve({ plugins: [] }))
+    expect(await screen.findByText('plugin.list.noTriggerFound')).toBeInTheDocument()
   })
 
   it('offers manual pagination on the standalone plugin page and appends the returned cards', async () => {

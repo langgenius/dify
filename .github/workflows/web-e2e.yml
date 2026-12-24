@@ -45,6 +45,8 @@ jobs:
       - name: Build production Web app
         working-directory: ./e2e
         env:
+          # The merge build of Web Bundle Analysis checks for unused translations.
+          DIFY_SKIP_I18N_ANALYSIS: 'true'
           E2E_FORCE_WEB_BUILD: '1'
         run: |
           started=$SECONDS

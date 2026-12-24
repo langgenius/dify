@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'

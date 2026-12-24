@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { AppType } from './app-type'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'

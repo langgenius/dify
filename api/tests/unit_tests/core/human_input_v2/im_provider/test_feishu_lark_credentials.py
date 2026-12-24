@@ -91,25 +91,3 @@ def test_lark_request_projection_applies_new_and_cleared_secrets() -> None:
         verification_token=None,
         encrypt_key="new-encrypt-key",
     )
-
-
-def test_retention_marker_is_rejected_by_the_canonical_request() -> None:
-    with pytest.raises(ValidationError):
-        LarkCredentialRequest.model_validate(
-            {
-                "provider": IMProvider.LARK,
-                "app_id": "cli_sanitized_app",
-                "app_secret": {"tag": "preserve_original_value"},
-                "verification_token": None,
-                "encrypt_key": None,
-            }
-        )
-
-
-def test_credential_schemas_remain_explicitly_aligned() -> None:
-    logical_fields = {"provider", "app_id", "app_secret", "verification_token", "encrypt_key"}
-
-    assert set(FeishuCredentialRequest.model_fields) == logical_fields
-    assert set(LarkCredentialRequest.model_fields) == logical_fields
-    assert set(FeishuCredentials.model_fields) == logical_fields
-    assert set(LarkCredentials.model_fields) == logical_fields

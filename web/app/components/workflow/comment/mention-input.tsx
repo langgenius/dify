@@ -1,5 +1,3 @@
-'use client'
-
 import type { Ref } from 'react'
 import type { UserProfile } from './types'
 import { Button } from '@langgenius/dify-ui/button'

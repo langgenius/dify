@@ -1,6 +1,7 @@
 import type { DifyBuilderActiveInteraction, DifyBuilderDecision } from '../types'
 import type { InteractionResponseCopy } from './optimistic-response'
 import type { SubmitInteraction } from './types'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { useDifyBuilderLocale } from '../i18n/use-builder-locale'
@@ -90,7 +91,7 @@ export const DifyBuilderInteractionDock = ({
   if (interactionPending) {
     return (
       <InteractionDockShell title={t(($) => $.loading, { ns: 'common' })}>
-        <div className="h-20 animate-pulse rounded-lg bg-background-section motion-reduce:animate-none" />
+        <Skeleton className="h-20 rounded-lg" />
       </InteractionDockShell>
     )
   }

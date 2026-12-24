@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import { createContext, use } from 'react'
 

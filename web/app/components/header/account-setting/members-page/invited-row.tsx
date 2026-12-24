@@ -1,4 +1,3 @@
-'use client'
 import type { Ref } from 'react'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'

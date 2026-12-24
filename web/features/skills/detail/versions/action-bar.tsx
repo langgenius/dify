@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillVersionResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'

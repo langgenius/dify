@@ -287,11 +287,7 @@ describe('CreateSubscriptionButton', () => {
       }),
       'requestErrors.code.paid_plan_required',
     ],
-    [
-      'the localized fallback',
-      new TypeError('Failed to fetch'),
-      'pluginTrigger.modal.oauth.authorization.authFailed',
-    ],
+    ['the network reason', new TypeError('Failed to fetch'), 'requestErrors.generic.network'],
   ])('reports %s when OAuth cannot start', async (_case, error, message) => {
     const user = userEvent.setup()
     mockProviderInfo = providerInfo([SupportedCreationMethods.OAUTH])

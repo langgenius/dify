@@ -305,31 +305,8 @@ const difyUiTestRestrictedProperties: RestrictedProperty[] = [
 export const restrictProperties = (...lists: readonly RestrictedProperty[][]) =>
   ['error', ...defaultRestrictedProperties, ...lists.flat()] satisfies RuleEntry
 
-/** Package-level boundary overrides for `openapi-content-mapper`, `bin/`, and `cli/src/`. */
+/** Package-level boundary overrides for `bin/` and `cli/src/`. */
 export const nodePackageBoundaryOverrides = [
-  {
-    // Integration and test `.mjs` files intentionally exercise built `dist/` artifacts
-    // under Node's built-in `node:test` runner rather than Vitest or source files.
-    files: ['packages/openapi-content-mapper/{test,integration}/**/*.mjs'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [nodeModulesRestrictedImportPattern],
-        },
-      ],
-      'node-js/no-restricted-require': [
-        'error',
-        [
-          {
-            name: nodeModulesRestrictedRequirePatterns,
-            message: nodeModulesRestrictedImportPattern.message,
-          },
-        ],
-      ],
-      'vitest/no-import-node-test': 'off',
-    },
-  },
   {
     files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
     rules: {
@@ -408,6 +385,7 @@ export const handwrittenApiPreThemeOverrides = [
         nextThemesRestrictedImport,
         { patterns: [rawHttpImports] },
       ),
+      'dify/no-handwritten-skeleton': 'error',
       'dify/no-manual-query-key-concat': 'error',
       'dify/no-module-scope-clock': 'error',
       'dify/no-mutation-policy-bypass': 'error',

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppMode } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ReactNode } from 'react'
 import type { AppData } from '@/models/share'
@@ -15,6 +13,7 @@ import { AccessMode } from '@/models/access-control'
 import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
+import { getErrorMessage } from '@/utils/error-message'
 import { toInstalledAppAccessMode, toInstalledAppMeta, toInstalledAppParameters } from './runtime'
 
 const ChatWithHistory = dynamic(() => import('@/app/components/base/chat/chat-with-history'), {
@@ -170,7 +169,7 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     return (
       <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
-          <AppUnavailable unknownReason={appParamsError.message} />
+          <AppUnavailable unknownReason={getErrorMessage(appParamsError)} />
         </div>
       </InstalledAppFrame>
     )
@@ -179,7 +178,7 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     return (
       <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
-          <AppUnavailable unknownReason={appMetaError.message} />
+          <AppUnavailable unknownReason={getErrorMessage(appMetaError)} />
         </div>
       </InstalledAppFrame>
     )
@@ -188,7 +187,7 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     return (
       <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
-          <AppUnavailable unknownReason={accessCheckError.message} />
+          <AppUnavailable unknownReason={getErrorMessage(accessCheckError)} />
         </div>
       </InstalledAppFrame>
     )
@@ -197,7 +196,7 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     return (
       <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
-          <AppUnavailable unknownReason={webAppAccessModeError.message} />
+          <AppUnavailable unknownReason={getErrorMessage(webAppAccessModeError)} />
         </div>
       </InstalledAppFrame>
     )
@@ -210,7 +209,7 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
           {isNotFound ? (
             <AppUnavailable code={404} isUnknownReason />
           ) : (
-            <AppUnavailable unknownReason={installedAppError.message} />
+            <AppUnavailable unknownReason={getErrorMessage(installedAppError)} />
           )}
         </div>
       </InstalledAppFrame>

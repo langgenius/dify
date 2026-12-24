@@ -124,8 +124,10 @@ function renderSettings(
 }
 
 const findSettings = () => screen.findByRole('dialog', { name: 'navigation.settings.settings' })
-const expectMembers = () =>
-  screen.findByRole('columnheader', { name: 'workspaceMembers.members.name' })
+const expectMembers = async () =>
+  within(
+    await screen.findByRole('region', { name: 'navigation.settings.members', busy: false }),
+  ).getByRole('columnheader', { name: 'workspaceMembers.members.name' })
 
 beforeAll(async () => {
   // Load the real dialogs before the tests so cold module transforms run during suite setup.
@@ -197,7 +199,7 @@ it('opens preferences from the URL control, switches real pages, and closes with
   ]
   for (const { name, tab, content } of destinations) {
     await user.click(within(dialog).getByRole('button', { name }))
-    expect(await within(dialog).findByText(content)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByText(content)).toBeInTheDocument())
     expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(name)
     await waitFor(() =>
       expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(tab),

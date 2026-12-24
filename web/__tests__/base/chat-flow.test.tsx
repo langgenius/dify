@@ -1,8 +1,9 @@
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { AppData, AppMeta, ConversationItem } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createStore, useStore } from 'zustand'
 import ChatWithHistory from '@/app/components/base/chat/chat-with-history'
 import { useChatWithHistoryContext } from '@/app/components/base/chat/chat-with-history/context'
 import { useChatWithHistory } from '@/app/components/base/chat/chat-with-history/hooks'
@@ -119,22 +120,24 @@ describe('Base Chat Flow', () => {
     })
 
     it('renders a new theme when site configuration changes', () => {
-      const { rerender } = render(<ChatWithHistory />)
+      const hookReturn = createStore(() => defaultHookReturn)
+      vi.mocked(useChatWithHistory).mockImplementation(() => useStore(hookReturn))
+      render(<ChatWithHistory />)
 
       expect(screen.getByLabelText('chat theme')).toHaveTextContent('blue:false')
 
-      vi.mocked(useChatWithHistory).mockReturnValue({
-        ...defaultHookReturn,
-        appData: {
-          ...mockAppData,
-          site: {
-            ...mockAppData.site,
-            chat_color_theme: '#654321',
-            chat_color_theme_inverted: true,
+      act(() =>
+        hookReturn.setState({
+          appData: {
+            ...mockAppData,
+            site: {
+              ...mockAppData.site,
+              chat_color_theme: '#654321',
+              chat_color_theme_inverted: true,
+            },
           },
-        },
-      })
-      rerender(<ChatWithHistory />)
+        }),
+      )
 
       expect(screen.getByLabelText('chat theme')).toHaveTextContent('#654321:true')
     })

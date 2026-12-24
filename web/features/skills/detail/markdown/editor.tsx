@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillFileResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SegmentedControlProps } from '@langgenius/dify-ui/segmented-control'
 import type {

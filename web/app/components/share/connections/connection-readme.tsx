@@ -1,5 +1,3 @@
-'use client'
-
 import type { RequiredConnectionService } from './required-services'
 import {
   Dialog,

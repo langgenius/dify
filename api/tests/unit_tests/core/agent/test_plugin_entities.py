@@ -3,13 +3,12 @@
 Covers entities such as AgentFeature, AgentProviderEntityWithPlugin,
 AgentStrategyEntity, AgentStrategyIdentity, AgentStrategyParameter,
 AgentStrategyProviderEntity, and AgentStrategyProviderIdentity. Tests rely on
-Pydantic ValidationError behavior and pytest fixtures for validation and
-mocking; ensure entity invariants and validation rules remain stable.
+Pydantic ValidationError behavior and real parameter conversion; ensure entity
+invariants and validation rules remain stable.
 """
 
 import pytest
 from pydantic import ValidationError
-from pytest_mock import MockerFixture
 
 from core.agent.plugin_entities import (
     AgentFeature,
@@ -20,6 +19,7 @@ from core.agent.plugin_entities import (
     AgentStrategyProviderEntity,
     AgentStrategyProviderIdentity,
 )
+from core.plugin.entities.parameters import PluginParameterOption
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolIdentity, ToolProviderIdentity
 
@@ -49,6 +49,16 @@ def provider_identity() -> AgentStrategyProviderIdentity:
     )
 
 
+def _select_parameter() -> AgentStrategyParameter:
+    return AgentStrategyParameter(
+        type=AgentStrategyParameter.AgentStrategyParameterType.SELECT,
+        name="test",
+        label=I18nObject(en_US="label"),
+        default="a",
+        options=[PluginParameterOption(value=value, label=I18nObject(en_US=value)) for value in ("a", "b")],
+    )
+
+
 # =========================================================
 # AgentStrategyParameterType Tests
 # =========================================================
@@ -56,68 +66,49 @@ def provider_identity() -> AgentStrategyProviderIdentity:
 
 class TestAgentStrategyParameterType:
     @pytest.mark.parametrize(
-        "enum_member",
-        list(AgentStrategyParameter.AgentStrategyParameterType),
-    )
-    def test_as_normal_type_calls_external_function(
-        self, mocker: MockerFixture, enum_member: AgentStrategyParameter.AgentStrategyParameterType
-    ) -> None:
-        mock_func = mocker.patch(
-            "core.agent.plugin_entities.as_normal_type",
-            return_value="normalized",
-        )
-
-        result = enum_member.as_normal_type()
-
-        mock_func.assert_called_once_with(enum_member)
-        assert result == "normalized"
-
-    def test_as_normal_type_propagates_exception(self, mocker: MockerFixture) -> None:
-        enum_member = AgentStrategyParameter.AgentStrategyParameterType.STRING
-        mocker.patch(
-            "core.agent.plugin_entities.as_normal_type",
-            side_effect=RuntimeError("boom"),
-        )
-
-        with pytest.raises(RuntimeError):
-            enum_member.as_normal_type()
-
-    @pytest.mark.parametrize(
-        ("enum_member", "value"),
+        ("parameter_type", "expected"),
         [
-            (AgentStrategyParameter.AgentStrategyParameterType.STRING, "abc"),
-            (AgentStrategyParameter.AgentStrategyParameterType.NUMBER, 10),
-            (AgentStrategyParameter.AgentStrategyParameterType.BOOLEAN, True),
-            (AgentStrategyParameter.AgentStrategyParameterType.ANY, {"a": 1}),
-            (AgentStrategyParameter.AgentStrategyParameterType.STRING, None),
-            (AgentStrategyParameter.AgentStrategyParameterType.FILES, []),
+            (AgentStrategyParameter.AgentStrategyParameterType.STRING, "string"),
+            (AgentStrategyParameter.AgentStrategyParameterType.NUMBER, "number"),
+            (AgentStrategyParameter.AgentStrategyParameterType.BOOLEAN, "boolean"),
+            (AgentStrategyParameter.AgentStrategyParameterType.SELECT, "string"),
+            (AgentStrategyParameter.AgentStrategyParameterType.SECRET_INPUT, "string"),
+            (AgentStrategyParameter.AgentStrategyParameterType.FILE, "file"),
+            (AgentStrategyParameter.AgentStrategyParameterType.FILES, "files"),
+            (AgentStrategyParameter.AgentStrategyParameterType.APP_SELECTOR, "app-selector"),
+            (AgentStrategyParameter.AgentStrategyParameterType.MODEL_SELECTOR, "model-selector"),
+            (AgentStrategyParameter.AgentStrategyParameterType.TOOLS_SELECTOR, "array[tools]"),
+            (AgentStrategyParameter.AgentStrategyParameterType.ANY, "any"),
+            (AgentStrategyParameter.AgentStrategyParameterType.SYSTEM_FILES, "system-files"),
         ],
     )
-    def test_cast_value_calls_external_function(
-        self,
-        mocker: MockerFixture,
-        enum_member: AgentStrategyParameter.AgentStrategyParameterType,
-        value: object,
+    def test_as_normal_type(
+        self, parameter_type: AgentStrategyParameter.AgentStrategyParameterType, expected: str
     ) -> None:
-        mock_func = mocker.patch(
-            "core.agent.plugin_entities.cast_parameter_value",
-            return_value="casted",
-        )
+        assert parameter_type.as_normal_type() == expected
 
-        result = enum_member.cast_value(value)
+    @pytest.mark.parametrize(
+        ("parameter_type", "value", "expected"),
+        [
+            (AgentStrategyParameter.AgentStrategyParameterType.STRING, "abc", "abc"),
+            (AgentStrategyParameter.AgentStrategyParameterType.STRING, None, ""),
+            (AgentStrategyParameter.AgentStrategyParameterType.NUMBER, 10, 10),
+            (AgentStrategyParameter.AgentStrategyParameterType.NUMBER, "10", 10),
+            (AgentStrategyParameter.AgentStrategyParameterType.BOOLEAN, True, True),
+            (AgentStrategyParameter.AgentStrategyParameterType.BOOLEAN, "no", False),
+            (AgentStrategyParameter.AgentStrategyParameterType.ANY, {"a": 1}, {"a": 1}),
+            (AgentStrategyParameter.AgentStrategyParameterType.FILES, [], []),
+            (AgentStrategyParameter.AgentStrategyParameterType.FILES, "file", ["file"]),
+        ],
+    )
+    def test_cast_value(
+        self, parameter_type: AgentStrategyParameter.AgentStrategyParameterType, value: object, expected: object
+    ) -> None:
+        assert parameter_type.cast_value(value) == expected
 
-        mock_func.assert_called_once_with(enum_member, value)
-        assert result == "casted"
-
-    def test_cast_value_propagates_exception(self, mocker: MockerFixture) -> None:
-        enum_member = AgentStrategyParameter.AgentStrategyParameterType.STRING
-        mocker.patch(
-            "core.agent.plugin_entities.cast_parameter_value",
-            side_effect=ValueError("invalid"),
-        )
-
-        with pytest.raises(ValueError, match="invalid"):
-            enum_member.cast_value("bad")
+    def test_cast_value_rejects_an_invalid_value(self) -> None:
+        with pytest.raises(ValueError, match="The selector must be a dictionary"):
+            AgentStrategyParameter.AgentStrategyParameterType.MODEL_SELECTOR.cast_value("bad")
 
 
 # =========================================================
@@ -156,39 +147,14 @@ class TestAgentStrategyParameter:
 
         assert any(error["loc"] == ("type",) for error in exc_info.value.errors())
 
-    def test_init_frontend_parameter_calls_external(self, mocker: MockerFixture) -> None:
-        """Given a valid strategy parameter, delegate frontend conversion and return its result."""
-        mock_func = mocker.patch(
-            "core.agent.plugin_entities.init_frontend_parameter",
-            return_value="frontend",
-        )
+    @pytest.mark.parametrize(("value", "expected"), [("b", "b"), (None, "a")])
+    def test_init_frontend_parameter(self, value: str | None, expected: str) -> None:
+        """Return a valid option as is, and the declared default when no value is given."""
+        assert _select_parameter().init_frontend_parameter(value) == expected
 
-        param = AgentStrategyParameter(
-            type=AgentStrategyParameter.AgentStrategyParameterType.STRING,
-            name="test",
-            label=I18nObject(en_US="label"),
-        )
-
-        result = param.init_frontend_parameter("value")
-
-        mock_func.assert_called_once_with(param, param.type, "value")
-        assert result == "frontend"
-
-    def test_init_frontend_parameter_propagates_exception(self, mocker: MockerFixture) -> None:
-        """Given a converter failure, propagate its exception from the valid parameter."""
-        mocker.patch(
-            "core.agent.plugin_entities.init_frontend_parameter",
-            side_effect=RuntimeError("error"),
-        )
-
-        param = AgentStrategyParameter(
-            type=AgentStrategyParameter.AgentStrategyParameterType.STRING,
-            name="test",
-            label=I18nObject(en_US="label"),
-        )
-
-        with pytest.raises(RuntimeError):
-            param.init_frontend_parameter("value")
+    def test_init_frontend_parameter_rejects_an_unknown_option(self) -> None:
+        with pytest.raises(ValueError, match="tool parameter test value c not in options"):
+            _select_parameter().init_frontend_parameter("c")
 
 
 # =========================================================
@@ -197,19 +163,10 @@ class TestAgentStrategyParameter:
 
 
 class TestAgentStrategyProviderEntity:
-    def test_creation_with_plugin_id(self, provider_identity: AgentStrategyProviderIdentity) -> None:
-        entity = AgentStrategyProviderEntity(
-            identity=provider_identity,
-            plugin_id="plugin-123",
-        )
-        assert entity.plugin_id == "plugin-123"
-
-    def test_creation_with_empty_plugin_id(self, provider_identity: AgentStrategyProviderIdentity) -> None:
-        entity = AgentStrategyProviderEntity(
-            identity=provider_identity,
-            plugin_id="",
-        )
-        assert entity.plugin_id == ""
+    @pytest.mark.parametrize("plugin_id", ["plugin-123", ""])
+    def test_creation_with_plugin_id(self, provider_identity: AgentStrategyProviderIdentity, plugin_id: str) -> None:
+        entity = AgentStrategyProviderEntity(identity=provider_identity, plugin_id=plugin_id)
+        assert entity.plugin_id == plugin_id
 
     def test_creation_without_plugin_id(self, provider_identity: AgentStrategyProviderIdentity) -> None:
         entity = AgentStrategyProviderEntity(identity=provider_identity)

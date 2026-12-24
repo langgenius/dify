@@ -1,5 +1,3 @@
-'use client'
-
 import type { RefObject } from 'react'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'

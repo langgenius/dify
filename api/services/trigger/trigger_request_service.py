@@ -6,6 +6,8 @@ from pydantic import TypeAdapter
 
 from core.plugin.utils.http_parser import deserialize_request, serialize_request
 
+_MAPPING_ADAPTER: TypeAdapter[Mapping[str, Any]] = TypeAdapter(Mapping[str, Any])
+
 
 class TriggerRequestStorage(Protocol):
     def save(self, filename: str, data: bytes) -> None: ...
@@ -48,7 +50,7 @@ class TriggerHttpRequestCachingService:
         Returns:
             The payload.
         """
-        return TypeAdapter(Mapping[str, Any]).validate_json(
+        return _MAPPING_ADAPTER.validate_json(
             self._storage.load_once(f"{self._TRIGGER_STORAGE_PATH}/{request_id}.payload")
         )
 
@@ -68,5 +70,5 @@ class TriggerHttpRequestCachingService:
         """
         self._storage.save(
             f"{self._TRIGGER_STORAGE_PATH}/{request_id}.payload",
-            TypeAdapter(Mapping[str, Any]).dump_json(payload),
+            _MAPPING_ADAPTER.dump_json(payload),
         )

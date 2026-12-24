@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentType, ReactNode, RefObject } from 'react'
 import type { ExternalAgentGuideEntryPoint } from './analytics'
@@ -25,6 +23,7 @@ import {
   InputGroupInput,
 } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -35,9 +34,7 @@ import { sampleAgent } from './sample'
 const steps = ['connect', 'test', 'orchestrate'] as const
 const lastStep = steps.length - 1
 function SceneLoading() {
-  return (
-    <div className="aspect-video w-full rounded-xl bg-background-section @max-[480px]:hidden" />
-  )
+  return <Skeleton className="aspect-video w-full rounded-xl @max-[480px]:hidden" />
 }
 
 type GuideStepKey = (typeof steps)[number]

@@ -2,8 +2,9 @@
 
 The main CI calls **Web Bundle Analysis** when its Web style checks are required,
 for both pull requests and merge queue entries. It builds the event's exact base
-commit and the tested merge commit from `github.sha` in parallel, including the
-unused translations check.
+commit and the tested merge commit from `github.sha` in parallel. Only the merge
+build runs the [unused translations check]; the base build, the E2E Web build, and
+the image build skip it.
 
 Static checks run alongside
 the analysis workflow, and the existing **Web Style** required check succeeds only
@@ -77,3 +78,4 @@ revocation and unmount during loading, concurrent initialization, and failure
 recovery as well as entry static dependencies and total emitted bytes.
 
 [Rolldown analyzer documentation]: https://rolldown.rs/builtin-plugins/bundle-analyzer
+[unused translations check]: ../plugins/vite/i18n-analysis/README.md#skipping-the-analysis
