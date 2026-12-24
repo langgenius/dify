@@ -11,7 +11,8 @@ from models.model import EndUser
 from models.types import EnumText
 
 API_ROOT = Path(__file__).resolve().parents[3]
-_SKIP_DIRS = frozenset({"tests", ".venv", "__pycache__", "migrations", "storage", "openapi"})
+_SKIP_DIRS = frozenset({"tests", ".venv", "__pycache__"})
+_SKIP_TOP_LEVEL_DIRS = frozenset({"migrations", "storage", "openapi"})
 _CALL_NEEDLE_RE = re.compile(rb"\b(?:EndUser|get_or_create_end_user_by_type|create_end_user_batch)\s*\(")
 _TARGET_ATTR_CALLS = frozenset({"get_or_create_end_user_by_type", "create_end_user_batch"})
 
@@ -26,7 +27,8 @@ def _production_calls() -> tuple[tuple[Path, ast.Call], ...]:
     """
     calls: list[tuple[Path, ast.Call]] = []
     for directory, subdirectories, filenames in os.walk(API_ROOT):
-        subdirectories[:] = [name for name in subdirectories if name not in _SKIP_DIRS and not name.startswith(".")]
+        skip = _SKIP_DIRS | _SKIP_TOP_LEVEL_DIRS if Path(directory) == API_ROOT else _SKIP_DIRS
+        subdirectories[:] = [name for name in subdirectories if name not in skip and not name.startswith(".")]
         for filename in filenames:
             if filename.endswith(".py"):
                 source_path = Path(directory) / filename
