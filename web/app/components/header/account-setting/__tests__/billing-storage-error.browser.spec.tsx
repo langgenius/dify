@@ -74,9 +74,13 @@ it('keeps the billing deep link usable when storage usage fails and retries', as
   await expect.element(storage).toBeVisible()
   await expect.element(storage.getByText(billing['errors.unavailable'])).not.toBeInTheDocument()
   await expect.element(dialog.getByRole('heading', { name: 'Team' })).toBeVisible()
+  await storage.getByRole('button', { name: 'Knowledge Base Vector Storage' }).click()
+  const help = page.getByText(billing['usagePage.vectorSpaceTooltip'])
+  await expect.element(help).toBeVisible()
   request.reject(storageError)
 
   await expect.element(storage.getByText(billing['errors.unavailable'])).toBeVisible()
+  await expect.element(help).toBeVisible()
   await expect.element(storage.getByRole('meter')).not.toBeInTheDocument()
   await expect.element(dialog.getByRole('heading', { name: 'Team' })).toBeVisible()
   const apps = dialog.getByRole('group', { name: 'Apps' })
@@ -101,4 +105,5 @@ it('keeps the billing deep link usable when storage usage fails and retries', as
 
   retry.resolve({ size: 75, limit: 100, usage_unknown: false })
   await expect.element(storage.getByRole('meter')).toBeVisible()
+  await expect.element(help).toBeVisible()
 })
