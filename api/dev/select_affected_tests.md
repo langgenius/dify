@@ -1,0 +1,52 @@
+# Affected API test selection
+
+A pull request runs only the API tests its change can reach. The merge queue runs every test,
+so a test that selection misses fails there instead of reaching main.
+
+## Recording
+
+Merge queue runs pass `--record-coverage-map` to pytest. It labels coverage with the running
+test file, and `select_affected_tests.py record` reduces each shard's data to the functions that
+each test file executed. The shards upload `api-coverage-map-*` artifacts, kept for seven days.
+A pull request downloads them from the latest successful merge queue run that has them.
+
+## Selection
+
+| Changed | Selected tests |
+| --- | --- |
+| Function body | Test files that executed the function |
+| Constant, class, or import | Test files that executed code using the name, followed through imports |
+| Setting in `api/configs/` | Test files that executed code reading the setting, and the configuration tests |
+| Other module-level statement | Test files that executed the module or a direct importer |
+| Fixture in `conftest.py` | Test files below it that request the fixture; all of them if it applies implicitly |
+| Test support file | Test files that import it |
+| Data, scripts, `docker/` | `_PATH_RULES`, then code that names the file |
+
+Integration tests have no record. They are skipped only when the change touches neither
+production code nor their own files.
+
+Everything runs when dependencies or the test workflow change, when a data file has no
+explanation, when a production change has no complete record, and when selection itself fails.
+The job summary shows the reason. Partial runs upload neither coverage nor timings, because
+Codecov and the timing baseline would read them as complete.
+
+## Known gaps
+
+- Work done once per process, such as a cached function or a session fixture, is credited only
+  to the first test file that triggers it.
+- Tests that scan the repository, such as generated-document checks, are not linked to the
+  source files they read.
+- A new file that is discovered by scanning a package selects no test by itself.
+
+When the merge queue fails on a test that the pull request skipped, extend `_PATH_RULES` or the
+rule for that kind of change.
+
+## Local use
+
+Run from the repository root, with a clean checkout of the change:
+
+```sh
+gh run download <merge-queue-run-id> --pattern 'api-coverage-map-*' --dir /tmp/coverage-map
+uv run --project api python api/dev/select_affected_tests.py select \
+  --base origin/main --map-dir /tmp/coverage-map --output /tmp/selection.json
+```
