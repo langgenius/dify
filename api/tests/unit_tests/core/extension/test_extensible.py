@@ -1,6 +1,7 @@
 import importlib
 import json
 import sys
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -105,7 +106,7 @@ class TestExtensible:
 
             real_find_spec = importlib.util.find_spec
 
-            def fake_find_spec(name: str, package: str | None = None):
+            def fake_find_spec(name: str, package: str | None = None) -> ModuleSpec | None:
                 if name.endswith(".broken.broken"):
                     return None
                 return real_find_spec(name, package)

@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 from unittest.mock import MagicMock, create_autospec, patch
 from weakref import WeakKeyDictionary
 
@@ -300,11 +300,13 @@ class _LazyBindDict(dict[str, object]):  # noqa: FURB189
         assert isinstance(bind, Engine)
         return bind
 
+    @override
     def __getitem__(self, key: str) -> object:
         if key == "bind":
             return self._ensure_bind()
         return super().__getitem__(key)
 
+    @override
     def get(self, key: str, default: object = None) -> object:
         if key == "bind":
             return self._ensure_bind()
@@ -327,6 +329,7 @@ class _LazySqliteSessionMaker(sessionmaker[Session]):
             self._ensure_bound()
         return super().__call__(**local_kw)
 
+    @override
     def begin(self) -> AbstractContextManager[Session]:
         self._ensure_bound()
         return super().begin()

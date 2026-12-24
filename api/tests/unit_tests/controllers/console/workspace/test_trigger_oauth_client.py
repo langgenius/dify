@@ -12,6 +12,7 @@ import pytest
 from Crypto.PublicKey import RSA
 from flask import Blueprint, Flask, Response
 from flask.testing import FlaskClient
+from flask.typing import RouteCallable
 from redis import Redis
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
@@ -228,7 +229,7 @@ def _shared_trigger_oauth_app(_module_name: str) -> Flask:
     def _idempotent_add_url_rule(
         rule: str,
         endpoint: str | None = None,
-        view_func: Callable[..., object] | None = None,
+        view_func: RouteCallable | None = None,
         provide_automatic_options: bool | None = None,
         **options: object,
     ) -> None:

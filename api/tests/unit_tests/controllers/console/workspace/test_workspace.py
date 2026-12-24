@@ -156,7 +156,7 @@ NOW = datetime(2026, 1, 1)
 
 
 @pytest.fixture(scope="module")
-def workspace_activation_app():
+def workspace_activation_app() -> Flask:
     from controllers.console import bp as console_bp
     from dify_app import DifyApp
     from extensions import ext_login
@@ -181,7 +181,7 @@ def workspace_activation_app():
     ],
 )
 def test_cloud_workspace_activation_accepts_workspace_less_accounts_with_csrf(
-    workspace_activation_app,
+    workspace_activation_app: Flask,
     account_domain: AccountDomain,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
