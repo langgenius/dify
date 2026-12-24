@@ -237,7 +237,12 @@ export const getFilePreviewKind = (file: FileEntity): FilePreviewKind | undefine
   if (!(file.url || file.base64Url || file.originalFile)) return undefined
   const [category, subtype] = file.type?.split('/') ?? []
   if (category === 'audio' || category === 'video') return category
-  return subtype === 'pdf' ? 'pdf' : undefined
+  if (subtype === 'pdf') return 'pdf'
+  // Some callers (e.g. the Logs panel) only carry the file name, without a MIME type.
+  const appearanceType = getFileAppearanceType(file.name, file.type)
+  if (appearanceType === FileAppearanceTypeEnum.audio) return 'audio'
+  if (appearanceType === FileAppearanceTypeEnum.video) return 'video'
+  return appearanceType === FileAppearanceTypeEnum.pdf ? 'pdf' : undefined
 }
 
 /** Add download mode without rewriting signed query values or moving it into the fragment. */
