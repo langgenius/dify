@@ -22,6 +22,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 
 const mockAppResponse = vi.fn()
 let mockIsRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 let permissionsPending = false
 let resolvePermissions: (() => void) | undefined
 
@@ -38,6 +39,7 @@ const render = (
     workspacePermissionKeys: permissionsPending ? null : [],
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      deployment_edition: mockDeploymentEdition,
     },
   })
 }
@@ -64,6 +66,7 @@ describe('AppDetailLayout', () => {
     document.title = ''
     navigation.navigate('/app/app-1/workflow', { params: { appId: 'app-1' } })
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     permissionsPending = false
     resolvePermissions = undefined
     mockAppResponse.mockResolvedValue(createAppDetail())
@@ -616,6 +619,27 @@ describe('AppDetailLayout', () => {
 
   it('should redirect access config pages when RBAC is disabled', async () => {
     mockIsRbacEnabled = false
+    navigation.navigate('/app/app-1/access-config')
+    mockAppResponse.mockResolvedValue(
+      createAppDetail({
+        permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.AccessPointView],
+      }),
+    )
+
+    render(
+      <AppDetailLayout appId="app-1">
+        <div>App page content</div>
+      </AppDetailLayout>,
+    )
+
+    await waitFor(() => {
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/access-point')
+    })
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+  })
+
+  it('should redirect access config pages on Cloud even when RBAC is enabled', async () => {
+    mockDeploymentEdition = 'CLOUD'
     navigation.navigate('/app/app-1/access-config')
     mockAppResponse.mockResolvedValue(
       createAppDetail({

@@ -80,7 +80,7 @@ const systemFeaturesQueryAtom = atomWithQuery<GetSystemFeaturesResponse>(() => (
 }))
 const resourceAccessConfigAvailableAtom = atom((get) => {
   const features = get(systemFeaturesQueryAtom).data ?? get(systemFeaturesAtom)
-  return Boolean(features.rbac_enabled)
+  return Boolean(features.rbac_enabled) && features.deployment_edition !== 'CLOUD'
 })
 const permissionContextAtom = atom<PermissionContext>((get) => ({
   currentUserId: get(mockedUserProfileIdAtom) ?? get(userProfileQueryAtom).data?.profile.id ?? null,

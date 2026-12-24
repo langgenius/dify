@@ -21,6 +21,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 let mockDataset: DatasetDetailWithPartialMembersResponse | undefined
 let mockRelatedApps: RelatedAppListResponse | undefined
 let mockIsRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 let mockEvaluationEnabled = true
 const mockConsoleState = vi.hoisted(() => ({
   current: {
@@ -41,6 +42,7 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
     queryClient,
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      deployment_edition: mockDeploymentEdition,
     },
     features: { evaluation_enabled: mockEvaluationEnabled },
   })
@@ -98,6 +100,7 @@ describe('DatasetDetailSection', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     mockEvaluationEnabled = true
     mockDataset = createDataset()
     mockRelatedApps = {
@@ -138,6 +141,19 @@ describe('DatasetDetailSection', () => {
 
   it('should hide resource access navigation when RBAC is disabled', () => {
     mockIsRbacEnabled = false
+    mockDataset = createDataset({
+      permission_keys: [DatasetACLPermission.AccessConfig],
+    })
+
+    render(<DatasetDetailSection expand />)
+
+    expect(
+      screen.queryByRole('link', { name: 'navigation.settings.resourceAccess' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('should hide resource access navigation on Cloud even when RBAC is enabled', () => {
+    mockDeploymentEdition = 'CLOUD'
     mockDataset = createDataset({
       permission_keys: [DatasetACLPermission.AccessConfig],
     })

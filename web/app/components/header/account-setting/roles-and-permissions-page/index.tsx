@@ -9,8 +9,10 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { usePrefetchQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { resourceAccessConfigAvailableAtom } from '@/context/permission-state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { ACCOUNT_SETTING_TAB } from '../constants'
 import { PermissionSetsPanel } from './permission-sets-panel'
@@ -33,6 +35,7 @@ export function RolesAndPermissionsPage({
 }) {
   const { t } = useTranslation(['navigation', 'permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
+  const isResourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
   // Start together what the lists and the editors read one after another.
   usePrefetchQuery(roleListOptions(language))
   usePrefetchQuery(permissionSetListOptions('app', language))
@@ -40,6 +43,16 @@ export function RolesAndPermissionsPage({
   usePrefetchQuery(permissionSetListOptions('agent', language))
   usePrefetchQuery(memberListOptions(language))
   usePrefetchQuery(roleCatalogOptions())
+
+  if (!isResourceAccessConfigAvailable) {
+    return (
+      <ScrollArea className="min-h-0 flex-1">
+        <ScrollBody className="px-4 pt-6 pb-4 sm:px-8">
+          <RolesPanel />
+        </ScrollBody>
+      </ScrollArea>
+    )
+  }
 
   return (
     <Tabs
@@ -66,6 +79,24 @@ export function RolesAndPermissionsPage({
   )
 }
 
+function ScrollBody({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <>
+      <ScrollAreaViewport
+        style={{ overflowX: 'hidden' }}
+        className="scroll-pt-5 scroll-pb-4 overscroll-contain"
+      >
+        <ScrollAreaContent style={{ minWidth: 0 }} className={className}>
+          {children}
+        </ScrollAreaContent>
+      </ScrollAreaViewport>
+      <ScrollAreaScrollbar>
+        <ScrollAreaThumb />
+      </ScrollAreaScrollbar>
+    </>
+  )
+}
+
 /** Scrolls on its own, so the tabs stay in reach and each panel starts at its top. */
 function ScrollPanel({ value, children }: { value: RolesAndPermissionsTab; children: ReactNode }) {
   return (
@@ -76,17 +107,7 @@ function ScrollPanel({ value, children }: { value: RolesAndPermissionsTab; child
       render={<ScrollArea />}
       className="min-h-0 flex-1"
     >
-      <ScrollAreaViewport
-        style={{ overflowX: 'hidden' }}
-        className="scroll-pt-5 scroll-pb-4 overscroll-contain"
-      >
-        <ScrollAreaContent style={{ minWidth: 0 }} className="px-4 pt-5 pb-4 sm:px-8">
-          {children}
-        </ScrollAreaContent>
-      </ScrollAreaViewport>
-      <ScrollAreaScrollbar>
-        <ScrollAreaThumb />
-      </ScrollAreaScrollbar>
+      <ScrollBody className="px-4 pt-5 pb-4 sm:px-8">{children}</ScrollBody>
     </TabsPanel>
   )
 }

@@ -1,5 +1,6 @@
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentRosterListState } from '../agent-roster-list'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
@@ -66,7 +67,7 @@ const createAgent = (overrides: Partial<AgentAppPartial> = {}): AgentAppPartial 
   ...overrides,
 })
 
-const renderState = (state: AgentRosterListState) =>
+const renderState = (state: AgentRosterListState, queryOptions: ConsoleQueryTestOptions = {}) =>
   renderWithConsoleQuery(
     <>
       <h1 id="agent-roster-title">Agents</h1>
@@ -76,19 +77,27 @@ const renderState = (state: AgentRosterListState) =>
         onOpenTagManagement={vi.fn()}
       />
     </>,
+    queryOptions,
   )
 
 type ReadyState = Extract<AgentRosterListState, { status: 'ready' }>
 
-const renderList = (agents: AgentAppPartial[], overrides: Partial<ReadyState> = {}) =>
-  renderState({
-    status: 'ready',
-    agents,
-    emptyState: 'roster',
-    footer: { status: 'none' },
-    isFetching: false,
-    ...overrides,
-  })
+const renderList = (
+  agents: AgentAppPartial[],
+  overrides: Partial<ReadyState> = {},
+  queryOptions: ConsoleQueryTestOptions = {},
+) =>
+  renderState(
+    {
+      status: 'ready',
+      agents,
+      emptyState: 'roster',
+      footer: { status: 'none' },
+      isFetching: false,
+      ...overrides,
+    },
+    queryOptions,
+  )
 
 describe('AgentRosterList', () => {
   beforeEach(() => {
@@ -124,6 +133,29 @@ describe('AgentRosterList', () => {
     expect(cardLink).toHaveAccessibleDescription(
       'agentRoster.roster.usageStatus.draft Find and summarize market materials.',
     )
+  })
+
+  it('links an access-config-only agent to access-config on Enterprise with RBAC enabled', () => {
+    renderList(
+      [createAgent({ permission_keys: [AgentPermission.AccessConfig] })],
+      {},
+      { systemFeatures: { deployment_edition: 'ENTERPRISE', rbac_enabled: true } },
+    )
+
+    expect(screen.getByRole('link', { name: 'Research Agent' })).toHaveAttribute(
+      'href',
+      '/agents/agent-1/access-config',
+    )
+  })
+
+  it('does not link an access-config-only agent to access-config on Cloud', () => {
+    renderList(
+      [createAgent({ permission_keys: [AgentPermission.AccessConfig] })],
+      {},
+      { systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true } },
+    )
+
+    expect(screen.queryByRole('link', { name: 'Research Agent' })).not.toBeInTheDocument()
   })
 
   it('only renders the draft badge for unpublished agents', () => {

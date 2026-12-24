@@ -22,6 +22,7 @@ const renderWithConsoleQueryWithoutUrlState = createRouterTestRenderer(
 )
 
 let mockIsRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 
 const onUrlUpdate = vi.fn()
 const renderWithConsoleQuery = createNuqsTestRenderer(
@@ -51,7 +52,10 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
   return renderWithConsoleQuery(ui, {
     queryClient,
-    systemFeatures: { rbac_enabled: mockIsRbacEnabled },
+    systemFeatures: {
+      rbac_enabled: mockIsRbacEnabled,
+      deployment_edition: mockDeploymentEdition,
+    },
   })
 }
 
@@ -102,6 +106,7 @@ describe('DatasetDetailLayout', () => {
     dataset = undefined
     document.title = ''
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     navigation.navigate('/datasets/dataset-1/documents')
   })
 
@@ -420,6 +425,30 @@ describe('DatasetDetailLayout', () => {
       )
 
       // Assert
+      await waitFor(() => {
+        expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
+      })
+      expect(screen.queryByText('Access config content')).not.toBeInTheDocument()
+    })
+
+    it('should redirect from access config on Cloud even when RBAC is enabled', async () => {
+      mockDeploymentEdition = 'CLOUD'
+      navigation.navigate('/datasets/dataset-1/access-config')
+      dataset = createDatasetFixture({
+        id: 'dataset-1',
+        name: 'Dataset 1',
+        provider: 'vendor',
+        runtime_mode: 'general',
+        is_published: true,
+        permission_keys: [DatasetACLPermission.AccessConfig],
+      })
+
+      render(
+        <DatasetDetailLayout datasetId="dataset-1">
+          <div>Access config content</div>
+        </DatasetDetailLayout>,
+      )
+
       await waitFor(() => {
         expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents')
       })
