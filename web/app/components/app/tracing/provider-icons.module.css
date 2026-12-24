@@ -81,4 +81,12 @@
   .tencentBig {
     @apply i-custom-public-tracing-tencent-icon-big;
   }
+
+  .otel {
+    @apply i-custom-public-tracing-otel-icon;
+  }
+
+  .otelBig {
+    @apply i-custom-public-tracing-otel-icon-big;
+  }
 }

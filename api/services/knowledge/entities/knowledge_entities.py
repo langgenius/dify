@@ -1,12 +1,23 @@
+from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, WithJsonSchema, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    WithJsonSchema,
+    field_validator,
+    model_validator,
+)
 
-from core.rag.entities import MetadataFilteringCondition, Rule
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from core.rag.entities import Rule
+from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from libs.helper import UUIDStr
-from models.enums import ProcessRuleMode
+from enums.knowledge import ProcessRuleMode
+from libs.uuid_utils import UUIDStr
+from services.knowledge.entities.metadata import MetadataFilteringCondition
 
 DocForm = Annotated[
     str,
@@ -133,6 +144,22 @@ class ProcessRule(BaseModel):
     )
     rules: Rule | None = Field(default=None, description="Custom processing rules.")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_automatic_rules(cls, value: object) -> object:
+        """Automatic mode always uses the built-in rule and ignores caller rules."""
+
+        if not isinstance(value, Mapping) or value.get("mode") not in {
+            "automatic",
+            ProcessRuleMode.AUTOMATIC,
+        }:
+            return value
+        if "rules" not in value:
+            return value
+        normalized = dict(value)
+        normalized["rules"] = None
+        return normalized
+
 
 class WeightVectorSetting(BaseModel):
     vector_weight: float = Field(description="Weight assigned to semantic vector search results.")
@@ -183,9 +210,15 @@ class MetaDataConfig(BaseModel):
 
 
 class KnowledgeConfig(BaseModel):
+    """Document ingestion configuration with a validated indexing technique.
+
+    The indexing technique remains an IndexTechniqueType enum after validation.
+    JSON serialization preserves its public economy or high_quality value.
+    """
+
     original_document_id: str | None = Field(default=None, description="Original document ID for replacement updates.")
     duplicate: bool = Field(default=True, description="Whether duplicate document content is allowed.")
-    indexing_technique: Literal["high_quality", "economy"] = Field(
+    indexing_technique: IndexTechniqueType = Field(
         description=(
             "`high_quality` uses embedding models for precise search; `economy` uses keyword-based indexing. "
             "Required when adding the first document to a knowledge base; subsequent documents inherit the "
@@ -267,7 +300,7 @@ class MetadataUpdateArgs(BaseModel):
 class MetadataDetail(BaseModel):
     id: UUIDStr = Field(description="Metadata field ID.")
     name: str = Field(description="Metadata field name.")
-    value: str | int | float | None = Field(
+    value: StrictStr | StrictInt | StrictFloat | None = Field(
         default=None,
         description="Metadata value. Can be a string, number, or `null`.",
     )

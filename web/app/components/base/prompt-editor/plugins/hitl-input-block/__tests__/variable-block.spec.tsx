@@ -1,14 +1,14 @@
 import type { LexicalEditor } from 'lexical'
-import type { WorkflowNodesMap } from '../../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../../types'
 import type { Var } from '@/app/components/workflow/types'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { $getRoot } from 'lexical'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
+import { TestLexicalComposer } from '@/test/lexical'
 import { CaptureEditorPlugin } from '../../__tests__/test-utils'
-import { UPDATE_WORKFLOW_NODES_MAP } from '../../workflow-variable-block'
+import { UPDATE_WORKFLOW_NODES_MAP } from '../../workflow-variable-block/commands'
 import { HITLInputNode } from '../node'
 import HITLInputVariableBlockComponent from '../variable-block'
 
@@ -49,7 +49,7 @@ const renderVariableBlock = (props: {
   }
 
   const utils = render(
-    <LexicalComposer
+    <TestLexicalComposer
       initialConfig={{
         namespace: 'hitl-input-variable-block-test',
         onError: (error: Error) => {
@@ -67,7 +67,7 @@ const renderVariableBlock = (props: {
         ragVariables={props.ragVariables}
       />
       <CaptureEditorPlugin onReady={setEditor} />
-    </LexicalComposer>,
+    </TestLexicalComposer>,
   )
 
   return {
@@ -85,7 +85,7 @@ describe('HITLInputVariableBlockComponent', () => {
     it('should throw when hitl input node is not registered on editor', () => {
       expect(() => {
         render(
-          <LexicalComposer
+          <TestLexicalComposer
             initialConfig={{
               namespace: 'hitl-input-variable-block-missing-node-test',
               onError: (error: Error) => {
@@ -98,7 +98,7 @@ describe('HITLInputVariableBlockComponent', () => {
               variables={['node-1', 'output']}
               workflowNodesMap={createWorkflowNodesMap()}
             />
-          </LexicalComposer>,
+          </TestLexicalComposer>,
         )
       }).toThrow('HITLInputNodePlugin: HITLInputNode not registered on editor')
     })
@@ -142,7 +142,7 @@ describe('HITLInputVariableBlockComponent', () => {
   it('refreshes every Human Input variable block from a single workflow map update', async () => {
     let editor: LexicalEditor | null = null
     render(
-      <LexicalComposer
+      <TestLexicalComposer
         initialConfig={{
           namespace: 'hitl-variable-broadcast-test',
           nodes: [HITLInputNode],
@@ -158,7 +158,7 @@ describe('HITLInputVariableBlockComponent', () => {
             editor = value
           }}
         />
-      </LexicalComposer>,
+      </TestLexicalComposer>,
     )
 
     await waitFor(() => {
@@ -187,6 +187,27 @@ describe('HITLInputVariableBlockComponent', () => {
       expect(screen.getAllByText('Renamed Node')).toHaveLength(2)
     })
     expect(screen.queryByText('Node One')).not.toBeInTheDocument()
+  })
+
+  it('previews the type from the latest resolver after a broadcast', async () => {
+    const user = userEvent.setup()
+    const { getEditor } = renderVariableBlock({
+      variables: ['node-1', 'output', 'field'],
+      getVarType: () => Type.number,
+    })
+    await waitFor(() => expect(getEditor()).not.toBeNull())
+
+    act(() => {
+      getEditor()!.dispatchCommand(UPDATE_WORKFLOW_NODES_MAP, {
+        workflowNodesMap: createWorkflowNodesMap(),
+        availableVariables: [],
+        getVarType: () => Type.boolean,
+      })
+    })
+    await user.hover(screen.getByText('field'))
+
+    expect(await screen.findByText('boolean')).toBeInTheDocument()
+    expect(screen.queryByText('number')).not.toBeInTheDocument()
   })
 
   describe('Validation branches', () => {
@@ -244,8 +265,8 @@ describe('HITLInputVariableBlockComponent', () => {
         variables: ['env', 'api_key'],
         workflowNodesMap: {},
         environmentVariables: [
-          { variable: 'env.other_key', type: 'string' } as Var,
-          { variable: 'env.api_key', type: 'string' } as Var,
+          { variable: 'env.other_key', type: 'string' },
+          { variable: 'env.api_key', type: 'string' },
         ],
       })
       await user.hover(container.firstElementChild as HTMLElement)
@@ -258,8 +279,8 @@ describe('HITLInputVariableBlockComponent', () => {
         variables: ['conversation', 'session_id'],
         workflowNodesMap: {},
         conversationVariables: [
-          { variable: 'conversation.other', type: 'string' } as Var,
-          { variable: 'conversation.session_id', type: 'string' } as Var,
+          { variable: 'conversation.other', type: 'string' },
+          { variable: 'conversation.session_id', type: 'string' },
         ],
       })
       await user.hover(container.firstElementChild as HTMLElement)
@@ -272,8 +293,8 @@ describe('HITLInputVariableBlockComponent', () => {
         variables: ['rag', 'node-rag', 'chunk'],
         workflowNodesMap: createWorkflowNodesMap(),
         ragVariables: [
-          { variable: 'rag.node-rag.other', type: 'string', isRagVariable: true } as Var,
-          { variable: 'rag.node-rag.chunk', type: 'string', isRagVariable: true } as Var,
+          { variable: 'rag.node-rag.other', type: 'string', isRagVariable: true },
+          { variable: 'rag.node-rag.chunk', type: 'string', isRagVariable: true },
         ],
       })
       await user.hover(container.firstElementChild as HTMLElement)

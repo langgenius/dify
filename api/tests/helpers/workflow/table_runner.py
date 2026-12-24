@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from unittest.mock import create_autospec
 
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
 from core.tools.utils.yaml_utils import _load_yaml_file
@@ -27,11 +28,7 @@ from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add
 from core.workflow.workflow_entry import iter_dify_graph_engine_events
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
-from graphon.engine_events import (
-    EngineEvent,
-    GraphRunStartedEvent,
-    GraphRunSucceededEvent,
-)
+from graphon.engine_events import EngineEvent, GraphRunStartedEvent, GraphRunSucceededEvent
 from graphon.graph import Graph
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.variables import (
@@ -43,8 +40,10 @@ from graphon.variables import (
     ObjectVariable,
     StringVariable,
 )
+from services.file_service import UploadFileCreator
 from tests.helpers.workflow.mock_config import MockConfig
 from tests.helpers.workflow.mock_factory import MockNodeFactory
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 logger = logging.getLogger(__name__)
 
@@ -218,10 +217,19 @@ class WorkflowRunner:
 
         if use_mock_factory:
             node_factory = MockNodeFactory(
-                init_params=graph_init_params, runtime_state=graph_runtime_state, mock_config=mock_config
+                init_params=graph_init_params,
+                runtime_state=graph_runtime_state,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=create_autospec(UploadFileCreator, instance=True),
+                mock_config=mock_config,
             )
         else:
-            node_factory = DifyNodeFactory(init_params=graph_init_params, runtime_state=graph_runtime_state)
+            node_factory = DifyNodeFactory(
+                init_params=graph_init_params,
+                runtime_state=graph_runtime_state,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=create_autospec(UploadFileCreator, instance=True),
+            )
 
         graph = Graph.init(
             graph_config=graph_config,
@@ -306,6 +314,8 @@ class TableTestRunner:
     def _execute_test_case(self, test_case: WorkflowTestCase) -> WorkflowTestResult:
         """Internal method to execute a single test case."""
         start_time = time.perf_counter()
+        graph: Graph | None = None
+        graph_runtime_state: RuntimeState | None = None
 
         try:
             graph, graph_runtime_state = self._create_graph_runtime_state(test_case)
@@ -386,8 +396,8 @@ class TableTestRunner:
                 success=False,
                 error=e,
                 execution_time=time.perf_counter() - start_time,
-                graph=graph if "graph" in locals() else None,
-                graph_runtime_state=graph_runtime_state if "graph_runtime_state" in locals() else None,
+                graph=graph,
+                graph_runtime_state=graph_runtime_state,
             )
 
     def _create_graph_runtime_state(self, test_case: WorkflowTestCase) -> tuple[Graph, RuntimeState]:
@@ -453,7 +463,7 @@ class TableTestRunner:
         return True, None
 
     def _validate_event_sequence(
-        self, expected_sequence: list[type[EngineEvent]], actual_events: list[EngineEvent]
+        self, expected_sequence: Sequence[type[EngineEvent]], actual_events: list[EngineEvent]
     ) -> tuple[bool, str | None]:
         """
         Validate that actual events match the expected event sequence.
@@ -509,7 +519,7 @@ class TableTestRunner:
             )
 
         start_time = time.perf_counter()
-        results = []
+        results: list[WorkflowTestResult] = []
 
         if parallel and self.max_workers > 1:
             results = self._run_parallel(test_cases, fail_fast)

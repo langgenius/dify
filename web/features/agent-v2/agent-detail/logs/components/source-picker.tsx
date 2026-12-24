@@ -1,35 +1,38 @@
 import type {
   AgentLogSourceGroupResponse,
+  AgentLogSourceListResponse,
   AgentLogSourceResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { SelectProps } from '@langgenius/dify-ui/select'
 import type { TFunction } from 'i18next'
+import type { SourceFilterValue } from '../log-filters'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Combobox,
-  ComboboxCollection,
-  ComboboxEmpty,
-  ComboboxGroup,
-  ComboboxGroupLabel,
-  ComboboxIcon,
-  ComboboxInput,
-  ComboboxInputGroup,
-  ComboboxItem,
-  ComboboxItemText,
-  ComboboxList,
-  ComboboxPopup,
-  ComboboxPortal,
-  ComboboxPositioner,
-  ComboboxStatus,
-  ComboboxTrigger,
-  ComboboxValue,
-  createComboboxItems,
-} from '@langgenius/dify-ui/combobox'
-import { useMemo, useState } from 'react'
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogSourceIcon } from './source-icon'
-
-export type SourceFilterValue = AgentLogSourceResponse['id'][]
 
 const getSourceGroupLabel = (group: AgentLogSourceGroupResponse, t: TFunction<['agentV2']>) => {
   if (group.type === 'webapp') return t(($) => $['agentDetail.logs.filters.source.webapp'])
@@ -37,169 +40,174 @@ const getSourceGroupLabel = (group: AgentLogSourceGroupResponse, t: TFunction<['
   return group.label
 }
 
-const getSourceLabel = (source: AgentLogSourceResponse) => source.app_name
-
-type AgentLogSourceComboboxGroup = Omit<AgentLogSourceGroupResponse, 'sources'> & {
+type AgentLogSourceGroup = Omit<AgentLogSourceGroupResponse, 'sources'> & {
   items: AgentLogSourceResponse[]
 }
 
+export type AgentLogSourcePickerProps = Pick<
+  SelectProps<AgentLogSourceResponse['id'], true>,
+  'disabled'
+> & {
+  variant: 'toolbar' | 'field'
+  value: SourceFilterValue
+  groups: AgentLogSourceListResponse['groups']
+  isLoading: boolean
+  isError: boolean
+  onRetry: () => void
+  onValueChange: NonNullable<SelectProps<AgentLogSourceResponse['id'], true>['onValueChange']>
+}
+
 export function AgentLogSourcePicker({
+  variant,
   value,
   groups,
   isLoading,
   isError,
+  disabled,
   onRetry,
-  onChange,
-}: {
-  value: SourceFilterValue
-  groups: AgentLogSourceGroupResponse[]
-  isLoading: boolean
-  isError: boolean
-  onRetry: () => void
-  onChange: (value: SourceFilterValue) => void
-}) {
+  onValueChange,
+}: AgentLogSourcePickerProps) {
   const { t } = useTranslation(['agentV2', 'common'])
-  const { t: tCommon } = useTranslation(['common'])
-  const [inputValue, setInputValue] = useState('')
-  const sourceGroups = useMemo<AgentLogSourceComboboxGroup[]>(
-    () => groups.map(({ sources, ...group }) => ({ ...group, items: sources ?? [] })),
-    [groups],
-  )
-  const sourceItems = useMemo(
+  const isField = variant === 'field'
+  const label = t(($) => $['agentDetail.logs.filters.source.label'])
+  const placeholder = isField
+    ? t(($) => $['agentDetail.monitoring.sources.all'])
+    : t(($) => $['agentDetail.logs.filters.source.all'])
+
+  const sourceGroups = useMemo<AgentLogSourceGroup[]>(
     () =>
-      createComboboxItems(sourceGroups, {
-        getValue: (source) => source.id,
-        getLabel: getSourceLabel,
-      }),
-    [sourceGroups],
+      groups
+        .map(({ sources, ...group }) => ({ ...group, items: sources ?? [] }))
+        .filter((group) => group.items.length > 0),
+    [groups],
   )
   const sourceById = useMemo(
     () =>
       new Map(sourceGroups.flatMap((group) => group.items).map((source) => [source.id, source])),
     [sourceGroups],
   )
+  const unknownSelectedIds = useMemo(
+    () => value.filter((id) => !sourceById.has(id)),
+    [value, sourceById],
+  )
+  const sourceItems = useMemo(
+    () => [
+      ...unknownSelectedIds.map((id) => ({ value: id, label: id })),
+      ...sourceGroups.flatMap((group) =>
+        group.items.map((source) => ({ value: source.id, label: source.app_name })),
+      ),
+    ],
+    [unknownSelectedIds, sourceGroups],
+  )
+
+  const hasSelection = value.length > 0
+  const singleLabel = value.length === 1 ? sourceById.get(value[0]!)?.app_name : undefined
+  const selectedCountLabel = t(($) => $['dynamicSelect.selected'], {
+    ns: 'common',
+    count: value.length,
+  })
+  const summary = hasSelection ? (singleLabel ?? selectedCountLabel) : placeholder
+  const triggerLabel = hasSelection ? `${label} ${summary}` : label
 
   return (
-    <Combobox<AgentLogSourceResponse['id'], true, AgentLogSourceResponse>
-      multiple
-      items={sourceItems}
-      value={value}
-      onValueChange={(nextValue) => {
-        setInputValue('')
-        onChange(nextValue)
-      }}
-      inputValue={inputValue}
-      onInputValueChange={setInputValue}
-    >
-      <ComboboxTrigger
-        aria-label={t(($) => $['agentDetail.logs.filters.source.label'])}
-        className="group/source-trigger flex h-8 w-fit max-w-full min-w-22 items-center gap-0.5 rounded-lg bg-components-input-bg-normal px-3 py-2 text-start system-sm-regular text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-placeholder:text-components-input-text-placeholder data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none"
+    <SelectFilterProvider autoHighlight>
+      <Select<AgentLogSourceResponse['id'], true>
+        multiple
+        disabled={disabled}
+        items={sourceItems}
+        value={value}
+        onValueChange={onValueChange}
       >
-        <span className="min-w-0 grow truncate">
-          <ComboboxValue<AgentLogSourceResponse['id'], true>
-            placeholder={t(($) => $['agentDetail.logs.filters.source.all'])}
-          >
-            {(selectedValue) => {
-              if (!selectedValue?.length) return t(($) => $['agentDetail.logs.filters.source.all'])
-              if (selectedValue.length === 1) {
-                return (
-                  sourceById.get(selectedValue[0]!)?.app_name ??
-                  tCommon(($) => $['dynamicSelect.selected'], { count: 1 })
+        {isField ? <SelectLabel>{label}</SelectLabel> : null}
+        <SelectTrigger
+          aria-label={isField ? undefined : triggerLabel}
+          className={
+            isField
+              ? undefined
+              : cn(
+                  'w-auto max-w-full min-w-0 gap-1 border-[0.5px] border-transparent px-2 data-placeholder:text-text-tertiary',
+                  'not-data-placeholder:max-w-58 not-data-placeholder:not-data-disabled:border-components-button-secondary-border not-data-placeholder:not-data-disabled:bg-components-button-secondary-bg not-data-placeholder:not-data-disabled:text-text-secondary not-data-placeholder:not-data-disabled:shadow-xs not-data-placeholder:not-data-disabled:hover:border-components-button-secondary-border-hover not-data-placeholder:not-data-disabled:hover:bg-components-button-secondary-bg-hover not-data-placeholder:not-data-disabled:focus-visible:border-components-button-secondary-border-hover not-data-placeholder:not-data-disabled:focus-visible:bg-components-button-secondary-bg-hover not-data-placeholder:not-data-disabled:data-popup-open:border-components-button-secondary-border-hover not-data-placeholder:not-data-disabled:data-popup-open:bg-components-button-secondary-bg-hover',
                 )
-              }
-              return tCommon(($) => $['dynamicSelect.selected'], { count: selectedValue.length })
-            }}
-          </ComboboxValue>
-        </span>
-        <ComboboxIcon className="block text-text-quaternary transition-colors group-hover/source-trigger:text-text-secondary group-data-popup-open/source-trigger:text-text-secondary" />
-      </ComboboxTrigger>
-      <ComboboxPortal>
-        <ComboboxPositioner>
-          <ComboboxPopup
-            aria-label={t(($) => $['agentDetail.logs.filters.source.label'])}
-            className="w-80 max-w-[calc(100vw-1rem)] p-0"
-          >
-            <ComboboxInputGroup>
-              <span
-                aria-hidden
-                className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
-              />
-              <ComboboxInput
-                aria-label={t(($) => $['agentDetail.logs.filters.source.searchLabel'])}
-                placeholder={t(($) => $['agentDetail.logs.filters.source.searchPlaceholder'])}
-              />
-            </ComboboxInputGroup>
-            <div
-              className={cn(
-                isLoading || isError
-                  ? 'flex items-center justify-center gap-2 px-3 py-3 text-center system-xs-regular text-text-tertiary'
-                  : 'h-0',
-              )}
+          }
+        >
+          {!isField ? (
+            <span className="i-ri-apps-2-line size-4 shrink-0 text-text-tertiary" aria-hidden />
+          ) : null}
+          <SelectValue<AgentLogSourceResponse['id'], true>>{() => summary}</SelectValue>
+          <SelectIcon />
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup
+              aria-label={label}
+              className={isField ? 'w-(--anchor-width)' : 'w-[min(26rem,var(--available-width))]'}
             >
-              <ComboboxStatus className="p-0 system-xs-regular">
-                {isLoading
-                  ? t(($) => $['agentDetail.logs.filters.source.loading'])
-                  : isError
-                    ? t(($) => $['agentDetail.logs.filters.source.loadFailed'])
-                    : null}
-              </ComboboxStatus>
-              {isError && (
-                <Button variant="secondary" size="small" onClick={onRetry}>
-                  {t(($) => $['operation.retry'], { ns: 'common' })}
-                </Button>
+              <SelectInputGroup>
+                <span
+                  aria-hidden
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <SelectInput
+                  aria-label={t(($) => $['agentDetail.logs.filters.source.searchLabel'])}
+                  placeholder={t(($) => $['agentDetail.logs.filters.source.searchPlaceholder'])}
+                  enterKeyHint="search"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              {isError ? (
+                <div className="flex items-center justify-between gap-2 px-3 pb-2">
+                  <SelectEmpty className="p-0">
+                    {t(($) => $['agentDetail.logs.filters.source.loadFailed'])}
+                  </SelectEmpty>
+                  <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+                    {t(($) => $['operation.retry'], { ns: 'common' })}
+                  </Button>
+                </div>
+              ) : (
+                <SelectEmpty>
+                  {isLoading
+                    ? t(($) => $['agentDetail.logs.filters.source.loading'])
+                    : t(($) => $['agentDetail.logs.filters.source.empty'])}
+                </SelectEmpty>
               )}
-            </div>
-            {!isLoading && !isError && (
-              <ComboboxList<AgentLogSourceComboboxGroup> className="max-h-69">
-                {(group) => (
-                  <ComboboxGroup<AgentLogSourceResponse> key={group.type} items={group.items}>
-                    <ComboboxGroupLabel className="px-1 pt-2 pb-1">
-                      {getSourceGroupLabel(group, t)}
-                    </ComboboxGroupLabel>
-                    <ComboboxCollection<AgentLogSourceResponse>>
-                      {(source) => (
-                        <ComboboxItem<AgentLogSourceResponse['id']>
+              {!isLoading && !isError ? (
+                <SelectList aria-label={label} className="max-h-48">
+                  {unknownSelectedIds.map((id) => (
+                    <SelectItem<AgentLogSourceResponse['id']> key={id} value={id} label={id}>
+                      <SelectItemText>{id}</SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  ))}
+                  {sourceGroups.map((group) => (
+                    <SelectGroup key={group.type}>
+                      <SelectSeparator />
+                      <SelectGroupLabel>{getSourceGroupLabel(group, t)}</SelectGroupLabel>
+                      {group.items.map((source) => (
+                        <SelectItem<AgentLogSourceResponse['id']>
                           key={source.id}
                           value={source.id}
-                          className="min-h-7 grid-cols-[1fr] gap-0 px-1 py-1"
-                          render={(props, state) => (
-                            <div {...props} className={props.className}>
-                              <ComboboxItemText className="flex items-center gap-2 system-sm-regular">
-                                <SourceCheckbox checked={state.selected} />
-                                <LogSourceIcon source={source} />
-                                <span className="min-w-0 flex-1 truncate">{source.app_name}</span>
-                              </ComboboxItemText>
-                            </div>
-                          )}
-                        />
-                      )}
-                    </ComboboxCollection>
-                  </ComboboxGroup>
-                )}
-              </ComboboxList>
-            )}
-            <ComboboxEmpty className="px-3 py-3 text-center system-xs-regular">
-              {!isLoading && !isError ? t(($) => $['agentDetail.logs.filters.source.empty']) : null}
-            </ComboboxEmpty>
-          </ComboboxPopup>
-        </ComboboxPositioner>
-      </ComboboxPortal>
-    </Combobox>
-  )
-}
-
-function SourceCheckbox({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'flex size-4 shrink-0 items-center justify-center rounded-sm border shadow-xs shadow-shadow-shadow-3',
-        checked
-          ? 'border-transparent bg-components-checkbox-bg text-components-checkbox-icon'
-          : 'border-components-checkbox-border bg-components-checkbox-bg-unchecked',
-      )}
-    >
-      {checked && <span className="i-ri-check-line size-3" />}
-    </span>
+                          label={source.app_name}
+                        >
+                          <SelectItemText className="flex items-center gap-2">
+                            <LogSourceIcon source={source} />
+                            <span className="min-w-0 truncate" title={source.app_name}>
+                              {source.app_name}
+                            </span>
+                          </SelectItemText>
+                          <SelectItemIndicator />
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectList>
+              ) : null}
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }

@@ -1,32 +1,32 @@
-'use client'
-import type { FC } from 'react'
+import type { SetStateAction } from 'react'
 import type { ModelConfig, PromptItem, ValueSelector, Var, Variable } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import AddButton from '@/app/components/workflow/nodes/_base/components/add-button'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
-import { useWorkflowStore } from '../../../store'
+import { useWorkflowStore } from '../../../store/workflow'
 import { EditionType, PromptRole } from '../../../types'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
 import ConfigPromptItem from './config-prompt-item'
 
 const i18nPrefix = 'nodes.llm'
+const getPromptLabel = (item: PromptItem) => item.role || ''
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   nodeId: string
   filterVar: (payload: Var, selector: ValueSelector) => boolean
   isChatModel: boolean
   isChatApp: boolean
   payload: PromptItem | PromptItem[]
-  onChange: (payload: PromptItem | PromptItem[]) => void
+  onChange: (change: SetStateAction<PromptItem | PromptItem[]>) => void
   isShowContext: boolean
   hasSetBlockStatus: {
     context: boolean
@@ -34,11 +34,11 @@ type Props = Readonly<{
     query: boolean
   }
   varList?: Variable[]
-  handleAddVariable: (payload: any) => void
+  handleAddVariable: (payload: Variable) => void
   modelConfig: ModelConfig
-}>
+}
 
-const ConfigPrompt: FC<Props> = ({
+const ConfigPrompt = ({
   readOnly,
   nodeId,
   filterVar,
@@ -51,10 +51,11 @@ const ConfigPrompt: FC<Props> = ({
   varList = [],
   handleAddVariable,
   modelConfig,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const workflowStore = useWorkflowStore()
   const { setControlPromptEditorRerenderKey } = workflowStore.getState()
+  const rerenderTimeout = useTimeout()
   const prompts = useMemo(
     () =>
       isChatModel && Array.isArray(payload)
@@ -67,7 +68,7 @@ const ConfigPrompt: FC<Props> = ({
     onChange,
     disabled: readOnly,
     minIndex: prompts[0]?.role === PromptRole.system ? 1 : 0,
-    getItemLabel: (item) => item.role || '',
+    getItemLabel: getPromptLabel,
   })
   const payloadWithIds = useMemo(
     () => keyboardSort.items.map((item) => ({ id: item.id, p: item })),
@@ -78,42 +79,20 @@ const ConfigPrompt: FC<Props> = ({
     filterVar,
   })
 
-  const handleChatModePromptChange = useCallback(
-    (index: number) => {
-      return (prompt: string) => {
-        const newPrompt = produce(prompts, (draft) => {
-          draft[index]![
-            draft[index]!.edition_type === EditionType.jinja2 ? 'jinja2_text' : 'text'
-          ] = prompt
+  const updateMessage = useCallback(
+    (id: string, change: Partial<PromptItem>, itemWithoutId?: PromptItem) => {
+      onChange((current) => {
+        if (!Array.isArray(current)) return current
+        const index = itemWithoutId
+          ? current.indexOf(itemWithoutId)
+          : current.findIndex((item) => item.id === id)
+        if (index === -1) return current
+        return produce(current, (draft) => {
+          Object.assign(draft[index]!, { id, ...change })
         })
-        onChange(newPrompt)
-      }
+      })
     },
-    [onChange, prompts],
-  )
-
-  const handleChatModeEditionTypeChange = useCallback(
-    (index: number) => {
-      return (editionType: EditionType) => {
-        const newPrompt = produce(prompts, (draft) => {
-          draft[index]!.edition_type = editionType
-        })
-        onChange(newPrompt)
-      }
-    },
-    [onChange, prompts],
-  )
-
-  const handleChatModeMessageRoleChange = useCallback(
-    (index: number) => {
-      return (role: PromptRole) => {
-        const newPrompt = produce(prompts, (draft) => {
-          draft[index]!.role = role
-        })
-        onChange(newPrompt)
-      }
-    },
-    [onChange, prompts],
+    [onChange],
   )
 
   const handleAddPrompt = useCallback(() => {
@@ -134,15 +113,22 @@ const ConfigPrompt: FC<Props> = ({
   }, [onChange, prompts])
 
   const handleRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newPrompt = produce(prompts, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newPrompt)
-      }
-    },
+    (id: string) => onChange(prompts.filter((item) => item.id !== id)),
     [onChange, prompts],
+  )
+
+  const handleSort = useCallback(
+    (list: typeof payloadWithIds) => {
+      if (
+        keyboardSort.isSorting ||
+        (list.length === payloadWithIds.length &&
+          list.every((item, index) => item.id === payloadWithIds[index]?.id))
+      )
+        return
+      if (prompts[0]?.role === PromptRole.system && list[0]!.p?.role !== PromptRole.system) return
+      onChange(list.map((item) => item.p))
+    },
+    [keyboardSort.isSorting, onChange, payloadWithIds, prompts],
   )
 
   const handleCompletionPromptChange = useCallback(
@@ -158,9 +144,9 @@ const ConfigPrompt: FC<Props> = ({
   const handleGenerated = useCallback(
     (prompt: string) => {
       handleCompletionPromptChange(prompt)
-      setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
+      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
     },
-    [handleCompletionPromptChange, setControlPromptEditorRerenderKey],
+    [handleCompletionPromptChange, rerenderTimeout, setControlPromptEditorRerenderKey],
   )
 
   const handleCompletionEditionTypeChange = useCallback(
@@ -173,12 +159,8 @@ const ConfigPrompt: FC<Props> = ({
     [onChange, payload],
   )
 
-  const canChooseSystemRole = (() => {
-    if (isChatModel && Array.isArray(payload))
-      return !payload.find((item) => item.role === PromptRole.system)
+  const canChooseSystemRole = !prompts.some((item) => item.role === PromptRole.system)
 
-    return false
-  })()
   return (
     <div>
       {keyboardSort.announcement}
@@ -189,39 +171,20 @@ const ConfigPrompt: FC<Props> = ({
               className="space-y-1"
               list={payloadWithIds}
               disabled={readOnly || keyboardSort.isSorting}
-              setList={(list) => {
-                if (
-                  keyboardSort.isSorting ||
-                  (list.length === payloadWithIds.length &&
-                    list.every((item, index) => item.id === payloadWithIds[index]?.id))
-                )
-                  return
-                if (
-                  (payload as PromptItem[])?.[0]?.role === PromptRole.system &&
-                  list[0]!.p?.role !== PromptRole.system
-                )
-                  return
-
-                onChange(list.map((item) => item.p))
-              }}
+              setList={handleSort}
               handle=".handle"
               ghostClass="opacity-50"
               animation={150}
             >
               {keyboardSort.items.map((item, index) => {
-                const canDrag = (() => {
-                  if (readOnly) return false
-
-                  if (index === 0 && item.role === PromptRole.system) return false
-
-                  return true
-                })()
+                const isLeadingSystem = index === 0 && item.role === PromptRole.system
+                const canDrag = !readOnly && !isLeadingSystem
                 return (
                   <div key={item.id || keyboardSort.getItemKey(index)} className="group relative">
                     {canDrag && (
                       <IconButton
                         {...keyboardSort.getHandleProps(index)}
-                        className="handle pointer-events-none absolute top-1 -left-6 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
+                        className="handle pointer-events-none absolute -inset-s-6 top-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
                       >
                         <span
                           aria-hidden="true"
@@ -233,28 +196,20 @@ const ConfigPrompt: FC<Props> = ({
                       instanceId={
                         item.role === PromptRole.system
                           ? `${nodeId}-chat-workflow-llm-prompt-editor`
-                          : `${nodeId}-chat-workflow-llm-prompt-editor-${index}`
+                          : `${nodeId}-chat-workflow-llm-prompt-editor-${item.id}`
                       }
                       className={cn(canDrag && 'handle')}
                       headerClassName={cn(canDrag && 'cursor-grab')}
                       canNotChooseSystemRole={!canChooseSystemRole}
-                      canRemove={
-                        payload.length > 1 && !(index === 0 && item.role === PromptRole.system)
-                      }
+                      canRemove={payload.length > 1 && !isLeadingSystem}
                       readOnly={readOnly}
-                      id={item.id!}
+                      id={item.id}
                       nodeId={nodeId}
-                      handleChatModeMessageRoleChange={handleChatModeMessageRoleChange(
-                        keyboardSort.getItemKey(index),
-                      )}
                       isChatModel={isChatModel}
                       isChatApp={isChatApp}
-                      payload={item}
-                      onPromptChange={handleChatModePromptChange(keyboardSort.getItemKey(index))}
-                      onEditionTypeChange={handleChatModeEditionTypeChange(
-                        keyboardSort.getItemKey(index),
-                      )}
-                      onRemove={handleRemove(keyboardSort.getItemKey(index))}
+                      payload={payload[keyboardSort.getItemKey(index)]!}
+                      onChange={updateMessage}
+                      onRemove={handleRemove}
                       isShowContext={isShowContext}
                       hasSetBlockStatus={hasSetBlockStatus}
                       availableVars={availableVars}
@@ -311,4 +266,4 @@ const ConfigPrompt: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(ConfigPrompt)
+export default memo(ConfigPrompt)

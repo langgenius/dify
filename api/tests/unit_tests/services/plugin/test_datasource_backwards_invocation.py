@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from unittest.mock import patch
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
@@ -105,6 +105,38 @@ def datasource_payload(**overrides: object) -> RequestInvokeDatasource:
     return RequestInvokeDatasource.model_validate(values)
 
 
+def _invoke(
+    payload: RequestInvokeDatasource, controller: _FakeController, credentials: dict[str, str]
+) -> list[BaseModel | dict[str, bool]]:
+    """Run one request; the installed provider and its credential exist only for the tenant and IDs it names."""
+    expected_plugin_id, _, provider_name = payload.provider.rpartition("/")
+
+    def get_provider(*, provider_id: str, tenant_id: str, datasource_type: DatasourceProviderType) -> _FakeController:
+        assert (provider_id, tenant_id, datasource_type) == (payload.provider, "tenant-1", payload.datasource_type)
+        return controller
+
+    def get_credentials(*, tenant_id: str, provider: str, plugin_id: str, credential_id: str) -> dict[str, str]:
+        assert (tenant_id, provider, plugin_id, credential_id) == (
+            "tenant-1",
+            provider_name,
+            expected_plugin_id,
+            "credential-1",
+        )
+        return credentials
+
+    with (
+        patch(
+            "services.plugin.datasource_backwards_invocation.DatasourceManager.get_datasource_plugin_provider",
+            side_effect=get_provider,
+        ),
+        patch(
+            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
+            side_effect=get_credentials,
+        ),
+    ):
+        return list(PluginDatasourceBackwardsInvocation.invoke(user_id="user-1", tenant=_tenant(), payload=payload))
+
+
 def test_request_rejects_raw_credentials() -> None:
     with pytest.raises(ValidationError):
         datasource_payload(credentials={"token": "must-not-cross-inner-api"})
@@ -165,6 +197,40 @@ def test_invoke_online_document_uses_dify_bound_runtime_and_credential() -> None
     ]
 
 
+def test_online_document_tree_preview_metadata_survives_plugin_stream() -> None:
+    """A plugin tree page and cursor must remain intact after Dify validates and streams the response."""
+    message = OnlineDocumentPagesMessage.model_validate(
+        {
+            "next_cursor": "10",
+            "result": [
+                {
+                    "workspace_id": "github-user",
+                    "next_cursor": "10",
+                    "total": 11,
+                    "pages": [
+                        {
+                            "has_children": True,
+                            "page_id": "repo:FFXN/dify",
+                            "page_name": "dify",
+                            "type": "repository",
+                            "last_edited_time": "2026-11-09T00:00:00Z",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+
+    events = [
+        json.loads(event.decode())
+        for event in PluginDatasourceBackwardsInvocation.convert_to_event_stream(message for _ in range(1))
+    ]
+
+    assert events[0]["data"]["next_cursor"] == "10"
+    assert events[0]["data"]["result"][0]["next_cursor"] == "10"
+    assert events[0]["data"]["result"][0]["pages"][0]["has_children"] is True
+
+
 def test_validate_credentials_uses_resolved_provider_controller() -> None:
     payload = datasource_payload(
         datasource_parameters={},
@@ -173,23 +239,7 @@ def test_validate_credentials_uses_resolved_provider_controller() -> None:
     runtime = _FakeDatasource(DatasourceProviderType.ONLINE_DOCUMENT)
     controller = _controller(runtime)
 
-    with (
-        patch(
-            "services.plugin.datasource_backwards_invocation.DatasourceManager.get_datasource_plugin_provider",
-            return_value=controller,
-        ),
-        patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
-            return_value={"token": "resolved-by-dify"},
-        ),
-    ):
-        result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
-                user_id="user-1",
-                tenant=_tenant(),
-                payload=payload,
-            )
-        )
+    result = _invoke(payload, controller, {"token": "resolved-by-dify"})
 
     assert result == [{"result": True}]
     assert controller.validations == [{"user_id": "user-1", "credentials": {"token": "resolved-by-dify"}}]
@@ -208,23 +258,7 @@ def test_invoke_website_crawl_uses_the_bound_datasource_plugin() -> None:
     runtime = _FakeDatasource(DatasourceProviderType.WEBSITE_CRAWL, messages=[message])
     controller = _controller(runtime)
 
-    with (
-        patch(
-            "services.plugin.datasource_backwards_invocation.DatasourceManager.get_datasource_plugin_provider",
-            return_value=controller,
-        ),
-        patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
-            return_value={"api_key": "resolved-by-dify"},
-        ),
-    ):
-        result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
-                user_id="user-1",
-                tenant=_tenant(),
-                payload=payload,
-            )
-        )
+    result = _invoke(payload, controller, {"api_key": "resolved-by-dify"})
 
     assert result == [message]
     assert runtime.runtime.credentials == {"api_key": "resolved-by-dify"}
@@ -251,25 +285,10 @@ def test_invoke_online_document_content_builds_the_dify_request_entity() -> None
     runtime = _FakeDatasource(DatasourceProviderType.ONLINE_DOCUMENT, messages=[message])
     controller = _controller(runtime)
 
-    with (
-        patch(
-            "services.plugin.datasource_backwards_invocation.DatasourceManager.get_datasource_plugin_provider",
-            return_value=controller,
-        ),
-        patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
-            return_value={"token": "resolved-by-dify"},
-        ),
-    ):
-        result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
-                user_id="user-1",
-                tenant=_tenant(),
-                payload=payload,
-            )
-        )
+    result = _invoke(payload, controller, {"token": "resolved-by-dify"})
 
     assert result == [message]
+    assert runtime.runtime.credentials == {"token": "resolved-by-dify"}
     assert runtime.calls == [
         (
             "get_online_document_page_content",
@@ -317,25 +336,10 @@ def test_invoke_online_drive_builds_typed_dify_requests(
     runtime = _FakeDatasource(DatasourceProviderType.ONLINE_DRIVE, messages=[message])
     controller = _controller(runtime)
 
-    with (
-        patch(
-            "services.plugin.datasource_backwards_invocation.DatasourceManager.get_datasource_plugin_provider",
-            return_value=controller,
-        ),
-        patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
-            return_value={"token": "resolved-by-dify"},
-        ),
-    ):
-        result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
-                user_id="user-1",
-                tenant=_tenant(),
-                payload=payload,
-            )
-        )
+    result = _invoke(payload, controller, {"token": "resolved-by-dify"})
 
     assert result == [message]
+    assert runtime.runtime.credentials == {"token": "resolved-by-dify"}
     assert len(runtime.calls) == 1
     called_operation, call_kwargs = runtime.calls[0]
     assert called_operation == method_name
@@ -442,41 +446,13 @@ def test_invoke_rejects_missing_required_credential() -> None:
     payload = datasource_payload()
     controller = _controller(_FakeDatasource(DatasourceProviderType.ONLINE_DOCUMENT))
 
-    with (
-        patch(
-            "services.plugin.datasource_backwards_invocation.DatasourceManager.get_datasource_plugin_provider",
-            return_value=controller,
-        ),
-        patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
-            return_value={},
-        ),
-        pytest.raises(ValueError, match="Datasource credential not found"),
-    ):
-        list(
-            PluginDatasourceBackwardsInvocation.invoke(
-                user_id="user-1",
-                tenant=_tenant(),
-                payload=payload,
-            )
-        )
+    with pytest.raises(ValueError, match="Datasource credential not found"):
+        _invoke(payload, controller, {})
 
 
 def test_invoke_rejects_provider_declaration_type_mismatch() -> None:
     payload = datasource_payload()
     controller = _FakeController(entity=_ProviderEntity(DatasourceProviderType.ONLINE_DRIVE))
 
-    with (
-        patch(
-            "services.plugin.datasource_backwards_invocation.DatasourceManager.get_datasource_plugin_provider",
-            return_value=controller,
-        ),
-        pytest.raises(ValueError, match="Datasource provider type mismatch"),
-    ):
-        list(
-            PluginDatasourceBackwardsInvocation.invoke(
-                user_id="user-1",
-                tenant=_tenant(),
-                payload=payload,
-            )
-        )
+    with pytest.raises(ValueError, match="Datasource provider type mismatch"):
+        _invoke(payload, controller, {"token": "resolved-by-dify"})

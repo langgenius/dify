@@ -1,262 +1,157 @@
-"""
-Unit tests for CeleryWorkflowExecutionRepository.
+"""Celery-backed storage of workflow executions: what is queued, for whom, and how failures surface."""
 
-These tests verify the Celery-based asynchronous storage functionality
-for workflow execution data.
-"""
-
-from unittest.mock import patch
-from uuid import uuid4
+from collections.abc import Callable
+from datetime import datetime
+from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic import JsonValue
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.repositories.celery_workflow_execution_repository import CeleryWorkflowExecutionRepository
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowExecution
-from graphon.enums import WorkflowType
-from libs.datetime_utils import naive_utc_now
-from models import Account, EndUser, Tenant
+from graphon.enums import WorkflowExecutionStatus, WorkflowType
+from models import Account, EndUser, WorkflowRun
 from models.enums import WorkflowRunTriggeredFrom
+from tasks.workflow_execution_tasks import save_workflow_execution_task
+from tests.helpers.unit.model_factories import make_account, make_end_user, make_tenant
 
-RESOURCE_TENANT_ID = "resource-tenant-id"
-
-
-@pytest.fixture
-def account():
-    """Create an Account user."""
-    account = Account(name="Test Account", email="test@example.com")
-    account.id = str(uuid4())
-    account._current_tenant = Tenant(name="Test Tenant")
-    account._current_tenant.id = str(uuid4())
-    return account
+type ExecutionPayload = dict[str, JsonValue | datetime]
 
 
-@pytest.fixture
-def end_user():
-    """Create an EndUser."""
-    user = EndUser(
-        id=str(uuid4()),
-        tenant_id=str(uuid4()),
-    )
-    return user
+def _account_in_another_workspace() -> Account:
+    return make_account(account_id="account-2", tenant=make_tenant(tenant_id="current-tenant"))
 
 
-@pytest.fixture
-def sample_workflow_execution():
-    """Sample WorkflowExecution for testing."""
+def _execution(execution_id: str, *, inputs: dict[str, str], started_at: datetime) -> WorkflowExecution:
     return WorkflowExecution.new(
-        id_=str(uuid4()),
-        workflow_id=str(uuid4()),
+        id_=execution_id,
+        workflow_id=f"workflow-of-{execution_id}",
         workflow_type=WorkflowType.WORKFLOW,
         workflow_version="1.0",
         graph={"nodes": [], "edges": []},
-        inputs={"input1": "value1"},
-        started_at=naive_utc_now(),
+        inputs=inputs,
+        started_at=started_at,
     )
 
 
-class TestCeleryWorkflowExecutionRepository:
-    """Test cases for CeleryWorkflowExecutionRepository."""
+@pytest.mark.parametrize(
+    ("make_user", "tenant_id", "app_id", "triggered_from", "created_by", "created_by_role"),
+    [
+        pytest.param(
+            _account_in_another_workspace,
+            "tenant-a",
+            "app-a",
+            WorkflowRunTriggeredFrom.APP_RUN,
+            "account-2",
+            CreatorUserRole.ACCOUNT,
+            id="account-in-another-workspace",
+        ),
+        pytest.param(
+            make_account,
+            "tenant-b",
+            "app-b",
+            WorkflowRunTriggeredFrom.DEBUGGING,
+            "account-1",
+            CreatorUserRole.ACCOUNT,
+            id="account-without-current-workspace",
+        ),
+        pytest.param(
+            make_end_user,
+            "tenant-c",
+            "app-c",
+            WorkflowRunTriggeredFrom.APP_RUN,
+            "end-user-1",
+            CreatorUserRole.END_USER,
+            id="end-user",
+        ),
+    ],
+)
+def test_each_save_queues_the_complete_execution_for_the_resource_owner(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    make_user: Callable[[], Account | EndUser],
+    tenant_id: str,
+    app_id: str,
+    triggered_from: WorkflowRunTriggeredFrom,
+    created_by: str,
+    created_by_role: CreatorUserRole,
+) -> None:
+    executions = [
+        _execution("run-1", inputs={"input1": "value1"}, started_at=datetime(2026, 1, 1)),
+        _execution("run-2", inputs={"input2": "value2"}, started_at=datetime(2026, 1, 2)),
+    ]
+    expected_payloads = [execution.model_dump() for execution in executions]
 
-    def test_init_with_sessionmaker(self, sqlite_session_factory, account):
-        """Test repository initialization with sessionmaker."""
-        app_id = "test-app-id"
-        triggered_from = WorkflowRunTriggeredFrom.APP_RUN
-
-        repo = CeleryWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=account,
+    def deliver(
+        *,
+        execution_data: ExecutionPayload,
+        tenant_id: str,
+        app_id: str,
+        triggered_from: str,
+        creator_user_id: str,
+        creator_user_role: str,
+    ) -> None:
+        assert execution_data == expected_payloads.pop(0)
+        save_workflow_execution_task.run(
+            execution_data=execution_data,
+            tenant_id=tenant_id,
             app_id=app_id,
             triggered_from=triggered_from,
+            creator_user_id=creator_user_id,
+            creator_user_role=creator_user_role,
         )
 
-        assert repo._tenant_id == RESOURCE_TENANT_ID
-        assert repo._app_id == app_id
-        assert repo._triggered_from == triggered_from
-        assert repo._creator_user_id == account.id
-        assert repo._creator_user_role is not None
+    monkeypatch.setattr(save_workflow_execution_task, "delay", deliver)
+    repository = CeleryWorkflowExecutionRepository(
+        session_factory=sqlite_session_factory,
+        tenant_id=tenant_id,
+        user=make_user(),
+        app_id=app_id,
+        triggered_from=triggered_from,
+    )
 
-    def test_init_basic_functionality(self, sqlite_session_factory, account):
-        """Test repository initialization basic functionality."""
-        repo = CeleryWorkflowExecutionRepository(
+    for execution in executions:
+        repository.save(execution)
+
+    assert expected_payloads == []
+    with sqlite_session_factory() as session:
+        for execution_id, inputs, started_at in (
+            ("run-1", {"input1": "value1"}, datetime(2026, 1, 1)),
+            ("run-2", {"input2": "value2"}, datetime(2026, 1, 2)),
+        ):
+            stored = session.get(WorkflowRun, execution_id)
+            assert stored is not None
+            assert (stored.tenant_id, stored.app_id, stored.triggered_from) == (tenant_id, app_id, triggered_from)
+            assert (stored.created_by, stored.created_by_role) == (created_by, created_by_role)
+            assert stored.workflow_id == f"workflow-of-{execution_id}"
+            assert stored.status == WorkflowExecutionStatus.RUNNING
+            assert stored.inputs_dict == inputs
+            assert stored.created_at == started_at
+
+
+def test_init_without_tenant_id_raises_error(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with pytest.raises(ValueError, match="tenant_id is required"):
+        CeleryWorkflowExecutionRepository(
             session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=account,
-            app_id="test-app",
-            triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
-        )
-
-        # Verify basic initialization
-        assert repo._tenant_id == RESOURCE_TENANT_ID
-        assert repo._app_id == "test-app"
-        assert repo._triggered_from == WorkflowRunTriggeredFrom.DEBUGGING
-
-    def test_init_with_end_user(self, sqlite_session_factory, end_user):
-        """Test repository initialization with EndUser."""
-        repo = CeleryWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=end_user,
-            app_id="test-app",
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        )
-
-        assert repo._tenant_id == RESOURCE_TENANT_ID
-
-    def test_init_without_tenant_id_raises_error(self, sqlite_session_factory):
-        """Test that initialization fails without tenant_id."""
-        # Create an Account with no tenant_id.
-        user = Account(name="Test Account", email="test@example.com")
-        user.id = str(uuid4())
-
-        with pytest.raises(ValueError, match="tenant_id is required"):
-            CeleryWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id="",
-                user=user,
-                app_id="test-app",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
-
-    def test_init_uses_resource_tenant_when_account_has_no_current_tenant(self, sqlite_session_factory):
-        user = Account(name="Test Account", email="test@example.com")
-        user.id = str(uuid4())
-
-        repo = CeleryWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=user,
+            tenant_id="",
+            user=make_account(),
             app_id="test-app",
             triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
         )
 
-        assert repo._tenant_id == RESOURCE_TENANT_ID
-        assert repo._creator_user_id == user.id
 
-    @patch("core.repositories.celery_workflow_execution_repository.save_workflow_execution_task")
-    def test_save_queues_celery_task(self, mock_task, sqlite_session_factory, account, sample_workflow_execution):
-        """Test that save operation queues a Celery task without tracking."""
-        repo = CeleryWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=account,
-            app_id="test-app",
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        )
+@patch("core.repositories.celery_workflow_execution_repository.save_workflow_execution_task")
+def test_save_handles_celery_failure(mock_task: MagicMock, sqlite_session_factory: sessionmaker[Session]) -> None:
+    mock_task.delay.side_effect = Exception("Celery is down")
+    repository = CeleryWorkflowExecutionRepository(
+        session_factory=sqlite_session_factory,
+        tenant_id="tenant-a",
+        user=make_account(),
+        app_id="test-app",
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+    )
 
-        repo.save(sample_workflow_execution)
-
-        # Verify Celery task was queued with correct parameters
-        mock_task.delay.assert_called_once()
-        call_args = mock_task.delay.call_args[1]
-
-        assert call_args["execution_data"] == sample_workflow_execution.model_dump()
-        assert call_args["tenant_id"] == RESOURCE_TENANT_ID
-        assert call_args["app_id"] == "test-app"
-        assert call_args["triggered_from"] == WorkflowRunTriggeredFrom.APP_RUN
-        assert call_args["creator_user_id"] == account.id
-
-        # Verify no task tracking occurs (no _pending_saves attribute)
-        assert not hasattr(repo, "_pending_saves")
-
-    @patch("core.repositories.celery_workflow_execution_repository.save_workflow_execution_task")
-    def test_save_handles_celery_failure(self, mock_task, sqlite_session_factory, account, sample_workflow_execution):
-        """Test that save operation handles Celery task failures."""
-        mock_task.delay.side_effect = Exception("Celery is down")
-
-        repo = CeleryWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=account,
-            app_id="test-app",
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        )
-
-        with pytest.raises(Exception, match="Celery is down"):
-            repo.save(sample_workflow_execution)
-
-    @patch("core.repositories.celery_workflow_execution_repository.save_workflow_execution_task")
-    def test_save_operation_fire_and_forget(
-        self, mock_task, sqlite_session_factory, account, sample_workflow_execution
-    ):
-        """Test that save operation works in fire-and-forget mode."""
-        repo = CeleryWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=account,
-            app_id="test-app",
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        )
-
-        # Test that save doesn't block or maintain state
-        repo.save(sample_workflow_execution)
-
-        # Verify no pending saves are tracked (no _pending_saves attribute)
-        assert not hasattr(repo, "_pending_saves")
-
-    @patch("core.repositories.celery_workflow_execution_repository.save_workflow_execution_task")
-    def test_multiple_save_operations(self, mock_task, sqlite_session_factory, account):
-        """Test multiple save operations work correctly."""
-        repo = CeleryWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=account,
-            app_id="test-app",
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        )
-
-        # Create multiple executions
-        exec1 = WorkflowExecution.new(
-            id_=str(uuid4()),
-            workflow_id=str(uuid4()),
-            workflow_type=WorkflowType.WORKFLOW,
-            workflow_version="1.0",
-            graph={"nodes": [], "edges": []},
-            inputs={"input1": "value1"},
-            started_at=naive_utc_now(),
-        )
-        exec2 = WorkflowExecution.new(
-            id_=str(uuid4()),
-            workflow_id=str(uuid4()),
-            workflow_type=WorkflowType.WORKFLOW,
-            workflow_version="1.0",
-            graph={"nodes": [], "edges": []},
-            inputs={"input2": "value2"},
-            started_at=naive_utc_now(),
-        )
-
-        # Save both executions
-        repo.save(exec1)
-        repo.save(exec2)
-
-        # Should work without issues and not maintain state (no _pending_saves attribute)
-        assert not hasattr(repo, "_pending_saves")
-
-    @patch("core.repositories.celery_workflow_execution_repository.save_workflow_execution_task")
-    def test_save_with_different_user_types(self, mock_task, sqlite_session_factory, end_user):
-        """Test save operation with different user types."""
-        repo = CeleryWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=end_user.tenant_id,
-            user=end_user,
-            app_id="test-app",
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        )
-
-        execution = WorkflowExecution.new(
-            id_=str(uuid4()),
-            workflow_id=str(uuid4()),
-            workflow_type=WorkflowType.WORKFLOW,
-            workflow_version="1.0",
-            graph={"nodes": [], "edges": []},
-            inputs={"input1": "value1"},
-            started_at=naive_utc_now(),
-        )
-
-        repo.save(execution)
-
-        # Verify task was called with EndUser context
-        mock_task.delay.assert_called_once()
-        call_args = mock_task.delay.call_args[1]
-        assert call_args["tenant_id"] == end_user.tenant_id
-        assert call_args["creator_user_id"] == end_user.id
+    with pytest.raises(Exception, match="Celery is down"):
+        repository.save(_execution("run-1", inputs={"input1": "value1"}, started_at=datetime(2026, 1, 1)))

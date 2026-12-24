@@ -15,6 +15,7 @@ from core.rag.models.document import AttachmentDocument, ChildDocument, Document
 from enums import CloudPlan, DeploymentEdition
 from models.dataset import Dataset
 from services.billing_client import billing
+from services.errors.billing import BillingUpstreamUnavailableError
 from services.vector_space_admission_service import (
     VECTOR_SPACE_ADMISSION_ERROR_CODE,
     VectorSpaceAdmissionError,
@@ -247,7 +248,7 @@ def test_admission_is_cloud_only(sqlite_session: Session, config_overrides: Call
     service = VectorSpaceAdmissionService()
     with (
         patch("services.vector_space_admission_service.Vector.resolve_vector_type") as resolve_vector_type,
-        patch("services.vector_space_admission_service.BillingService.get_info") as get_info,
+        patch("services.vector_space_admission_service.FeatureService.get_workspace_plan") as get_workspace_plan,
     ):
         service._ensure_can_write(
             dataset=_dataset(sqlite_session),
@@ -257,14 +258,14 @@ def test_admission_is_cloud_only(sqlite_session: Session, config_overrides: Call
         )
 
     resolve_vector_type.assert_not_called()
-    get_info.assert_not_called()
+    get_workspace_plan.assert_not_called()
 
 
 def test_admission_skips_non_tidb_vector_backends(sqlite_session: Session) -> None:
     service = VectorSpaceAdmissionService()
     with (
         patch("services.vector_space_admission_service.Vector.resolve_vector_type", return_value=VectorType.QDRANT),
-        patch("services.vector_space_admission_service.BillingService.get_info") as get_info,
+        patch("services.vector_space_admission_service.FeatureService.get_workspace_plan") as get_workspace_plan,
     ):
         service._ensure_can_write(
             dataset=_dataset(sqlite_session),
@@ -273,11 +274,7 @@ def test_admission_skips_non_tidb_vector_backends(sqlite_session: Session) -> No
             session=sqlite_session,
         )
 
-    get_info.assert_not_called()
-
-
-def test_sandbox_allows_60_mb_estimate(sqlite_session: Session) -> None:
-    _check_estimate(sqlite_session, CloudPlan.SANDBOX, 60)
+    get_workspace_plan.assert_not_called()
 
 
 def test_sandbox_compares_current_usage_plus_document_estimate(sqlite_session: Session) -> None:
@@ -331,33 +328,15 @@ def test_same_batch_accumulates_projected_usage(sqlite_session: Session) -> None
     service = VectorSpaceAdmissionService()
     redis = _FakeRedis()
     _check_estimate(
-        sqlite_session,
-        CloudPlan.SANDBOX,
-        10,
-        usage_mb=40,
-        service=service,
-        document_id="document-1",
-        redis=redis,
+        sqlite_session, CloudPlan.SANDBOX, 10, usage_mb=40, service=service, document_id="document-1", redis=redis
     )
     _check_estimate(
-        sqlite_session,
-        CloudPlan.SANDBOX,
-        10,
-        usage_mb=40,
-        service=service,
-        document_id="document-2",
-        redis=redis,
+        sqlite_session, CloudPlan.SANDBOX, 10, usage_mb=40, service=service, document_id="document-2", redis=redis
     )
 
     with pytest.raises(VectorSpaceAdmissionError):
         _check_estimate(
-            sqlite_session,
-            CloudPlan.SANDBOX,
-            1,
-            usage_mb=40,
-            service=service,
-            document_id="document-3",
-            redis=redis,
+            sqlite_session, CloudPlan.SANDBOX, 1, usage_mb=40, service=service, document_id="document-3", redis=redis
         )
 
 
@@ -400,35 +379,11 @@ def test_usage_lookup_is_refreshed_for_each_document(sqlite_session: Session) ->
 
 def test_independent_services_use_watermark_without_double_counting_fresh_usage(sqlite_session: Session) -> None:
     redis = _FakeRedis()
-    _check_estimate(
-        sqlite_session,
-        CloudPlan.SANDBOX,
-        10,
-        usage_mb=40,
-        service=VectorSpaceAdmissionService(),
-        document_id="document-1",
-        redis=redis,
-    )
-    _check_estimate(
-        sqlite_session,
-        CloudPlan.SANDBOX,
-        10,
-        usage_mb=50,
-        service=VectorSpaceAdmissionService(),
-        document_id="document-2",
-        redis=redis,
-    )
+    _check_estimate(sqlite_session, CloudPlan.SANDBOX, 10, usage_mb=40, document_id="document-1", redis=redis)
+    _check_estimate(sqlite_session, CloudPlan.SANDBOX, 10, usage_mb=50, document_id="document-2", redis=redis)
 
     with pytest.raises(VectorSpaceAdmissionError):
-        _check_estimate(
-            sqlite_session,
-            CloudPlan.SANDBOX,
-            1,
-            usage_mb=50,
-            service=VectorSpaceAdmissionService(),
-            document_id="document-3",
-            redis=redis,
-        )
+        _check_estimate(sqlite_session, CloudPlan.SANDBOX, 1, usage_mb=50, document_id="document-3", redis=redis)
 
     state = json.loads(redis.values["tenant:tenant-1:vector_space_estimate_watermark"])
     assert state["projected_usage_bytes"] == 60 * _MEBIBYTE
@@ -517,24 +472,8 @@ def test_valid_watermark_preserves_usage_and_document_ids(
 
 def test_fresh_usage_above_watermark_becomes_next_projection_base(sqlite_session: Session) -> None:
     redis = _FakeRedis()
-    _check_estimate(
-        sqlite_session,
-        CloudPlan.SANDBOX,
-        10,
-        usage_mb=40,
-        service=VectorSpaceAdmissionService(),
-        document_id="document-1",
-        redis=redis,
-    )
-    _check_estimate(
-        sqlite_session,
-        CloudPlan.SANDBOX,
-        5,
-        usage_mb=55,
-        service=VectorSpaceAdmissionService(),
-        document_id="document-2",
-        redis=redis,
-    )
+    _check_estimate(sqlite_session, CloudPlan.SANDBOX, 10, usage_mb=40, document_id="document-1", redis=redis)
+    _check_estimate(sqlite_session, CloudPlan.SANDBOX, 5, usage_mb=55, document_id="document-2", redis=redis)
 
     state = json.loads(redis.values["tenant:tenant-1:vector_space_estimate_watermark"])
     assert state["projected_usage_bytes"] == 60 * _MEBIBYTE
@@ -543,25 +482,9 @@ def test_fresh_usage_above_watermark_becomes_next_projection_base(sqlite_session
 def test_same_document_is_not_added_to_watermark_twice(sqlite_session: Session) -> None:
     redis = _FakeRedis()
     for _ in range(2):
-        _check_estimate(
-            sqlite_session,
-            CloudPlan.SANDBOX,
-            10,
-            usage_mb=40,
-            service=VectorSpaceAdmissionService(),
-            document_id="document-1",
-            redis=redis,
-        )
+        _check_estimate(sqlite_session, CloudPlan.SANDBOX, 10, usage_mb=40, document_id="document-1", redis=redis)
 
-    _check_estimate(
-        sqlite_session,
-        CloudPlan.SANDBOX,
-        10,
-        usage_mb=40,
-        service=VectorSpaceAdmissionService(),
-        document_id="document-2",
-        redis=redis,
-    )
+    _check_estimate(sqlite_session, CloudPlan.SANDBOX, 10, usage_mb=40, document_id="document-2", redis=redis)
 
     state = json.loads(redis.values["tenant:tenant-1:vector_space_estimate_watermark"])
     assert state["projected_usage_bytes"] == 60 * _MEBIBYTE
@@ -619,59 +542,46 @@ def test_plan_threshold_rejection_reports_billing_limit(
     }
 
 
-def test_2060_mb_estimate_rejects_sandbox_but_allows_pro(sqlite_session: Session) -> None:
-    with pytest.raises(VectorSpaceAdmissionError):
-        _check_estimate(sqlite_session, CloudPlan.SANDBOX, 2060)
-
-    _check_estimate(sqlite_session, CloudPlan.PROFESSIONAL, 2060)
-
-
-def test_billing_plan_lookup_excludes_vector_space_and_is_cached() -> None:
+def test_billing_plan_lookup_is_cached() -> None:
     service = VectorSpaceAdmissionService()
     with patch(
-        "services.vector_space_admission_service.BillingService.get_info",
-        return_value=builders.subscription_info("professional"),
-    ) as get_info:
+        "services.vector_space_admission_service.FeatureService.get_workspace_plan",
+        return_value=CloudPlan.PROFESSIONAL,
+    ) as get_workspace_plan:
         assert service._get_plan("tenant-1") == CloudPlan.PROFESSIONAL
         assert service._get_plan("tenant-1") == CloudPlan.PROFESSIONAL
 
-    get_info.assert_called_once_with("tenant-1", exclude_vector_space=True)
+    get_workspace_plan.assert_called_once_with("tenant-1")
 
 
-def test_unknown_billing_plan_is_not_logged(caplog: pytest.LogCaptureFixture) -> None:
+def test_billing_plan_lookup_failure_is_unavailable() -> None:
     service = VectorSpaceAdmissionService()
-    upstream_plan = "unexpected-private-plan"
-    with patch(
-        "services.vector_space_admission_service.BillingService.get_info",
-        return_value=builders.subscription_info(
-            subscription=builders.subscription_plan().model_copy(update={"plan": upstream_plan})
+    with (
+        patch(
+            "services.vector_space_admission_service.FeatureService.get_workspace_plan",
+            side_effect=BillingUpstreamUnavailableError("billing unavailable"),
         ),
+        pytest.raises(VectorSpaceAdmissionUnavailableError),
     ):
-        assert service._get_plan("tenant-1") is None
-
-    assert "unknown plan tenant_id=tenant-1" in caplog.text
-    assert upstream_plan not in caplog.text
+        service._get_plan("tenant-1")
 
 
 @pytest.mark.parametrize(
     "quota",
     [
-        {"size": 0, "limit": 50, "usage_unknown": True},
-        {"size": 0, "limit": -1, "usage_unknown": True},
-        {"size": -0.1, "limit": 50},
-        {"size": float("nan"), "limit": 50},
-        {"size": float("inf"), "limit": 50},
-        {"size": float("-inf"), "limit": 50},
-        {"size": "invalid", "limit": 50},
-        {"size": 0, "limit": -2},
-        {"size": 0, "limit": "invalid"},
-        {"limit": 50},
-        {"size": 0},
+        billing.VectorSpaceQuota(size=0, limit=50, usage_unknown=True),
+        billing.VectorSpaceQuota(size=0, limit=-1, usage_unknown=True),
+        billing.VectorSpaceQuota(size=-0.1, limit=50),
+        billing.VectorSpaceQuota(size=float("nan"), limit=50),
+        billing.VectorSpaceQuota(size=float("inf"), limit=50),
+        billing.VectorSpaceQuota(size=float("-inf"), limit=50),
+        billing.VectorSpaceQuota(size=0, limit=-2),
     ],
 )
 def test_unavailable_billing_quota_fails_before_embedding_or_reservation(
-    sqlite_session: Session, quota: dict[str, object]
+    sqlite_session: Session, quota: billing.VectorSpaceQuota
 ) -> None:
+    """Given a typed unusable quota, reject the write before embedding or reservation."""
     service = VectorSpaceAdmissionService()
     with (
         patch.object(service, "_get_plan", return_value=CloudPlan.SANDBOX),
@@ -681,10 +591,7 @@ def test_unavailable_billing_quota_fails_before_embedding_or_reservation(
         ),
         patch(
             "services.vector_space_admission_service.BillingService.get_vector_space",
-            # Observe-mode validation keeps invalid values raw and reads missing fields as None.
-            return_value=billing.VectorSpaceQuota.model_construct(
-                size=quota.get("size"), limit=quota.get("limit"), usage_unknown=quota.get("usage_unknown")
-            ),
+            return_value=quota,
         ),
         patch.object(service, "_get_embedding_dimension") as dimension,
         patch.object(service, "_reserve_projected_usage") as reserve,

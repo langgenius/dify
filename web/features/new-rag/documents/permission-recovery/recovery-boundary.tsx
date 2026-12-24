@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
@@ -89,7 +87,7 @@ export function DocumentPermissionRecoveryBoundary({ children }: { children: Rea
       ref={rootRef}
       className="contents"
       onBlurCapture={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        if (event.currentTarget.contains(event.relatedTarget)) return
         surfaceHadFocusRef.current = false
         bulkActionsHadFocusRef.current = false
       }}

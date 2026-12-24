@@ -89,7 +89,7 @@ const useSingleRunFormParams = ({
           {
             label: t(($) => $['nodes.knowledgeRetrieval.queryAttachment'], {
               ns: 'workflowModels',
-            })!,
+            }),
             variable: 'queryAttachment',
             type: currentVariable?.formType as InputVarType,
             required: false,
@@ -103,7 +103,7 @@ const useSingleRunFormParams = ({
     }
     if (metadataVarInputs.length > 0) {
       fields.push({
-        label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' })!,
+        label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' }),
         inputs: metadataVarInputs,
         values: metadataVarValues,
         onChange: setMetadataVarValues,

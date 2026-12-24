@@ -1,8 +1,8 @@
-'use client'
 import type { HumanInputV2ErrorCategory, HumanInputV2FormTransport } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import {
   FileUploadContext,
   useFileUploadContext,
@@ -37,6 +37,7 @@ const getBrandingOptions = (
 
 const HumanInputV2Form = ({ token, transport: injectedTransport, now }: HumanInputV2FormProps) => {
   const { t } = useTranslation(['share'])
+  const language = useLocale()
   const transport = injectedTransport ?? realHumanInputV2FormTransport
   const inheritedUploadContext = useFileUploadContext()
   const uploadContext = useMemo(
@@ -50,6 +51,7 @@ const HumanInputV2Form = ({ token, transport: injectedTransport, now }: HumanInp
     token,
     transport,
     now,
+    language,
   })
   const { state } = session
   const [retryError, setRetryError] = useState<HumanInputV2ErrorCategory>()
@@ -128,7 +130,7 @@ const HumanInputV2Form = ({ token, transport: injectedTransport, now }: HumanInp
             errorCopy(state.error)
           ) : state.phase === 'form-error' || retryingForm ? (
             <Button
-              size="small"
+              size="sm"
               loading={retryingForm}
               onClick={() => {
                 setRetryError(state.error)

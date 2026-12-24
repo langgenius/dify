@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import Style from './style.module.css'
 
@@ -8,12 +7,12 @@ type GridMaskProps = {
   canvasClassName?: string
   gradientClassName?: string
 }
-const GridMask: FC<GridMaskProps> = ({
+const GridMask = ({
   children,
   wrapperClassName,
   canvasClassName,
   gradientClassName,
-}) => {
+}: GridMaskProps) => {
   return (
     <div className={cn('relative bg-saas-background', wrapperClassName)}>
       <div

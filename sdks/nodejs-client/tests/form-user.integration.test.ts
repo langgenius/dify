@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net'
+import { Buffer } from 'node:buffer'
 import { createServer } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { DifyClient } from '../src/client/base'

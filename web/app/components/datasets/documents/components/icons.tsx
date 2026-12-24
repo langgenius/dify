@@ -1,6 +1,6 @@
-import type * as React from 'react'
+import type { SVGProps } from 'react'
 
-export const FolderPlusIcon = ({ className }: React.SVGProps<SVGElement>) => {
+export const FolderPlusIcon = ({ className }: SVGProps<SVGElement>) => {
   return (
     <svg
       width="20"
@@ -21,7 +21,7 @@ export const FolderPlusIcon = ({ className }: React.SVGProps<SVGElement>) => {
   )
 }
 
-export const ThreeDotsIcon = ({ className }: React.SVGProps<SVGElement>) => {
+export const ThreeDotsIcon = ({ className }: SVGProps<SVGElement>) => {
   return (
     <svg
       width="16"
@@ -42,7 +42,7 @@ export const ThreeDotsIcon = ({ className }: React.SVGProps<SVGElement>) => {
   )
 }
 
-export const NotionIcon = ({ className }: React.SVGProps<SVGElement>) => {
+export const NotionIcon = ({ className }: SVGProps<SVGElement>) => {
   return (
     <svg
       width="20"

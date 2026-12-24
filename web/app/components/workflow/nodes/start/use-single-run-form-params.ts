@@ -46,7 +46,7 @@ const useSingleRunFormParams = ({ id, payload, runInputData, setRunInputData }: 
     })
 
     forms.push({
-      label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' })!,
+      label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' }),
       inputs,
       values: runInputData,
       onChange: setRunInputData,

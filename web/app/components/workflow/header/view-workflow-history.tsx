@@ -10,7 +10,8 @@ import { useCollaborativeWorkflow } from '../hooks/use-collaborative-workflow'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowHistory } from '../hooks/use-workflow-history'
 import TipPopup from '../operator/tip-popup'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
+import { useWorkflowHistoryTemporal } from '../workflow-history-store'
 
 type ChangeHistoryEntry = {
   label: string
@@ -33,7 +34,7 @@ const ViewWorkflowHistory = () => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { store, getHistoryLabel } = useWorkflowHistory()
 
-  const { pastStates, futureStates, undo, redo, clear } = store.temporal.getState()
+  const { pastStates, futureStates, undo, redo, clear } = useWorkflowHistoryTemporal()
   const [currentHistoryStateIndex, setCurrentHistoryStateIndex] = useState<number>(0)
 
   const handleClearHistory = useCallback(() => {
@@ -204,7 +205,7 @@ const ViewWorkflowHistory = () => {
                   type="button"
                   key={item?.index}
                   className={cn(
-                    'mb-0.5 flex w-full cursor-pointer rounded-lg px-2 py-1.75 text-left text-text-secondary hover:bg-state-base-hover',
+                    'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start text-text-secondary hover:bg-state-base-hover',
                     item?.index === currentHistoryStateIndex && 'bg-state-base-hover',
                   )}
                   onClick={() => {
@@ -236,7 +237,7 @@ const ViewWorkflowHistory = () => {
                   type="button"
                   key={item?.index}
                   className={cn(
-                    'mb-0.5 flex w-full cursor-pointer rounded-lg px-2 py-1.75 text-left hover:bg-state-base-hover',
+                    'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover',
                     item?.index === calculateChangeList.statesCount - 1 && 'bg-state-base-hover',
                   )}
                   onClick={() => {
@@ -268,7 +269,7 @@ const ViewWorkflowHistory = () => {
               <button
                 type="button"
                 className={cn(
-                  'my-0.5 flex w-full cursor-pointer rounded-lg px-2 py-1.75 text-left text-text-secondary',
+                  'my-0.5 flex w-full rounded-lg px-2 py-1.75 text-start text-text-secondary',
                   'hover:bg-state-base-hover',
                 )}
                 onClick={() => {

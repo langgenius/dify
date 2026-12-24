@@ -3,11 +3,11 @@ import { render } from 'vitest-browser-react'
 import { seedAppNetworkAccessGroup, seedNetworkAccessGroups } from '@/test/console/network-access'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AccessControlEntry } from '..'
 
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
-
 async function renderEntry() {
+  onTestFinished(guardUnexpectedFetch())
   const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     currentWorkspace: { role: 'owner' },
     systemFeatures: { deployment_edition: 'CLOUD' },
@@ -54,7 +54,8 @@ it('keeps the Access Control close button visibly focused when opened with the k
   const close = dialog.getByRole('button', { name: 'common.operation.close' })
   await expect.element(close).toHaveFocus()
   expect(close.element().matches(':focus-visible')).toBe(true)
-  expect(getComputedStyle(close.element()).boxShadow).not.toBe('none')
+  expect(getComputedStyle(close.element()).outlineStyle).toBe('solid')
+  expect(getComputedStyle(close.element()).outlineWidth).toBe('2px')
   await userEvent.keyboard('{Enter}')
   await expect.element(dialog).not.toBeInTheDocument()
   await expect

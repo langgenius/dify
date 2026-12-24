@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite-plus'
+import { formatterUnstableInputs, generatedFormatIgnores, nonFrontendIgnores } from './ignores.ts'
 import { lintConfig } from './lint.config.ts'
 
 const lintFiles = '*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'
@@ -9,51 +10,13 @@ const formatFix = 'vp fmt --no-error-on-unmatched-pattern'
 const eslintFix =
   'eslint --fix --pass-on-unpruned-suppressions --no-error-on-unmatched-pattern --no-warn-ignored'
 
-const nonFrontendIgnores = [
-  '.agents/**',
-  '.devcontainer/**',
-  '/*.md',
-  'api/**',
-  'codecov.yml',
-  'depot.json',
-  'dify-agent/**',
-  'docker/**',
-  'docs/**',
-  'scripts/**/*',
-  'sdks/php-client/**',
-  'sdks/python-client/**',
-]
-
-const generatedIgnores = [
-  // Preserve the retained Enterprise OpenAPI snapshots verbatim.
-  'packages/contracts/generated/enterprise/openapi.gen.json',
-  'packages/contracts/generated/enterprise-app-deploy/openapi.gen.json',
-  '**/.next/**',
-  '**/.vinext/**',
-  '**/coverage/**',
-  '**/dist/**',
-  '**/storybook-static/**',
-  'e2e/.auth/**',
-  'e2e/cucumber-report/**',
-  'eslint-suppressions.json',
-  'oxlint-suppressions.json',
-  'web/next/**',
-  'web/next-env.d.ts',
-  'web/public/embed.min.js',
-  'web/public/pdf.worker.min.mjs',
-  'web/public/vs/**',
-  // Vendored Emojibase JSON is served verbatim.
-  'web/public/emoji/emojibase-*/**',
-]
-
-const formatterUnstableInputs = ['web/app/components/develop/template/*.mdx']
-
 export default defineConfig({
   lint: lintConfig,
   run: {
     tasks: {
       'check:cached': {
-        command: ['vp check', 'eslint --concurrency=auto'],
+        // Report formatting, lint, and type errors from one run instead of stopping at the first.
+        command: ['vp check --continue-on-error', 'eslint --concurrency=auto'],
         cache: {
           env: ['CI', 'NODE_ENV', 'TAILWIND_CANONICAL_CLASSES'],
           // Static checks have no artifacts to restore into the working tree.
@@ -79,7 +42,7 @@ export default defineConfig({
     ],
   },
   fmt: {
-    ignorePatterns: [...nonFrontendIgnores, ...generatedIgnores, ...formatterUnstableInputs],
+    ignorePatterns: [...nonFrontendIgnores, ...generatedFormatIgnores, ...formatterUnstableInputs],
     singleQuote: true,
     semi: false,
     sortImports: {

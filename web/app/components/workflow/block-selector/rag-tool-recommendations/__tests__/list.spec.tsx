@@ -11,7 +11,7 @@ vi.mock('#i18n', async (importOriginal) => ({
   useLocale: () => 'en_US',
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: true,
   }),
@@ -29,14 +29,23 @@ vi.mock(
 
 // Installation owns its own status/permission tests; this list owns opening the selected package.
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
-  default: ({ uniqueIdentifier, onClose }: { uniqueIdentifier: string; onClose: () => void }) => (
-    <div data-testid="install-from-marketplace">
-      {uniqueIdentifier}
-      <button type="button" onClick={onClose}>
-        install-close
-      </button>
-    </div>
-  ),
+  default: ({
+    open = true,
+    uniqueIdentifier,
+    onClose,
+  }: {
+    open?: boolean
+    uniqueIdentifier: string
+    onClose: () => void
+  }) =>
+    !open ? null : (
+      <div data-testid="install-from-marketplace">
+        {uniqueIdentifier}
+        <button type="button" onClick={onClose}>
+          install-close
+        </button>
+      </div>
+    ),
 }))
 
 describe('RAG tool recommendations list', () => {

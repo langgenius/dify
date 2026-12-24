@@ -6,15 +6,19 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.fields import BinaryFileResponse
-from controllers.common.file_response import enforce_download_for_html
-from controllers.common.schema import query_params_from_model, register_response_schema_model, register_schema_model
+from controllers.common.file_response import harden_active_content_response
+from controllers.common.schema import (
+    binary_response,
+    query_params_from_model,
+    register_response_schema_model,
+    register_schema_model,
+)
 from controllers.console.wraps import model_validate
 from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
     FileAccessDeniedError,
     FileNotFoundError,
 )
-from controllers.service_api.schema import binary_response
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
@@ -133,7 +137,8 @@ class FilePreviewApi(Resource):
             as_attachment: Whether to set Content-Disposition as attachment
 
         Returns:
-            Flask Response object with streaming file content
+            Flask Response object with the original stream. SVG previews are
+            sandboxed inline; other active content and requested attachments download.
         """
         file = preview.file
         response = Response(
@@ -158,11 +163,12 @@ class FilePreviewApi(Resource):
             # Override content-type for downloads to force download
             response.headers["Content-Type"] = "application/octet-stream"
 
-        enforce_download_for_html(
+        harden_active_content_response(
             response,
             mime_type=file.mime_type,
             filename=file.name,
             extension=file.extension,
+            inline_svg=not as_attachment,
         )
 
         # Add caching headers for performance

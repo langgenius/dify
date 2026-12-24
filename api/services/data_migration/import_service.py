@@ -27,6 +27,7 @@ from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRo
 from models.enums import ApiTokenType
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from services.app.initial_access import start_private
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
 from services.data_migration.entities import (
@@ -147,8 +148,25 @@ class MigrationImportService:
 
     target_resolver: ImportTargetResolver
 
-    def __init__(self, *, target_resolver: ImportTargetResolver | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        target_resolver: ImportTargetResolver | None = None,
+        session_factory: sessionmaker[Session] | None = None,
+    ) -> None:
+        """Initialize the import service with optional injected collaborators.
+
+        Preconditions:
+            When provided, ``target_resolver`` is an :class:`ImportTargetResolver`
+            and ``session_factory`` produces SQLAlchemy sessions bound to the target DB.
+
+        Postconditions:
+            ``self.target_resolver`` holds the supplied resolver or a default
+            ``ImportTargetResolver()``; any ``session_factory`` override is stored
+            without performing I/O.
+        """
         self.target_resolver = target_resolver or ImportTargetResolver()
+        self._session_factory = session_factory
 
     def import_package(self, request: ImportRequest, *, session: Session) -> ImportResult:
         target = self.target_resolver.resolve(request, session=session)
@@ -348,6 +366,8 @@ class MigrationImportService:
         if import_result.app_id is None:
             raise MigrationDataError(f"Workflow import did not return an app id: {workflow_data.get('name')}")
         session.commit()
+        if import_result.created_app_id:
+            start_private(import_result.created_app_id)
         return import_result.app_id
 
     def _rewrite_workflow_dsl_provider_ids(self, dsl_content: str, id_mapping: dict[str, str]) -> str:
@@ -502,6 +522,7 @@ class MigrationImportService:
                     custom_disclaimer=self._optional_string(tool_data.get("custom_disclaimer")) or "",
                     labels=labels,
                     icon=icon,
+                    session_factory=self._session_factory,
                 )
                 status = "updated"
             else:
@@ -516,6 +537,7 @@ class MigrationImportService:
                     custom_disclaimer=self._optional_string(tool_data.get("custom_disclaimer")) or "",
                     labels=labels,
                     icon=icon,
+                    session_factory=self._session_factory,
                 )
                 status = "created"
             target_provider = self._find_api_tool_provider(target.tenant_id, provider_name, session=session)
@@ -707,16 +729,17 @@ class MigrationImportService:
             raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
         if app.workflow_id:
             return
-        workflow_service = WorkflowService()
-        with sessionmaker(db.engine).begin() as session:
-            app_in_session = session.get(App, app_id)
-            account_in_session = session.get(Account, account.id)
+        publish_session_factory = self._session_factory or sessionmaker(db.engine)
+        workflow_service = WorkflowService(self._session_factory)
+        with publish_session_factory.begin() as publish_session:
+            app_in_session = publish_session.get(App, app_id)
+            account_in_session = publish_session.get(Account, account.id)
             if app_in_session is None:
                 raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
             if account_in_session is None:
                 raise MigrationDataError(f"Operator account not found: {account.id}")
             workflow = workflow_service.publish_workflow(
-                session=session,
+                session=publish_session,
                 app_model=app_in_session,
                 account=account_in_session,
                 marked_name="Migration import",

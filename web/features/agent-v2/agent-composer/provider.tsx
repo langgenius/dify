@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { AgentSoulConfigFormState } from './form-state'
 import { ScopeProvider } from 'jotai-scope'

@@ -1,11 +1,11 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { ReactNode } from 'react'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { EventEmitterContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
 import UpdateDSLModal from '../update-dsl-modal'
@@ -41,7 +41,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 const mockFetchWorkflowDraft = vi.fn()
 vi.mock('@/service/workflow', () => ({
-  fetchWorkflowDraft: (path: string) => mockFetchWorkflowDraft(path),
+  fetchAppWorkflowDraft: (appId: string) => mockFetchWorkflowDraft(appId),
 }))
 
 vi.mock('../collaboration/core/collaboration-manager', () => ({
@@ -59,7 +59,8 @@ vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
   }),
 }))
 
-vi.mock('@/app/components/app/create-from-dsl-modal/uploader', () => ({
+// boundary: File selection is covered by the shared uploader spec.
+vi.mock('@/features/dsl-import/uploader', () => ({
   Uploader: ({ updateFile }: { updateFile: (file?: File) => void }) => (
     <input
       data-testid="dsl-file-input"
@@ -113,9 +114,9 @@ describe('UpdateDSLModal', () => {
     const eventEmitter = { emit: mockEmit } as unknown as EventEmitter<EventEmitterValue>
 
     return render(
-      <EventEmitterContext.Provider value={{ eventEmitter }}>
+      <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
         <UpdateDSLModal {...props} />
-      </EventEmitterContext.Provider>,
+      </ContextSelectorProvider>,
     )
   }
 
@@ -460,6 +461,28 @@ describe('UpdateDSLModal', () => {
     expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
     expect(reload).toHaveBeenCalledTimes(1)
     reload.mockRestore()
+  })
+
+  it('does not dismiss a replacement import dialog when the previous dependency check completes', async () => {
+    const user = userEvent.setup()
+    let finishCheck!: () => void
+    mockHandleCheckPluginDependencies.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishCheck = resolve
+      }),
+    )
+    const original = renderModal()
+    await user.upload(
+      screen.getByTestId('dsl-file-input'),
+      new File(['workflow: {}'], 'workflow.yml'),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' }))
+    await waitFor(() => expect(mockHandleCheckPluginDependencies).toHaveBeenCalledOnce())
+    original.unmount()
+    renderModal()
+    await act(async () => finishCheck())
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeVisible()
   })
 
   it('keeps the import pending until the committed graph has replaced the canvas', async () => {

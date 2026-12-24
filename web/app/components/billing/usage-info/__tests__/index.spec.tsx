@@ -1,10 +1,10 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import UsageInfo from '../index'
+import { UsageInfo } from '../index'
 
 const storageProps = {
   iconClassName: 'i-ri-hard-drive-3-line',
-  name: 'Knowledge Data Storage',
+  name: 'Knowledge Base Vector Storage',
   tooltip: 'High quality documents use storage.',
   storageTooltip: 'Detailed usage is shown once storage exceeds 50 MB.',
   quota: { usage: 20, limit: 50 },

@@ -102,7 +102,7 @@ function ControlledFields({
   const [tempPayload, setTempPayload] = useState(initialPayload)
 
   const setPayloadValue = (key: string) => (value: unknown) => {
-    setTempPayload((payload) => ({ ...payload, [key]: value }) as InputVar)
+    setTempPayload((payload) => ({ ...payload, [key]: value }))
   }
 
   return (
@@ -176,13 +176,25 @@ describe('ConfigModalFormFields', () => {
     }))
   })
 
+  async function focusAndSelectFieldOption(type: InputVarType, label: string, option: string) {
+    const user = userEvent.setup()
+    render(
+      <ControlledFields initialPayload={{ ...basePayload, type }} options={['alpha', 'beta']} />,
+    )
+
+    await user.click(screen.getByText(label))
+    const trigger = screen.getByRole('combobox', { name: label })
+    expect(trigger).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    await user.click(await screen.findByRole('option', { name: new RegExp(`^${option}`) }))
+  }
+
+  it('should focus the fieldType selector from its label and show options when Select is chosen', async () => {
+    await focusAndSelectFieldOption(InputVarType.textInput, 'variableConfig.fieldType', 'Select')
+    expect(screen.getByText('variableConfig.options')).toBeInTheDocument()
+  })
+
   it.each([
-    {
-      type: InputVarType.textInput,
-      label: 'variableConfig.fieldType',
-      option: 'Select',
-      expected: 'Select',
-    },
     {
       type: InputVarType.checkbox,
       label: 'variableConfig.defaultValue',
@@ -198,20 +210,8 @@ describe('ConfigModalFormFields', () => {
   ])(
     'should focus the $type selector from its label and select an option',
     async ({ type, label, option, expected }) => {
-      const user = userEvent.setup()
-      render(
-        <ControlledFields initialPayload={{ ...basePayload, type }} options={['alpha', 'beta']} />,
-      )
-
-      await user.click(screen.getByText(label))
-      const trigger = screen.getByRole('combobox', { name: label })
-      expect(trigger).toHaveFocus()
-      await user.keyboard('{ArrowDown}')
-      await user.click(await screen.findByRole('option', { name: new RegExp(`^${option}`) }))
-
-      if (type === InputVarType.textInput)
-        expect(screen.getByText('variableConfig.options')).toBeInTheDocument()
-      else expect(screen.getByRole('combobox', { name: label })).toHaveTextContent(expected)
+      await focusAndSelectFieldOption(type, label, option)
+      expect(screen.getByRole('combobox', { name: label })).toHaveTextContent(expected)
     },
   )
 
@@ -367,5 +367,15 @@ describe('ConfigModalFormFields', () => {
       'true',
     )
     expect(screen.getByRole('checkbox', { name: 'variableConfig.hidden' })).toBeChecked()
+  })
+
+  it('should render retained boolean defaults in paragraph inputs', () => {
+    render(
+      <ControlledFields
+        initialPayload={{ ...basePayload, type: InputVarType.paragraph, default: true }}
+      />,
+    )
+
+    expect(screen.getByLabelText('variableConfig.defaultValue')).toHaveValue('true')
   })
 })

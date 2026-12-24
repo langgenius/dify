@@ -20,11 +20,11 @@ from models.knowledge_fs import (
     KnowledgeFSLifecycleOutbox,
 )
 from services.knowledge_fs.control_plane_service import KnowledgeFSControlPlaneService
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import (
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSMemberBindingPayload,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandError
 from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload
@@ -247,6 +247,57 @@ def test_member_visibility_and_external_policy_updates_bump_authorization_epochs
     assert revision.external_access_epoch == 1
     assert external.service_api_enabled is True
     assert external.revision == 1
+
+
+# spec: knowledge-spaces/access-channels-of-a-new-knowledge-base
+def test_personal_agents_default_to_allowed_and_toggle_without_touching_channel_grants(
+    sqlite_session: Session,
+) -> None:
+    space = KnowledgeFSControlSpace(
+        tenant_id="tenant-1",
+        owner_account_id="owner-1",
+        provisioning_key="provision-agents",
+    )
+    sqlite_session.add_all([space, KnowledgeFSAuthorizationRevision(tenant_id="tenant-1", control_space_id=space.id)])
+    sqlite_session.commit()
+    service = KnowledgeFSControlPlaneService(
+        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        product=FakeProduct(space),  # type: ignore[arg-type]
+        members=FakeMembers([]),
+    )
+
+    initial = service.get_external_access(tenant_id="tenant-1", actor_account_id="owner-1", control_space_id=space.id)
+    assert initial.personal_agent_enabled is True
+    blocked = service.update_external_access(
+        tenant_id="tenant-1",
+        actor_account_id="owner-1",
+        control_space_id=space.id,
+        payload=KnowledgeFSExternalAccessPayload(
+            service_api_enabled=False,
+            agent_enabled=False,
+            workflow_enabled=False,
+            personal_agent_enabled=False,
+        ),
+    )
+    # An older client that omits the flag keeps it as stored.
+    kept = service.update_external_access(
+        tenant_id="tenant-1",
+        actor_account_id="owner-1",
+        control_space_id=space.id,
+        payload=KnowledgeFSExternalAccessPayload(
+            service_api_enabled=False, agent_enabled=False, workflow_enabled=False
+        ),
+    )
+    revision = sqlite_session.scalar(
+        select(KnowledgeFSAuthorizationRevision).where(KnowledgeFSAuthorizationRevision.control_space_id == space.id)
+    )
+    assert blocked.personal_agent_enabled is False
+    assert blocked.revision == 1
+    assert kept.personal_agent_enabled is False
+    assert kept.revision == 1
+    # Personal agents act as the member and hold no channel grants: no epoch bump.
+    assert revision is not None
+    assert revision.external_access_epoch == 0
 
 
 @pytest.mark.parametrize(
@@ -478,25 +529,13 @@ def test_external_access_narrowing_rolls_back_when_revoke_enqueue_fails(sqlite_s
     assert sqlite_session.scalar(select(KnowledgeFSLifecycleOutbox)) is None
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSControlSpacePermission,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSCapabilityIssuanceReservation,
-            KnowledgeFSLifecycleOutbox,
-        )
-    ],
-    indirect=True,
-)
-def test_member_revoke_atomically_enqueues_exact_grants_once(sqlite_session: Session) -> None:
+def _seed_editor_with_issued_grant(
+    session: Session, *, grant_id: str
+) -> tuple[KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission]:
     space = KnowledgeFSControlSpace(
         tenant_id="tenant-1",
         owner_account_id="owner-1",
-        provisioning_key="provision-revoke",
+        provisioning_key="provision-members",
         knowledge_space_id="10000000-0000-4000-8000-000000000001",
         state=KnowledgeFSControlSpaceState.ACTIVE,
     )
@@ -506,7 +545,7 @@ def test_member_revoke_atomically_enqueues_exact_grants_once(sqlite_session: Ses
         account_id="member-1",
         role=KnowledgeFSControlSpacePermissionRole.EDITOR,
     )
-    sqlite_session.add_all(
+    session.add_all(
         [
             space,
             member,
@@ -520,45 +559,39 @@ def test_member_revoke_atomically_enqueues_exact_grants_once(sqlite_session: Ses
                     tenant_id="tenant-1",
                     control_space_id=space.id,
                     caller_kind="interactive",
-                    grant_id="20000000-0000-4000-8000-000000000001",
+                    grant_id=grant_id,
                     subject="dify-account:member-1",
                 ),
             ),
         ]
     )
-    sqlite_session.commit()
-    service = KnowledgeFSControlPlaneService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        members=FakeMembers([]),
-    )
-
-    service.replace_members(
-        tenant_id="tenant-1",
-        actor_account_id="owner-1",
-        control_space_id=space.id,
-        members=[],
-    )
-    service.replace_members(
-        tenant_id="tenant-1",
-        actor_account_id="owner-1",
-        control_space_id=space.id,
-        members=[],
-    )
-
-    sqlite_session.expire_all()
-    command = sqlite_session.scalar(select(KnowledgeFSLifecycleOutbox))
-    revision = sqlite_session.scalar(
-        select(KnowledgeFSAuthorizationRevision).where(KnowledgeFSAuthorizationRevision.control_space_id == space.id)
-    )
-    assert command is not None
-    assert revoke_payload(command)["principal"] == "dify-account:member-1"
-    assert revoke_payload(command)["revoke_sequence"] == 1
-    assert member.status is KnowledgeFSControlSpacePermissionStatus.REVOKED
-    assert revision is not None
-    assert revision.revoke_sequence == 1
+    session.commit()
+    return space, member
 
 
+_VIEWER_BINDING = KnowledgeFSMemberBindingPayload(
+    account_id="member-1",
+    role=KnowledgeFSControlSpacePermissionRole.VIEWER,
+)
+
+
+@pytest.mark.parametrize(
+    ("members", "role", "status", "reason_code"),
+    [
+        (
+            (),
+            KnowledgeFSControlSpacePermissionRole.EDITOR,
+            KnowledgeFSControlSpacePermissionStatus.REVOKED,
+            "permission_revoked",
+        ),
+        (
+            (_VIEWER_BINDING,),
+            KnowledgeFSControlSpacePermissionRole.VIEWER,
+            KnowledgeFSControlSpacePermissionStatus.ACTIVE,
+            "permission_role_narrowed",
+        ),
+    ],
+)
 @pytest.mark.parametrize(
     "sqlite_session",
     [
@@ -573,78 +606,46 @@ def test_member_revoke_atomically_enqueues_exact_grants_once(sqlite_session: Ses
     ],
     indirect=True,
 )
-def test_member_role_downgrade_atomically_revokes_existing_write_grants_once(sqlite_session: Session) -> None:
-    space = KnowledgeFSControlSpace(
-        tenant_id="tenant-1",
-        owner_account_id="owner-1",
-        provisioning_key="provision-role-downgrade",
-        knowledge_space_id="10000000-0000-4000-8000-000000000003",
-        state=KnowledgeFSControlSpaceState.ACTIVE,
-    )
-    member = KnowledgeFSControlSpacePermission(
-        tenant_id="tenant-1",
-        control_space_id=space.id,
-        account_id="member-1",
-        role=KnowledgeFSControlSpacePermissionRole.EDITOR,
-    )
-    sqlite_session.add_all(
-        [
-            space,
-            member,
-            KnowledgeFSAuthorizationRevision(tenant_id="tenant-1", control_space_id=space.id),
-            KnowledgeFSCapabilityIssuanceAudit(
-                tenant_id="tenant-1",
-                control_space_id=space.id,
-                trace_id="trace-role-downgrade",
-                jti_hash=f"sha256:{'e' * 64}",
-                claims_summary=claims_summary(
-                    tenant_id="tenant-1",
-                    control_space_id=space.id,
-                    caller_kind="interactive",
-                    grant_id="20000000-0000-4000-8000-000000000003",
-                    subject="dify-account:member-1",
-                ),
-            ),
-        ]
-    )
-    sqlite_session.commit()
+# spec: knowledge-space-settings/a-member-is-removed
+# spec: knowledge-space-settings/a-member-s-role-is-lowered
+def test_member_removal_or_downgrade_atomically_revokes_existing_grants_once(
+    sqlite_session: Session,
+    members: tuple[KnowledgeFSMemberBindingPayload, ...],
+    role: KnowledgeFSControlSpacePermissionRole,
+    status: KnowledgeFSControlSpacePermissionStatus,
+    reason_code: str,
+) -> None:
+    space, member = _seed_editor_with_issued_grant(sqlite_session, grant_id="20000000-0000-4000-8000-000000000001")
     service = KnowledgeFSControlPlaneService(
         sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
         product=FakeProduct(space),  # type: ignore[arg-type]
         members=FakeMembers(["member-1"]),
     )
-    viewer_binding = KnowledgeFSMemberBindingPayload(
-        account_id="member-1",
-        role=KnowledgeFSControlSpacePermissionRole.VIEWER,
-    )
 
-    service.replace_members(
-        tenant_id="tenant-1",
-        actor_account_id="owner-1",
-        control_space_id=space.id,
-        members=[viewer_binding],
-    )
-    service.replace_members(
-        tenant_id="tenant-1",
-        actor_account_id="owner-1",
-        control_space_id=space.id,
-        members=[viewer_binding],
-    )
+    for _ in range(2):
+        service.replace_members(
+            tenant_id="tenant-1",
+            actor_account_id="owner-1",
+            control_space_id=space.id,
+            members=members,
+        )
 
     sqlite_session.expire_all()
     persisted_member = sqlite_session.get(KnowledgeFSControlSpacePermission, member.id)
     command = sqlite_session.scalar(select(KnowledgeFSLifecycleOutbox))
     revision = sqlite_session.scalar(select(KnowledgeFSAuthorizationRevision))
     assert persisted_member is not None
-    assert persisted_member.role is KnowledgeFSControlSpacePermissionRole.VIEWER
-    assert persisted_member.status is KnowledgeFSControlSpacePermissionStatus.ACTIVE
+    assert persisted_member.role is role
+    assert persisted_member.status is status
     assert command is not None
     assert revoke_payload(command)["principal"] == "dify-account:member-1"
-    assert revoke_payload(command)["reason_code"] == "permission_role_narrowed"
+    assert revoke_payload(command)["revoke_sequence"] == 1
+    assert revoke_payload(command)["reason_code"] == reason_code
     assert revision is not None
     assert revision.revoke_sequence == 1
 
 
+@pytest.mark.parametrize("members", [(), (_VIEWER_BINDING,)])
 @pytest.mark.parametrize(
     "sqlite_session",
     [
@@ -659,41 +660,10 @@ def test_member_role_downgrade_atomically_revokes_existing_write_grants_once(sql
     ],
     indirect=True,
 )
-def test_member_role_downgrade_rolls_back_when_revoke_enqueue_fails(sqlite_session: Session) -> None:
-    space = KnowledgeFSControlSpace(
-        tenant_id="tenant-1",
-        owner_account_id="owner-1",
-        provisioning_key="provision-role-downgrade-rollback",
-        knowledge_space_id="10000000-0000-4000-8000-000000000004",
-        state=KnowledgeFSControlSpaceState.ACTIVE,
-    )
-    member = KnowledgeFSControlSpacePermission(
-        tenant_id="tenant-1",
-        control_space_id=space.id,
-        account_id="member-1",
-        role=KnowledgeFSControlSpacePermissionRole.EDITOR,
-    )
-    sqlite_session.add_all(
-        [
-            space,
-            member,
-            KnowledgeFSAuthorizationRevision(tenant_id="tenant-1", control_space_id=space.id),
-            KnowledgeFSCapabilityIssuanceAudit(
-                tenant_id="tenant-1",
-                control_space_id=space.id,
-                trace_id="trace-role-downgrade-invalid",
-                jti_hash=f"sha256:{'f' * 64}",
-                claims_summary=claims_summary(
-                    tenant_id="tenant-1",
-                    control_space_id=space.id,
-                    caller_kind="interactive",
-                    grant_id="invalid-grant-id",
-                    subject="dify-account:member-1",
-                ),
-            ),
-        ]
-    )
-    sqlite_session.commit()
+def test_member_removal_or_downgrade_rolls_back_when_revoke_enqueue_fails(
+    sqlite_session: Session, members: tuple[KnowledgeFSMemberBindingPayload, ...]
+) -> None:
+    space, member = _seed_editor_with_issued_grant(sqlite_session, grant_id="legacy-non-uuid-grant")
     service = KnowledgeFSControlPlaneService(
         sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
         product=FakeProduct(space),  # type: ignore[arg-type]
@@ -705,12 +675,7 @@ def test_member_role_downgrade_rolls_back_when_revoke_enqueue_fails(sqlite_sessi
             tenant_id="tenant-1",
             actor_account_id="owner-1",
             control_space_id=space.id,
-            members=[
-                KnowledgeFSMemberBindingPayload(
-                    account_id="member-1",
-                    role=KnowledgeFSControlSpacePermissionRole.VIEWER,
-                )
-            ],
+            members=members,
         )
 
     sqlite_session.expire_all()
@@ -718,79 +683,6 @@ def test_member_role_downgrade_rolls_back_when_revoke_enqueue_fails(sqlite_sessi
     revision = sqlite_session.scalar(select(KnowledgeFSAuthorizationRevision))
     assert persisted_member is not None
     assert persisted_member.role is KnowledgeFSControlSpacePermissionRole.EDITOR
-    assert persisted_member.status is KnowledgeFSControlSpacePermissionStatus.ACTIVE
-    assert revision is not None
-    assert revision.revoke_sequence == 0
-    assert sqlite_session.scalar(select(KnowledgeFSLifecycleOutbox)) is None
-
-
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [
-        (
-            KnowledgeFSControlSpace,
-            KnowledgeFSControlSpacePermission,
-            KnowledgeFSAuthorizationRevision,
-            KnowledgeFSCapabilityIssuanceAudit,
-            KnowledgeFSCapabilityIssuanceReservation,
-            KnowledgeFSLifecycleOutbox,
-        )
-    ],
-    indirect=True,
-)
-def test_member_revoke_rolls_back_source_state_when_outbox_production_fails(sqlite_session: Session) -> None:
-    space = KnowledgeFSControlSpace(
-        tenant_id="tenant-1",
-        owner_account_id="owner-1",
-        provisioning_key="provision-rollback",
-        knowledge_space_id="10000000-0000-4000-8000-000000000002",
-        state=KnowledgeFSControlSpaceState.ACTIVE,
-    )
-    member = KnowledgeFSControlSpacePermission(
-        tenant_id="tenant-1",
-        control_space_id=space.id,
-        account_id="member-1",
-        role=KnowledgeFSControlSpacePermissionRole.EDITOR,
-    )
-    sqlite_session.add_all(
-        [
-            space,
-            member,
-            KnowledgeFSAuthorizationRevision(tenant_id="tenant-1", control_space_id=space.id),
-            KnowledgeFSCapabilityIssuanceAudit(
-                tenant_id="tenant-1",
-                control_space_id=space.id,
-                trace_id="trace-invalid-grant",
-                jti_hash=f"sha256:{'d' * 64}",
-                claims_summary=claims_summary(
-                    tenant_id="tenant-1",
-                    control_space_id=space.id,
-                    caller_kind="interactive",
-                    grant_id="legacy-non-uuid-grant",
-                    subject="dify-account:member-1",
-                ),
-            ),
-        ]
-    )
-    sqlite_session.commit()
-    service = KnowledgeFSControlPlaneService(
-        sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
-        product=FakeProduct(space),  # type: ignore[arg-type]
-        members=FakeMembers([]),
-    )
-
-    with pytest.raises(KnowledgeFSRevocationCommandError, match="not a UUID"):
-        service.replace_members(
-            tenant_id="tenant-1",
-            actor_account_id="owner-1",
-            control_space_id=space.id,
-            members=[],
-        )
-
-    sqlite_session.expire_all()
-    persisted_member = sqlite_session.get(KnowledgeFSControlSpacePermission, member.id)
-    revision = sqlite_session.scalar(select(KnowledgeFSAuthorizationRevision))
-    assert persisted_member is not None
     assert persisted_member.status is KnowledgeFSControlSpacePermissionStatus.ACTIVE
     assert revision is not None
     assert revision.revoke_sequence == 0

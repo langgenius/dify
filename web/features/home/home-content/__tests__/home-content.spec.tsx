@@ -6,16 +6,18 @@ import type {
   RecommendedAppResponse,
 } from '@dify/contracts/api/console/explore/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import type { StepByStepTourSessionState } from '@/app/components/step-by-step-tour/types'
 import type { consoleClient } from '@/service/console'
 import { zPostAppsImportsResponse } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSetAtom } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
-import { LEARN_DIFY_HIDDEN_STORAGE_KEY } from '@/app/components/explore/learn-dify/storage'
+import {
+  LEARN_DIFY_COUNT_STORAGE_KEY,
+  LEARN_DIFY_HIDDEN_STORAGE_KEY,
+} from '@/app/components/explore/learn-dify/storage'
 import {
   resetStepByStepTourSessionAtom,
   stepByStepTourSessionAtom,
@@ -23,6 +25,7 @@ import {
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createStepByStepTourService } from '@/test/fixtures/onboarding'
@@ -124,7 +127,7 @@ vi.mock('@/service/console', async (importOriginal) => {
           ? new Promise<never>(() => {})
           : { recommended_apps: mockLearnDifyApps },
       'explore.apps.byAppId.get': mockGetRecommendedApp,
-      'features.get': async () => zGetFeaturesResponse.parse({ apps: { size: 0, limit: 100 } }),
+      'features.get': async () => createFeaturesFixture({ apps: { size: 0, limit: 100 } }),
       'apps.recent.get': async () => ({ data: mockWorkspaceApps.slice(0, 8) }),
       'apps.imports.post': importDSL,
       'apps.imports.byImportId.confirm.post': confirmImport,
@@ -133,34 +136,49 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-vi.mock('@/app/components/explore/try-app', () => ({
-  default: ({
-    canCreate = true,
-    createButtonStepByStepTourTarget,
-    onCreate,
-    onClose,
-  }: {
-    canCreate?: boolean
-    createButtonStepByStepTourTarget?: string
-    onCreate: () => void
-    onClose: () => void
-  }) => (
-    <section aria-label="Template preview">
-      {canCreate && (
-        <button
-          type="button"
-          data-step-by-step-tour-target={createButtonStepByStepTourTarget}
-          onClick={onCreate}
-        >
-          Create from preview
-        </button>
-      )}
-      <button type="button" onClick={onClose}>
-        Close preview
-      </button>
-    </section>
-  ),
-}))
+vi.mock('@/app/components/explore/try-app', async () => {
+  const { Dialog, DialogClose, DialogPopup, DialogPortal } =
+    await import('@langgenius/dify-ui/dialog')
+  return {
+    default: ({
+      handle,
+      canCreate,
+      createButtonStepByStepTourTarget,
+      onCreate,
+      open,
+      onOpenChange,
+    }: ComponentProps<typeof import('@/app/components/explore/try-app').default>) => (
+      <Dialog<RecommendedAppResponse>
+        handle={handle}
+        open={open}
+        modal={false}
+        disablePointerDismissal
+        onOpenChange={onOpenChange}
+      >
+        {({ payload }) =>
+          payload && (
+            <DialogPortal>
+              <DialogPopup>
+                <section aria-label="Template preview">
+                  {(canCreate?.(payload) ?? true) && (
+                    <button
+                      type="button"
+                      data-step-by-step-tour-target={createButtonStepByStepTourTarget}
+                      onClick={() => onCreate(payload)}
+                    >
+                      Create from preview
+                    </button>
+                  )}
+                  <DialogClose>Close preview</DialogClose>
+                </section>
+              </DialogPopup>
+            </DialogPortal>
+          )
+        }
+      </Dialog>
+    ),
+  }
+})
 
 type AppFixture = RecommendedAppResponse & { app: RecommendedAppInfoResponse }
 type AppFixtureOverrides = Omit<Partial<RecommendedAppResponse>, 'app'> & {
@@ -376,7 +394,8 @@ describe('HomeContent', () => {
       expect(screen.queryByRole('link', { name: 'Explore Banner' })).not.toBeInTheDocument()
     })
 
-    it('should not render learn dify content while learn dify items are loading', () => {
+    it('should keep the place of learn dify while its items are loading', () => {
+      localStorage.setItem(LEARN_DIFY_COUNT_STORAGE_KEY, '4')
       mockExploreData = {
         categories: ['Writing'],
         allList: [createApp()],
@@ -386,10 +405,10 @@ describe('HomeContent', () => {
 
       renderHomeContent()
 
-      expect(
-        screen.queryByRole('heading', { name: 'explore.learnDify.title' }),
-      ).not.toBeInTheDocument()
-      expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'explore.learnDify.title' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      )
     })
 
     it('should not show the learn dify placeholder when the section is hidden', () => {
