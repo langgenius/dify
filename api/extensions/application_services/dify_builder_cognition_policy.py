@@ -1,18 +1,21 @@
 """Composition of the Builder policy service and native invocation guard."""
 
 from flask import current_app
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
+from core.db.session_factory import get_session_maker
 from core.dify_builder.models import Actor
-from extensions.ext_database import db
 from repositories.credentials.query_repository import CredentialQueryRepository
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError, CognitionPolicyService
 from services.dify_builder.cognition_model_gateway import NativeCognitionModels, PolicyModelInstance
 from services.dify_builder.repository import SqlDifyBuilderRepository
 
 
-def build_cognition_policy_service() -> CognitionPolicyService:
-    sessions = sessionmaker(bind=db.engine, expire_on_commit=False)
+def build_cognition_policy_service(
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> CognitionPolicyService:
+    sessions = session_maker or get_session_maker()
     return CognitionPolicyService(
         SqlDifyBuilderRepository(sessions),
         NativeCognitionModels(
@@ -31,7 +34,14 @@ def select_cognition_config(actor: Actor, requested: dict | None) -> dict:
         raise CognitionPolicyDeniedError("model_availability_unknown") from exc
 
 
-def guarded_cognition_model(tenant_id: str, requested: dict | None, *, account_id: str | None, app_id: str | None):
+def guarded_cognition_model(
+    tenant_id: str,
+    requested: dict | None,
+    *,
+    account_id: str | None,
+    app_id: str | None,
+    session_maker: sessionmaker[Session] | None = None,
+) -> PolicyModelInstance:
     """A proxy retains identities/configuration, never cached authorization/keys."""
     if not account_id:
         raise CognitionPolicyDeniedError("policy_permission_denied")
@@ -41,7 +51,7 @@ def guarded_cognition_model(tenant_id: str, requested: dict | None, *, account_i
     def resolve_in_context():
         try:
             _require_feature(actor)
-            sessions = sessionmaker(bind=db.engine, expire_on_commit=False)
+            sessions = session_maker or get_session_maker()
             repository = SqlDifyBuilderRepository(sessions)
             native = NativeCognitionModels(CredentialQueryRepository(session_factory=sessions))
             policy = CognitionPolicyService(repository, native)
