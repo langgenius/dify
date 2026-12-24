@@ -14,14 +14,19 @@ import time
 from copy import deepcopy
 from decimal import Decimal
 from itertools import pairwise, permutations
-from typing import Any, ClassVar, Literal, cast, override
+from typing import Any, ClassVar, cast, override
 from unittest.mock import MagicMock, patch
 
 import pytest
 from jinja2 import Template
 
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
-from core.workflow.generator.types import GraphDict, WorkflowGenerateResultDict, WorkflowGenerationModeRequest
+from core.workflow.generator.types import (
+    GraphDict,
+    WorkflowGenerateResultDict,
+    WorkflowGenerationMode,
+    WorkflowGenerationModeRequest,
+)
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.llm.reasoning import split_reasoning
@@ -1930,7 +1935,7 @@ class TestWorkflowGeneratorVariableReferences:
         [("advanced-chat", ["sys", "query"], []), ("workflow", ["node1", "query"], ["query"])],
     )
     def test_normalizes_malformed_sys_query_selector(
-        self, mode: Literal["advanced-chat", "workflow"], selector: list[str], start_variables: list[str]
+        self, mode: WorkflowGenerationMode, selector: list[str], start_variables: list[str]
     ):
         start = _node("node1", "start", title="Start", variables=[])
         code = _node("node2", "code", variables=[{"variable": "query", "value_selector": ["sys,query"]}])
