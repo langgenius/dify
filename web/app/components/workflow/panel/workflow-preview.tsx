@@ -14,9 +14,9 @@ import ResizeHandle from '@/app/components/base/resize-handle'
 import { TestRunGuidanceCard } from '@/app/components/evaluation/test-run-guidance-card'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { ENABLE_HITL_IM } from '@/config'
+import { ENABLE_FEATURE_PREVIEW, ENABLE_HITL_IM } from '@/config'
 import { submitHumanInputForm } from '@/service/workflow'
-import { editorAppIdAtom } from '../editor-resource/state'
+import { editorAppIdAtom, editorResourceAtom } from '../editor-resource/state'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
 import { EmptyTracing } from '../run/empty-tracing'
@@ -24,9 +24,10 @@ import ResultPanel from '../run/result-panel'
 import ResultText from '../run/result-text'
 import TracingPanel from '../run/tracing-panel'
 import { useStore } from '../store/workflow'
-import { WorkflowRunningStatus } from '../types'
+import { NodeRunningStatus, WorkflowRunningStatus } from '../types'
 import { formatWorkflowRunIdentifier } from '../utils/common'
 import { isTriggerWorkflow } from '../utils/workflow-entry'
+import { useWorkflowGeneratorStore } from '../workflow-generator/store'
 import HumanInputFilledFormList from './human-input-filled-form-list'
 import HumanInputFormList from './human-input-form-list'
 import InputsPanel from './inputs-panel'
@@ -53,13 +54,32 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
 }
 
 const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPreviewProps) => {
-  const { t } = useTranslation(['common', 'runLog', 'workflow'])
+  const { t } = useTranslation(['common', 'runLog', 'workflow', 'workflowGenerator'])
   const panelId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const appId = useAtomValue(editorAppIdAtom)
   const connections = useTestConnections()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const workflowRunningData = useStore((s) => s.workflowRunningData)
+  const editorResource = useAtomValue(editorResourceAtom)
+  const openGenerator = useWorkflowGeneratorStore((s) => s.openGenerator)
+  const generatorMode = editorResource.kind === 'app' ? editorResource.mode : null
+  const failedTrace =
+    workflowRunningData?.result.status === WorkflowRunningStatus.Failed
+      ? workflowRunningData.tracing?.find(
+          (trace) =>
+            trace.status === NodeRunningStatus.Failed &&
+            /\bvariable(?:\s+key)?\b.+\bnot found\b/i.test(trace.error ?? ''),
+        )
+      : undefined
+  const generatorModeLabel =
+    generatorMode === 'workflow'
+      ? t(($) => $['workflowGenerator.modes.workflow'], { ns: 'workflowGenerator' })
+      : t(($) => $['workflowGenerator.modes.chatflow'], { ns: 'workflowGenerator' })
+  const refineLabel = t(($) => $['workflowGenerator.refineTitle'], {
+    ns: 'workflowGenerator',
+    mode: generatorModeLabel,
+  })
   const isRunActive =
     workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
     workflowRunningData?.result.status === WorkflowRunningStatus.Paused
@@ -181,6 +201,21 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
       <div className="flex items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">
         {`Test Run${workflowRunningData ? formatWorkflowRunIdentifier(workflowRunningData.result.finished_at, workflowRunningData.result.status) : ''}`}
         <div className="flex items-center gap-1">
+          {ENABLE_FEATURE_PREVIEW && appId && generatorMode && failedTrace ? (
+            <Button
+              onClick={() =>
+                openGenerator({
+                  intent: 'refine',
+                  mode: generatorMode,
+                  currentAppId: appId,
+                  currentAppMode: generatorMode,
+                  initialInstruction: `${refineLabel}: ${failedTrace.title} (${failedTrace.node_id}): ${(failedTrace.error ?? '').slice(0, 2000)}`,
+                })
+              }
+            >
+              {refineLabel}
+            </Button>
+          ) : null}
           <TestConnections
             connections={connections}
             isResponding={isRunActive}
