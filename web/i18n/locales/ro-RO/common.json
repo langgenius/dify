@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "Nou instrument",
   "provider.encrypted.back": " tehnologie.",
   "provider.encrypted.front": "Cheia dvs. API va fi criptată și stocată folosind",
-  "provider.validating": "Se validează cheia...",
   "resize.editor": "Redimensionează editorul",
   "resize.editorHelp": "Folosește săgețile sus și jos pentru redimensionare. Ține apăsat Shift pentru pași mai mari. Home sau Enter restabilește înălțimea minimă.",
   "resize.height": "Înălțime: {{height}} pixeli",

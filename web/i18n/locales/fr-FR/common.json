@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "Nouvel outil",
   "provider.encrypted.back": "technologie.",
   "provider.encrypted.front": "Votre clé API sera chiffrée et stockée en utilisant",
-  "provider.validating": "Validation de la clé...",
   "resize.editor": "Redimensionner l’éditeur",
   "resize.editorHelp": "Utilisez les flèches haut et bas pour redimensionner. Maintenez Maj pour de plus grands pas. Début ou Entrée rétablit la hauteur minimale.",
   "resize.height": "Hauteur : {{height}} pixels",

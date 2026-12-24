@@ -267,7 +267,6 @@
   "promptEditor.variable.modal.addTool": "Новий інструмент",
   "provider.encrypted.back": " технології.",
   "provider.encrypted.front": "Ваш API-ключ буде зашифрований та збережений за допомогою",
-  "provider.validating": "Перевірка ключа...",
   "resize.editor": "Змінити розмір редактора",
   "resize.editorHelp": "Змінюйте висоту стрілками вгору та вниз. Утримуйте Shift для більшого кроку. Home або Enter відновлює мінімальну висоту.",
   "resize.height": "Висота: {{height}} пікселів",

@@ -2545,7 +2545,6 @@ export default interface Resources {
     'promptEditor.variable.modal.addTool': 'New tool'
     'provider.encrypted.back': ' technology.'
     'provider.encrypted.front': 'Your API KEY will be encrypted and stored using'
-    'provider.validating': 'Validating key...'
     'resize.editor': 'Resize editor'
     'resize.editorHelp': 'Use Up and Down to resize. Hold Shift for larger steps. Home or Enter resets to the minimum height.'
     'resize.height': 'Height: {{height}} pixels'

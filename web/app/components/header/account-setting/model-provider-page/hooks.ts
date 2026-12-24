@@ -151,7 +151,6 @@ export const useLazyModelProviderDetail = (providerName: string) => {
   return {
     providerDetail,
     loadProviderDetail,
-    isProviderDetailEnabled: enabled,
     isLoadingProviderDetail: enabled && isFetching,
   }
 }
