@@ -15,11 +15,11 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { triggerSubscriptionsQueryOptions } from '@/service/trigger-queries'
 import { getErrorMessage } from '@/utils/error-message'
-import { LoadError } from './load-error'
 
 const tPrefix = 'subscription.list.item.actions.deleteConfirm'
 
@@ -113,6 +113,7 @@ function DeleteSubscriptionForm({
         <AlertDialogBody>
           {hasLoadError ? (
             <LoadError
+              variant="inline"
               isRetrying={subscriptionsQuery.isFetching}
               onRetry={() => void subscriptionsQuery.refetch()}
             />
