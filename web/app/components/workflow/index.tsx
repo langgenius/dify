@@ -518,12 +518,15 @@ export const Workflow = memo(
     const dataSourceList = useStore((s) => s.dataSourceList)
     // buildInTools, customTools, workflowTools, mcpTools, dataSourceList
     const resource = useAtomValue(editorResourceAtom)
+    const { data: pointAndTalkEnabled = false } = useQuery(
+      consoleQuery.features.get.queryOptions({
+        select: (features) => features.workflow_point_and_talk_enabled === true,
+      }),
+    )
     const [pointAndTalkApp, setPointAndTalkApp] = useState<string>()
+    const showPointAndTalk = resource.kind === 'app' && pointAndTalkEnabled
     const canUsePointAndTalk =
-      resource.kind === 'app' &&
-      !nodesReadOnly &&
-      !workflowReadOnly &&
-      controlMode !== ControlMode.Comment
+      showPointAndTalk && !nodesReadOnly && !workflowReadOnly && controlMode !== ControlMode.Comment
     const { data: speechModel } = useDefaultModel(ModelTypeEnum.speech2text, {
       enabled: canUsePointAndTalk,
     })
@@ -532,7 +535,7 @@ export const Workflow = memo(
     const closePointAndTalk = useCallback(() => setPointAndTalkApp(undefined), [])
     const pointAndTalkToolbar = useMemo(
       () =>
-        resource.kind === 'app'
+        showPointAndTalk
           ? {
               triggerRef,
               active: pointAndTalkActive,
@@ -540,7 +543,7 @@ export const Workflow = memo(
               open: () => setPointAndTalkApp(resource.appId),
             }
           : null,
-      [resource, pointAndTalkActive, canUsePointAndTalk],
+      [showPointAndTalk, resource, pointAndTalkActive, canUsePointAndTalk],
     )
     const pointAndTalkTools = useMemo(
       () => [

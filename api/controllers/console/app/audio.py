@@ -31,7 +31,7 @@ from controllers.console.audio_common import (
     studio_audio_errors,
 )
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import validate_request
+from controllers.console.wraps import validate_request, workflow_point_and_talk_required
 from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
@@ -66,6 +66,7 @@ class WorkflowDictationApi(Resource):
         params={"file": AUDIO_TRANSCRIPT_FILE_PARAM},
     )
     @console_ns.response(200, "Transcribed instruction", console_ns.models[AudioTranscriptResponse.__name__])
+    @workflow_point_and_talk_required
     @console_account_admission(allowed_roles=AUDIO_EDIT_ROLES, rbac_checks=_EDIT_WORKFLOW)
     def post(self, context: RequestContext, app_id: UUID) -> dict[str, str]:
         audio = application_services().apps.audio

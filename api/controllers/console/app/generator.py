@@ -32,6 +32,7 @@ from controllers.console.wraps import (
     rbac_permission_required,
     setup_required,
     with_current_tenant_id,
+    workflow_point_and_talk_required,
 )
 from core.app.app_config.entities import ModelConfig
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
@@ -699,6 +700,7 @@ class WorkflowFragmentApi(Resource):
     @console_ns.expect(console_ns.models[FragmentPayload.__name__])
     @typed_event_stream_response(console_ns, FragmentStreamEventResponse)
     @console_ns.response(200, "Canvas edits", console_ns.models[FragmentStreamEventResponse.__name__])
+    @workflow_point_and_talk_required
     @setup_required
     @login_required
     @account_initialization_required

@@ -723,6 +723,28 @@ def test_fragment_provider_errors_precede_stream(
         _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.WORKFLOW))
 
 
+# spec: workflow-point-and-talk/disable-point-and-talk-for-a-deployment
+def test_fragment_stream_rejects_when_point_and_talk_disabled(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    from werkzeug.exceptions import NotFound
+
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    apply_config_overrides(monkeypatch, WORKFLOW_POINT_AND_TALK_ENABLED=False)
+    called = False
+
+    def fail_model(*_args: object, **_kwargs: object) -> None:
+        nonlocal called
+        called = True
+        raise AssertionError("fragment_model must not run when Point and Talk is disabled")
+
+    monkeypatch.setattr(generator_module, "fragment_model", fail_model)
+    api = generator_module.WorkflowFragmentApi()
+    with app.test_request_context("/apps/00000000-0000-0000-0000-000000000001/workflow-fragment", method="POST"):
+        with pytest.raises(NotFound):
+            api.post()
+    assert not called
+
+
 @pytest.mark.parametrize(
     "failure",
     [

@@ -6,6 +6,17 @@ Let Workflow and Chatflow authors request small edits at a chosen canvas locatio
 
 ## Requirements
 
+### Requirement: Deployment availability
+
+Point and Talk SHALL be enabled by default across deployments and MAY be disabled by deployment configuration.
+
+#### Scenario: Disable Point and Talk for a deployment
+
+- **WHEN** Point and Talk is disabled in deployment configuration
+- **THEN** workspace feature discovery reports Point and Talk as unavailable across editions
+- **AND** Workflow and Chatflow editors hide the AI sparkles toolbar entry and mount no Point and Talk session
+- **AND** Point and Talk dictation and fragment generation requests are rejected as unavailable without invoking speech recognition or language models
+
 ### Requirement: Anchored editing
 
 An author SHALL be able to click a canvas location to type an instruction. With a default speech-to-text model, the author MAY also hold to speak and release to start generation automatically. Generation SHALL use the workspace model, a limited canvas snapshot and read-only tool discovery. The editor SHALL apply valid incoming edits directly to the editable canvas without a summary or confirmation.
