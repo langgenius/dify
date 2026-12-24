@@ -9,15 +9,28 @@ describe('buildReturnUrl', () => {
   it('prefixes the current origin', () => {
     vi.stubGlobal('location', { origin: 'https://dify.test' })
 
-    expect(buildReturnUrl('/account/oauth/authorize', '?a=1')).toBe(
+    expect(buildReturnUrl('/account/oauth/authorize', new URLSearchParams('a=1'))).toBe(
       'https://dify.test/account/oauth/authorize?a=1',
     )
+  })
+
+  it('does not carry the new-account marker over to the next sign-in', () => {
+    vi.stubGlobal('location', { origin: 'https://dify.test' })
+
+    expect(
+      buildReturnUrl(
+        '/account/oauth/authorize',
+        new URLSearchParams('client_id=client-1&oauth_new_user=true&state=state-1'),
+      ),
+    ).toBe('https://dify.test/account/oauth/authorize?client_id=client-1&state=state-1')
   })
 
   it('falls back to a relative URL when location is unavailable', () => {
     vi.stubGlobal('location', undefined)
 
-    expect(buildReturnUrl('/account/oauth/authorize', '?a=1')).toBe('/account/oauth/authorize?a=1')
+    expect(buildReturnUrl('/account/oauth/authorize', new URLSearchParams('a=1'))).toBe(
+      '/account/oauth/authorize?a=1',
+    )
   })
 })
 

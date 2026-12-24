@@ -2,7 +2,13 @@ import type { RouteObject } from 'react-router'
 import type { RouteHandle } from '@/next/navigation'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { createMemoryRouter, matchRoutes, Navigate, RouterProvider } from 'react-router'
+import {
+  createBrowserRouter,
+  createMemoryRouter,
+  matchRoutes,
+  Navigate,
+  RouterProvider,
+} from 'react-router'
 import { shouldHideMainNavigation } from '@/app/components/main-nav/routes'
 import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
 import Link from '@/next/link'
@@ -113,16 +119,15 @@ describe('RoutePage & Console detailSidebar routing', () => {
         return <main>Recovered route content</main>
       }
 
-      const router = createMemoryRouter(
-        [
-          {
-            path: '/apps',
-            Component: FlakyRoute,
-            ErrorBoundary: BoundaryComponent,
-          },
-        ],
-        { initialEntries: ['/apps?tab=all#list'] },
-      )
+      const originalUrl = window.location.href
+      window.history.replaceState(null, '', '/apps?tab=all#list')
+      const router = createBrowserRouter([
+        {
+          path: '/apps',
+          Component: FlakyRoute,
+          ErrorBoundary: BoundaryComponent,
+        },
+      ])
 
       try {
         const tree = <RouterProvider router={router} />
@@ -150,6 +155,8 @@ describe('RoutePage & Console detailSidebar routing', () => {
         expect(router.state.location.search).toBe('?tab=all')
         expect(router.state.location.hash).toBe('#list')
       } finally {
+        router.dispose()
+        window.history.replaceState(null, '', originalUrl)
         errorSpy.mockRestore()
       }
     },
