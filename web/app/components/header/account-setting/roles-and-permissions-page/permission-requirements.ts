@@ -1,3 +1,4 @@
+import type { PermissionCatalogGroup } from '@dify/contracts/api/console/workspaces/types.gen'
 import { RESOURCE_TYPES } from './access-levels'
 
 /** Permissions that open only part of what they name until another one is granted. */
@@ -30,27 +31,31 @@ export type MissingRequirement = {
 }
 
 /**
- * Finds a permission that the draft still needs, starting from the one selected last. A gap that was
- * saved before is left alone: system roles come with some on purpose, and so do their copies.
+ * Finds a permission that the draft still needs, starting from the one selected last. A gap of the
+ * baseline is left alone: system roles come with some on purpose, and so do their copies.
  */
 export function findMissingRequirement(
   keys: ReadonlySet<string>,
   {
-    savedKeys = [],
-    grantableKeys,
+    baselineKeys = [],
+    groups = [],
     defaultKeys = [],
     needsPreview = false,
   }: {
-    savedKeys?: readonly string[]
-    /** Permissions that can be held. A permission set holds no workspace ones. */
-    grantableKeys: readonly string[]
+    /** Permissions whose gaps are left alone. */
+    baselineKeys?: readonly string[]
+    /** The catalog of permissions that can be held. A permission set holds no workspace ones. */
+    groups?: readonly PermissionCatalogGroup[]
     /** Permissions held through assigned permission sets. */
     defaultKeys?: readonly string[]
     needsPreview?: boolean
   },
 ): MissingRequirement | undefined {
+  const grantableKeys = groups.flatMap(
+    ({ permissions }) => permissions?.map(({ key }) => key) ?? [],
+  )
   const held = [...defaultKeys, ...keys]
-  const savedHeld = [...defaultKeys, ...savedKeys]
+  const baselineHeld = [...defaultKeys, ...baselineKeys]
   for (const key of [...held].reverse()) {
     const requiredKey = [
       PERMISSION_REQUIREMENTS[key],
@@ -60,7 +65,7 @@ export function findMissingRequirement(
         required &&
         grantableKeys.includes(required) &&
         !held.includes(required) &&
-        (!savedHeld.includes(key) || savedHeld.includes(required)),
+        (!baselineHeld.includes(key) || baselineHeld.includes(required)),
     )
     if (requiredKey) return { key, requiredKey }
   }

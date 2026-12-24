@@ -128,3 +128,18 @@ it('scrolls to a new role once the sheet has closed', async () => {
     .element(screen.getByRole('button', { name: 'Reviewer', exact: true }))
     .toBeInViewport()
 })
+
+it('does not question the gaps of the role that a new one starts from', async () => {
+  data.roles[0]!.permission_keys = ['app.acl.edit']
+  const { screen } = await renderPage()
+  await screen.getByRole('button', { name: 'permission.role.addRole' }).click()
+  const sheet = screen.getByRole('dialog')
+  await sheet.getByRole('button', { name: 'permission.startFrom.action' }).click()
+  await screen.getByRole('menuitem', { name: 'Editor' }).click()
+  await sheet.getByRole('button', { name: /^permission.group.app/ }).click()
+  const edit = sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.edit/ })
+  await expect.element(edit).toBeChecked()
+  await expect.element(sheet.getByText(/checklist.requires/)).not.toBeInTheDocument()
+  await sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.delete/ }).click()
+  await expect.element(sheet.getByText(/checklist.requires/)).toBeVisible()
+})

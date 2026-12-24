@@ -71,13 +71,10 @@ export function RoleEditor({
         members &&
         t(($) => $['changes.affectedMembers'], { count: getRoleMembers(members, role.id).length })
       }
-      findRequirement={(keys) =>
+      findRequirement={(keys, baselineKeys) =>
         findMissingRequirement(keys, {
-          savedKeys: role?.permission_keys,
-          grantableKeys:
-            catalog?.groups?.flatMap(
-              ({ permissions }) => permissions?.map(({ key }) => key) ?? [],
-            ) ?? [],
+          baselineKeys,
+          groups: catalog?.groups,
           defaultKeys,
           needsPreview: true,
         })
@@ -93,12 +90,12 @@ export function RoleEditor({
         else createRole.mutate({ body }, { onSuccess: ({ id }) => onSaved(id) })
       }}
     >
-      {(keys, onKeysChange) =>
+      {(keys, onKeysChange, onFill) =>
         role ? (
           <RoleDetails role={role} keys={keys} onKeysChange={onKeysChange} />
         ) : (
           <SettingsBoundary fallback={<LoadingPlaceholder className="py-10" />}>
-            <NewRolePermissions keys={keys} onKeysChange={onKeysChange} />
+            <NewRolePermissions keys={keys} onKeysChange={onKeysChange} onFill={onFill} />
           </SettingsBoundary>
         )
       }
@@ -109,9 +106,11 @@ export function RoleEditor({
 function NewRolePermissions({
   keys,
   onKeysChange,
+  onFill,
 }: {
   keys: ReadonlySet<string>
   onKeysChange: (keys: ReadonlySet<string>) => void
+  onFill: (keys: readonly string[]) => void
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
@@ -131,14 +130,12 @@ function NewRolePermissions({
           sources={roles}
           hasSelection={keys.size > 0}
           onFill={(role) =>
-            onKeysChange(
-              new Set([
-                ...(role.permission_keys ?? []),
-                ...setLists.flatMap(({ data }) => [
-                  ...getDefaultSetPermissions(role.id, data.items ?? []).keys(),
-                ]),
+            onFill([
+              ...(role.permission_keys ?? []),
+              ...setLists.flatMap(({ data }) => [
+                ...getDefaultSetPermissions(role.id, data.items ?? []).keys(),
               ]),
-            )
+            ])
           }
         />
       </div>

@@ -11,14 +11,15 @@ import { permissionSetCatalogOptions, permissionSetListOptions } from './queries
 /** Edits or shows the permissions of a permission set. */
 export function SetPermissions({
   resourceType,
-  isNew = false,
   keys,
   onKeysChange,
+  onFill,
 }: {
   resourceType: RbacResourceType
-  isNew?: boolean
   keys: ReadonlySet<string>
   onKeysChange?: (keys: ReadonlySet<string>) => void
+  /** Offers to start from another set, for a new one. */
+  onFill?: (keys: readonly string[]) => void
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
@@ -37,11 +38,11 @@ export function SetPermissions({
         <h3 className="system-md-semibold text-text-primary">
           {t(($) => $['permissionSet.permissions'])}
         </h3>
-        {isNew && onKeysChange && (
+        {onFill && (
           <FillPermissionsMenu
             sources={matrix.flatMap(({ policy }) => (policy ? [policy] : []))}
             hasSelection={keys.size > 0}
-            onFill={(policy) => onKeysChange(new Set(policy.permission_keys))}
+            onFill={(policy) => onFill(policy.permission_keys ?? [])}
           />
         )}
       </div>

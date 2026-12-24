@@ -1,36 +1,60 @@
 import { findMissingRequirement } from '../permission-requirements'
 
-const grantableKeys = ['app.acl.preview', 'app.acl.edit', 'skill.view', 'skill.edit']
+const groups = [
+  {
+    group_key: 'all',
+    group_name: 'All',
+    permissions: ['app.acl.preview', 'app.acl.edit', 'skill.view', 'skill.edit'].map((key) => ({
+      key,
+      name: key,
+      description: '',
+    })),
+  },
+]
 
 it.each([
-  { title: 'a new permission', savedKeys: [], keys: ['skill.edit'], requiredKey: 'skill.view' },
+  { title: 'a new permission', baselineKeys: [], keys: ['skill.edit'], requiredKey: 'skill.view' },
   {
     title: 'a requirement that was cleared',
-    savedKeys: ['skill.edit', 'skill.view'],
+    baselineKeys: ['skill.edit', 'skill.view'],
     keys: ['skill.edit'],
     requiredKey: 'skill.view',
   },
   {
     title: 'the permission selected last',
-    savedKeys: [],
+    baselineKeys: [],
     keys: ['skill.edit', 'app.acl.edit'],
     requiredKey: 'app.acl.preview',
   },
   {
-    title: 'nothing for a gap that was saved before',
-    savedKeys: ['skill.edit'],
+    title: 'nothing for a gap of the baseline',
+    baselineKeys: ['skill.edit'],
     keys: ['skill.edit'],
     requiredKey: undefined,
   },
   {
     title: 'nothing that cannot be granted',
-    savedKeys: [],
+    baselineKeys: [],
     keys: ['billing.manage'],
     requiredKey: undefined,
   },
-])('reports $title', ({ savedKeys, keys, requiredKey }) => {
+  {
+    title: 'nothing that a default set grants',
+    baselineKeys: [],
+    keys: ['app.acl.edit'],
+    defaultKeys: ['app.acl.preview'],
+    requiredKey: undefined,
+  },
+  {
+    title: 'what a default set needs once it is cleared',
+    baselineKeys: ['app.acl.preview'],
+    keys: [],
+    defaultKeys: ['app.acl.edit'],
+    requiredKey: 'app.acl.preview',
+  },
+])('reports $title', ({ baselineKeys, keys, defaultKeys, requiredKey }) => {
   expect(
-    findMissingRequirement(new Set(keys), { savedKeys, grantableKeys, needsPreview: true })
+    findMissingRequirement(new Set(keys), { baselineKeys, defaultKeys, groups, needsPreview: true })
       ?.requiredKey,
   ).toBe(requiredKey)
 })
