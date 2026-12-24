@@ -28,6 +28,7 @@ from weaviate.collections.classes.batch import DeleteManyReturn
 from weaviate.connect import ConnectionParams
 from weaviate.exceptions import UnexpectedStatusCodeError
 
+from configs import dify_config
 from core.rag.models.document import Document
 from models.dataset import Dataset
 
@@ -186,6 +187,9 @@ class _MetadataCollections:
 
     def use(self, name: str) -> _MetadataCollection:
         return self.by_name[name]
+
+    def delete(self, name: str) -> None:
+        del self.by_name[name]
 
 
 class TestDeleteByIdsBackwardCompatible:
@@ -514,12 +518,13 @@ class TestWeaviateVector(unittest.TestCase):
 
         assert wv.get_collection_name(dataset) == "ExistingCollection_Node"
 
-    def test_get_collection_name_generates_name_from_dataset_id(self):
+    def test_get_collection_name_generates_name_from_dataset_id(self) -> None:
+        """Without a stored index, use the configured prefix and normalized dataset ID."""
         dataset = Dataset(id="ds-2")
-        wv, _ = self._create_weaviate_vector()
+        WeaviateVector._init_client(self.config, _OfflineClient)
+        wv = WeaviateVector(self.collection_name, self.config, self.attributes)
 
-        with patch.object(weaviate_vector_module.Dataset, "gen_collection_name_by_id", return_value="Generated_Node"):
-            assert wv.get_collection_name(dataset) == "Generated_Node"
+        assert wv.get_collection_name(dataset) == f"{dify_config.VECTOR_INDEX_NAME_PREFIX}_ds_2_Node"
 
     def test_create_calls_collection_setup_then_add_texts(self):
         doc = Document(page_content="hello", metadata={})
@@ -1194,13 +1199,19 @@ class TestWeaviateVector(unittest.TestCase):
 
         assert collection.rows == {"c": {"document_id": "other", "doc_id": "parent"}}
 
-    def test_delete_removes_collection_when_present(self):
+    def test_delete_removes_only_the_target_collection(self) -> None:
+        """Repeated deletion leaves unrelated collections and their rows intact."""
         wv, client = self._create_weaviate_vector()
-        client.collections.exists.return_value = True
+        other = _MetadataCollection({"row": {"doc_id": "keep"}})
+        collections = _MetadataCollections({self.collection_name: _MetadataCollection({}), "Other": other})
+        client.collections = collections
 
         wv.delete()
+        assert collections.by_name == {"Other": other}
 
-        client.collections.delete.assert_called_once_with(self.collection_name)
+        wv.delete()
+        assert collections.by_name == {"Other": other}
+        assert other.rows == {"row": {"doc_id": "keep"}}
 
     def test_text_exists_handles_missing_and_present_documents(self):
         wv, client = self._create_weaviate_vector()
