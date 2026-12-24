@@ -144,6 +144,36 @@ describe('EnvironmentMcpCard', () => {
     expect(toggle).toBeChecked()
   })
 
+  it('keeps a new server disabled when the first save fails and the dialog is cancelled', async () => {
+    failNextPut = true
+    renderCard(<EnvironmentMcpCard appId="app-1" environmentId="staging" canManageAccessPoint />)
+    const toggle = await screen.findByRole('switch', { name: 'tools.mcp.server.title' })
+
+    await userEvent.click(toggle)
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(
+      within(dialog).getByLabelText('tools.mcp.server.modal.description'),
+      'Searches the docs',
+    )
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'tools.mcp.server.modal.confirm' }),
+    )
+
+    await waitFor(() => expect(writes()).toHaveLength(2))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    // The POST created the server disabled and the failed PUT changed nothing, so cancelling
+    // leaves a disabled server without a description until a save succeeds.
+    expect(toggle).not.toBeChecked()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'tools.mcp.modal.cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(toggle).not.toBeChecked()
+    expect(writes()).toEqual([
+      'POST server',
+      'PUT server {"enabled":true,"description":"Searches the docs","parameters":{}}',
+    ])
+  })
+
   it('edits an existing server without changing whether it serves', async () => {
     server = {
       server_code: 'code-1',
