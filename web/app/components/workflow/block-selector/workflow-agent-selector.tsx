@@ -13,13 +13,13 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import { SearchInputClear } from '@/app/components/base/search-input'
 import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { ExternalAgentOptions } from '@/features/agent-v2/external-agent/workflow-preview/agent-options'
 import { CompactTagFilter } from '@/features/tag-management/tag-filter'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { AGENT_SELECTOR_PAGE_SIZE, toAgentRosterNodeData } from './agent-selector-data'
 import { WorkflowAgentSelectorSkeleton } from './workflow-agent-selector-skeleton'
@@ -315,7 +315,7 @@ export function WorkflowAgentSelectorContent({
       )}
       <div className="flex h-8 items-center border-t border-divider-subtle px-4">
         <Link
-          href={source === 'external' ? '/agents?agent_type=external' : '/agents'}
+          to={source === 'external' ? '/agents?agent_type=external' : '/agents'}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"

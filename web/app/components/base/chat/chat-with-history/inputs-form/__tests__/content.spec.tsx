@@ -5,18 +5,19 @@ import { useRef, useState } from 'react'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { InputVarType } from '@/app/components/workflow/types'
 import { ContextSelectorProvider } from '@/context/selector-provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from '../../context'
 import InputsFormContent from '../content'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-  usePathname: () => '/chat',
-}))
+const navigation = createTestNavigation({ url: '/chat' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),

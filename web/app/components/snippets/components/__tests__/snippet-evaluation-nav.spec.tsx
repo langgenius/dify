@@ -1,7 +1,7 @@
 import type { SnippetDetail } from '@/models/snippet'
 import { screen } from '@testing-library/react'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { SnippetCollapsedPreview } from '../snippet-collapsed-preview'
 import { SnippetSidebarContent } from '../snippet-sidebar'
 
@@ -36,13 +36,16 @@ describe('Snippet Evaluation navigation', () => {
   })
 
   it('links to evaluation from the collapsed sidebar before the snippet is published', () => {
+    const { NavigationProvider } = createTestNavigation({ url: '/snippets/snippet-1/orchestrate' })
     render(
-      <SnippetCollapsedPreview
-        inputFieldCount={0}
-        snippetId="snippet-1"
-        section="orchestrate"
-        evaluationEnabled
-      />,
+      <NavigationProvider>
+        <SnippetCollapsedPreview
+          inputFieldCount={0}
+          snippetId="snippet-1"
+          section="orchestrate"
+          evaluationEnabled
+        />
+      </NavigationProvider>,
     )
 
     expect(screen.getByRole('link', { name: 'evaluation.title' })).toHaveAttribute(

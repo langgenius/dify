@@ -4,8 +4,8 @@ import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
-import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeSettingsReturnPath } from './routes'
@@ -19,8 +19,8 @@ type KnowledgeModelIntent = 'reindex' | 'retrieval-test' | 'source-sync' | 'uplo
 
 export function useKnowledgeModelSetupGuard(knowledgeSpaceId: string) {
   const { t: tCommon } = useTranslation(['common'])
-  const pathname = usePathname()
-  const router = useRouter()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const [dialogHandle] = useState(() =>
     createDialogHandle<KnowledgeFsSettingsResponse | undefined>(),
   )
@@ -80,13 +80,13 @@ export function useKnowledgeModelSetupGuard(knowledgeSpaceId: string) {
   const configureModelSetup = useCallback(() => {
     dialogHandle.close()
     const returnTo = `${pathname}${window.location.search}`
-    router.push(
+    void navigate(
       newKnowledgeSettingsReturnPath(knowledgeSpaceId, {
         capability: blockedCapabilityRef.current,
         returnTo,
       }),
     )
-  }, [dialogHandle, knowledgeSpaceId, pathname, router])
+  }, [dialogHandle, knowledgeSpaceId, pathname, navigate])
 
   return {
     configureModelSetup,

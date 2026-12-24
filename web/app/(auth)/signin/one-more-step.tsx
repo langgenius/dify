@@ -19,11 +19,11 @@ import { isDefinedError, ORPCError } from '@orpc/client'
 import { useMutation } from '@tanstack/react-query'
 import { useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { LICENSE_LINK } from '@/constants/link'
 import { languages } from '@/i18n/language'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
@@ -69,8 +69,8 @@ const TIMEZONE_OPTIONS: SelectOption[] = timezones.map((item) => ({
 const OneMoreStep = () => {
   const { t } = useTranslation(['common', 'login'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
   const [state, dispatch] = useReducer(reducer, {
     invitation_code: searchParams.get('invitation_code') || '',
@@ -105,7 +105,7 @@ const OneMoreStep = () => {
           timezone: state.timezone,
         },
       })
-      replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+      replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
     } catch (error: unknown) {
       if (
         error instanceof ORPCError &&

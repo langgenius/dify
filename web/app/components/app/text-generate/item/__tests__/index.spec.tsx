@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { HumanInputFormData } from '@/types/workflow'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
@@ -11,7 +11,11 @@ import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import GenerationItem from '../index'
+
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mockFetchMoreLikeThis = vi.fn()
 const mockFetchTextGenerationMessage = vi.fn()
@@ -23,11 +27,6 @@ const mockToastError = vi.fn()
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
-}))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({
-    appId: 'app-1',
-  }),
 }))
 
 vi.mock('@/service/share', async () => {

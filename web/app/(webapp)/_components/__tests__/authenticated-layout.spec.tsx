@@ -6,14 +6,18 @@ import type { ReactNode } from 'react'
 import type { AppData, AppMeta } from '@/models/share'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { QueryClient, QueryClientProvider, skipToken } from '@tanstack/react-query'
-import { render as renderView, screen } from '@testing-library/react'
+import { render as renderViewWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SignIn from '@/app/components/share/sign-in'
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { useWebAppStore } from '@/context/web-app-context'
 import { expireWebAppAccountSession, getWebAppLoginMode, webAppLogout } from '@/service/webapp-auth'
 import { seedSystemFeatures } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import AuthenticatedLayout from '../authenticated-layout'
+
+const navigation = createTestNavigation({ url: '/workflow/share-code' })
+const renderView = createRouterTestRenderer(renderViewWithoutRouter, navigation)
 
 type QueryState<TData> = {
   data?: TData
@@ -47,7 +51,6 @@ const makeParameters = (): EntryParameters => ({
   connection_requirements: [],
 })
 
-const replace = vi.fn()
 const webAppAddress: WebAppAddress = { kind: 'default', code: 'share-code' }
 let queryClient: QueryClient
 const render = (ui: ReactNode) =>
@@ -101,14 +104,6 @@ const accountStatusQueryState: QueryState<LoginStatusResponse> = {
   isLoading: false,
   isFetching: false,
 }
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/workflow/share-code',
-  useRouter: () => ({
-    replace,
-  }),
-  useSearchParams: () => new URLSearchParams(),
-}))
 
 const webAppQueryStates: Record<string, QueryState<unknown>> = {
   appInfo: appInfoQueryState,
@@ -425,6 +420,8 @@ describe('AuthenticatedLayout', () => {
     await user.click(screen.getByRole('button', { name: 'common.userProfile.logout' }))
 
     expect(webAppLogout).toHaveBeenCalledWith(webAppAddress)
-    expect(replace).toHaveBeenCalledWith('/webapp-signin?redirect_url=%2Fworkflow%2Fshare-code')
+    expect(navigation.router.replace).toHaveBeenCalledWith(
+      '/webapp-signin?redirect_url=%2Fworkflow%2Fshare-code',
+    )
   })
 })

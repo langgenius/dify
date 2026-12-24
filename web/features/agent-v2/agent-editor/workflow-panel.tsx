@@ -37,7 +37,7 @@ import {
 } from '@/features/agent-v2/analytics'
 import { useAgentBuildDraftRefresh } from '@/features/agent-v2/build-draft-refresh'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
@@ -61,6 +61,7 @@ import {
 } from './state'
 import { useAgentConfigureBuildDraftData } from './use-agent-configure-build-draft'
 import { useAgentConfigureSessionController } from './use-agent-configure-session-controller'
+import { useToolPreflight } from './use-tool-preflight'
 import { useWorkflowInlineAgentConfigureSync } from './workflow-sync'
 
 type WorkflowInlineAgentEditorProps = {
@@ -182,6 +183,7 @@ function WorkflowInlineAgentEditorContent({
 }) {
   const { t } = useTranslation(['common'])
   const { t: tAgent } = useTranslation(['agentV2'])
+  const preflight = useToolPreflight()
   const agentScope = useInlineAgentScope()
   const queryClient = useQueryClient()
   const jotaiStore = useJotaiStore()
@@ -387,6 +389,25 @@ function WorkflowInlineAgentEditorContent({
     setBuildDraftSoulSourceOverride,
     waitForPendingPreviewDraftSave,
   ])
+  const validateInlineTools = (snapshot: AgentSoulConfig) => {
+    const body = {
+      variant: 'workflow' as const,
+      save_strategy: 'node_job_only' as const,
+      agent_soul: snapshot,
+    }
+    if (resource?.kind === 'snippet')
+      return consoleClient.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.validate.post(
+        {
+          params: { snippet_id: resource.snippetId, node_id: nodeId },
+          body,
+        },
+      )
+    if (!appId) throw new Error('No workflow selected.')
+    return consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.validate.post({
+      params: { app_id: appId, node_id: nodeId },
+      body,
+    })
+  }
   const applyInlineBuildDraft = async () => {
     cancelBuildDraftRefresh()
     setIsApplyingInlineBuildDraft(true)
@@ -395,6 +416,12 @@ function WorkflowInlineAgentEditorContent({
       const agentSoulConfig = latestBuildDraft.data?.agent_soul
       if (latestBuildDraft.isError || !agentSoulConfig) return
 
+      if (
+        !(await preflight(agentSoulConfigToFormState(agentSoulConfig), () =>
+          validateInlineTools(agentSoulConfig),
+        ))
+      )
+        return
       const savedComposerState = await saveAgentSoulConfig(agentSoulConfig)
       await discardBuildDraft({
         params: {
@@ -528,7 +555,12 @@ function WorkflowInlineAgentEditorContent({
           return preparedBuildDraft
         }
       : async () => {
+          const draft = jotaiStore.get(agentComposerDraftAtom)
+          const snapshot = getInlineAgentSoulDraft()
           await saveDraft()
+          const valid = await preflight(draft, () => validateInlineTools(snapshot))
+          if (!valid || jotaiStore.get(agentComposerDraftAtom) !== draft)
+            throw new Error('Agent tool validation failed or the draft changed.')
           trackAgentPreviewModeRun(agentScope)
         }
   const handleSendInterrupted = () => {
@@ -652,7 +684,7 @@ function WorkflowInlineAgentConfigureMoreAction({
           </IconButton>
         }
       />
-      <MenuContent align="end" className="w-max min-w-44">
+      <MenuContent align="end" className="min-w-44">
         <MenuItem className="gap-2 whitespace-nowrap" onClick={onSaveInlineToRoster}>
           <span
             aria-hidden

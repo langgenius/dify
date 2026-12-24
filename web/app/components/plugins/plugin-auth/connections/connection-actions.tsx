@@ -126,7 +126,7 @@ const ConnectionActions = ({
           if (!payload || !canManageConnection(payload)) return null
           const canEdit = canEditConnection(payload)
           return (
-            <MenuContent align="end" className="w-56 max-w-(--available-width)">
+            <MenuContent align="end" className="w-56">
               <MenuItem
                 className="h-auto min-h-8"
                 disabled={!canEdit}

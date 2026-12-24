@@ -19,6 +19,7 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useCallback, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link, useParams } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import { TextLink } from '@/app/components/base/text-link'
@@ -39,8 +40,6 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -152,7 +151,7 @@ export function Popup({
                       CustomLink: (
                         <TextLink
                           className="system-xs-medium"
-                          render={<Link href={`/datasets/${datasetId}/documents`} />}
+                          render={<Link to={`/datasets/${datasetId}/documents`} />}
                           onClick={() => toast.dismiss(toastId)}
                         />
                       ),
@@ -276,7 +275,7 @@ export function Popup({
           </Button>
         ) : (
           <Link
-            href={`/datasets/${datasetId}/documents/create-from-pipeline`}
+            to={`/datasets/${datasetId}/documents/create-from-pipeline`}
             className={cn(
               buttonVariants({ variant: 'tertiary' }),
               'mb-1 w-full hover:bg-state-accent-hover hover:text-text-accent',
@@ -291,7 +290,7 @@ export function Popup({
         )}
         {publishedAt ? (
           <Link
-            href={apiReferenceUrl}
+            to={apiReferenceUrl}
             target="_blank"
             rel="noopener noreferrer"
             className={cn(

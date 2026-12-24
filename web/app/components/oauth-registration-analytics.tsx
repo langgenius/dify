@@ -1,7 +1,6 @@
 import Cookies from 'js-cookie'
-import { parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { sendGAEvent } from '@/utils/gtag'
 import {
   clearOAuthRegistrationGAGuard,
@@ -17,11 +16,9 @@ import {
 
 export function OAuthRegistrationAnalytics() {
   const analyticsConsent = useAnalyticsConsent()
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const [oauthNewUserParam, setOauthNewUserParam] = useQueryState(
-    OAUTH_NEW_USER_PARAM,
-    parseAsString,
-  )
+  const oauthNewUserParam = searchParams.get(OAUTH_NEW_USER_PARAM)
   const gaHandledRef = useRef(false)
   const amplitudeHandledRef = useRef(false)
   const cleanedRef = useRef(false)
@@ -30,6 +27,17 @@ export function OAuthRegistrationAnalytics() {
   )
 
   useEffect(() => {
+    const removeOAuthNewUserParam = () => {
+      // The router's own query leaves out filters that nuqs has written since the page opened.
+      const { hash, search } = window.location
+      const params = new URLSearchParams(search)
+      params.delete(OAUTH_NEW_USER_PARAM)
+      void navigate(
+        { search: params.toString(), hash },
+        { replace: true, preventScrollReset: true, defaultShouldRevalidate: false },
+      )
+    }
+
     if (oauthNewUserParam === null) {
       clearOAuthRegistrationGAGuard()
       return
@@ -40,7 +48,7 @@ export function OAuthRegistrationAnalytics() {
       if (!cleanedRef.current) {
         cleanedRef.current = true
         clearOAuthRegistrationGAGuard()
-        void setOauthNewUserParam(null)
+        removeOAuthNewUserParam()
       }
       return
     }
@@ -79,9 +87,9 @@ export function OAuthRegistrationAnalytics() {
     if (!cleanedRef.current) {
       cleanedRef.current = true
       Cookies.remove('utm_info')
-      void setOauthNewUserParam(null)
+      removeOAuthNewUserParam()
     }
-  }, [analyticsConsent, oauthNewUserParam, searchParams, setOauthNewUserParam])
+  }, [analyticsConsent, navigate, oauthNewUserParam, searchParams])
 
   return null
 }

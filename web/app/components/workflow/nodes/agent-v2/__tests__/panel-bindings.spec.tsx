@@ -54,12 +54,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/workflow',
-}))
-
 const inlineBinding = {
   binding_type: 'inline_agent' as const,
   agent_id: 'inline-agent',

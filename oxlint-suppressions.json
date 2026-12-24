@@ -151,11 +151,6 @@
       "count": 1
     }
   },
-  "web/app/(webapp)/_components/__tests__/account-login-callback.spec.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/(webapp)/_components/authenticated-layout.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2683,16 +2678,6 @@
   "web/app/components/plugins/marketplace/atoms.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/marketplace/detail-dialog/frame.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/marketplace/detail-dialog/index.tsx": {
-    "react/refs": {
-      "count": 2
     }
   },
   "web/app/components/plugins/marketplace/empty/index.tsx": {

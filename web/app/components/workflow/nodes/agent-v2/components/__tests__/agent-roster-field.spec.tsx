@@ -3,11 +3,14 @@ import { screen, waitForElementToBeRemoved, within } from '@testing-library/reac
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { AgentPreviewHeader } from '@/features/agent-v2/agent-editor/preview/header'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AgentRosterDetailDialogContent } from '../agent-roster-detail-dialog'
 import { AgentRosterField } from '../agent-roster-field'
 import { InlineAgentConfigureDialogContent } from '../inline-agent-configure-dialog'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 function renderDetailRoster(permissionKeys = ['agent.acl.edit'], role = 'Shared roster agent') {
   const onMakeCopy = vi.fn()

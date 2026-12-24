@@ -6,22 +6,21 @@ import { onTestFinished } from 'vite-plus/test'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AccessMode } from '@/models/access-control'
 import { AppSourceType, sendCompletionMessage, sendWorkflowMessage } from '@/service/share'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { WebAppEntryContext } from '../../webapp-entry'
 import TextGeneration from '../index'
 
-const { searchParams } = vi.hoisted(() => ({
-  searchParams: new URLSearchParams(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: () => searchParams,
-  usePathname: () => '/completion/share-code',
-  useParams: () => ({ token: 'share-code' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+const navigation = createTestNavigation({
+  url: '/completion/share-code',
+  params: { token: 'share-code' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 vi.mock('@/i18n/client', () => ({ changeLanguage: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))
@@ -88,7 +87,7 @@ function renderGeneration({
 }
 
 beforeEach(() => {
-  searchParams.delete('mode')
+  navigation.navigate('?')
   window.history.replaceState({}, '', '/')
 })
 
@@ -106,7 +105,7 @@ describe('TextGeneration', () => {
   })
 
   it('falls back to the create tab for an unsupported mode in an installed app', async () => {
-    searchParams.set('mode', 'unsupported')
+    navigation.navigate('?mode=unsupported')
     renderGeneration({ installed: true })
     expect(
       await screen.findByRole('tab', { name: 'share.generation.tabs.create' }),
@@ -143,7 +142,7 @@ describe('TextGeneration', () => {
 
   it('runs accepted CSV rows through the batch owner and renders their results', async () => {
     const user = userEvent.setup()
-    searchParams.set('mode', 'batch')
+    navigation.navigate('?mode=batch')
     renderGeneration()
     const batch = await screen.findByRole('tabpanel', { name: 'share.generation.tabs.batch' })
     await user.upload(

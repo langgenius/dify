@@ -1,4 +1,4 @@
-import Script from '@/next/script'
+import { Script } from '@/app/components/base/script'
 
 const GOOGLE_ANALYTICS_ID = 'G-DM9497FN4V'
 const GOOGLE_TAG_SCRIPT_SRC = `https://www.googletagmanager.com/gtag/js?id=${GOOGLE_ANALYTICS_ID}`
@@ -9,7 +9,7 @@ type AnalyticsScriptProps = {
 
 export function GoogleConsentDefaults({ nonce }: AnalyticsScriptProps) {
   return (
-    <Script id="google-consent-defaults" strategy="beforeInteractive" nonce={nonce}>
+    <Script id="google-consent-defaults" nonce={nonce}>
       {`
         window.dataLayer = window.dataLayer || [];
         window.gtag = window.gtag || function gtag(){window.dataLayer.push(arguments);};
@@ -27,13 +27,8 @@ export function GoogleConsentDefaults({ nonce }: AnalyticsScriptProps) {
 export function GoogleAnalyticsTagScripts({ nonce }: AnalyticsScriptProps) {
   return (
     <>
-      <Script
-        id="google-analytics"
-        strategy="afterInteractive"
-        src={GOOGLE_TAG_SCRIPT_SRC}
-        nonce={nonce}
-      />
-      <Script id="google-analytics-init" strategy="afterInteractive" nonce={nonce}>
+      <Script id="google-analytics" src={GOOGLE_TAG_SCRIPT_SRC} nonce={nonce} />
+      <Script id="google-analytics-init" nonce={nonce}>
         {`
           window.gtag('js', new Date());
           window.gtag('config', '${GOOGLE_ANALYTICS_ID}');

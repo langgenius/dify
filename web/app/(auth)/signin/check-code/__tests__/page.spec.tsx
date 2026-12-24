@@ -2,22 +2,20 @@ import type { GetAccountProfileResponse } from '@dify/contracts/api/console/acco
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ComponentProps } from 'react'
 import type { TurnstileApi, TurnstileRenderOptions } from '../../_components/turnstile'
-import type Script from '@/next/script'
+import type { Script } from '@/app/components/base/script'
 import { noop, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedSystemFeatures } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import CheckCode from '../page'
 
-const navigationMocks = vi.hoisted(() => ({
-  back: vi.fn(),
-  replace: vi.fn(),
-  searchParams: new URLSearchParams(),
-}))
+const navigation = createTestNavigation({ url: '/signin/check-code' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const serviceBaseMocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -47,19 +45,11 @@ vi.mock('@/config', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/next/script', () => ({
-  default: (props: ScriptProps) => {
+vi.mock('@/app/components/base/script', () => ({
+  Script: (props: ScriptProps) => {
     turnstileMocks.scriptProps = props
     return null
   },
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    back: navigationMocks.back,
-    replace: navigationMocks.replace,
-  }),
-  useSearchParams: () => navigationMocks.searchParams,
 }))
 
 vi.mock('@/service/base', () => serviceBaseMocks)
@@ -142,11 +132,13 @@ describe('CheckCode', () => {
     vi.mocked(consoleClient.emailCodeLogin.post).mockReset()
     turnstileWidgets.clear()
     turnstileTokenVersion = 0
-    navigationMocks.searchParams = new URLSearchParams({
-      email: 'user@example.com',
-      redirect_url: '/apps',
-      token: 'email-login-token',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        email: 'user@example.com',
+        redirect_url: '/apps',
+        token: 'email-login-token',
+      })}`,
+    )
     turnstileMocks.deploymentEdition = 'COMMUNITY'
     turnstileMocks.scriptProps = undefined
     turnstileMocks.siteKey = ''
@@ -229,7 +221,7 @@ describe('CheckCode', () => {
 
   it('carries the invitation token so sign-in can join the inviting workspace', async () => {
     const user = userEvent.setup()
-    navigationMocks.searchParams.set('invite_token', 'invite-token')
+    navigation.navigate(`${navigation.url()}&invite_token=invite-token`)
     vi.mocked(consoleClient.emailCodeLogin.validity.post).mockResolvedValue({ result: 'fail' })
     render(
       <QueryClientProvider client={createQueryClient()}>
@@ -555,7 +547,7 @@ describe('CheckCode', () => {
     )
     expect(Number(localStorage.getItem(COUNT_DOWN_KEY))).toBeGreaterThan(0)
     expect(Number(localStorage.getItem(COUNT_DOWN_KEY))).toBeLessThanOrEqual(COUNT_DOWN_TIME_MS)
-    const redirect = new URL(navigationMocks.replace.mock.calls[0]![0], 'http://localhost')
+    const redirect = new URL(navigation.router.replace.mock.calls[0]![0], 'http://localhost')
     expect(redirect.pathname).toBe('/signin/check-code')
     expect(redirect.searchParams.get('token')).toBe('new-login-token')
   })
@@ -580,12 +572,14 @@ describe('CheckCode', () => {
         redirect_url:
           'https://agent-app.dify.dev/web-prefix/chat/my-webapp?conversation=current#history',
       }
-      navigationMocks.searchParams = new URLSearchParams({
-        ...target,
-        email: 'account@example.com',
-        token: 'email-login-token',
-        invite_token: 'unrelated-invite',
-      })
+      navigation.navigate(
+        `?${new URLSearchParams({
+          ...target,
+          email: 'account@example.com',
+          token: 'email-login-token',
+          invite_token: 'unrelated-invite',
+        })}`,
+      )
       const queryClient = createQueryClient()
       render(
         <QueryClientProvider client={queryClient}>
@@ -612,7 +606,7 @@ describe('CheckCode', () => {
       expect(resume.origin).toBe(window.location.origin)
       expect(resume.pathname).toBe('/signin')
       expect(Object.fromEntries(resume.searchParams)).toEqual(target)
-      expect(navigationMocks.replace).not.toHaveBeenCalled()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
     })
 
     it('should resolve an inactive profile query before navigating to the console home', async () => {
@@ -646,7 +640,7 @@ describe('CheckCode', () => {
         fetchStatus: 'fetching',
         status: 'pending',
       })
-      expect(navigationMocks.replace).not.toHaveBeenCalled()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
 
       resolveProfileResponse(
         new Response(JSON.stringify(accountProfile), {
@@ -660,7 +654,7 @@ describe('CheckCode', () => {
       )
 
       await waitFor(() => {
-        expect(navigationMocks.replace).toHaveBeenCalledWith('/apps')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/apps')
       })
       expect(queryClient.getQueryState(profileQueryKey)?.status).toBe('success')
     })
@@ -669,10 +663,12 @@ describe('CheckCode', () => {
       const user = userEvent.setup()
       const queryClient = createQueryClient()
       const locationReplace = vi.fn()
-      navigationMocks.searchParams = new URLSearchParams({
-        email: 'hanxujiang%2B4%40dify.ai',
-        token: 'email-login-token',
-      })
+      navigation.navigate(
+        `?${new URLSearchParams({
+          email: 'hanxujiang%2B4%40dify.ai',
+          token: 'email-login-token',
+        })}`,
+      )
       serviceBaseMocks.request.mockResolvedValue(
         new Response(JSON.stringify(accountProfile), {
           headers: {
@@ -702,7 +698,7 @@ describe('CheckCode', () => {
       await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
 
       await waitFor(() => {
-        expect(navigationMocks.replace).toHaveBeenCalledWith('/')
+        expect(navigation.router.replace).toHaveBeenCalledWith('/')
       })
       expect(locationReplace).not.toHaveBeenCalled()
     })

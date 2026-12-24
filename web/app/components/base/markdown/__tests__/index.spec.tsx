@@ -5,15 +5,10 @@ const { mockReactMarkdownWrapper } = vi.hoisted(() => ({
   mockReactMarkdownWrapper: vi.fn(),
 }))
 
-vi.mock('@/next/dynamic', () => ({
-  default: () => {
-    const MockStreamdownWrapper = (props: { latexContent: string }) => {
-      mockReactMarkdownWrapper(props)
-      return <div data-testid="react-markdown-wrapper">{props.latexContent}</div>
-    }
-
-    MockStreamdownWrapper.displayName = 'MockStreamdownWrapper'
-    return MockStreamdownWrapper
+vi.mock('../streamdown-wrapper', () => ({
+  default: (props: { latexContent: string }) => {
+    mockReactMarkdownWrapper(props)
+    return <div data-testid="react-markdown-wrapper">{props.latexContent}</div>
   },
 }))
 
@@ -42,10 +37,10 @@ describe('Markdown', () => {
 
   it.each(['First\n\n---\n\nSecond', '    ---'])(
     'should preserve meaningful Markdown containing divider characters (%s)',
-    (content) => {
+    async (content) => {
       render(<Markdown content={content} />)
 
-      expect(screen.getByTestId('react-markdown-wrapper')).toBeInTheDocument()
+      expect(await screen.findByTestId('react-markdown-wrapper')).toBeInTheDocument()
       expect(getLastWrapperProps().latexContent).toBe(content)
     },
   )
