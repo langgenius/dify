@@ -59,7 +59,7 @@ export default function AccountMenu({ showProfileError = true }: { showProfileEr
         align="start"
         sideOffset={6}
         alignOffset={4}
-        className="w-60 overflow-hidden p-0"
+        className="w-60 min-w-0 overflow-hidden p-0"
       >
         {showProfileError && profile.isError && (
           <MenuGroup className="py-1">

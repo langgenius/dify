@@ -681,6 +681,9 @@ describe('menu wrapper', () => {
 
       const submenu = screen.getByRole('menu', { name: 'Theme' })
       await expect.element(submenu).toHaveAttribute('data-side', 'inline-end')
+      await expect
+        .poll(() => getComputedStyle(submenu.element()).getPropertyValue('--anchor-width'))
+        .toMatch(/^2\d\d/)
       expect(widthOf(submenu)).toBeLessThan(120)
     })
 
