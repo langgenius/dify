@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import {
+  billingPermissionsErrorAtom,
   billingPermissionsLoadingAtom,
   canChangePlanAtom,
 } from '@/app/components/billing/permissions'
@@ -12,8 +13,9 @@ export function useDemoOutcome() {
   const canManageBilling = useAtomValue(canChangePlanAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const billingPermissionsLoading = useAtomValue(billingPermissionsLoadingAtom)
+  const billingPermissionsError = useAtomValue(billingPermissionsErrorAtom)
   const features = useQuery(consoleQuery.features.get.queryOptions())
-  if (workspaceLoading || billingPermissionsLoading) return { kind: 'loading' } as const
+
   return getDemoEndState({
     features: features.data
       ? {
@@ -24,6 +26,11 @@ export function useDemoOutcome() {
       : features.isError
         ? { status: 'error' }
         : { status: 'pending' },
-    canManageBilling,
+    billingPermission:
+      workspaceLoading || billingPermissionsLoading
+        ? { status: 'pending' }
+        : billingPermissionsError
+          ? { status: 'error' }
+          : { status: 'ready', canManageBilling },
   })
 }

@@ -3,7 +3,7 @@ import { act, waitFor } from '@testing-library/react'
 import { renderHookWithConsoleQuery } from '@/test/console/query-data'
 import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
 import { createDeferred } from '@/test/deferred'
-import { installFakeApi } from '@/test/fake-api'
+import { apiError, installFakeApi } from '@/test/fake-api'
 import { useDemoOutcome } from '../use-demo-outcome'
 
 const upgradableFeatures = {
@@ -86,5 +86,67 @@ describe('useDemoOutcome', () => {
     await waitFor(() => {
       expect(result.current).toEqual({ kind: 'upgrade' })
     })
+  })
+
+  it('falls back to unavailable instead of contact-admin when RBAC permissions fail to load', async () => {
+    onTestFinished(
+      installFakeApi({
+        console: {
+          workspaces: {
+            current: {
+              rbac: {
+                myPermissions: {
+                  get: () => {
+                    throw apiError({ status: 500, message: 'Permission service unavailable' })
+                  },
+                },
+              },
+            },
+          },
+        },
+      }),
+    )
+
+    const { result } = renderHookWithConsoleQuery(() => useDemoOutcome(), {
+      currentWorkspace: { role: 'owner' },
+      features: upgradableFeatures,
+      systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+      workspacePermissionKeys: null,
+    })
+
+    await waitFor(() => {
+      expect(result.current).toEqual({ kind: 'unavailable' })
+    })
+  })
+
+  it('returns enabled immediately without waiting for RBAC billing permissions when collaboration is enabled', () => {
+    const pendingPermissions = createDeferred<MyPermissionsResponse>()
+    onTestFinished(
+      installFakeApi({
+        console: {
+          workspaces: {
+            current: {
+              rbac: {
+                myPermissions: {
+                  get: () => pendingPermissions.promise,
+                },
+              },
+            },
+          },
+        },
+      }),
+    )
+
+    const { result } = renderHookWithConsoleQuery(() => useDemoOutcome(), {
+      currentWorkspace: { role: 'normal' },
+      features: {
+        workflow_collaboration_enabled: true,
+        workflow_collaboration_upgrade_available: false,
+      },
+      systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true },
+      workspacePermissionKeys: null,
+    })
+
+    expect(result.current).toEqual({ kind: 'enabled' })
   })
 })
