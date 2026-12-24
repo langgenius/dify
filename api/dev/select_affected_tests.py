@@ -55,7 +55,7 @@ _PATH_RULES: tuple[tuple[str, tuple[str, ...] | None], ...] = (
     # Guides have upper-case names; generated documents that tests read do not.
     ("api/[A-Z]*.md", ()),
     ("api/*/[A-Z]*.md", ()),
-    ("api/Dockerfile*", ()),
+    ("api/Dockerfile*", (f"{_CONTRACTS}dev/test_knowledge_fs_ci_workflow.py",)),
     ("api/docker/*", ("text:entrypoint",)),
     ("api/openapi/*", ("api/tests/unit_tests/dev/", "api/tests/unit_tests/controllers/common/test_schema.py")),
     (
@@ -874,12 +874,13 @@ class Selector:
 
     def _production_change(self, change: Change) -> set[str]:
         path = change.path
-        if change.old is None:
-            # Only code that this change also edits can use a new file.
-            return set()
         package = self._package(path)
-        old = parse_module(change.old, package)
-        new = parse_module(change.new, package) if change.new is not None else Module()
+        old = parse_module(change.old or "", package)
+        new = parse_module(change.new or "", package)
+        if change.old is None and not (path.endswith("/__init__.py") and (new.layout or new.loads)):
+            # Only code that this change also edits can use a new file. The exception is an initializer,
+            # which existing modules below it run as soon as it exists.
+            return set()
         result: set[str] = set()
         traced: set[str] = set()
         during_import = self._record().imported.get(path, set())
@@ -910,9 +911,7 @@ class Selector:
             # Code that still uses a removed import now fails.
             if not origin[2] and new.imports.get(name) != origin:
                 traced.add(name)
-        if any(
-            item.calls and item.owner not in known for name, item in new.functions.items() if name not in old.functions
-        ):
+        if any(item.calls for name, item in new.functions.items() if name not in old.functions):
             # Defining a function runs its decorators and defaults, which can register something.
             result |= self._reaching_module(path)
         for owner in new.bases.keys() - old.bases.keys():

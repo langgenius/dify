@@ -522,6 +522,30 @@ def test_new_import_in_a_module_nobody_executes_reaches_its_importers(module: st
     assert Selector(sources, record, record.tests).select([Change(path, module, after)]).tests == {direct, through}
 
 
+@pytest.mark.parametrize(("source", "expected"), [("register()\n", {"test_inside.py"}), ("", set())])
+def test_added_package_initializer_affects_existing_modules(source: str, expected: set[str]) -> None:
+    path, module, inside = "api/libs/pack/__init__.py", "api/libs/pack/module.py", f"{UNIT}/test_inside.py"
+    sources = {path: source, module: "def run(): ...\n", inside: ""}
+    record = CoverageMap({inside}, {module: {"run": {inside}}}, {}, _digests(sources))
+    assert _names(Selector(sources, record, {inside}).select([Change(path, None, source)])) == expected
+    if expected:
+        with pytest.raises(RunEverythingError):
+            Selector(sources, None, {inside}).select([Change(path, None, source)])
+
+
+@pytest.mark.parametrize(
+    ("method", "registers"),
+    [
+        ("    @signal.connect\n    def receive(self): ...\n", True),
+        ("    def receive(self, value=initialize()): ...\n", True),
+        ("    def receive(self): ...\n", False),
+    ],
+)
+def test_method_added_to_an_existing_class_counts_when_defining_it_runs_code(method: str, registers: bool) -> None:
+    selection = _select("api/services/base.py", "    def run", f"{method}\n    def run")
+    assert _names(selection) == ({"test_child.py", "test_free.py", "test_optional.py"} if registers else set())
+
+
 def test_production_change_runs_tests_that_start_python() -> None:
     path = "api/services/uses_max.py"
     direct, indirect = f"{UNIT}/test_child_process.py", f"{UNIT}/test_worker_process.py"
