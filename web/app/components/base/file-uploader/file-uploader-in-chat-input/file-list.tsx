@@ -28,15 +28,13 @@ export const FileList = ({
   canPreview = true,
   disabled = false,
 }: FileListProps) => {
-  const images = files
-    // Files from a remote URL have no ID, and one file can be listed twice.
-    .map(({ name, size, base64Url, url, supportFileType }, index) => ({
-      value: `${index}`,
-      src: supportFileType === SupportUploadFileTypes.image ? base64Url || url || '' : '',
-      name,
-      size,
-    }))
-    .filter(({ src }) => src)
+  // Files from a remote URL have no ID, and one file can be listed twice.
+  const images = files.flatMap(({ name, size, base64Url, url, supportFileType }, index) => {
+    const src = base64Url || url
+    return supportFileType === SupportUploadFileTypes.image && src
+      ? [{ value: `${index}`, src, name, size }]
+      : []
+  })
 
   return (
     <Lightbox items={images}>
@@ -45,7 +43,7 @@ export const FileList = ({
           if (file.supportFileType === SupportUploadFileTypes.image) {
             return (
               <FileImageItem
-                key={file.id}
+                key={file.id || index}
                 previewValue={canPreview ? `${index}` : undefined}
                 file={file}
                 showDeleteAction={showDeleteAction}
@@ -59,7 +57,7 @@ export const FileList = ({
 
           return (
             <FileItem
-              key={file.id}
+              key={file.id || index}
               file={file}
               showDeleteAction={showDeleteAction}
               showDownloadAction={showDownloadAction}

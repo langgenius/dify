@@ -226,6 +226,9 @@ const ExportImage = memo(() => {
         items={[{ value: 'workflow', ...preview }]}
         open={isPreviewOpen}
         onOpenChange={setIsPreviewOpen}
+        onOpenChangeComplete={(open) => {
+          if (!open) setPreview({ src: '', name: '' })
+        }}
       >
         <LightboxContent />
       </Lightbox>

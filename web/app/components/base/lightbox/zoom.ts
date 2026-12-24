@@ -1,5 +1,5 @@
 export type Point = { x: number; y: number }
-type Size = { width: number; height: number }
+export type Size = { width: number; height: number }
 
 const TALL_RATIO = 1.8
 const STRIP_RATIO = 4
@@ -23,8 +23,8 @@ export function getPresetScale(natural: Size, room: Size) {
 }
 
 /** Fitted to the window, a strip is too thin to read or to click. */
-export function isStrip(natural: Size) {
-  return natural.height / natural.width > STRIP_RATIO
+export function isStrip(natural: Size, fitWidth: number) {
+  return natural.height / natural.width > STRIP_RATIO && fitWidth < natural.width
 }
 
 export function getWheelFactor({ deltaY, deltaMode }: Pick<WheelEvent, 'deltaY' | 'deltaMode'>) {

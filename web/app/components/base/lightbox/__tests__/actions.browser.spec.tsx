@@ -118,9 +118,9 @@ it('starts clipboard writing during the native click before the PNG request sett
   expect(activeGesture).toBe(true)
   await request.arrived
   expect(copied).toBeUndefined()
-  await expect.element(page.getByText('common.operation.imageCopied')).not.toBeInTheDocument()
+  await expect.element(button('copyImage')).toBeVisible()
   request.resolve(new Response(png))
-  await expect.element(page.getByText('common.operation.imageCopied')).toBeVisible()
+  await expect.element(button('imageCopied')).toBeVisible()
   expect(await readImagePixels(copied!)).toEqual({
     width: 120,
     height: 80,
@@ -135,7 +135,7 @@ it('converts real JPEG pixels into a decodable PNG for the clipboard', async () 
   servedImage().mockResolvedValueOnce(new Response(jpeg))
   await setup({ src: fullUrl() })
   await button('copyImage').click()
-  await expect.element(page.getByText('common.operation.imageCopied')).toBeVisible()
+  await expect.element(button('imageCopied')).toBeVisible()
   expect(copied!.type).toBe('image/png')
   const pixels = await readImagePixels(copied!)
   expect([pixels.width, pixels.height]).toEqual([120, 80])
@@ -149,7 +149,7 @@ it('copies the actual inline PNG bytes', async () => {
   await page.viewport(640, 480)
   await setup()
   await button('copyImage').click()
-  await expect.element(page.getByText('common.operation.imageCopied')).toBeVisible()
+  await expect.element(button('imageCopied')).toBeVisible()
   expect(new Uint8Array(await copied!.arrayBuffer())).toEqual(
     new Uint8Array(await png.arrayBuffer()),
   )
@@ -203,3 +203,18 @@ it.each(['network', 'http'])(
     expect(download).not.toHaveBeenCalled()
   },
 )
+
+it('copies an SVG as PNG pixels', async () => {
+  await page.viewport(640, 480)
+  await setup({
+    src: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="60" height="80" fill="#f00"/><rect x="60" width="60" height="80" fill="#00f"/></svg>')}`,
+  })
+  await button('copyImage').click()
+  await expect.element(button('imageCopied')).toBeVisible()
+  expect(await readImagePixels(copied!)).toEqual({
+    width: 120,
+    height: 80,
+    left: [255, 0, 0, 255],
+    right: [0, 0, 255, 255],
+  })
+})

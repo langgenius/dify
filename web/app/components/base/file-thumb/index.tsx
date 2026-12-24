@@ -3,7 +3,6 @@ import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { cva } from 'class-variance-authority'
-import { memo, useCallback } from 'react'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import { getFileAppearanceType } from '@/app/components/base/file-uploader/utils'
 import ImageRender from './image-render'
@@ -37,10 +36,6 @@ const FileThumb = ({ file, size, className, onError, ...props }: FileThumbProps)
   const { name, mimeType, sourceUrl } = file
   const isImage = mimeType.startsWith('image/')
 
-  const handleError = useCallback(() => {
-    onError?.(file)
-  }, [file, onError])
-
   return (
     <Tooltip>
       <TooltipTrigger
@@ -58,7 +53,7 @@ const FileThumb = ({ file, size, className, onError, ...props }: FileThumbProps)
             {...props}
           >
             {isImage ? (
-              <ImageRender sourceUrl={sourceUrl} name={name} onError={handleError} />
+              <ImageRender sourceUrl={sourceUrl} name={name} onError={() => onError?.(file)} />
             ) : (
               <FileTypeIcon type={getFileAppearanceType(name, mimeType)} size="sm" />
             )}
@@ -70,4 +65,4 @@ const FileThumb = ({ file, size, className, onError, ...props }: FileThumbProps)
   )
 }
 
-export default memo(FileThumb)
+export default FileThumb

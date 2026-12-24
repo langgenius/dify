@@ -14,8 +14,8 @@ type LightboxProps = Pick<
   /** The image on show. Use it with `onValueChange` when another owner must observe it. */
   value?: LightboxItem['value']
   /**
-   * The image shown first when no `LightboxTrigger` opened the lightbox.
-   * Defaults to the first item.
+   * The image selected before a trigger or navigation changes it.
+   * Without one, and when no item matches, the first item is shown.
    */
   defaultValue?: LightboxItem['value']
   onValueChange?: LightboxValueChangeHandler
@@ -37,20 +37,23 @@ function Lightbox({
   const actionsRef = useRef<DialogActions | null>(null)
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue)
   const value = valueProp ?? uncontrolledValue
-  const selectedIndex = items.findIndex((item) => item.value === value)
-  const index = selectedIndex === -1 && items.length > 0 ? 0 : selectedIndex
+  const index = Math.max(
+    0,
+    items.findIndex((item) => item.value === value),
+  )
 
   const context = useMemo<LightboxContextValue>(
     () => ({
       items,
       index,
       setValue: (nextValue, eventDetails) => {
+        if (nextValue === value) return
         setUncontrolledValue(nextValue)
         onValueChange?.(nextValue, eventDetails)
       },
       close: () => actionsRef.current?.close(),
     }),
-    [items, index, onValueChange],
+    [items, index, value, onValueChange],
   )
 
   return (

@@ -72,6 +72,9 @@ const SVGRenderer = ({ content }: { content: string }) => {
         items={[{ value: 'svg', src: preview }]}
         open={isPreviewOpen}
         onOpenChange={setIsPreviewOpen}
+        onOpenChangeComplete={(open) => {
+          if (!open) setPreview('')
+        }}
       >
         <LightboxContent />
       </Lightbox>

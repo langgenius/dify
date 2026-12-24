@@ -48,7 +48,6 @@ describe('FileImageItem pointer interaction', () => {
 
   it('opens the pressed image when remote files arrive without an ID', async () => {
     // The API sends `related_id: null` for a file built from an external URL.
-    vi.spyOn(console, 'error').mockImplementation(() => {})
     const remote = ['first.png', 'second.png'].map((name) => ({
       ...file,
       name,

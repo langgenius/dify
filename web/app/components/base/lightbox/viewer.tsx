@@ -1,4 +1,5 @@
 import type { KeyboardEvent, MouseEvent } from 'react'
+import type { Point } from './zoom'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogClose, DialogPopup } from '@langgenius/dify-ui/dialog'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
@@ -9,8 +10,9 @@ import { toast } from '@/app/notifications'
 import { formatFileSize } from '@/utils/format'
 import { LightboxAction, LightboxButton } from './button'
 import { useLightboxContext } from './context'
-import { copyImage, downloadImage, openImageInNewTab } from './image-file'
-import { useImageZoom } from './use-image-zoom'
+import { CopyImageAction } from './copy-image-action'
+import { downloadImage, openImageInNewTab } from './image-file'
+import { DRAG_THRESHOLD, useImageZoom } from './use-image-zoom'
 
 const PAN_STEP = 80
 const PAGE_SHARE = 0.85
@@ -21,7 +23,7 @@ export function LightboxViewer() {
   const direction = useDirection()
   const { items, index, setValue, close } = useLightboxContext()
   const popupRef = useRef<HTMLDivElement>(null)
-  const pressedBlankRef = useRef(false)
+  const blankPressRef = useRef<Point | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [settled, setSettled] = useState<{
     imageKey: string
@@ -33,13 +35,16 @@ export function LightboxViewer() {
   const next = items[index + 1]
   const name = item?.name?.trim()
   const label = name || t(($) => $['common.preview'], { ns: 'workflow' })
-  const imageKey = `${attempt}:${item?.value}:${item?.src}`
-  const result = settled?.imageKey === imageKey ? settled : null
+  // Without the source: a refetch that only signs the URL again keeps the element and its zoom.
+  const imageKey = `${attempt}:${item?.value}`
+  const loadResult = settled?.imageKey === imageKey ? settled : null
+  const result = item?.src ? loadResult : { size: null }
   const zoom = useImageZoom(popupRef, imageKey)
   const { scrollerRef, imageRef } = zoom
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+    // A focused control at the first or last image is disabled, which prevents the default of its keys.
+    if (event.metaKey || event.ctrlKey || event.altKey) return
     const goTo = (target: typeof item) => {
       if (target && !event.repeat)
         setValue(target.value, { reason: 'keyboard', event: event.nativeEvent })
@@ -68,20 +73,11 @@ export function LightboxViewer() {
   }
 
   const handleBlankClick = (event: MouseEvent) => {
-    // A drag that ends here started on the image, and the second click of a double click on the
-    // trigger lands here too.
-    if (event.target === event.currentTarget && pressedBlankRef.current && event.detail === 1)
-      close()
-  }
-
-  const handleCopy = async (src: string) => {
-    try {
-      await copyImage(src)
-      toast.success(t(($) => $['operation.imageCopied'], { ns: 'common' }))
-    } catch (error) {
-      console.error('Failed to copy image:', error)
-      toast.error(t(($) => $['operation.imageCopyFailed'], { ns: 'common' }))
-    }
+    const press = blankPressRef.current
+    // The second click of a double click on the trigger lands here too.
+    if (!press || event.target !== event.currentTarget || event.detail !== 1) return
+    const distance = Math.hypot(event.clientX - press.x, event.clientY - press.y)
+    if (distance <= DRAG_THRESHOLD) close()
   }
 
   const handleDownload = async (src: string) => {
@@ -108,30 +104,34 @@ export function LightboxViewer() {
           {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- Pressing beside the image closes like a backdrop; Escape and the close button do the same. */}
           <div
             ref={scrollerRef}
+            // Chrome makes a scroll container a Tab stop while it overflows, and drops its focus after.
+            tabIndex={-1}
             // Panning is physical, so scroll offsets must not mirror.
             dir="ltr"
             className={cn(
-              'absolute inset-0 flex [scrollbar-width:none] overflow-auto overscroll-contain px-6 py-18',
+              'absolute inset-0 flex [scrollbar-width:none] overflow-auto overscroll-contain px-6 py-18 outline-hidden',
               items.length > 1 && 'sm:px-20',
             )}
             onPointerDown={(event) => {
-              pressedBlankRef.current = event.target === event.currentTarget
+              blankPressRef.current =
+                event.target === event.currentTarget ? { x: event.clientX, y: event.clientY } : null
             }}
             onClick={handleBlankClick}
           >
             <img
               key={imageKey}
               ref={imageRef}
-              src={item.src}
+              src={item.src || undefined}
               alt={label}
               draggable={false}
               className={cn(
                 'm-auto max-h-full max-w-full shrink-0 cursor-zoom-in select-none data-zoomed:max-h-none data-zoomed:max-w-none data-zoomed:cursor-zoom-out data-zoomed:active:cursor-grabbing',
-                !result?.size && 'invisible',
+                !result && 'invisible',
+                result && !result.size && 'hidden',
               )}
               onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
                 setSettled({ imageKey, size: { width, height } })
-                zoom.openStrip()
+                if (!loadResult) zoom.openStrip()
                 for (const neighbour of [previous, next])
                   if (neighbour) new Image().src = neighbour.src
               }}
@@ -212,11 +212,7 @@ export function LightboxViewer() {
       <div className="absolute inset-e-6 top-6 flex items-center gap-1.5">
         {item && (
           <>
-            <LightboxAction
-              label={t(($) => $['operation.copyImage'], { ns: 'common' })}
-              iconClassName="i-ri-file-copy-line"
-              onClick={() => void handleCopy(item.src)}
-            />
+            <CopyImageAction src={item.src} />
             <LightboxAction
               label={t(($) => $['operation.zoomOut'], { ns: 'common' })}
               iconClassName="i-ri-zoom-out-line"

@@ -21,7 +21,7 @@ export type LightboxValueChangeHandler = (
 
 export type LightboxContextValue = {
   items: LightboxItem[]
-  /** The position of the image on show, or -1 when there is none. */
+  /** The position of the image on show. */
   index: number
   setValue: LightboxValueChangeHandler
   close: () => void

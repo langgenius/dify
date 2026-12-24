@@ -1,4 +1,4 @@
-import { getFitWidth, getMaxScale, getPresetScale, getWheelFactor } from '../zoom'
+import { getFitWidth, getMaxScale, getPresetScale, getWheelFactor, isStrip } from '../zoom'
 
 const room = { width: 1000, height: 600 }
 
@@ -25,4 +25,10 @@ it('caps the zoom of one wheel event, whatever unit the device reports', () => {
     getWheelFactor({ deltaY: 1000, deltaMode: 0 }),
   )
   expect(getWheelFactor({ deltaY: 5, deltaMode: 0 })).toBeCloseTo(Math.exp(-0.05))
+})
+
+it('treats a long image as a strip only when the window has to shrink it', () => {
+  expect(isStrip({ width: 800, height: 8000 }, 60)).toBe(true)
+  expect(isStrip({ width: 10, height: 50 }, 10)).toBe(false)
+  expect(isStrip({ width: 800, height: 1600 }, 300)).toBe(false)
 })

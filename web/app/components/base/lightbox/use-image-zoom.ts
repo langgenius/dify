@@ -1,10 +1,11 @@
 import type { MouseEvent, PointerEvent, RefObject } from 'react'
-import type { Point } from './zoom'
+import type { Point, Size } from './zoom'
+import { isEqual } from 'es-toolkit/predicate'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { getFitWidth, getMaxScale, getPresetScale, getWheelFactor, isStrip } from './zoom'
 
 const ZOOM_STEP = 1.5
-const DRAG_THRESHOLD = 4
+export const DRAG_THRESHOLD = 4
 
 /** Safari reports a trackpad pinch through these events instead of `wheel` with `ctrlKey`. */
 type SafariGestureEvent = UIEvent & { scale: number; clientX: number; clientY: number }
@@ -30,15 +31,17 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
   const scrollerRef = useRef<HTMLDivElement>(null)
   const imageRef = useRef<HTMLImageElement>(null)
   const dragRef = useRef<(Point & { left: number; top: number; moved: boolean }) | null>(null)
-  const [zoom, setZoom] = useState({ imageKey, scale: 1, isMax: false })
+  const naturalRef = useRef<Size | null>(null)
+  const scaleRef = useRef(1)
+  const [zoom, setZoom] = useState({ imageKey, isZoomed: false, isMax: false })
   // Another image mounts its own element, which starts fitted.
-  const scale = zoom.imageKey === imageKey ? zoom.scale : 1
+  const isZoomed = zoom.imageKey === imageKey && zoom.isZoomed
   const isMax = zoom.imageKey === imageKey && zoom.isMax
 
   const measure = () => {
     const scroller = scrollerRef.current
     const image = imageRef.current
-    if (!scroller || !image?.offsetWidth) return null
+    if (!scroller || !image?.complete || !image.offsetWidth) return null
     const style = getComputedStyle(scroller)
     const room = {
       width:
@@ -50,11 +53,15 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
         Number.parseFloat(style.paddingTop) -
         Number.parseFloat(style.paddingBottom),
     }
-    // Firefox reports no natural size for an SVG without dimensions.
-    const natural = {
-      width: image.naturalWidth || image.offsetWidth,
-      height: image.naturalHeight || image.offsetHeight,
+    if (!naturalRef.current || !image.style.width) {
+      const natural = { width: image.naturalWidth, height: image.naturalHeight }
+      // An SVG without dimensions fills the window, while browsers report a default or no size for it.
+      const isSizeless = !natural.width || image.offsetWidth > getFitWidth(natural, room) + 1
+      naturalRef.current = isSizeless
+        ? { width: image.offsetWidth, height: image.offsetHeight }
+        : natural
     }
+    const natural = naturalRef.current
     const fitWidth = getFitWidth(natural, room)
     return {
       scroller,
@@ -74,8 +81,10 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     const { scroller, image, natural, fitWidth } = current
     const anchor = point ?? getCenter(scroller)
     const max = getMaxScale(natural, fitWidth)
-    const clamped = Math.min(max, target)
-    const next = clamped < 1.01 ? 1 : clamped
+    const clamped = Math.min(max, Math.max(1, target))
+    // Snap only on the way out: a gentle pinch starts with steps smaller than this.
+    const next = target < current.scale && clamped < 1.01 ? 1 : clamped
+    if (next === current.scale) return
 
     const before = image.getBoundingClientRect()
     image.getAnimations().forEach((animation) => animation.cancel())
@@ -86,7 +95,9 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
       placed.left + ((anchor.x - before.left) / before.width) * placed.width - anchor.x,
       placed.top + ((anchor.y - before.top) / before.height) * placed.height - anchor.y,
     )
-    setZoom({ imageKey, scale: next, isMax: next === max })
+    scaleRef.current = next
+    const state = { imageKey, isZoomed: next !== 1, isMax: next === max }
+    setZoom((previous) => (isEqual(previous, state) ? previous : state))
 
     if (!animated || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const after = image.getBoundingClientRect()
@@ -123,7 +134,7 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     zoomTo(target, anchor, false),
   )
   const handleResize = useEffectEvent(() => {
-    if (scale !== 1) zoomTo(scale, null, false)
+    if (isZoomed) zoomTo(scaleRef.current, null, false)
   })
 
   useEffect(() => {
@@ -155,7 +166,7 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
   return {
     scrollerRef,
     imageRef,
-    isZoomed: scale !== 1,
+    isZoomed,
     canZoomIn: !isMax,
     zoomIn: () => zoomBy(ZOOM_STEP, null, true),
     zoomOut: () => zoomBy(1 / ZOOM_STEP, null, true),
@@ -163,14 +174,14 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     /** Opens a strip at its top, already wide enough to read. */
     openStrip: () => {
       const current = measure()
-      if (!current || !isStrip(current.natural)) return
+      if (!current || !isStrip(current.natural, current.fitWidth)) return
       const { left, top, width } = current.image.getBoundingClientRect()
       zoomToPreset({ x: left + width / 2, y: top }, false)
     },
     /** Scrolls a zoomed image. Returns false when it has no room to move along that axis. */
     pan: (axis: 'x' | 'y', distance: number) => {
       const scroller = scrollerRef.current
-      if (!scroller || scale === 1) return false
+      if (!scroller || !isZoomed) return false
       if (axis === 'x' && scroller.scrollWidth <= scroller.clientWidth) return false
       scroller.scrollBy(axis === 'x' ? { left: distance } : { top: distance })
       return true
@@ -182,12 +193,12 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
         // The second click of a double click would undo the first.
         if (dragged || event.detail > 1) return
         const anchor = { x: event.clientX, y: event.clientY }
-        if (scale === 1) zoomToPreset(anchor, true)
-        else zoomTo(1, anchor, true)
+        if (isZoomed) zoomTo(1, anchor, true)
+        else zoomToPreset(anchor, true)
       },
       onPointerDown: (event: PointerEvent) => {
         dragRef.current = null
-        if (event.pointerType !== 'mouse' || event.button !== 0 || scale === 1) return
+        if (event.pointerType !== 'mouse' || event.button !== 0 || !isZoomed) return
         const scroller = scrollerRef.current
         if (!scroller) return
         dragRef.current = {
