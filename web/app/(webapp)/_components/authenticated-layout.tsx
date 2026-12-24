@@ -1,10 +1,9 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getWebAppEntryState, WebAppEntryContext } from '@/app/components/share/webapp-entry'
@@ -12,7 +11,6 @@ import WebAppSignInHandoff from '@/app/components/share/webapp-sign-in-handoff'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import {
   webAppAccountStatusQueryOptions,
   webAppInfoQueryOptions,
@@ -102,9 +100,9 @@ const AuthenticatedApp = ({
     if (appMeta) updateWebAppMeta(appMeta)
   }, [appInfo, appMeta, appParams, updateAppInfo, updateAppParams, updateWebAppMeta])
 
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [searchParams] = useSearchParams()
   const getSigninUrl = useCallback(() => {
     const params = new URLSearchParams(searchParams)
     params.delete('message')
@@ -122,8 +120,8 @@ const AuthenticatedApp = ({
       return
     }
     const url = getSigninUrl()
-    router.replace(url)
-  }, [getSigninUrl, router])
+    void navigate(url, { replace: true })
+  }, [getSigninUrl, navigate])
 
   if (appInfoError) {
     return (

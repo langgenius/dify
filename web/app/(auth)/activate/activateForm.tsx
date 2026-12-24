@@ -1,19 +1,18 @@
-'use client'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 
 const ActivateForm = () => {
-  const router = useRouter()
+  const navigate = useNavigate()
   const { t } = useTranslation(['login', 'common'])
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const workspaceID = searchParams.get('workspace_id')
   const email = searchParams.get('email')
   const token = searchParams.get('token')
@@ -54,9 +53,9 @@ const ActivateForm = () => {
       params.set('email', encodeURIComponent(checkRes.data?.email ?? ''))
       params.set('workspace_id', encodeURIComponent(checkRes.data?.workspace_id ?? ''))
       params.set('invite_token', encodeURIComponent(token as string))
-      router.replace(`/signin?${params.toString()}`)
+      void navigate(`/signin?${params.toString()}`, { replace: true })
     }
-  }, [checkRes, router, searchParams, token])
+  }, [checkRes, navigate, searchParams, token])
 
   return (
     <>

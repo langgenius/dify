@@ -6,9 +6,9 @@ import type {
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { render as renderBrowser } from 'vitest-browser-react'
 import deployments from '@/i18n/locales/en-US/deployments.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { render as renderBrowser } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { DeploymentPrecheckAlert } from '../deployment-precheck-alert'
 

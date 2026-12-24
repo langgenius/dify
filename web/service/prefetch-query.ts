@@ -4,7 +4,6 @@ import type {
   QueryClient,
   QueryKey,
   QueryMeta,
-  StaleTime,
 } from '@tanstack/react-query'
 import { noop, skipToken } from '@tanstack/react-query'
 import { getHttpErrorStatus } from './http-error'
@@ -17,8 +16,6 @@ export type PrefetchQuery =
       getNextPageParam?: never
     })
   | (AnyUseInfiniteQueryOptions & { queryKey: QueryKey })
-
-export type PrefetchPolicy = { meta?: QueryMeta; staleTime?: StaleTime }
 
 /** A signed-out, forbidden or missing answer stays the same, and retrying only delays its error page. */
 export const retryUnlessRefused = (failureCount: number, error: unknown) => {
@@ -33,7 +30,7 @@ export const retryUnlessRefused = (failureCount: number, error: unknown) => {
 export async function prefetchQuery(
   queryClient: QueryClient,
   query: PrefetchQuery,
-  policy?: PrefetchPolicy,
+  policy?: { meta?: QueryMeta },
 ): Promise<void> {
   if (query.queryFn === skipToken) return
 

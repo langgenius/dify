@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentToolAction } from '@/features/agent-v2/agent-composer/form-state'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'

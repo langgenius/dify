@@ -94,7 +94,7 @@ catalog:
   '@types/sortablejs': 1.15.9
   '@typescript-eslint/parser': 8.75.0
   '@typescript-eslint/utils': 8.75.0
-  '@vitejs/plugin-react': 6.3.1
+  '@vitejs/plugin-react': 6.4.0
   '@vitest/browser-playwright': 5.1.2
   '@vitest/coverage-v8': 5.1.2
   '@xmldom/xmldom': 0.9.12
@@ -173,6 +173,7 @@ catalog:
   next-themes: 0.4.6
   nuqs: 2.10.3
   open: 11.0.4
+  oxc-transform-react: 0.164.0
   pele: 1.13.0
   picocolors: 1.1.1
   picomatch: 4.0.7

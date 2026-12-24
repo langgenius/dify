@@ -1,11 +1,9 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { useSearchParams } from '@/next/navigation'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import {
   cancelWebAppAccountLogin,
@@ -17,7 +15,7 @@ import { basePath } from '@/utils/var'
 
 export default function AccountLoginCallback() {
   const { t } = useTranslation(['common', 'share'])
-  const params = useSearchParams()
+  const [params] = useSearchParams()
   const redirect = params.get('redirect_url')
   const code = params.get('login_code')
   const { mutate, isError, error } = useMutation({

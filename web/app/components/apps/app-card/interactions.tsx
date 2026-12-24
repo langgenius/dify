@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { MouseEvent, ReactElement } from 'react'
 import type { AppListDialogHandles } from '../app-list-dialogs'
@@ -25,6 +23,7 @@ import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { ResourceCardActions } from '@/app/components/base/resource-card'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
@@ -38,12 +37,10 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import { AccessMode } from '@/models/access-control'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppStarSequenceKey, getOptimisticAppStarred } from '@/service/console/policies/apps'
 import {
   getLatestOptimisticSequence,
-  getOptimisticSequenceVersion,
   isLatestOptimisticSequence,
   subscribeOptimisticSequence,
 } from '@/service/optimistic-sequence'
@@ -256,7 +253,7 @@ export function AppCardInteractions({
   })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const handleStarError = useCallback(
     (error: unknown) => {
       toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
@@ -265,13 +262,22 @@ export function AppCardInteractions({
   )
   const queryClient = useQueryClient()
   const starSequenceKey = getAppStarSequenceKey(app.id)
-  useSyncExternalStore(
-    useCallback(
-      (onStoreChange) => subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
-      [queryClient, starSequenceKey],
-    ),
-    () => getOptimisticSequenceVersion(queryClient, starSequenceKey),
-    () => getOptimisticSequenceVersion(queryClient, starSequenceKey),
+  const subscribeToStarSequence = useCallback(
+    (onStoreChange: () => void) =>
+      subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
+    [queryClient, starSequenceKey],
+  )
+  const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
+  const latestStarSequence = useSyncExternalStore(
+    subscribeToStarSequence,
+    readLatestStarSequence,
+    readLatestStarSequence,
+  )
+  const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
+  const optimisticStarred = useSyncExternalStore(
+    subscribeToStarSequence,
+    readOptimisticStarred,
+    readOptimisticStarred,
   )
   const [localStarMutation, setLocalStarMutation] = useState<{
     token: symbol
@@ -313,11 +319,11 @@ export function AppCardInteractions({
   const hasLatestLocalStarMutation =
     (isStarring || isUnstarring) &&
     localStarMutation?.appId === app.id &&
-    isLatestLocalSequence(localStarMutation.sequence)
+    (localStarMutation.sequence === undefined || localStarMutation.sequence === latestStarSequence)
   const isTogglingStar = hasLatestLocalStarMutation
   const isStarred = hasLatestLocalStarMutation
     ? localStarMutation.starred
-    : (getOptimisticAppStarred(queryClient, app.id) ?? Boolean(app.is_starred))
+    : (optimisticStarred ?? Boolean(app.is_starred))
   const resourceMaintainer = app.maintainer ?? undefined
   const maintainerPermissionOptions = useMemo(
     () => ({
@@ -395,7 +401,7 @@ export function AppCardInteractions({
     onExport: exportCheck,
     onSwitch: () => dialogs.switchApp.openWithPayload(app),
     onDelete,
-    onAccessConfig: () => push(`/app/${app.id}/access-config`),
+    onAccessConfig: () => void navigate(`/app/${app.id}/access-config`),
   }
 
   return (

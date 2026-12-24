@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
-import { renderToString } from 'react-dom/server'
+import { useQueryState } from 'nuqs'
+import { renderToString as renderToStringWithoutRouter } from 'react-dom/server'
 import { I18nextProvider } from 'react-i18next'
 import arCommon from '@/i18n/locales/ar-TN/common.json'
 import arLogin from '@/i18n/locales/ar-TN/login.json'
@@ -14,19 +15,22 @@ import jaLogin from '@/i18n/locales/ja-JP/login.json'
 import jaShare from '@/i18n/locales/ja-JP/share.json'
 import zhLogin from '@/i18n/locales/zh-Hans/login.json'
 import zhShare from '@/i18n/locales/zh-Hans/share.json'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { getBrowserLocale } from '../locale'
 import AppNotAccessible from '../view'
 
+const navigation = createTestNavigation({ url: '/chat/app' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+const renderToString = createRouterTestRenderer(renderToStringWithoutRouter, navigation)
+
 vi.unmock('react-i18next')
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}))
 
 beforeEach(() => {
   document.documentElement.lang = 'zh-Hans'
   document.documentElement.dir = 'ltr'
   window.history.replaceState({}, '', '/chat/app')
+  navigation.navigate('/chat/app')
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US'])
   document.title = 'Previous title'
   document.cookie = 'locale=zh-Hans'
@@ -156,11 +160,42 @@ it.each([
   '/form/test-token',
 ])('keeps the current access address %s as the sign-in return target', async (path) => {
   window.history.replaceState({}, '', path)
+  navigation.navigate(path)
   render(<AppNotAccessible />)
   const link = await screen.findByRole('link', { name: enLogin.signBtn })
   const destination = new URL(link.getAttribute('href')!, window.location.origin)
   expect(destination.pathname).toBe('/signin')
   expect(destination.searchParams.get('redirect_url')).toBe(path)
+})
+
+it('returns after sign-in to the query the page has set, not the one it was opened with', async () => {
+  let changePage!: (value: string) => Promise<URLSearchParams>
+  let closeSettings!: (value: null) => Promise<URLSearchParams>
+  function AppLogs() {
+    const [page, setPage] = useQueryState('page')
+    const [settings, setSettings] = useQueryState('settings')
+    changePage = setPage
+    closeSettings = setSettings
+    return <output>{`${page} ${settings}`}</output>
+  }
+  const { wrapper } = createBrowserRouterWrapper('/app/app-1/logs?settings=members')
+  renderWithoutRouter(
+    <>
+      <AppLogs />
+      <AppNotAccessible />
+    </>,
+    { wrapper },
+  )
+  const link = await screen.findByRole('link', { name: enLogin.signBtn })
+  const returnTarget = () =>
+    new URL(link.getAttribute('href')!, window.location.origin).searchParams.get('redirect_url')
+  expect(returnTarget()).toBe('/app/app-1/logs?settings=members')
+
+  await act(async () => {
+    await Promise.all([changePage('3'), closeSettings(null)])
+  })
+
+  await waitFor(() => expect(returnTarget()).toBe('/app/app-1/logs?page=3'))
 })
 
 it.each([

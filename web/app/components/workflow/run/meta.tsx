@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'

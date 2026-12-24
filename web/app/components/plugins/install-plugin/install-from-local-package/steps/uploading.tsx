@@ -1,4 +1,3 @@
-'use client'
 import type { Dependency, PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { ORPCError } from '@orpc/client'

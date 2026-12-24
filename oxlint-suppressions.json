@@ -151,11 +151,6 @@
       "count": 1
     }
   },
-  "web/app/(webapp)/_components/__tests__/account-login-callback.spec.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/(webapp)/_components/authenticated-layout.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -685,9 +680,6 @@
     }
   },
   "web/app/components/apps/index.tsx": {
-    "react/refs": {
-      "count": 3
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -2498,16 +2490,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/permissions-page/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/permissions-page/role-list/delete-role-dialog.tsx": {
-    "react/refs": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/resource-access-token-page/index.tsx": {
     "react/refs": {
       "count": 1
@@ -2588,7 +2570,7 @@
       "count": 2
     },
     "typescript/no-floating-promises": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -2686,16 +2668,6 @@
   "web/app/components/plugins/marketplace/atoms.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/marketplace/detail-dialog/frame.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/marketplace/detail-dialog/index.tsx": {
-    "react/refs": {
-      "count": 2
     }
   },
   "web/app/components/plugins/marketplace/empty/index.tsx": {
@@ -4022,7 +3994,7 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 20
+      "count": 19
     },
     "typescript/no-floating-promises": {
       "count": 7
@@ -5040,7 +5012,7 @@
   },
   "web/app/components/workflow/variable-inspect/right.tsx": {
     "typescript/no-explicit-any": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-floating-promises": {
       "count": 1

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
@@ -31,6 +29,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import {
   ResourceCard,
@@ -52,7 +51,6 @@ import {
   getReferencedAppPath,
 } from '@/features/agent-v2/external-agent/routes'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { AgentCardHeader } from './agent-card-header'
 import { AgentRosterTags } from './agent-roster-tags'
@@ -117,7 +115,7 @@ function ExternalAgentCard({
       <ResourceCardLink
         render={
           <Link
-            href={
+            to={
               canReadDetails
                 ? getExternalAgentOverviewPath(agent.key)
                 : getExternalAgentMonitoringPath(agent.key)
@@ -237,7 +235,7 @@ function ExternalAgentReferences({ agent }: { agent: ExternalAgentListItem }) {
       >
         {count}
       </MenuTrigger>
-      <MenuContent align="start" className="w-66 max-w-[calc(100vw-2rem)]">
+      <MenuContent align="start" className="w-66">
         <MenuGroup>
           <MenuGroupLabel className="pt-2 pb-1.5 system-xs-medium wrap-anywhere normal-case">
             {label}
@@ -281,7 +279,7 @@ function ExternalAgentReferencesContent({ agentId }: { agentId: string }) {
           references.data.apps.map((app) => (
             <MenuLinkItem
               key={app.app_id}
-              render={<Link href={getReferencedAppPath(app.app_id)} />}
+              render={<Link to={getReferencedAppPath(app.app_id)} />}
               className="h-auto min-h-8 gap-2 py-2 system-sm-regular"
             >
               <AppIcon

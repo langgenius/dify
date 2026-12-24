@@ -1,5 +1,3 @@
-'use client'
-
 import type { AvatarProps } from '@langgenius/dify-ui/avatar'
 import type { ImageIconInputValue } from '@/app/components/base/icon-picker/image-input'
 import type { ImageFile } from '@/types/app'

@@ -1,9 +1,8 @@
 import type { ValueSelector } from '../../types'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
-import { useStoreApi } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { useWorkflow } from '../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
 import { VarType } from '../../types'
 
@@ -14,14 +13,11 @@ type Params = {
 }
 const useIsVarFileAttribute = ({ nodeId, isInIteration, isInLoop }: Params) => {
   const isChatflow = useAtomValue(isChatflowAtom)
-  const store = useStoreApi()
-  const { getBeforeNodesInSameBranch } = useWorkflow()
-  const { getNodes } = store.getState()
-  const currentNode = getNodes().find((n) => n.id === nodeId)
-  const iterationNode = isInIteration
-    ? getNodes().find((n) => n.id === currentNode!.parentId)
-    : null
-  const loopNode = isInLoop ? getNodes().find((n) => n.id === currentNode!.parentId) : null
+  const { getNodeById, getBeforeNodesInSameBranch } = useWorkflowGraph()
+  const currentNode = getNodeById(nodeId)
+  const parentNode = currentNode?.parentId ? getNodeById(currentNode.parentId) : undefined
+  const iterationNode = isInIteration ? parentNode : null
+  const loopNode = isInLoop ? parentNode : null
   const availableNodes = useMemo(() => {
     return getBeforeNodesInSameBranch(nodeId)
   }, [getBeforeNodesInSameBranch, nodeId])

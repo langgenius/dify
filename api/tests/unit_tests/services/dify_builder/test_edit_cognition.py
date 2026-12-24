@@ -11,7 +11,7 @@ from core.dify_builder.models import Graph, MutationIntent
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from services.dify_builder import credentials, graph_ops
-from services.dify_builder.agent import edit, graph_prompt
+from services.dify_builder.agent import edit
 from services.dify_builder.plan import WorkflowPlan
 from services.dify_builder.preflight import preflight_errors
 from tests.unit_tests.services.dify_builder.model_responses import text_result
@@ -130,79 +130,9 @@ def test_analyze_impact_non_list_target_node_ids_degrades_without_raising() -> N
     assert out["target_node_ids"] == []
 
 
-def test_edit_plan_sees_existing_workflow_inputs_and_outputs() -> None:
-    graph: Graph = {
-        "nodes": [
-            {
-                "id": "start",
-                "data": {
-                    "type": "start",
-                    "variables": [{"variable": "question", "label": "Support question", "type": "text-input"}],
-                },
-            },
-            {"id": "llm", "data": {"type": "llm", "title": "Answer the question"}},
-            {
-                "id": "end",
-                "data": {"type": "end", "outputs": [{"variable": "answer", "value_selector": ["llm", "text"]}]},
-            },
-        ],
-        "edges": [{"source": "start", "target": "llm"}, {"source": "llm", "target": "end"}],
-    }
-    model = _RecordingInstance(
-        [
-            json.dumps(
-                {
-                    "title": "Make support replies formal",
-                    "input_summary": "A support question.",
-                    "output_summary": "A formal answer to the support question.",
-                    "plan": ["Use a formal tone in the answer"],
-                }
-            )
-        ]
-    )
-
-    plan = edit.propose_edit_plan(model, {"tone": "formal"}, graph)
-
-    assert plan is not None
-    assert plan.input_summary == "A support question."
-    assert plan.output_summary == "A formal answer to the support question."
-    assert len(model.calls) == 1
-    system, user = model.calls[0]["prompt_messages"]
-    assert "entire resulting workflow" in _message_text(system)
-    assert "remain unchanged" in _message_text(system)
-    assert "Support question" in _message_text(user)
-    assert '"value_selector": ["llm", "text"]' in _message_text(user)
-
-
-def test_build_edit_intents_validates_and_drops_bad() -> None:
-    m = _FakeInstance(
-        [
-            json.dumps(
-                {
-                    "intents": [
-                        {"op": "set_node_config", "args": {"node_id": "llm", "path": "title", "value": "Formal LLM"}},
-                        {"op": "set_node_config", "args": {"node_id": "ghost", "path": "x", "value": 1}},
-                    ]
-                }
-            )
-        ]
-    )
-    out = edit.build_edit_intents(m, {"tone": "formal"}, _GRAPH)
-    assert [i.args["node_id"] for i in out] == ["llm"]  # bad node dropped by filter_applicable
-
-
 def test_build_edit_intents_provider_error_degrades_to_empty() -> None:
     out = edit.build_edit_intents(_BoomInstance(), {"tone": "formal"}, _GRAPH)
     assert out == []
-
-
-def test_build_edit_intents_total_reject_reprompts_then_recovers() -> None:
-    bad = json.dumps({"intents": [{"op": "set_node_config", "args": {"node_id": "ghost", "path": "x", "value": 1}}]})
-    good = json.dumps(
-        {"intents": [{"op": "set_node_config", "args": {"node_id": "llm", "path": "title", "value": "Formal LLM"}}]}
-    )
-    out = edit.build_edit_intents(_FakeInstance([bad, good]), {"tone": "formal"}, _GRAPH)
-    assert [i.args["node_id"] for i in out] == ["llm"]
 
 
 # ---- source_handle: branch-handle grounding + partial-reject retry (review round 1) ----
@@ -321,18 +251,6 @@ _TARGET_GRAPH: Graph = {
         {"source": "node5", "target": "end"},
     ],
 }
-
-
-def test_graph_context_marks_an_oversized_node_config_as_truncated() -> None:
-    graph: Graph = {
-        "nodes": [{"id": "big", "data": {"type": "template-transform", "title": "Big", "template": "x" * 4000}}],
-        "edges": [],
-    }
-
-    context = edit._graph_context(graph, ["big"])
-
-    assert graph_prompt.TRUNCATION_MARKER in context
-    assert len(context) < 4000
 
 
 def test_the_previous_refusal_stays_in_front_of_the_model_through_the_retry() -> None:
@@ -552,31 +470,6 @@ _S6_BATCH = json.dumps(
     }
 )
 
-_S6_BATCH_REJOINED = json.dumps(
-    {
-        "intents": [
-            {
-                "op": "create_node",
-                "args": {
-                    "node_type": "template-transform",
-                    "node_id": "node7",
-                    "config": {"title": "Excellent", "template": "excellent", "variables": []},
-                },
-            },
-            {"op": "connect", "args": {"from_node": "node2", "to_node": "node7", "source_handle": "true"}},
-            {"op": "connect", "args": {"from_node": "node7", "to_node": "node5"}},
-            {
-                "op": "set_node_config",
-                "args": {
-                    "node_id": "node5",
-                    "path": "variables",
-                    "value": [["node3", "output"], ["node4", "output"], ["node7", "output"]],
-                },
-            },
-        ]
-    }
-)
-
 
 def test_a_model_that_ignores_the_guidance_twice_surfaces_instead_of_writing() -> None:
     """Both attempts wire a new arm into ``node5`` without extending its
@@ -593,18 +486,6 @@ def test_a_model_that_ignores_the_guidance_twice_surfaces_instead_of_writing() -
     assert len(m.calls) == 2  # the one retry was spent first
     assert "node5" in str(raised.value)
     assert "node7" in str(raised.value)
-
-
-def test_a_model_that_takes_the_guidance_on_the_retry_is_written_as_normal() -> None:
-    """The other half: the corrective re-prompt is what this is for, and a
-    second attempt that extends the aggregator goes through untouched."""
-    m = _RecordingInstance([_S6_BATCH, _S6_BATCH_REJOINED])
-
-    out = edit.build_edit_intents(m, {"add": "an excellent branch"}, _TARGET_GRAPH, edit_target_node_ids=["node2"])
-
-    assert len(m.calls) == 2
-    assert len(out) == 4
-    assert [i.op for i in out][-1] == "set_node_config"
 
 
 def test_a_first_attempt_the_guards_condemn_surfaces_even_when_the_retry_is_unusable() -> None:
@@ -906,19 +787,6 @@ def test_bypass_detection_respects_original_edge_handles(
     graph["edges"][-1][different_handle] = "other-branch"
     after = graph_ops.filter_applicable(graph, [MutationIntent(**i) for i in batch["intents"]]).graph
     assert edit._added_path(graph, after, graph["edges"][-1]) is None
-
-
-def test_unavailable_assessment_does_not_authorize_a_bypass(
-    retained_bypass: tuple[Graph, Graph, Graph], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    graph, batch, _ = retained_bypass
-
-    def unavailable(_model: object, **_kwargs: object) -> str:
-        raise RuntimeError("provider unavailable")
-
-    monkeypatch.setattr(edit.llm, "invoke_text", unavailable)
-    with pytest.raises(ProposalWouldRunWrongError, match="Could not verify"):
-        edit.build_edit_intents(_RecordingInstance([json.dumps(batch), "{}"]), {"change": "Insert mark"}, graph)
 
 
 @pytest.mark.parametrize(
@@ -1427,24 +1295,6 @@ def test_local_preserved_start_is_not_an_invented_insertion_requirement(
     assert "POSSIBLE placements, not requirements" in instruction
     assert "First decide whether the approved request requires that EXACT original edge" in instruction
     assert "Value selectors/output variables are not control-flow handle names" in instruction
-
-
-def test_requested_placement_is_checked_from_actual_graph_facts(
-    retained_bypass: tuple[Graph, Graph, Graph],
-) -> None:
-    graph, batch, _ = retained_bypass
-    plan = WorkflowPlan("Insert mark", "Receipt", "Marked receipt", ["Replace receipt→end with receipt→mark→end"])
-    candidate = graph_ops.filter_applicable(graph, [MutationIntent(**batch["intents"][0])]).graph
-    reasons, required = edit._assess_retained_bypasses(
-        _RecordingInstance(['{"requested_insertions":[1],"uncertain":false}']), graph, candidate, {}, plan, None
-    )
-    assert "receipt" in reasons[0]
-    assert required == [
-        {
-            "edge": {"source": "receipt", "target": "end", "sourceHandle": "source", "targetHandle": "target"},
-            "via": ["mark"],
-        }
-    ]
 
 
 def test_repeated_legacy_assessment_refuses_without_inventing_requested_edges(

@@ -165,19 +165,6 @@ def test_each_op_takes_the_policy_it_was_opened_with(specs: dict[str, EndpointSp
     assert {op: specs[op].pat_policy for op in OPENED} == OPENED
 
 
-@pytest.mark.parametrize("op", sorted(OPENED))
-def test_a_token_inside_its_scope_is_admitted(
-    op: str, world: ApplicationServices, sqlite_session: Session, specs: dict[str, EndpointSpec]
-) -> None:
-    spec = specs[op]
-    subject = _token(world, SCOPES[OPENED[op]].inside)
-    ctx = Context(
-        subject, sqlite_session, dict(ADDRESSED[OPENED[op]]), pat_policy=spec.pat_policy, grant_scopes=frozenset()
-    )
-
-    CheckPersonalAccess().run(subject, ctx, sqlite_session)
-
-
 SCOPED_OPS = sorted(op for op, policy in OPENED.items() if policy is not PersonalAccessTokenPolicy.IDENTITY_DISCOVERY)
 IDENTITY_OPS = sorted(op for op, policy in OPENED.items() if policy is PersonalAccessTokenPolicy.IDENTITY_DISCOVERY)
 

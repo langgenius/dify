@@ -4,7 +4,7 @@ import { consoleQuery } from '@/service/console'
 import { seedDatasetCardPrefetch } from '@/test/console/datasets'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetCard from '../index'
 

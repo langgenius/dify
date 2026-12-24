@@ -1,4 +1,3 @@
-'use client'
 import type { SelectorParam } from 'i18next'
 import type { ModelConfig, Node, NodeOutPutVar, PromptItem, Variable } from '../../../types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'

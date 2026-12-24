@@ -1,5 +1,3 @@
-'use client'
-
 import type { MouseEvent, RefCallback } from 'react'
 import type { IntegrationSection } from './routes'
 import type { IntegrationSidebarNavItemData } from './sidebar-nav-item'
@@ -18,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { useIntegrationNav } from './hooks/use-integration-nav'
 import { buildIntegrationPath } from './routes'
 import { IntegrationNavIcon } from './sidebar-nav-item'
@@ -94,7 +92,7 @@ function MobileIntegrationNavItem({
   return (
     <Link
       ref={isActive ? activeRef : undefined}
-      href={buildIntegrationPath(item.section)}
+      to={buildIntegrationPath(item.section)}
       aria-current={isActive ? 'page' : undefined}
       className={rowClassName}
     >

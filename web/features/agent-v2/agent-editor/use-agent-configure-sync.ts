@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentPublishResponse,
   AgentSoulConfig,
@@ -10,7 +8,7 @@ import { mutationOptions, useMutation, useQueryClient } from '@tanstack/react-qu
 import { omit } from 'es-toolkit'
 import { debounce } from 'es-toolkit/compat'
 import isEqual from 'fast-deep-equal'
-import { useAtomValue, useSetAtom, useStore } from 'jotai'
+import { useSetAtom, useStore } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -26,16 +24,11 @@ import {
   agentComposerSavedDraftAtom,
   isAgentComposerDirtyAtom,
 } from '@/features/agent-v2/agent-composer/store'
-import { agentComposerToolPresentationIdentitiesAtom } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
-import {
-  getAgentToolPublishIssue,
-  useAgentToolPresentation,
-  useAgentToolProviderCatalog,
-} from './tool-provider-catalog'
+import { useToolPreflight } from './use-tool-preflight'
 
 const DRAFT_AUTOSAVE_WAIT = 5000
 
@@ -59,12 +52,23 @@ export function useAgentConfigureSync({
   publishEnabled: boolean
 }) {
   const { t: tCommon } = useTranslation(['common', 'modelProvider'])
-  const { t: tWorkflow } = useTranslation(['workflow'])
   const describeRequestError = useRequestErrorDescriber()
   const getKnowledgeValidationMessage = useKnowledgeValidationMessage()
-  const toolPresentationIdentities = useAtomValue(agentComposerToolPresentationIdentitiesAtom)
-  const toolProviderCatalog = useAgentToolProviderCatalog()
-  const toolPresentation = useAgentToolPresentation(toolPresentationIdentities, toolProviderCatalog)
+  const preflight = useToolPreflight()
+  const checkTools = useCallback(
+    (draft: AgentSoulConfigFormState, snapshot: AgentSoulConfig) =>
+      preflight(draft, () =>
+        consoleClient.agent.byAgentId.composer.validate.post({
+          params: { agent_id: agentId },
+          body: {
+            variant: 'agent_app',
+            save_strategy: 'save_to_current_version',
+            agent_soul: snapshot,
+          },
+        }),
+      ),
+    [agentId, preflight],
+  )
   const queryClient = useQueryClient()
   const store = useStore()
   const setSavedDraft = useSetAtom(agentComposerSavedDraftAtom)
@@ -423,25 +427,6 @@ export function useAgentConfigureSync({
       return false
     }
 
-    const toolPublishIssue = getAgentToolPublishIssue(draft.tools, toolProviderCatalog)
-    if (toolPublishIssue) {
-      const toolName =
-        toolPresentation.toolDisplayNameById.get(toolPublishIssue.tool.id) ??
-        toolPublishIssue.tool.name
-      toast.error(
-        toolPublishIssue.type === 'uninstalled'
-          ? tWorkflow(($) => $['nodes.agent.toolNotInstallTooltip'], {
-              ns: 'workflow',
-              tool: toolName,
-            })
-          : tWorkflow(($) => $['nodes.agent.toolNotAuthorizedTooltip'], {
-              ns: 'workflow',
-              tool: toolName,
-            }),
-      )
-      return false
-    }
-
     const knowledgeValidation = validateKnowledgeRetrievals(draft.knowledgeRetrievals)
     if (!knowledgeValidation.isValid) {
       toast.error(
@@ -453,6 +438,8 @@ export function useAgentConfigureSync({
 
     publishInFlightRef.current = true
     try {
+      if (draft.tools.length && !(await checkTools(draft, configSnapshot))) return false
+      if (store.get(agentComposerDraftAtom) !== draft) return false
       debouncedSaveDraft.cancel?.()
       const published = await runPublishTransaction({
         configSnapshot,
@@ -482,12 +469,19 @@ export function useAgentConfigureSync({
     runPublishTransaction,
     store,
     tCommon,
-    toolProviderCatalog,
-    toolPresentation.toolDisplayNameById,
-    tWorkflow,
+    checkTools,
   ])
 
+  const preparePreview = async () => {
+    const draft = store.get(agentComposerDraftAtom)
+    const snapshot = getAgentSoulDraft()
+    await saveDraft()
+    if (!(await checkTools(draft, snapshot)) || store.get(agentComposerDraftAtom) !== draft)
+      throw new Error('Agent tool validation failed or the draft changed.')
+  }
+
   return {
+    preparePreview,
     isPublishing,
     publishDraft,
     saveDraft,

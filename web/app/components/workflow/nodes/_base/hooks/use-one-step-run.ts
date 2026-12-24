@@ -73,7 +73,7 @@ import { lastRunQueryKey } from '@/service/workflow-queries'
 import { getErrorMessage } from '@/utils/error-message'
 import useInspectVarsCrud from '../../../hooks/use-inspect-vars-crud'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
-import { useWorkflow } from '../../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../../hooks/use-workflow'
 import useMatchSchemaType from '../components/variable/use-match-schema-type'
 
 /** A failure this hook already toasted, so the run's catch does not report it again. */
@@ -245,8 +245,7 @@ const useOneStepRun = <T>({
   isPaused,
 }: Params<T>) => {
   const { t } = useTranslation(['common', 'workflow'])
-  const { getBeforeNodesInSameBranch, getBeforeNodesInSameBranchIncludeParent } =
-    useWorkflow() as any
+  const { getBeforeNodesInSameBranch, getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const conversationVariables = useStore((s) => s.conversationVariables)
   const isChatflowMode = isChatflow(resource)
   const flowId = getEditorResourceId(resource)

@@ -1,10 +1,9 @@
-'use client'
-
 import type { DatasetCardItem } from './types'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import {
   ResourceCard,
   ResourceCardButton,
@@ -19,7 +18,6 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { TagSelector } from '@/features/tag-management/tag-selector'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import {
   getDatasetACLCapabilities,
@@ -141,7 +139,7 @@ const DatasetCard = ({
           {content}
         </ResourceCardButton>
       ) : (
-        <ResourceCardLink render={<Link href={href} />} {...intentHandlers}>
+        <ResourceCardLink render={<Link to={href} />} {...intentHandlers}>
           {content}
         </ResourceCardLink>
       )}

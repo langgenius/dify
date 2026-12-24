@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { ToolCategory } from './routes'
 import type { ToolsContentInset } from '@/app/components/tools/content-inset'

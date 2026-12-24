@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   EnvironmentVariableSlot,
   EnvVarValueSource,
@@ -24,22 +22,17 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Skeleton } from '@langgenius/dify-ui/skeleton'
-import { memo, useState } from 'react'
+import { lazy, memo, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { isLLMEnvironmentVariableValue } from '@/app/components/workflow/llm-environment-variable'
-import dynamic from '@/next/dynamic'
 import { environmentVariableFieldId } from './utils/field-id'
 import { resolveEnvironmentVariableSelection } from './utils/workflow-deployment-input'
 
-const LLMEnvironmentVariableValueField = dynamic(
-  () =>
-    import('@/app/components/workflow/llm-environment-variable-value-field').then(
-      (module) => module.LLMEnvironmentVariableValueField,
-    ),
-  {
-    loading: () => <Skeleton className="h-8 w-full rounded-lg" />,
-  },
+const LLMEnvironmentVariableValueField = lazy(() =>
+  import('@/app/components/workflow/llm-environment-variable-value-field').then((module) => ({
+    default: module.LLMEnvironmentVariableValueField,
+  })),
 )
 
 function displayEnvironmentVariableValue(value: unknown) {
@@ -217,17 +210,19 @@ export const EnvironmentVariableField = memo(
               .join(' ')}
             className="flex w-full min-w-0 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
-            <LLMEnvironmentVariableValueField
-              disabled={!editable}
-              requiredMode={requiredLLMMode}
-              value={displayedLLMValue}
-              onChange={(nextCustomValue) =>
-                updateSelection({
-                  ...selection,
-                  customValue: nextCustomValue,
-                })
-              }
-            />
+            <Suspense fallback={<Skeleton className="h-8 w-full rounded-lg" />}>
+              <LLMEnvironmentVariableValueField
+                disabled={!editable}
+                requiredMode={requiredLLMMode}
+                value={displayedLLMValue}
+                onChange={(nextCustomValue) =>
+                  updateSelection({
+                    ...selection,
+                    customValue: nextCustomValue,
+                  })
+                }
+              />
+            </Suspense>
           </div>
         ) : null}
         <Field name={inputId} className="contents">

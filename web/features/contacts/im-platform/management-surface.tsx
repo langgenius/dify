@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChannelSummary } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ContactImProviderDefinition } from './types'
 import {

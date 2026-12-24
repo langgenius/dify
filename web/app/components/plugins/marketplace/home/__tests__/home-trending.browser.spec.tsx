@@ -1,6 +1,6 @@
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type { i18n as I18n } from 'i18next'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -16,7 +16,7 @@ import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, installFakeApi, route } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import HomeTrending from '../home-trending'
 
 // boundary: banner analytics stop at the telemetry adapter.

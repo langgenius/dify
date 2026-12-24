@@ -1,4 +1,3 @@
-'use client'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { AutoUpdateConfig } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'

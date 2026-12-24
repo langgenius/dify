@@ -1,6 +1,6 @@
 import { Suspense } from 'react'
+import { useParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { useParams } from '@/next/navigation'
 import OverviewView from './view'
 
 const Overview = () => {

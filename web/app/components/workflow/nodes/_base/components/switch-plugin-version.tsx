@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { QueryKey } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -31,6 +29,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import Card from '@/app/components/plugins/card'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
@@ -39,7 +38,6 @@ import { pluginManifestToCardPluginProps } from '@/app/components/plugins/instal
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
 import useTimestamp from '@/hooks/use-timestamp'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -193,7 +191,7 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
                 {marketplace && (
                   <Link
                     className="me-auto flex items-center justify-center gap-1"
-                    href={marketplace.plugin({
+                    to={marketplace.plugin({
                       org: selection.plugin.declaration.author,
                       name: selection.plugin.declaration.name,
                     })}

@@ -9,7 +9,7 @@ import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plu
 import ConfigContext from '@/context/debug-configuration'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
-import { renderWithConfigurationModals } from '@/test/configuration-modals'
+import { renderWithConfigurationModals as renderWithConfigurationModalsWithoutRouter } from '@/test/configuration-modals'
 import {
   createCatalogModelFixture,
   createDefaultModelFixture,
@@ -21,7 +21,12 @@ import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Prompt from '../simple-prompt-input'
+
+const renderWithConfigurationModals = createRouterTestRenderer(
+  renderWithConfigurationModalsWithoutRouter,
+)
 
 const { generate } = vi.hoisted(() => ({ generate: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
@@ -34,10 +39,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-}))
 const toastErrorSpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 const existingVariable: PromptVariable = {
   key: 'existing_var',

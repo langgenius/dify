@@ -1,4 +1,3 @@
-'use client'
 import type { Dependency, InstallStatus, Plugin, VersionProps } from '../../types'
 import {
   Dialog,

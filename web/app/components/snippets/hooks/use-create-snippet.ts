@@ -2,13 +2,13 @@ import type { CreateSnippetDialogPayload } from '@/app/components/snippets/creat
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { canCreateAndModifySnippets } from '../utils/permission'
 
 export const useCreateSnippet = () => {
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const createSnippetMutation = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.post.mutationOptions(),
@@ -59,7 +59,7 @@ export const useCreateSnippet = () => {
       })
 
       handleCloseCreateSnippetDialog()
-      push(`/snippets/${snippet.id}/orchestrate`)
+      void navigate(`/snippets/${snippet.id}/orchestrate`)
     } catch {
       // The API client surfaces the response message. Avoid showing a second generic create-failed toast here.
     } finally {

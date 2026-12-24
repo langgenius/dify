@@ -1,4 +1,3 @@
-'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Role } from '@/models/access-control'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -101,7 +100,7 @@ export const MemberMenu = memo(
               </IconButton>
             }
           />
-          <MenuContent align="end" className="min-w-45 rounded-xl">
+          <MenuContent align="end" className="min-w-45">
             {canAssignRoles && (
               <MenuItem
                 className="system-sm-medium text-text-secondary"

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'

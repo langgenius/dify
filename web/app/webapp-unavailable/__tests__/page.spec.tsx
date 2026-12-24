@@ -1,9 +1,13 @@
 import type { consoleClient } from '@/service/console'
 import { ORPCError } from '@orpc/client'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import enLogin from '@/i18n/locales/en-US/login.json'
 import enShare from '@/i18n/locales/en-US/share.json'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import UnavailableWebAppDocument from '../page'
+
+const navigation = createTestNavigation({ url: '/webapp-unavailable?source=workflow&app=demo' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mocks = vi.hoisted(() => ({
   getProfile: vi.fn<typeof consoleClient.account.profile.get>(),
@@ -14,10 +18,6 @@ vi.mock('@/service/console', () => ({
   consoleClient: {
     account: { profile: { get: mocks.getProfile } },
   },
-}))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-  useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 
 beforeEach(() => {

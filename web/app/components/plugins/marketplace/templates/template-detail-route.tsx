@@ -1,31 +1,26 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { ReactNode } from 'react'
 import type { TemplateDetailSelection } from './template-links'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useRouter } from '@/next/navigation'
+import { Dialog } from '@langgenius/dify-ui/dialog'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate, useNavigation } from 'react-router'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
-import TemplateDetailDialog from './template-detail-dialog'
-import { buildTemplateDetailHref, parseTemplateDetailPath } from './template-links'
-import { TemplateDetailRouteContext } from './use-optional-template-detail-route'
+import { TemplateDetailDialogContent } from './template-detail-dialog'
+import { TemplateDetailRouteContext } from './template-detail-route-context'
+import { buildTemplateDetailHref } from './template-links'
 
-const catalogLocation = () => `${window.location.pathname}${window.location.search}`
+type TemplateDetailState = { template?: MarketplaceTemplate } | null
 
-function templateFromSelection(
-  selection: TemplateDetailSelection,
-  current?: MarketplaceTemplate | null,
-): MarketplaceTemplate {
-  if (current?.id === selection.id) return current
-
+/** Stands in for a template known only by its URL. */
+function templateFromSelection({ id, publisher }: TemplateDetailSelection): MarketplaceTemplate {
   return {
-    id: selection.id,
-    template_name: current?.template_name || selection.publisher,
+    id,
+    template_name: publisher,
     overview: '',
     icon: '',
     icon_background: '',
     icon_file_key: '',
-    publisher_unique_handle: selection.publisher,
+    publisher_unique_handle: publisher,
     usage_count: 0,
     categories: [],
   }
@@ -43,8 +38,6 @@ export function TemplateDetailRouteProvider(props: TemplateDetailRouteProps) {
   return (
     <TemplateDetailRouteContext
       value={{
-        close: () => {},
-        isOpen: () => false,
         open: (template) => {
           navigation.openTemplate(template)
         },
@@ -70,75 +63,62 @@ function ExternalTemplateDetailRedirect({ selection }: { selection: TemplateDeta
   return null
 }
 
+/**
+ * An open template is a masked location: the router stays on the catalog, so it keeps its filters
+ * and stays mounted, while the address bar shows a URL that opens the template on its own.
+ */
 function CloudTemplateDetailRouteProvider({
   children,
   initialSelection,
 }: TemplateDetailRouteProps) {
-  const router = useRouter()
-  const catalogHrefRef = useRef('/templates')
-  const [template, setTemplate] = useState<MarketplaceTemplate | null>(() =>
-    initialSelection ? templateFromSelection(initialSelection) : null,
-  )
+  const navigate = useNavigate()
+  // Installing leaves for a page that may still load. The dialog closes right away, and closing it
+  // by hand cannot cancel that navigation.
+  const isLeaving = useNavigation().state !== 'idle'
+  const { mask, pathname, search, state } = useLocation()
+  const openedTemplate = mask && (state as TemplateDetailState)?.template
+  const template = openedTemplate ?? (initialSelection && templateFromSelection(initialSelection))
 
-  const close = useCallback(() => {
-    setTemplate(null)
-    if (catalogLocation() !== catalogHrefRef.current)
-      window.history.pushState(window.history.state, '', catalogHrefRef.current)
-  }, [])
-
-  const open = useCallback((next: MarketplaceTemplate) => {
-    if (!parseTemplateDetailPath(window.location.pathname))
-      catalogHrefRef.current = catalogLocation() || '/templates'
-
-    setTemplate(next)
-    const href = buildTemplateDetailHref(next)
-    if (catalogLocation() !== href) window.history.pushState(window.history.state, '', href)
-  }, [])
-
-  useEffect(() => {
-    const onPopState = () => {
-      const parsed = parseTemplateDetailPath(window.location.pathname)
-      if (!parsed) {
-        setTemplate(null)
-        return
-      }
-
-      setTemplate((current) => templateFromSelection(parsed, current))
-    }
-
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [])
-
-  const handleInstall = useCallback(() => {
-    if (!template) return
-    const templateId = template.id
-    setTemplate(null)
-    router.push(`/apps?template-id=${encodeURIComponent(templateId)}`)
-  }, [router, template])
+  // The template stays on screen until the closing animation has finished.
+  const [shownTemplate, setShownTemplate] = useState(template)
+  if (template && template.id !== shownTemplate?.id) setShownTemplate(template)
 
   const value = useMemo(
     () => ({
-      close,
-      isOpen: (templateId: string) => template?.id === templateId,
-      open,
+      open: (next: MarketplaceTemplate) => {
+        void navigate(
+          // The browser's query, because the router's can keep a param that nuqs has removed.
+          { pathname, search: window.location.search },
+          {
+            mask: buildTemplateDetailHref(next),
+            preventScrollReset: true,
+            state: { template: next } satisfies TemplateDetailState,
+          },
+        )
+      },
     }),
-    [close, open, template],
+    [navigate, pathname],
   )
 
   return (
     <TemplateDetailRouteContext value={value}>
       {children}
-      {template && (
-        <TemplateDetailDialog
-          open
-          template={template}
-          onInstall={handleInstall}
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) close()
-          }}
-        />
-      )}
+      <Dialog
+        open={Boolean(template) && !isLeaving}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) return
+          void navigate(mask ? { pathname, search } : '/templates', { preventScrollReset: true })
+        }}
+      >
+        {shownTemplate && (
+          <TemplateDetailDialogContent
+            template={shownTemplate}
+            onInstall={() => {
+              void navigate(`/apps?template-id=${encodeURIComponent(shownTemplate.id)}`)
+            }}
+          />
+        )}
+      </Dialog>
     </TemplateDetailRouteContext>
   )
 }

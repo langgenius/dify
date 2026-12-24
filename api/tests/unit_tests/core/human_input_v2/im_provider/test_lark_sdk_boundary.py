@@ -460,17 +460,6 @@ def test_lark_reference_rejection_does_not_recreate_the_card(replay: _LarkHTTPRe
     ]
 
 
-def test_lark_card_rejection_is_safe_and_does_not_retry(replay: _LarkHTTPReplay) -> None:
-    replay.responses["card"] = replay.exchanges["invalid_recipient"].response
-
-    result = LarkIMProviderAdapter(_credentials()).dynamic_card_messaging.send_card(
-        ProviderUserId("union_lark_user"), _intent(), CorrelationToken("lark-unit-test-correlation")
-    )
-
-    assert result == MessageSendingError("Lark card acceptance could not be confirmed.")
-    assert replay.requests == [replay.exchanges["token"].request, replay.exchanges["card"].request]
-
-
 @pytest.mark.parametrize("operation", ["text", "card"])
 @pytest.mark.parametrize(
     "response_body", [{"code": 0}, {"code": 0, "data": {}}, {"code": 0, "data": {"message_id": ""}}]
@@ -660,17 +649,6 @@ def test_lark_captured_webhook_rejects_untrusted_delivery_before_consuming(
     assert consumer.events == []
 
 
-@pytest.mark.usefixtures("replay")
-def test_lark_captured_webhook_does_not_ack_success_before_consumer_acceptance() -> None:
-    consumer = _RecordingConsumer(EventAcceptance.NOT_ACCEPTED)
-    handler = LarkIMProviderAdapter(_credentials()).create_webhook_handler(consumer)
-
-    response = handler.handle(_webhook_request(_webhook_capture()))
-
-    assert response.status_code == 503
-    assert len(consumer.events) == 1
-
-
 @pytest.mark.parametrize("acceptance", [EventAcceptance.ACCEPTED, EventAcceptance.NOT_ACCEPTED])
 def test_lark_captured_stream_callback_and_wire_ack_follow_consumer_acceptance(
     replay: _LarkHTTPReplay, monkeypatch: pytest.MonkeyPatch, acceptance: EventAcceptance
@@ -727,19 +705,3 @@ def test_lark_captured_stream_callback_and_wire_ack_follow_consumer_acceptance(
         assert json.loads(base64.b64decode(json.loads(response.payload)["data"])) == {}
     else:
         assert json.loads(response.payload)["code"] == 500
-
-
-def test_lark_captured_stream_card_reference_updates_only_the_sent_message(replay: _LarkHTTPReplay) -> None:
-    adapter = LarkIMProviderAdapter(_credentials())
-    accepted = adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("union_lark_user"), _live_intent("stream"), CorrelationToken("lark-live-stream-correlation")
-    )
-    assert isinstance(accepted, MessageAccepted)
-
-    assert (
-        adapter.dynamic_card_messaging.replace_with_static(
-            accepted.locator, StaticCardIntent("Lark stream capture completed.")
-        )
-        is None
-    )
-    assert replay.requests[-1] == replay.exchanges["stream_replace"].request

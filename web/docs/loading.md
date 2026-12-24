@@ -6,7 +6,7 @@ Content must not move because it finished loading. A loading state that changes 
 
 Check in order and stop at the first that fits:
 
-1. **None.** Open the page with its data through the route loader, prefetch it on intent, or show what the cache or the list already holds.
+1. **None.** Keep the startup screen through the route loader, prefetch on intent, or show what the cache or the list already holds.
 1. **The previous content.** A filter, search, page change or refresh keeps the old result on screen until the new one arrives. A background refetch never replaces content with a placeholder: read `isPending`, or `isLoading` for a query that can be disabled, never `isFetching`.
 1. **A skeleton**, when the size of the content is known before it loads.
 1. **A spinner** in an area that already has its final size, when the size of the content is unknown.
@@ -23,6 +23,6 @@ Draw every placeholder with [Skeleton]. Dify UI owns its color and motion; web p
 - Show as many rows as the content usually has, and every line a typical item has. Content that may be much taller loads inside an area with a fixed height.
 - Leave out optional content. Put a section that may not exist where its arrival pushes nothing.
 - Show a skeleton only while something is loading. A paused, failed or empty state has its own content.
-- A named region or table sets `aria-busy` until its content is ready. A skeleton that stands alone is `role="status"` with a translated name. Do not announce one wait twice.
+- A skeleton inside content that is already on screen needs no ARIA: its shapes are hidden from assistive technology. When a skeleton stands in for a whole view, wrap it in one `role="status"` with a translated name.
 
 [Skeleton]: ../../packages/dify-ui-docs/content/components/skeleton/index.mdx

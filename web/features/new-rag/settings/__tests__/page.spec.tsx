@@ -6,25 +6,22 @@ import { zKnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowle
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { KnowledgeSettingsPage } from '../page'
 
-const navigationMock = vi.hoisted(() => ({
-  replace: vi.fn(),
-  searchParams: new URLSearchParams(),
-}))
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const serviceMock = vi.hoisted(() => ({
   getExternalAccess: vi.fn(),
   getPermissions: vi.fn(),
   getSettings: vi.fn(),
   getSpace: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: navigationMock.replace }),
-  useSearchParams: () => navigationMock.searchParams,
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -78,7 +75,7 @@ const renderPage = () =>
 
 describe('KnowledgeSettingsPage', () => {
   beforeEach(() => {
-    navigationMock.searchParams = new URLSearchParams()
+    navigation.navigate('?')
     serviceMock.getExternalAccess.mockResolvedValue({
       agent_enabled: false,
       mcp_enabled: false,
@@ -156,10 +153,7 @@ describe('KnowledgeSettingsPage', () => {
 
   // spec: knowledge-space-settings/returning-after-configuration
   it('returns to a validated source page when its blocked capability becomes available', async () => {
-    navigationMock.searchParams = new URLSearchParams({
-      capability: 'ingest',
-      returnTo: '/datasets/new/space-1/documents',
-    })
+    navigation.navigate('?capability=ingest&returnTo=/datasets/new/space-1/documents')
     const blockedSettings = {
       ...settings,
       capabilities: { ...settings.capabilities, ingest: false },
@@ -167,7 +161,7 @@ describe('KnowledgeSettingsPage', () => {
     serviceMock.getSettings.mockResolvedValue(blockedSettings)
     const { queryClient } = renderPage()
     expect(await screen.findByText('settings-form')).toBeInTheDocument()
-    expect(navigationMock.replace).not.toHaveBeenCalled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
 
     act(() => {
       queryClient.setQueryData(
@@ -179,7 +173,7 @@ describe('KnowledgeSettingsPage', () => {
       )
     })
     await waitFor(() =>
-      expect(navigationMock.replace).toHaveBeenCalledWith('/datasets/new/space-1/documents'),
+      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/new/space-1/documents'),
     )
   })
 })

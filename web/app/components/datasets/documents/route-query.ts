@@ -1,6 +1,6 @@
 import type { inferParserType } from 'nuqs/server'
 import type { SortType } from './status-filter'
-import { createLoader, createParser, parseAsString } from 'nuqs/server'
+import { createLoader, createParser, createSerializer, parseAsString } from 'nuqs/server'
 import {
   DEFAULT_DOCUMENT_LIST_KEYWORD,
   DEFAULT_DOCUMENT_LIST_LIMIT,
@@ -66,6 +66,8 @@ export const documentListParsers = {
 }
 
 export type DocumentListQuery = inferParserType<typeof documentListParsers>
+
+export const serializeDocumentListQuery = createSerializer(documentListParsers)
 
 const loadDocumentListQuery = createLoader(documentListParsers)
 

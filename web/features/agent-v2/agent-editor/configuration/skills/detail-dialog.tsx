@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
 import { buttonVariants } from '@langgenius/dify-ui/button'
@@ -15,10 +14,9 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import { useCallback, useId, useMemo } from 'react'
+import { lazy, Suspense, useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import dynamic from '@/next/dynamic'
 import { getFileExtension, hasFileDataPreview } from '@/utils/file-icon'
 import { AgentFileTree } from '../files/tree'
 
@@ -67,9 +65,8 @@ export type AgentSkillDetail = {
 
 const keepSkillFoldersClosed = () => false
 
-const AgentFilePdfPreview = dynamic(
-  () => import('./pdf-preview').then((module) => module.AgentFilePdfPreview),
-  { ssr: false, loading: () => <AgentFilePreviewLoading /> },
+const AgentFilePdfPreview = lazy(() =>
+  import('./pdf-preview').then((module) => ({ default: module.AgentFilePdfPreview })),
 )
 
 function AgentSkillFileList({
@@ -309,18 +306,20 @@ function AgentFilePreviewContent({
 
   if (fileType === 'pdf' && (fileData || downloadUrl)) {
     return (
-      <AgentFilePdfPreview
-        data={fileData}
-        url={downloadUrl}
-        loading={<AgentFilePreviewLoading />}
-        failure={
-          <AgentFilePreviewFallback
-            downloadActionLoadingTarget={downloadActionLoadingTarget}
-            message={t(($) => $['agentDetail.configure.files.preview.failed'])}
-            onDownloadFile={onDownloadFile}
-          />
-        }
-      />
+      <Suspense fallback={<AgentFilePreviewLoading />}>
+        <AgentFilePdfPreview
+          data={fileData}
+          url={downloadUrl}
+          loading={<AgentFilePreviewLoading />}
+          failure={
+            <AgentFilePreviewFallback
+              downloadActionLoadingTarget={downloadActionLoadingTarget}
+              message={t(($) => $['agentDetail.configure.files.preview.failed'])}
+              onDownloadFile={onDownloadFile}
+            />
+          }
+        />
+      </Suspense>
     )
   }
 

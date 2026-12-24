@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPoint } from '@/models/app-access-point'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard, AccessPointEmptyContent } from '@/app/components/base/access-point/card'

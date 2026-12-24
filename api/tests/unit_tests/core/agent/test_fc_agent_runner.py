@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Generator, Iterator
 from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -22,7 +22,7 @@ from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, CreditUsageCreatedBy, InvokeFrom, UserFrom
-from core.app.entities.queue_entities import QueueMessageFileEvent
+from core.app.entities.queue_entities import QueueMessageEndEvent, QueueMessageFileEvent
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
@@ -40,6 +40,7 @@ from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
     PromptMessage,
     PromptMessageContentType,
+    PromptMessageContentUnionTypes,
     SystemPromptMessage,
     TextPromptMessageContent,
     ToolPromptMessage,
@@ -62,9 +63,9 @@ def build_usage(pt: int = 1, ct: int = 1, tt: int = 2) -> LLMUsage:
     usage.prompt_tokens = pt
     usage.completion_tokens = ct
     usage.total_tokens = tt
-    usage.prompt_price = Decimal(0)
-    usage.completion_price = Decimal(0)
-    usage.total_price = Decimal(0)
+    usage.prompt_price = Decimal(pt) * 2
+    usage.completion_price = Decimal(ct) * 3
+    usage.total_price = Decimal(tt) * 5
     return usage
 
 
@@ -309,18 +310,27 @@ class TestExtractToolCalls:
 
 
 class TestInitSystemMessage:
-    def test_init_system_message_empty_prompt_messages(self, runner: _RunnerUnderTest) -> None:
-        result = runner._init_system_message("system", [])
-        assert len(result) == 1
-
-    def test_init_system_message_insert_at_start(self, real_runner: FunctionCallAgentRunner) -> None:
-        query = UserPromptMessage(content="query")
-        result = real_runner._init_system_message("system", [query])
-        assert result == [SystemPromptMessage(content="system"), query]
-
-    def test_init_system_message_no_template(self, runner: _RunnerUnderTest) -> None:
-        result = runner._init_system_message("", [])
-        assert result == []
+    @pytest.mark.parametrize(
+        ("prompt_template", "history", "expected"),
+        [
+            pytest.param("system", [], [SystemPromptMessage(content="system")], id="empty-history"),
+            pytest.param(
+                "system",
+                [UserPromptMessage(content="query")],
+                [SystemPromptMessage(content="system"), UserPromptMessage(content="query")],
+                id="insert-at-start",
+            ),
+            pytest.param("", [], [], id="no-template"),
+        ],
+    )
+    def test_init_system_message(
+        self,
+        real_runner: FunctionCallAgentRunner,
+        prompt_template: str,
+        history: list[PromptMessage],
+        expected: list[PromptMessage],
+    ) -> None:
+        assert real_runner._init_system_message(prompt_template, history) == expected
 
 
 # ==============================
@@ -330,8 +340,7 @@ class TestInitSystemMessage:
 
 class TestOrganizeUserQuery:
     def test_without_files(self, runner: _RunnerUnderTest) -> None:
-        result = runner._organize_user_query("query", [])
-        assert len(result) == 1
+        assert runner._organize_user_query("query", []) == [UserPromptMessage(content="query")]
 
     def test_with_files_uses_image_detail_config(self, runner: _RunnerUnderTest, mocker: MockerFixture) -> None:
         def _to_prompt_message_content(
@@ -377,25 +386,26 @@ class TestOrganizeUserQuery:
 
 
 class TestClearUserPromptImageMessages:
-    def test_clear_text_and_image_content(self, real_runner: FunctionCallAgentRunner) -> None:
+    @pytest.mark.parametrize("url", ["https://example.test/image.png", ""])
+    def test_replaces_an_image_without_a_file(self, real_runner: FunctionCallAgentRunner, url: str) -> None:
         text = TextPromptMessageContent(data="hello")
-        image = ImagePromptMessageContent(format="url", mime_type="image/png", url="https://example.test/image.png")
+        image = ImagePromptMessageContent(format="url", mime_type="image/png", url=url)
         user_msg = UserPromptMessage(content=[text, image])
 
         result = real_runner._clear_user_prompt_image_messages([user_msg])
         assert result == [UserPromptMessage(content="hello\n[image]")]
         assert user_msg.content == [text, image]
 
-    def test_clear_includes_file_placeholder(self, runner: _RunnerUnderTest) -> None:
+    @pytest.mark.parametrize("url", ["https://example.test/image.png", ""])
+    def test_replaces_images_and_files_with_placeholders(self, real_runner: FunctionCallAgentRunner, url: str) -> None:
         text = TextPromptMessageContent(data="hello")
-        image = ImagePromptMessageContent(format="url", mime_type="image/png")
+        image = ImagePromptMessageContent(format="url", mime_type="image/png", url=url)
         document = DocumentPromptMessageContent(format="url", mime_type="application/pdf")
-
         user_msg = UserPromptMessage(content=[text, image, document])
 
-        result = runner._clear_user_prompt_image_messages([user_msg])
-
-        assert result[0].content == "hello\n[image]\n[file]"
+        result = real_runner._clear_user_prompt_image_messages([user_msg])
+        assert result == [UserPromptMessage(content="hello\n[image]\n[file]")]
+        assert user_msg.content == [text, image, document]
 
     def test_keeps_knowledge_retrieval_image_message(self, runner: _RunnerUnderTest) -> None:
         text = TextPromptMessageContent(data="query")
@@ -413,13 +423,6 @@ class TestClearUserPromptImageMessages:
 
 
 class TestBuildDatasetToolImageContents:
-    def test_returns_empty_when_vision_disabled(self, runner: _RunnerUnderTest) -> None:
-        tool = MagicMock()
-        tool.__class__.__name__ = "DatasetRetrieverTool"
-        response = "![image](http://localhost:5001/files/890985e9-c2f1-484e-bc7b-62010a337e6d/file-preview)"
-
-        assert runner._build_dataset_tool_image_contents(runner.session, response, tool) == []
-
     def test_builds_image_contents_from_dataset_tool_preview_links(
         self, runner: _RunnerUnderTest, mocker: MockerFixture
     ) -> None:
@@ -493,16 +496,37 @@ class TestBuildDatasetToolImageContents:
         assert contents[0].mime_type == "image/png"
 
     @pytest.mark.parametrize(
-        ("file_tenant_id", "created_by_role", "created_by", "pregranted", "expected"),
+        ("file_tenant_id", "created_by_role", "created_by", "pregranted", "vision", "dataset_tool", "expected"),
         [
-            pytest.param("tenant-id", CreatorUserRole.END_USER, "other-end-user", False, False, id="other-end-user"),
-            pytest.param("tenant-id", CreatorUserRole.END_USER, "request-user", False, False, id="owned-but-ungranted"),
-            pytest.param("tenant-id", CreatorUserRole.ACCOUNT, "account-id", False, False, id="same-tenant"),
-            pytest.param("foreign-tenant", CreatorUserRole.ACCOUNT, "account-id", True, False, id="foreign-tenant"),
-            pytest.param("tenant-id", CreatorUserRole.ACCOUNT, "account-id", True, True, id="retrieval-grant"),
+            pytest.param(
+                "tenant-id", CreatorUserRole.END_USER, "other-end-user", False, True, True, False, id="other-end-user"
+            ),
+            pytest.param(
+                "tenant-id",
+                CreatorUserRole.END_USER,
+                "request-user",
+                False,
+                True,
+                True,
+                False,
+                id="owned-but-ungranted",
+            ),
+            pytest.param(
+                "tenant-id", CreatorUserRole.ACCOUNT, "account-id", False, True, True, False, id="same-tenant"
+            ),
+            pytest.param(
+                "foreign-tenant", CreatorUserRole.ACCOUNT, "account-id", True, True, True, False, id="foreign-tenant"
+            ),
+            pytest.param(
+                "tenant-id", CreatorUserRole.ACCOUNT, "account-id", True, True, True, True, id="retrieval-grant"
+            ),
+            pytest.param(
+                "tenant-id", CreatorUserRole.ACCOUNT, "account-id", True, False, True, False, id="vision-disabled"
+            ),
+            pytest.param("tenant-id", CreatorUserRole.ACCOUNT, "account-id", True, True, False, False, id="other-tool"),
         ],
     )
-    def test_preview_text_cannot_expand_end_user_file_access(
+    def test_preview_images_require_vision_dataset_tool_and_file_grant(
         self,
         runner: _RunnerUnderTest,
         monkeypatch: pytest.MonkeyPatch,
@@ -510,9 +534,11 @@ class TestBuildDatasetToolImageContents:
         created_by_role: CreatorUserRole,
         created_by: str,
         pregranted: bool,
+        vision: bool,
+        dataset_tool: bool,
         expected: bool,
     ) -> None:
-        runner.vision_enabled = True
+        runner.vision_enabled = vision
         upload_file = UploadFile(
             tenant_id=file_tenant_id,
             storage_type=StorageType.LOCAL,
@@ -546,13 +572,14 @@ class TestBuildDatasetToolImageContents:
             granted_upload_file_ids=frozenset({upload_file.id}) if pregranted else frozenset(),
         )
         response = f"arbitrary unsigned output /files/{upload_file.id}/file-preview"
+        tool = (
+            _make_dataset_tool(tenant_id="tenant-id")
+            if dataset_tool
+            else make_runtime_tool(base_params=[], runtime_params=[])
+        )
 
         with bind_file_access_scope(scope):
-            contents = runner._build_dataset_tool_image_contents(
-                runner.session,
-                response,
-                _make_dataset_tool(tenant_id="tenant-id"),
-            )
+            contents = runner._build_dataset_tool_image_contents(runner.session, response, tool)
             current_scope = get_current_file_access_scope()
 
         assert bool(contents) is expected
@@ -769,8 +796,95 @@ class TestRunMethod:
         assert thought.tool_process_data is None
         assert thought.tool_input == '{"lookup": {"id": 9007199254740993}}'
 
-    @pytest.mark.parametrize("content", ["hello", None])
-    def test_run_non_streaming_no_tool_calls(self, runner: _RunnerUnderTest, content: str | None) -> None:
+    @pytest.mark.usefixtures("agent_runtime_app")
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_run_accumulates_usage_and_text_over_a_missing_tool_round(
+        self,
+        real_runner: FunctionCallAgentRunner,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        stream: bool,
+    ) -> None:
+        """Each thought keeps the usage of its own round; the end event carries the sum of all rounds."""
+        real_runner.stream_tool_call = stream
+        message = real_runner.message
+        call = _tool_call("1", "missing", '{"q": "中文"}')
+        replies = iter(
+            [
+                _chunk(
+                    AssistantPromptMessage(content=[TextPromptMessageContent(data="hi")], tool_calls=[call]),
+                    build_usage(1, 2, 3),
+                ),
+                _chunk(AssistantPromptMessage(content="done"), build_usage(10, 20, 30)),
+            ]
+        )
+
+        def invoke_model(*_args: object, **_kwargs: object) -> Generator[LLMResultChunk]:
+            yield next(replies)
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+
+        outputs = list(real_runner.run(sqlite_session, message, "query"))
+
+        assert [output.delta.message.get_text_content() for output in outputs] == ["hi", "done"]
+        thoughts = message.agent_thoughts_with_session(session=sqlite_session)
+        assert [(thought.position, thought.tokens, thought.answer) for thought in thoughts] == [
+            (1, 3, "hi"),
+            (2, 30, "done"),
+        ]
+        assert thoughts[0].tool_input == '{"missing": {"q": "中文"}}'
+        assert thoughts[0].observation == '{"missing": "there is not a tool named missing"}'
+        (end_event,) = [
+            queued.event
+            for queued in real_runner.queue_manager.listen()
+            if isinstance(queued.event, QueueMessageEndEvent)
+        ]
+        assert end_event.llm_result is not None
+        assert end_event.llm_result.message.content == "hi\ndone\n"
+        usage = end_event.llm_result.usage
+        assert (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens) == (11, 22, 33)
+        assert (usage.prompt_price, usage.completion_price, usage.total_price) == (22, 66, 165)
+
+    @pytest.mark.usefixtures("agent_runtime_app")
+    def test_run_with_an_empty_stream_ends_with_an_empty_answer(
+        self, real_runner: FunctionCallAgentRunner, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_runner.stream_tool_call = True
+
+        def invoke_model(*_args: object, **_kwargs: object) -> Generator[LLMResultChunk]:
+            yield from ()
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+
+        assert list(real_runner.run(sqlite_session, real_runner.message, "query")) == []
+
+        (end_event,) = [
+            queued.event
+            for queued in real_runner.queue_manager.listen()
+            if isinstance(queued.event, QueueMessageEndEvent)
+        ]
+        assert end_event.llm_result is not None
+        assert end_event.llm_result.message.content == "\n"
+        assert end_event.llm_result.usage == LLMUsage.empty_usage()
+
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize(
+        ("content", "text"),
+        [
+            pytest.param("hello", "hello", id="text"),
+            pytest.param(None, "", id="none"),
+            pytest.param([TextPromptMessageContent(data="hi")], "hi", id="content-list"),
+        ],
+    )
+    def test_run_non_streaming_no_tool_calls(
+        self,
+        runner: _RunnerUnderTest,
+        stream: bool,
+        content: str | list[PromptMessageContentUnionTypes] | None,
+        text: str,
+    ) -> None:
+        # A model may answer with a complete result even when a stream is requested.
+        runner.stream_tool_call = stream
         message = _make_message()
         dummy_message = AssistantPromptMessage(content=content)
         result = _result(message=dummy_message, usage=build_usage())
@@ -782,6 +896,7 @@ class TestRunMethod:
         assert outputs[0].delta.message.content == (content or "")
         assert outputs[0].delta.usage == result.usage
         assert result.message.content == content
+        assert runner.save_agent_thought.call_args.kwargs["thought"] == text
         assert "session" not in runner.create_agent_thought.call_args.kwargs
         assert "session" not in runner.save_agent_thought.call_args.kwargs
         assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {
@@ -793,6 +908,27 @@ class TestRunMethod:
 
         queue_calls = runner.queue_manager.publish.call_args_list
         assert any(call.args and call.args[0].__class__.__name__ == "QueueMessageEndEvent" for call in queue_calls)
+
+    @pytest.mark.parametrize("stream_first", [True, False], ids=["stream-then-result", "result-then-stream"])
+    def test_run_accepts_another_response_kind_in_the_next_round(
+        self, runner: _RunnerUnderTest, stream_first: bool
+    ) -> None:
+        runner.stream_tool_call = True
+        tool_round = AssistantPromptMessage(content="hi", tool_calls=[_tool_call("1", "missing", "{}")])
+        last_round = AssistantPromptMessage(content="done")
+
+        def stream(message: AssistantPromptMessage) -> Generator[LLMResultChunk]:
+            yield _chunk(message, build_usage())
+
+        runner.model_instance.invoke_llm.side_effect = (
+            [stream(tool_round), _result(last_round, build_usage())]
+            if stream_first
+            else [_result(tool_round, build_usage()), stream(last_round)]
+        )
+
+        outputs = list(runner.run(runner.session, _make_message(), "query"))
+
+        assert [output.delta.message.content for output in outputs] == ["hi", "done"]
 
     def test_run_streaming_branch(self, runner: _RunnerUnderTest) -> None:
         runner.stream_tool_call = True
@@ -825,78 +961,6 @@ class TestRunMethod:
         outputs = list(runner.run(session, message, "query"))
         assert events == ["commit", "close", "first-chunk"]
         assert len(outputs) == 1
-
-    def test_run_streaming_tool_calls_list_content(self, runner: _RunnerUnderTest) -> None:
-        message = _make_message()
-        runner.stream_tool_call = True
-
-        tool_call = _tool_call("1", "tool", json.dumps({"a": 1}))
-
-        content = [TextPromptMessageContent(data="hi")]
-        chunk = _chunk(message=AssistantPromptMessage(content=content, tool_calls=[tool_call]), usage=build_usage())
-
-        def generator() -> Generator[LLMResultChunk]:
-            yield chunk
-
-        final_message = AssistantPromptMessage(content="done", tool_calls=[])
-        final_result = _result(message=final_message, usage=build_usage())
-
-        runner.model_instance.invoke_llm.side_effect = [generator(), final_result]
-
-        outputs = list(runner.run(runner.session, message, "query"))
-        assert len(outputs) >= 1
-
-    def test_run_non_streaming_list_content(self, runner: _RunnerUnderTest) -> None:
-        message = _make_message()
-        content = [TextPromptMessageContent(data="hi")]
-        dummy_message = AssistantPromptMessage(content=content)
-        result = _result(message=dummy_message, usage=build_usage())
-
-        runner.model_instance.invoke_llm.return_value = result
-
-        outputs = list(runner.run(runner.session, message, "query"))
-        assert len(outputs) == 1
-        assert runner.save_agent_thought.call_args.kwargs["thought"] == "hi"
-
-    def test_run_streaming_tool_call_inputs_type_error(self, runner: _RunnerUnderTest, mocker: MockerFixture) -> None:
-        message = _make_message()
-        runner.stream_tool_call = True
-
-        tool_call = _tool_call("1", "tool", json.dumps({"a": 1}))
-
-        chunk = _chunk(message=AssistantPromptMessage(content="hi", tool_calls=[tool_call]), usage=build_usage())
-
-        def generator() -> Generator[LLMResultChunk]:
-            yield chunk
-
-        runner.model_instance.invoke_llm.return_value = generator()
-
-        real_dumps: Callable[..., str] = json.dumps
-
-        def flaky_dumps[**P](*args: P.args, **kwargs: P.kwargs) -> str:
-            if kwargs.get("ensure_ascii") is False:
-                return real_dumps(*args, **kwargs)
-            raise TypeError("boom")
-
-        mocker.patch("core.agent.fc_agent_runner.json.dumps", side_effect=flaky_dumps)
-
-        outputs = list(runner.run(runner.session, message, "query"))
-        assert len(outputs) == 1
-
-    def test_run_with_missing_tool_instance(self, runner: _RunnerUnderTest) -> None:
-        message = _make_message()
-
-        tool_call = _tool_call("1", "missing", json.dumps({}))
-
-        dummy_message = AssistantPromptMessage(content="", tool_calls=[tool_call])
-        result = _result(message=dummy_message, usage=build_usage())
-        final_message = AssistantPromptMessage(content="done", tool_calls=[])
-        final_result = _result(message=final_message, usage=build_usage())
-
-        runner.model_instance.invoke_llm.side_effect = [result, final_result]
-
-        outputs = list(runner.run(runner.session, message, "query"))
-        assert len(outputs) >= 1
 
     def test_run_with_tool_instance_and_files(self, runner: _RunnerUnderTest, mocker: MockerFixture) -> None:
         message = _make_message()

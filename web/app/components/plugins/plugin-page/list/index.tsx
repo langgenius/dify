@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { PluginDetail } from '../../types'
 import { useCallback, useRef } from 'react'

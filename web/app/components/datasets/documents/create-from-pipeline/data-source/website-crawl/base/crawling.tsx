@@ -1,4 +1,3 @@
-'use client'
 import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'

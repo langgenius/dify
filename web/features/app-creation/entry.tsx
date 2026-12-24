@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactNode, Ref } from 'react'
@@ -15,25 +13,24 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useImperativeHandle, useRef, useState } from 'react'
+import { lazy, Suspense, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { pendingBuilderPromptAtom } from '@/features/dify-builder/creation/pending-prompt'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import dynamic from '@/next/dynamic'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { deriveAppName } from './derive-app-name'
 import { CreateAppTypeMenu } from './type-menu'
 
-const CreateAppPromptDialog = dynamic(() => import('./prompt-dialog'), { ssr: false })
+const CreateAppPromptDialog = lazy(() => import('./prompt-dialog'))
 
 type BlankAppMetadata = Pick<
   CreateAppPayload,
@@ -54,7 +51,7 @@ type AppCreationFlowProps = {
 
 export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppCreationFlowProps) {
   const { t } = useTranslation(['app', 'billing', 'common'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isCloud = systemFeatures.deployment_edition === 'CLOUD'
   const { data: appQuota } = useQuery(
@@ -123,12 +120,14 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
           }
           if (goal) setPendingCreation({ appId: app.id, prompt: goal })
           onCreated?.()
-          getRedirection(app, push, {
-            currentUserId,
-            resourceMaintainer: app.maintainer,
-            workspacePermissionKeys,
-            isRbacEnabled: systemFeatures.rbac_enabled,
-          })
+          void navigate(
+            getRedirectionPath(app, {
+              currentUserId,
+              resourceMaintainer: app.maintainer,
+              workspacePermissionKeys,
+              isRbacEnabled: systemFeatures.rbac_enabled,
+            }),
+          )
         },
       },
     )
@@ -158,28 +157,30 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
         error: isStarterOpen ? '' : error,
       })}
       {starter && (
-        <CreateAppPromptDialog
-          open={isStarterOpen}
-          actionsRef={starterActionsRef}
-          onOpenChange={(open, details) => {
-            if (open) return
-            if (details.reason !== 'imperative-action' && isMutating()) {
-              details.cancel()
-              return
-            }
-            createMutation.reset()
-            setStarter((current) => current && { ...current, open: false })
-          }}
-          mode={starter.mode}
-          onCreate={(prompt) => {
-            create(starter.mode, { prompt, onCreated: () => starterActionsRef.current?.close() })
-          }}
-          onCreateTemplate={onCreateTemplate}
-          isCreating={isBusy}
-          disabled={unavailable || isAppsFull}
-          isAppsFull={isAppsFull}
-          error={error}
-        />
+        <Suspense fallback={null}>
+          <CreateAppPromptDialog
+            open={isStarterOpen}
+            actionsRef={starterActionsRef}
+            onOpenChange={(open, details) => {
+              if (open) return
+              if (details.reason !== 'imperative-action' && isMutating()) {
+                details.cancel()
+                return
+              }
+              createMutation.reset()
+              setStarter((current) => current && { ...current, open: false })
+            }}
+            mode={starter.mode}
+            onCreate={(prompt) => {
+              create(starter.mode, { prompt, onCreated: () => starterActionsRef.current?.close() })
+            }}
+            onCreateTemplate={onCreateTemplate}
+            isCreating={isBusy}
+            disabled={unavailable || isAppsFull}
+            isAppsFull={isAppsFull}
+            error={error}
+          />
+        </Suspense>
       )}
       <Dialog handle={quotaDialog}>
         <DialogContent>

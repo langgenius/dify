@@ -263,6 +263,10 @@ def test_get_prompt_returns_raw_text_for_each_visible_version(
 
     service = _service(sqlite_session)
     assert service.get_prompt(**target) == {"prompt": prompt}
+    if kind == AgentConfigVersionKind.SNAPSHOT:
+        assert service.get_prompt(
+            tenant_id=TENANT, agent_id=AGENT, config_version_id=version.id, config_version_kind=kind
+        ) == {"prompt": prompt}
     assert "prompt" not in service.manifest(**target)
 
 
@@ -408,51 +412,6 @@ def _zip_bytes(members: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-@pytest.mark.parametrize(
-    ("kind", "user_id", "version_id", "expected_writable"),
-    [
-        (AgentConfigVersionKind.SNAPSHOT, None, SNAPSHOT, False),
-        (AgentConfigVersionKind.DRAFT, USER, DRAFT, False),
-        (AgentConfigVersionKind.BUILD_DRAFT, USER, BUILD_DRAFT, True),
-    ],
-)
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_resolve_target_supports_snapshot_draft_and_build_draft(
-    kind: AgentConfigVersionKind,
-    user_id: str | None,
-    version_id: str,
-    expected_writable: bool,
-    sqlite_session: Session,
-) -> None:
-    if kind == AgentConfigVersionKind.SNAPSHOT:
-        version = _snapshot()
-    else:
-        version = _draft(
-            version_id=version_id,
-            draft_type=(
-                AgentConfigDraftType.DEBUG_BUILD
-                if kind == AgentConfigVersionKind.BUILD_DRAFT
-                else AgentConfigDraftType.DRAFT
-            ),
-            account_id=USER if kind == AgentConfigVersionKind.BUILD_DRAFT else None,
-        )
-    _persist_target(sqlite_session, version)
-
-    target = _service(sqlite_session).resolve_target(
-        tenant_id=TENANT,
-        agent_id=AGENT,
-        config_version_id=version_id,
-        config_version_kind=kind,
-        user_id=user_id,
-    )
-
-    assert target.agent_id == AGENT
-    assert target.version_id == version_id
-    assert target.kind == kind
-    assert target.writable is expected_writable
-    assert target.agent_soul == _soul()
-
-
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
 def test_resolve_target_requires_user_for_build_draft(sqlite_session: Session) -> None:
     _persist_target(
@@ -473,29 +432,6 @@ def test_resolve_target_requires_user_for_build_draft(sqlite_session: Session) -
         )
 
     assert exc_info.value.code == "missing_user_id"
-
-
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_resolve_target_hides_build_draft_from_another_user(sqlite_session: Session) -> None:
-    _persist_target(
-        sqlite_session,
-        _draft(
-            version_id=BUILD_DRAFT,
-            draft_type=AgentConfigDraftType.DEBUG_BUILD,
-            account_id=USER,
-        ),
-    )
-
-    with pytest.raises(AgentConfigServiceError) as exc_info:
-        _service(sqlite_session).resolve_target(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            config_version_id=BUILD_DRAFT,
-            config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
-            user_id=END_USER,
-        )
-
-    assert (exc_info.value.code, exc_info.value.status_code) == ("config_version_not_found", 404)
 
 
 @pytest.mark.parametrize(

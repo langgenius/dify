@@ -1,4 +1,3 @@
-'use client'
 import type {
   EndpointProviderConfigI18nResponse,
   EndpointProviderConfigResponse,

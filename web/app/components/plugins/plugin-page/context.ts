@@ -1,5 +1,3 @@
-'use client'
-
 import type { FilterState } from './filter-management'
 import { noop } from 'es-toolkit/function'
 import { createContext, useContextSelector } from 'use-context-selector'

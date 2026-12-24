@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { Plugin } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'

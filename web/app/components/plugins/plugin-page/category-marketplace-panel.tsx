@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
 import type { Plugin } from '../types'
 import type { EmbeddedMarketplaceCategory } from './category-marketplace'
@@ -86,8 +84,9 @@ const CategoryMarketplacePanel = ({
   const showLoading =
     isLoadingInstalledPluginIds ||
     !!(marketplaceSearchParams && isPending) ||
-    // An empty previous search says nothing about the next one.
-    (isRefreshing && plugins?.length === 0)
+    // An empty previous search says nothing about the next one. A list that is empty because its
+    // last plugin was just installed stays, with the dialog that reports the installation.
+    (isRefreshing && !!data?.pages.every((page) => page.plugins.length === 0))
   const cardRender = useCallback(
     (plugin: Plugin) => {
       if (plugin.type === 'bundle') return null

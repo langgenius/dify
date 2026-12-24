@@ -11,7 +11,7 @@ import {
 } from '@/app/components/workflow/editor-resource/state'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodeDataUpdate } from '../../hooks/use-node-data-update'
-import { useWorkflow } from '../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
 import { useWorkflowStore } from '../../store/workflow'
 import { filterSnippetSystemVars } from '../_base/hooks/snippet-input-field-vars'
@@ -124,7 +124,7 @@ export const useVariableAssigner = () => {
 
 export const useGetAvailableVars = () => {
   const nodes: Node[] = useNodes()
-  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
+  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const { getNodeAvailableVars } = useWorkflowVariables()
   const isChatflow = useAtomValue(isChatflowAtom)
   const isSnippetFlow = useAtomValue(editorResourceKindAtom) === 'snippet'

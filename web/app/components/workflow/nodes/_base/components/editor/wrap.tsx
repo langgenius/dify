@@ -1,4 +1,3 @@
-'use client'
 import type { CSSProperties, ReactNode } from 'react'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '@/app/components/workflow/store/workflow'

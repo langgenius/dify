@@ -30,7 +30,6 @@ export const generatedBuildIgnores = [
   '**/dist/**',
   'e2e/.auth/**',
   'e2e/cucumber-report/**',
-  'web/next/**',
 ]
 
 /** Generated TypeScript modules that are excluded from linting and formatting alike. */

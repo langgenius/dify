@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, RefObject } from 'react'
@@ -23,6 +21,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import {
   ResourceCard,
@@ -44,7 +43,6 @@ import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agen
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
 import useTimestamp from '@/hooks/use-timestamp'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { AgentCardHeader } from './agent-card-header'
@@ -264,7 +262,7 @@ function AgentRosterCard({
         <ContextMenuTrigger
           render={
             defaultSection ? (
-              <ResourceCardLink render={<Link href={`/agents/${agent.id}/${defaultSection}`} />}>
+              <ResourceCardLink render={<Link to={`/agents/${agent.id}/${defaultSection}`} />}>
                 {cardContent}
               </ResourceCardLink>
             ) : isPreviewOnly ? (
@@ -280,7 +278,7 @@ function AgentRosterCard({
           }
         />
         {hasActions && (
-          <ContextMenuContent className="w-max min-w-40">
+          <ContextMenuContent className="min-w-40">
             <AgentCardActionMenuItems
               kind="context"
               isExporting={isExporting}
@@ -314,7 +312,7 @@ function AgentRosterCard({
                 </IconButton>
               }
             />
-            <MenuContent align="end" className="w-max min-w-40">
+            <MenuContent align="end" className="min-w-40">
               <AgentCardActionMenuItems
                 kind="menu"
                 isExporting={isExporting}

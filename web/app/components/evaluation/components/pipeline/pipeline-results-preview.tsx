@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationResourceProps } from '../../types'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'

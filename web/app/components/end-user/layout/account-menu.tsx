@@ -1,5 +1,3 @@
-'use client'
-
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -61,7 +59,7 @@ export default function AccountMenu({ showProfileError = true }: { showProfileEr
         align="start"
         sideOffset={6}
         alignOffset={4}
-        className="w-60 max-w-80 overflow-hidden p-0"
+        className="w-60 min-w-0 overflow-hidden p-0"
       >
         {showProfileError && profile.isError && (
           <MenuGroup className="py-1">

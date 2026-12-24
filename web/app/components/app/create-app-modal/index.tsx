@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { AppType } from '@/app/components/apps/app-type'
@@ -20,6 +18,7 @@ import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { AutoAvatarButton } from '@/app/components/base/auto-avatar/auto-avatar-button'
 import { useAutoAvatar } from '@/app/components/base/auto-avatar/use-auto-avatar'
 import {
@@ -36,9 +35,8 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
@@ -71,7 +69,7 @@ function CreateApp({
 }: CreateAppInnerProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const descriptionInputId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
 
@@ -170,12 +168,14 @@ function CreateApp({
 
       // Keep the dialog open until the new app replaces this page; closing first
       // shows the list underneath while the new app loads.
-      getRedirection(app, push, {
-        currentUserId,
-        resourceMaintainer: app.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      })
+      void navigate(
+        getRedirectionPath(app, {
+          currentUserId,
+          resourceMaintainer: app.maintainer,
+          workspacePermissionKeys,
+          isRbacEnabled,
+        }),
+      )
     } catch (error) {
       // Only a failure re-enables the form; after success it stays busy so it cannot submit twice.
       creatingRef.current = false
@@ -194,7 +194,7 @@ function CreateApp({
     appMode,
     resolveAppIconForSubmit,
     description,
-    push,
+    navigate,
     workspacePermissionKeys,
     isRbacEnabled,
     createApp,

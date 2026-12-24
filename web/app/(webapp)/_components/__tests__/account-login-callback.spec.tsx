@@ -1,10 +1,10 @@
 import { webcrypto } from 'node:crypto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode, useSyncExternalStore } from 'react'
+import { StrictMode } from 'react'
 import { hydrateRoot } from 'react-dom/client'
-import { renderToString } from 'react-dom/server'
+import { renderToString as renderToStringWithoutRouter } from 'react-dom/server'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import {
@@ -14,29 +14,14 @@ import {
 } from '@/service/webapp-auth'
 import { beginWebAppAccountLogin } from '@/service/webapp/login'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Layout from '../../layout'
 import AccountLoginCallback from '../account-login-callback'
 
-const serverRoute = vi.hoisted(() => ({ pathname: '', search: '' }))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+const renderToString = createRouterTestRenderer(renderToStringWithoutRouter, navigation)
 
-vi.mock('@/next/navigation', async (original) => ({
-  ...(await original<typeof import('@/next/navigation')>()),
-  usePathname: () =>
-    typeof window === 'undefined' ? serverRoute.pathname : window.location.pathname,
-  useSearchParams: () => {
-    useSyncExternalStore(
-      (listener) => {
-        window.addEventListener('popstate', listener)
-        return () => window.removeEventListener('popstate', listener)
-      },
-      () => window.location.search,
-      () => serverRoute.search,
-    )
-    return new URLSearchParams(
-      typeof window === 'undefined' ? serverRoute.search : window.location.search,
-    )
-  },
-}))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: vi.fn() }))
 
@@ -50,8 +35,7 @@ describe('App user callback owner', () => {
     url.searchParams.set('redirect_url', returnTarget)
     url.searchParams.set('login_code', code)
     window.history.replaceState({}, '', url)
-    serverRoute.pathname = url.pathname
-    serverRoute.search = url.search
+    navigation.navigate(`${url.pathname}${url.search}`)
   }
 
   beforeEach(async () => {
@@ -144,7 +128,11 @@ describe('App user callback owner', () => {
     let root: ReturnType<typeof hydrateRoot> | undefined
     try {
       await act(async () => {
-        root = hydrateRoot(container, content(), { onRecoverableError })
+        root = hydrateRoot(
+          container,
+          <navigation.NavigationProvider>{content()}</navigation.NavigationProvider>,
+          { onRecoverableError },
+        )
       })
       await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
       const request = new Request(...fetch.mock.calls[0]!)
@@ -201,8 +189,7 @@ describe('App user callback owner', () => {
     window.history.replaceState({}, '', '/chat/next-app?conversation=new#turn')
     const nextTarget = window.location.href
     await beginWebAppAccountLogin('/signin', nextTarget)
-    setCallback(nextTarget, 'next-code')
-    act(() => window.dispatchEvent(new PopStateEvent('popstate')))
+    act(() => setCallback(nextTarget, 'next-code'))
     rerender(content())
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith(nextTarget))
@@ -224,7 +211,9 @@ describe('App user callback owner', () => {
       const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
       const params = new URLSearchParams({ mode: 'end_user', login_code: 'invalid-callback' })
       if (redirect) params.set('redirect_url', redirect)
-      window.history.replaceState({}, '', `/chat/callback-app-${sequence}?${params}`)
+      const url = `/chat/callback-app-${sequence}?${params}`
+      window.history.replaceState({}, '', url)
+      navigation.navigate(url)
       const fetch = vi.spyOn(globalThis, 'fetch')
       render(
         <QueryClientProvider client={queryClient}>

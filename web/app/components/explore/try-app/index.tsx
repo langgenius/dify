@@ -1,4 +1,3 @@
-'use client'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { DialogHandle, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'

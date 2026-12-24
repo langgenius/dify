@@ -1,5 +1,3 @@
-'use client'
-
 import type { Plugin } from '@/app/components/plugins/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'

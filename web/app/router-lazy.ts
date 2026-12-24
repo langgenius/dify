@@ -1,23 +1,19 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
-import type { RouteHandle } from '@/next/navigation'
+import type { RouteHandle } from './route-handle'
 import { createElement } from 'react'
 import { RouteLayout, RoutePage } from './router-helpers'
 
-type RouteModule<P, M> = {
-  default: ComponentType<P>
-  metadata?: unknown
-  generateMetadata?: (args: M) => unknown
-}
+type RouteModule<P> = { default: ComponentType<P> } & NonNullable<RouteHandle['metadataModule']>
 
 type RouteOptions = Pick<RouteHandle, 'routeGroup'> & {
   /** Loads the sidebar shown next to the route, in parallel with the route itself. */
   detailSidebar?: () => Promise<ComponentType>
 }
 
-function createLazyRoute<P, M>(
+function createLazyRoute<P>(
   Wrapper: ComponentType<{ component: ComponentType<P> }>,
-  importer: () => Promise<RouteModule<P, M>>,
+  importer: () => Promise<RouteModule<P>>,
   { detailSidebar, ...handle }: RouteOptions = {},
 ): Pick<RouteObject, 'lazy'> {
   return {
@@ -34,27 +30,22 @@ function createLazyRoute<P, M>(
         handle: {
           ...handle,
           detailSidebar: sidebar,
-          metadataModule: {
-            generateMetadata: generateMetadata as
-              | ((args: Record<string, unknown>) => unknown)
-              | undefined,
-            metadata,
-          },
+          metadataModule: { generateMetadata, metadata },
         } satisfies RouteHandle,
       }
     },
   }
 }
 
-export function lazyPage<M = never>(
-  importer: () => Promise<RouteModule<object, M>>,
+export function lazyPage(
+  importer: () => Promise<RouteModule<object>>,
   options?: RouteOptions,
 ): Pick<RouteObject, 'lazy'> {
   return createLazyRoute(RoutePage, importer, options)
 }
 
-export function lazyLayout<M = never>(
-  importer: () => Promise<RouteModule<{ children: ReactNode }, M>>,
+export function lazyLayout(
+  importer: () => Promise<RouteModule<{ children: ReactNode }>>,
   options?: RouteOptions,
 ): Pick<RouteObject, 'lazy'> {
   return createLazyRoute(RouteLayout, importer, options)

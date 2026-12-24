@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode, Ref } from 'react'
 import type { MainNavItem } from './components/nav-link'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -8,6 +6,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { Suspense, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useLocation } from 'react-router'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import StepByStepTourMount from '@/app/components/step-by-step-tour/mount'
 import { workspacePermissionKeysLoadingAtom } from '@/context/permission-state'
@@ -21,8 +20,6 @@ import { canViewContactsAtom } from '@/features/contacts/permissions'
 import { useMarketplace } from '@/features/marketplace/client'
 import { useCanViewSkills } from '@/features/skills/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import AccountSection from './components/account-section'
 import ContactSupport from './components/contact-support'
@@ -44,7 +41,7 @@ export function MainNavLogo() {
 
   return (
     <Link
-      href="/"
+      to="/"
       className="flex h-8 shrink-0 items-center overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       aria-label={appTitle}
     >
@@ -59,7 +56,7 @@ export function MainNavLogo() {
 
 export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
   const { t } = useTranslation(['common', 'navigation', 'contacts'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
   const canViewContacts = useAtomValue(canViewContactsAtom)
   const marketplaceEnabled = useMarketplace() !== null

@@ -1,13 +1,12 @@
-'use client'
-
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
@@ -16,7 +15,6 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { hasOnlyAppPreviewPermission } from '@/utils/permission'
@@ -69,7 +67,6 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   const appNameId = useId()
   const appModeId = useId()
   const appMetadataId = useId()
-  const [isPrefetchEnabled, setIsPrefetchEnabled] = useState(false)
   const isRbacEnabled = systemFeatures.rbac_enabled
   const updatedAt = app.updated_at * 1000
   const appModeLabel = t(($) => $[appModeLabelKeys[app.mode]], { ns: 'app' })
@@ -153,15 +150,10 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   return (
     <ContinueWorkCard>
       <Link
-        href={href}
-        prefetch={isPrefetchEnabled ? null : false}
-        onMouseEnter={() => setIsPrefetchEnabled(true)}
+        to={href}
         onPointerEnter={intentHandlers.onPointerEnter}
         onPointerLeave={intentHandlers.onPointerLeave}
-        onFocus={(event) => {
-          setIsPrefetchEnabled(true)
-          intentHandlers.onFocus(event)
-        }}
+        onFocus={intentHandlers.onFocus}
         onBlur={intentHandlers.onBlur}
         aria-labelledby={`${appNameId} ${appModeId}`}
         aria-describedby={appMetadataId}

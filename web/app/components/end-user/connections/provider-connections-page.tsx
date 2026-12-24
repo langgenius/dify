@@ -1,12 +1,10 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { getErrorMessage } from '@/utils/error-message'
@@ -16,7 +14,7 @@ import { useConnectionProvider } from './use-connection-provider'
 
 export default function ProviderConnectionsPage({ providerId }: { providerId: string }) {
   const { t } = useTranslation(['app', 'common'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const hasRedirectedRef = useRef(false)
   const authSession = useSyncExternalStore(
     subscribeWebAppAuthSession,
@@ -65,8 +63,8 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
     hasRedirectedRef.current = true
     if (removal.isSuccess) toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
     else toast.info(t(($) => $['endUser.noProviderConnections'], { ns: 'app' }))
-    router.replace('/connections')
-  }, [noConnections, removal.isPending, removal.isSuccess, router, t])
+    void navigate('/connections', { replace: true })
+  }, [noConnections, removal.isPending, removal.isSuccess, navigate, t])
 
   if (metadata.isPending || list.isPending || noConnections) {
     return (

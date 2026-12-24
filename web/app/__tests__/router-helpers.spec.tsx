@@ -1,25 +1,39 @@
 import type { RouteObject } from 'react-router'
-import type { RouteHandle } from '@/next/navigation'
+import type { RouteHandle } from '../route-handle'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { createMemoryRouter, matchRoutes, Navigate, RouterProvider } from 'react-router'
+import {
+  createBrowserRouter,
+  createMemoryRouter,
+  Link,
+  matchRoutes,
+  Navigate,
+  RouterProvider,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router'
 import { shouldHideMainNavigation } from '@/app/components/main-nav/routes'
 import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
-import Link from '@/next/link'
-import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { resolveStartupShell } from '@/server/startup-shell'
 import ConsoleNotFound from '../(console)/not-found'
 import { I18nServerProvider } from '../components/provider/i18n-server'
 import { ConsoleErrorBoundary } from '../console-route'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
-import { AppRouteErrorBoundary, RootErrorBoundary, RoutePage } from '../router-helpers'
+import {
+  AppRouteErrorBoundary,
+  CanonicalPathOutlet,
+  RootErrorBoundary,
+  RoutePage,
+} from '../router-helpers'
 
 describe('RoutePage & Console detailSidebar routing', () => {
   it('remounts the page when route params change, but preserves state on query changes', async () => {
     function DocumentPage() {
       const { documentId } = useParams<{ documentId: string }>()
-      const searchParams = useSearchParams()
+      const [searchParams] = useSearchParams()
       const [chunkFilter, setChunkFilter] = useState(`initial-${documentId}`)
 
       return (
@@ -113,16 +127,15 @@ describe('RoutePage & Console detailSidebar routing', () => {
         return <main>Recovered route content</main>
       }
 
-      const router = createMemoryRouter(
-        [
-          {
-            path: '/apps',
-            Component: FlakyRoute,
-            ErrorBoundary: BoundaryComponent,
-          },
-        ],
-        { initialEntries: ['/apps?tab=all#list'] },
-      )
+      const originalUrl = window.location.href
+      window.history.replaceState(null, '', '/apps?tab=all#list')
+      const router = createBrowserRouter([
+        {
+          path: '/apps',
+          Component: FlakyRoute,
+          ErrorBoundary: BoundaryComponent,
+        },
+      ])
 
       try {
         const tree = <RouterProvider router={router} />
@@ -150,6 +163,8 @@ describe('RoutePage & Console detailSidebar routing', () => {
         expect(router.state.location.search).toBe('?tab=all')
         expect(router.state.location.hash).toBe('#list')
       } finally {
+        router.dispose()
+        window.history.replaceState(null, '', originalUrl)
         errorSpy.mockRestore()
       }
     },
@@ -233,17 +248,17 @@ describe('RoutePage & Console detailSidebar routing', () => {
     expect(router.state.location.hash).toBe('#plans')
   })
 
-  it('preserves logical routes matching the configured basename across Link, router.push, and Navigate', async () => {
+  it('preserves logical routes matching the configured basename across Link, useNavigate, and Navigate', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     document.documentElement.dataset.basePath = '/datasets'
     try {
       function HomeNav() {
-        const nextRouter = useRouter()
+        const navigate = useNavigate()
         return (
           <div>
             <main>Home</main>
-            <Link href="/datasets">Knowledge</Link>
-            <button type="button" onClick={() => nextRouter.push('/datasets/ds-42/documents')}>
+            <Link to="/datasets">Knowledge</Link>
+            <button type="button" onClick={() => void navigate('/datasets/ds-42/documents')}>
               OpenDatasetDocs
             </button>
           </div>
@@ -268,8 +283,8 @@ describe('RoutePage & Console detailSidebar routing', () => {
                 element: (
                   <div>
                     <main>Knowledge List</main>
-                    <Link href="/">BackHome</Link>
-                    <Link href="/datasets/new">LegacyNew</Link>
+                    <Link to="/">BackHome</Link>
+                    <Link to="/datasets/new">LegacyNew</Link>
                   </div>
                 ),
               },
@@ -324,8 +339,8 @@ describe('RoutePage & Console detailSidebar routing', () => {
 
   it('normalizes trailing slashes during initial route load and client navigation', async () => {
     function WorkflowPage() {
-      const pathname = usePathname()
-      const searchParams = useSearchParams()
+      const { pathname } = useLocation()
+      const [searchParams] = useSearchParams()
       return (
         <div>
           <span data-testid="pathname">{pathname}</span>
@@ -336,13 +351,13 @@ describe('RoutePage & Console detailSidebar routing', () => {
     }
 
     function HomePage() {
-      const nextRouter = useRouter()
+      const navigate = useNavigate()
       return (
         <div>
-          <Link href="/app/app-1/workflow/?debug=link">OpenWorkflowLink</Link>
+          <Link to="/app/app-1/workflow/?debug=link">OpenWorkflowLink</Link>
           <button
             type="button"
-            onClick={() => nextRouter.push('/app/app-2/workflow/?debug=router#canvas')}
+            onClick={() => void navigate('/app/app-2/workflow/?debug=router#canvas')}
           >
             PushWorkflow
           </button>
@@ -357,8 +372,8 @@ describe('RoutePage & Console detailSidebar routing', () => {
           Component: HomePage,
         },
         {
-          path: '/app/:appId/workflow',
-          Component: WorkflowPage,
+          Component: CanonicalPathOutlet,
+          children: [{ path: '/app/:appId/workflow', Component: WorkflowPage }],
         },
       ],
       { initialEntries: ['/app/app-init/workflow/?debug=initial'] },
@@ -377,7 +392,7 @@ describe('RoutePage & Console detailSidebar routing', () => {
     })
 
     const workflowLink = screen.getByRole('link', { name: 'OpenWorkflowLink' })
-    expect(workflowLink).toHaveAttribute('href', '/app/app-1/workflow?debug=link')
+    expect(workflowLink).toHaveAttribute('href', '/app/app-1/workflow/?debug=link')
     await act(async () => {
       workflowLink.click()
     })

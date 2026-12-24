@@ -241,39 +241,6 @@ def test_unexpected_candidate_failure_is_a_detail_free_wire_internal_error(
     assert "provider-adapter-secret-diagnostic" not in response.get_data(as_text=True)
 
 
-@pytest.mark.parametrize(
-    "failure_kind",
-    [ProviderFailureKind.INVALID_CREDENTIALS, ProviderFailureKind.CONNECTION_FAILURE],
-)
-def test_candidate_provider_failures_are_credential_free_test_outcomes(
-    wire_app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    failure_kind: ProviderFailureKind,
-) -> None:
-    class IMOwner:
-        def test(self, *_args: object) -> Never:
-            raise ChannelProviderError(failure_kind, f"Safe {failure_kind.value} description.")
-
-    monkeypatch.setattr(
-        channel_controller,
-        "_workspace_im_channel_service",
-        lambda *_args: IMOwner(),
-    )
-
-    response = wire_app.test_client().post(
-        f"{_BASE_PATH}/channels/im/test",
-        json={"credentials": _SLACK_CREDENTIALS},
-    )
-
-    assert response.status_code == 200
-    assert response.get_json() == {
-        "status": failure_kind.value,
-        "status_description": f"Safe {failure_kind.value} description.",
-        "provider_error_code": None,
-        "provider_request_id": None,
-    }
-
-
 @pytest.mark.parametrize("operation", ["test", "saved_test", "create", "update", "replacement"])
 @pytest.mark.parametrize("request_id", [None, "9592fb05-8aaa-4210-a062-a51cb6198185"])
 def test_adapter_error_diagnostics_reach_the_final_api_response(

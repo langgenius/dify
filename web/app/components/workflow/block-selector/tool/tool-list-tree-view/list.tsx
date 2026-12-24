@@ -1,4 +1,3 @@
-'use client'
 import type { BlockEnum } from '../../../types'
 import type { ToolGroup } from '../../tool-list-data'
 import type { ToolDefaultValue, ToolValue } from '../../types'

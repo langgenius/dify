@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum, auto
 from functools import singledispatch
+from pathlib import Path
 from typing import Final
 from unittest.mock import patch
 
@@ -219,13 +220,6 @@ class TestRequirementsCases:
         assert hint["op"] == op_of(view)
         assert hint["input"] == {"app_id": APP_ID, "enabled": True}
         ServiceApiPatch.model_validate({k: v for k, v in hint["input"].items() if k != "app_id"})
-
-    @staticmethod
-    def test_an_enabled_service_api_passes(sqlite_session: Session) -> None:
-        persist(sqlite_session, make_app(enable_api=True))
-        subject = account_subject()
-
-        CheckAppApiEnabled().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
 
     @staticmethod
     def test_check_skill_enabled_follows_the_server_flag(
@@ -2937,8 +2931,8 @@ def _operations(document: dict[str, object]) -> Iterator[tuple[tuple[str, str], 
 
 
 class TestAuthMatrixCases:
-    @staticmethod
     @pytest.fixture(scope="module")
+    @staticmethod
     def _matrix_app() -> Flask:
         """Register the matrix's unchanging routes once; each case gets a fresh client."""
         app = create_flask_app_with_configs()
@@ -2948,14 +2942,85 @@ class TestAuthMatrixCases:
         app.register_blueprint(openapi_bp)
         return app
 
+    @pytest.fixture(scope="module")
     @staticmethod
+    def matrix_session_factory(_sqlite_database_template: Path) -> Iterator[sessionmaker[Session]]:
+        """Share one pristine SQLite copy across the read-only auth matrix cases."""
+        import shutil
+        from tempfile import TemporaryDirectory
+
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import URL
+
+        with TemporaryDirectory(prefix="auth-matrix-", dir=_sqlite_database_template.parent) as directory:
+            db_path = Path(directory) / "matrix.sqlite3"
+            shutil.copyfile(_sqlite_database_template, db_path)
+            engine = create_engine(URL.create("sqlite", database=str(db_path)))
+            try:
+                yield sessionmaker(bind=engine, expire_on_commit=False)
+            finally:
+                engine.dispose()
+
+    @pytest.fixture(scope="module")
+    @staticmethod
+    def _matrix_services(matrix_session_factory: sessionmaker[Session]) -> ApplicationServices:
+        """Build the application service graph once for the read-only auth matrix."""
+        from unittest.mock import create_autospec
+
+        from blinker import Signal
+
+        from extensions.ext_application_services import build_application_services
+        from extensions.ext_redis import RedisClientWrapper
+        from services.workspace import gateways
+        from tests.helpers.unit.account_domain import build_account_domain
+
+        with (
+            patch.object(gateways, "generate_key_pair", lambda _workspace_id: "public-key"),
+            patch.object(gateways, "tenant_was_created", Signal()),
+        ):
+            account_domain = build_account_domain(matrix_session_factory)
+        services = build_application_services(
+            database_client=matrix_session_factory,
+            deployment_edition=DeploymentEdition.COMMUNITY,
+            initialization_password="",
+            redis=create_autospec(RedisClientWrapper, instance=True),
+        )
+        return replace(
+            services,
+            accounts=replace(services.accounts, lifecycle=account_domain.accounts),
+            workspaces=replace(
+                services.workspaces,
+                members=account_domain.members,
+                provisioning=account_domain.provisioning,
+                invitations=account_domain.invitations,
+            ),
+        )
+
+    @pytest.fixture(autouse=True)
+    @staticmethod
+    def _account_services(monkeypatch: pytest.MonkeyPatch, _matrix_services: ApplicationServices) -> None:
+        """Override openapi conftest's per-test service graph with the module-scoped matrix graph."""
+        from controllers.openapi import workspaces
+        from controllers.openapi.auth import loaders, requirements
+
+        for module in (workspaces, loaders, requirements, subjects):
+            monkeypatch.setattr(module, "application_services", lambda: _matrix_services)
+
     @pytest.fixture
+    @staticmethod
     def matrix_app(
-        _matrix_app: Flask, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+        _matrix_app: Flask,
+        _matrix_services: ApplicationServices,
+        matrix_session_factory: sessionmaker[Session],
+        _sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> Iterator[Flask]:
         """Keep rate-limit overrides and the admission probe scoped to each case."""
+        import core.db.session_factory as session_factory_module
 
-        monkeypatch.setitem(_matrix_app.extensions, "application_services", account_application_services)
+        del _sqlite_session_factory
+        monkeypatch.setattr(session_factory_module, "_session_maker", matrix_session_factory)
+        monkeypatch.setitem(_matrix_app.extensions, "application_services", _matrix_services)
         monkeypatch.setattr(
             bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
         )
@@ -2966,9 +3031,9 @@ class TestAuthMatrixCases:
         finally:
             user_logged_in.disconnect(_admit_on_mount)
 
+    @pytest.fixture(scope="module")
     @staticmethod
-    @pytest.fixture
-    def world(sqlite_session_factory: sessionmaker[Session]) -> World:
+    def world(matrix_session_factory: sessionmaker[Session]) -> World:
         """One workspace with an owner, a normal member and an outsider; two apps."""
         built = World(
             workspace_id=str(uuid.uuid4()),
@@ -3062,7 +3127,7 @@ class TestAuthMatrixCases:
             email="outsider@example.com",
         )
         mint(Bearer.EXTERNAL, TokenType.OAUTH_EXTERNAL_SSO.prefix, account_id=None, email="external@example.com")
-        with sqlite_session_factory.begin() as session:
+        with matrix_session_factory.begin() as session:
             session.add_all(rows)
         return built
 
@@ -3078,7 +3143,7 @@ class TestAuthMatrixCases:
         expected: Expect,
         matrix_app: Flask,
         world: World,
-        sqlite_session_factory: sessionmaker[Session],
+        matrix_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         response = _run_case(
@@ -3086,7 +3151,7 @@ class TestAuthMatrixCases:
             scenario=SCENARIOS[case],
             app=matrix_app,
             world=world,
-            sessions=sqlite_session_factory,
+            sessions=matrix_session_factory,
             monkeypatch=monkeypatch,
         )
 

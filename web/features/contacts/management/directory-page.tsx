@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps, ReactNode } from 'react'
 import type { ContactTypeFilter, ContactView } from './types'
 import {
@@ -733,9 +731,7 @@ export function ContactsDirectoryPage() {
                   )}
                   icon={hasFilters && !(kind === 'external' && !search) ? 'i-ri-search-line' : ''}
                   iconSrc={
-                    hasFilters && !(kind === 'external' && !search)
-                      ? undefined
-                      : UserCommunityIcon.src
+                    hasFilters && !(kind === 'external' && !search) ? undefined : UserCommunityIcon
                   }
                   title={t(
                     ($) =>

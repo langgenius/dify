@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ChatItem } from '../../types'
 import { page } from 'vite-plus/test/browser'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import Chat from '../index'
 import { chatItem, renderChatOwner } from './chat-owner-preset'

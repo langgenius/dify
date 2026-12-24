@@ -1,13 +1,12 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { useLocale } from '#i18n'
-import { useSearchParams } from '@/next/navigation'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { getBrowserTimezone } from '@/utils/browser-timezone'
 import SocialAuth from '../social-auth'
 
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: vi.fn(),
-}))
+const navigation = createTestNavigation({ url: '/signin' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
@@ -18,14 +17,13 @@ vi.mock('@/utils/browser-timezone', () => ({
   getBrowserTimezone: vi.fn(),
 }))
 
-const mockUseSearchParams = vi.mocked(useSearchParams)
 const mockUseLocale = vi.mocked(useLocale)
 const mockGetBrowserTimezone = vi.mocked(getBrowserTimezone)
 
 describe('SocialAuth', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockUseSearchParams.mockReturnValue(new URLSearchParams() as ReturnType<typeof useSearchParams>)
+    navigation.navigate('?')
     mockUseLocale.mockReturnValue('zh-Hans')
     mockGetBrowserTimezone.mockReturnValue('Asia/Shanghai')
   })
@@ -40,9 +38,7 @@ describe('SocialAuth', () => {
         redirect_url:
           'https://agent-app.dify.dev/web-prefix/workflow/my-webapp?input=hello%20world#history',
       }
-      mockUseSearchParams.mockReturnValue(
-        new URLSearchParams(target) as ReturnType<typeof useSearchParams>,
-      )
+      navigation.navigate(`?${new URLSearchParams(target)}`)
       render(<SocialAuth />)
 
       for (const name of ['login.withGitHub', 'login.withGoogle']) {
@@ -80,9 +76,7 @@ describe('SocialAuth', () => {
     })
 
     it('should preserve invite token when adding timezone', () => {
-      mockUseSearchParams.mockReturnValue(
-        new URLSearchParams('invite_token=invite-123') as ReturnType<typeof useSearchParams>,
-      )
+      navigation.navigate('?invite_token=invite-123')
 
       render(<SocialAuth />)
 

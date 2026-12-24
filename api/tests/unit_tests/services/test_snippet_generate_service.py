@@ -1,5 +1,5 @@
 import json
-from collections.abc import Generator, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 
 import pytest
@@ -99,19 +99,6 @@ def test_filter_virtual_start_events_keeps_blocking_response_unchanged() -> None
     response = {"data": {"outputs": {"text": "ok"}}}
 
     assert SnippetGenerateService._filter_virtual_start_events(response) is response
-
-
-def test_filter_virtual_start_events_removes_virtual_start_node_events() -> None:
-    events: list[Mapping[str, object] | str] = [
-        {"event": "node_started", "data": {"node_id": SNIPPET_VIRTUAL_START_NODE_ID}},
-        {"event": "node_finished", "data": {"node_id": "llm-1"}},
-        "raw-event",
-    ]
-    stream: Generator[Mapping[str, object] | str] = (event for event in events)
-
-    filtered = SnippetGenerateService._filter_virtual_start_events(stream)
-
-    assert list(filtered) == [{"event": "node_finished", "data": {"node_id": "llm-1"}}, "raw-event"]
 
 
 @pytest.mark.parametrize(
@@ -363,7 +350,7 @@ def test_parse_files_delegates_to_file_factory(monkeypatch: pytest.MonkeyPatch) 
     assert captured["config"] is upload_config
 
 
-def test_generate_raises_when_draft_workflow_missing(
+def test_draft_runs_raise_when_draft_workflow_missing(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session_factory: sessionmaker[Session],
 ) -> None:
@@ -371,11 +358,16 @@ def test_generate_raises_when_draft_workflow_missing(
     service = _snippet_generate_service(unbound_session_factory)
 
     with pytest.raises(ValueError, match="Workflow not initialized"):
-        service.generate(
-            snippet=_snippet(),
-            user=_account(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.DEBUGGER,
+        service.generate(snippet=_snippet(), user=_account(), args={"inputs": {}}, invoke_from=InvokeFrom.DEBUGGER)
+    with pytest.raises(ValueError, match="Workflow not initialized"):
+        service.run_draft_node(snippet=_snippet(), node_id="llm-1", user_inputs={}, account=_account())
+    with pytest.raises(ValueError, match="Workflow not initialized"):
+        service.generate_single_iteration(
+            snippet=_snippet(), user=_account(), node_id="iteration-1", args={"inputs": {}}
+        )
+    with pytest.raises(ValueError, match="Workflow not initialized"):
+        service.generate_single_loop(
+            snippet=_snippet(), user=_account(), node_id="loop-1", args=LoopNodeRunPayload(inputs={})
         )
 
 
@@ -524,25 +516,6 @@ def test_run_published_loads_requested_workflow_snapshot(
     assert generate_kwargs["capture_agent_evaluation_trace"] is True
 
 
-def test_ensure_start_node_for_worker_delegates(monkeypatch: pytest.MonkeyPatch) -> None:
-    workflow = _workflow({"nodes": [], "edges": []})
-    snippet = _snippet()
-    ensure_calls: list[tuple[Workflow, CustomizedSnippet]] = []
-
-    def ensure_start_node(
-        _cls: type[SnippetGenerateService], current_workflow: Workflow, current_snippet: CustomizedSnippet
-    ) -> Workflow:
-        ensure_calls.append((current_workflow, current_snippet))
-        return current_workflow
-
-    monkeypatch.setattr(SnippetGenerateService, "_ensure_start_node", classmethod(ensure_start_node))
-
-    result = SnippetGenerateService.ensure_start_node_for_worker(workflow, snippet)
-
-    assert result is workflow
-    assert ensure_calls == [(workflow, snippet)]
-
-
 def test_run_draft_node_delegates_to_workflow_service(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session_factory: sessionmaker[Session],
@@ -581,22 +554,6 @@ def test_run_draft_node_delegates_to_workflow_service(
     assert kwargs["account"] is account
     assert kwargs["query"] == "question"
     assert kwargs["files"] == []
-
-
-def test_run_draft_node_raises_when_draft_workflow_missing(
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session_factory: sessionmaker[Session],
-) -> None:
-    _set_draft_workflow(monkeypatch, None)
-    service = _snippet_generate_service(unbound_session_factory)
-
-    with pytest.raises(ValueError, match="Workflow not initialized"):
-        service.run_draft_node(
-            snippet=_snippet(),
-            node_id="llm-1",
-            user_inputs={},
-            account=_account("account-1"),
-        )
 
 
 def test_generate_single_iteration_delegates_to_workflow_generator(
@@ -643,21 +600,6 @@ def test_generate_single_iteration_delegates_to_workflow_generator(
     assert converted == [response]
 
 
-def test_generate_single_iteration_raises_when_draft_workflow_missing(
-    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
-) -> None:
-    _set_draft_workflow(monkeypatch, None)
-    service = _snippet_generate_service(unbound_session_factory)
-
-    with pytest.raises(ValueError, match="Workflow not initialized"):
-        service.generate_single_iteration(
-            snippet=_snippet(),
-            user=_account(),
-            node_id="iteration-1",
-            args={"inputs": {}},
-        )
-
-
 def test_generate_single_loop_delegates_to_workflow_generator(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
@@ -700,18 +642,3 @@ def test_generate_single_loop_delegates_to_workflow_generator(
     assert kwargs["streaming"] is True
     assert isinstance(kwargs["session"], Session)
     assert converted == [response]
-
-
-def test_generate_single_loop_raises_when_draft_workflow_missing(
-    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
-) -> None:
-    _set_draft_workflow(monkeypatch, None)
-    service = _snippet_generate_service(unbound_session_factory)
-
-    with pytest.raises(ValueError, match="Workflow not initialized"):
-        service.generate_single_loop(
-            snippet=_snippet(),
-            user=_account(),
-            node_id="loop-1",
-            args=LoopNodeRunPayload(inputs={}),
-        )

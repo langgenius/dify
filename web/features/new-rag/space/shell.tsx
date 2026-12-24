@@ -1,5 +1,3 @@
-'use client'
-
 import type { CSSProperties, ReactNode } from 'react'
 import type { KnowledgeFsApiAccessStatus } from './api-access-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
@@ -10,14 +8,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useLocation } from 'react-router'
 import { DatasetApiKeyDialogContent } from '@/app/components/api-key/dataset-api-key-dialog-content'
 import { useDatasetApiKeyMutations } from '@/app/components/api-key/use-dataset-api-key-mutations'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DetailSidebarTop } from '@/app/components/detail-sidebar/top'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -83,7 +80,7 @@ export function KnowledgeSpaceShell({
   const [apiKeyDialog] = useState(() => createDialogHandle())
   const apiAccessTriggerRef = useRef<HTMLButtonElement>(null)
   const apiKeyMutations = useDatasetApiKeyMutations()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const knowledgeSpaceQuery = useQuery({
     ...consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
       input: { params: { control_space_id: knowledgeSpaceId } },
@@ -159,7 +156,7 @@ export function KnowledgeSpaceShell({
                 )}
           </p>
           <div className="mt-5 flex gap-2">
-            <Link href={newKnowledgeListPath} className={buttonVariants()}>
+            <Link to={newKnowledgeListPath} className={buttonVariants()}>
               {t(($) => $.backToList)}
             </Link>
             {!notFound && (
@@ -249,7 +246,7 @@ export function KnowledgeSpaceShell({
             aria-label={knowledgeSpaceName}
           >
             <Link
-              href={overviewPath}
+              to={overviewPath}
               aria-label={t(($) => $.overviewTitle)}
               aria-current={overviewActive ? 'page' : undefined}
               className={cn(
@@ -261,7 +258,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $.overviewTitle)}
             </Link>
             <Link
-              href={sourcesPath}
+              to={sourcesPath}
               aria-label={t(($) => $.sourceColumn)}
               aria-current={sourcesActive ? 'page' : undefined}
               className={cn(
@@ -273,7 +270,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $.sourceColumn)}
             </Link>
             <Link
-              href={documentsPath}
+              to={documentsPath}
               aria-label={t(($) => $.documentColumn)}
               aria-current={documentsActive ? 'page' : undefined}
               className={cn(
@@ -285,7 +282,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $.documentColumn)}
             </Link>
             <Link
-              href={retrievalTestPath}
+              to={retrievalTestPath}
               aria-label={t(($) => $['retrievalTest.title'], { ns: 'knowledgeSpace' })}
               aria-current={retrievalTestActive ? 'page' : undefined}
               className={cn(
@@ -297,7 +294,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $['retrievalTest.title'], { ns: 'knowledgeSpace' })}
             </Link>
             <Link
-              href={qualityPath}
+              to={qualityPath}
               aria-label={t(($) => $.quality)}
               aria-current={qualityActive ? 'page' : undefined}
               className={cn(
@@ -309,7 +306,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $.quality)}
             </Link>
             <Link
-              href={tidyPath}
+              to={tidyPath}
               aria-label={t(($) => $['tidy.name'])}
               aria-current={tidyActive ? 'page' : undefined}
               className={cn(
@@ -321,7 +318,7 @@ export function KnowledgeSpaceShell({
               {sidebarExpanded && t(($) => $['tidy.name'])}
             </Link>
             <Link
-              href={settingsPath}
+              to={settingsPath}
               aria-label={tCommon(($) => $['datasetMenus.settings'])}
               aria-current={settingsActive ? 'page' : undefined}
               className={cn(
