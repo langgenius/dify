@@ -20,7 +20,7 @@ A pull request downloads them from the latest successful merge queue run that ha
 | Setting in `api/configs/` | Test files that executed code reading the setting, and the configuration tests |
 | Other module-level statement, including a condition or loop | Test files that executed the module or a direct importer |
 | Fixture in `conftest.py` | Test files that request the fixture, below it or below a `conftest.py` that imports it; all of them if it applies implicitly |
-| Test support file or test module, also when deleted | Test files that import it |
+| Test support file or test module, also when deleted | Test files that import it, and for an `__init__.py` that runs code anything in its package |
 | Data, scripts, `docker/` | `_PATH_RULES`, then code that names the file |
 
 The record also holds a digest of every source file. Test files that changed on main after it was

@@ -429,6 +429,31 @@ def test_package_initializer_affects_the_modules_below_it(added: str, expected: 
     assert _names(Selector(sources, record, {inside, outside}).select([Change(path, "", added)])) == expected
 
 
+@pytest.mark.parametrize(
+    ("path", "old", "new", "expected"),
+    [
+        ("api/tests/helpers/__init__.py", "", "register()\n", {"test_wait.py", "test_config.py", "test_database.py"}),
+        (
+            "api/tests/helpers/__init__.py",
+            "",
+            "import handlers\n",
+            {"test_wait.py", "test_config.py", "test_database.py"},
+        ),
+        (f"{UNIT}/configs/__init__.py", "", "register()\n", {"test_config.py"}),
+        # Adding an empty initializer runs nothing.
+        (f"{UNIT}/configs/__init__.py", None, "", set()),
+    ],
+)
+def test_test_package_initializer_affects_everything_below_it(
+    path: str, old: str | None, new: str, expected: set[str]
+) -> None:
+    sources = {**SOURCES, path: new}
+    affected = Selector(sources, None, {name for name in sources if _is_test_file(name)})._affected_by(
+        Change(path, old, new)
+    )
+    assert {name.rsplit("/", 1)[1] for name in affected} == expected
+
+
 def test_newer_caller_is_found_through_an_import_alias() -> None:
     path, newer = "api/libs/limits.py", "api/libs/email_i18n.py"
     after = SOURCES[path].replace("return x", "return x + 1")

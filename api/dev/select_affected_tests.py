@@ -683,7 +683,17 @@ class Selector:
             return self._test_closure(path)
         if name == "conftest.py":
             return self._conftest_change(change)
-        return self._test_closure(path)
+        result = set(self._test_closure(path))
+        if name == "__init__.py":
+            package = self._package(path)
+            old, new = (parse_module(source or "", package) for source in (change.old, change.new))
+            if old.loads != new.loads or _changed_statements(old, new):
+                # Importing anything below the package runs this file first.
+                directory = path.removesuffix("__init__.py")
+                for source in self.sources:
+                    if source.startswith(directory):
+                        result |= self._test_closure(source)
+        return result
 
     def _test_closure(self, path: str) -> set[str]:
         """The test files that reach a test support file through imports."""
