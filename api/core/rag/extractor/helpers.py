@@ -25,7 +25,8 @@ def detect_file_encodings(file_path: str, timeout: int = 5, sample_size: int = 1
 
     Args:
         file_path: The path to the file to detect the encoding for.
-        timeout: The timeout in seconds for the encoding detection.
+        timeout: The timeout in seconds for the encoding detection. With native threads it bounds the
+                 caller's wait; detection may continue in the background.
         sample_size: The number of bytes to read for encoding detection. Default is 1MB.
                     For large files, reading only a sample is sufficient and prevents timeout.
     """
@@ -40,12 +41,15 @@ def detect_file_encodings(file_path: str, timeout: int = 5, sample_size: int = 1
         file_encoding = FileEncoding(encoding=best.encoding, confidence=best.coherence, language=best.language)
         return [file_encoding]
 
-    with concurrent.futures.ThreadPoolExecutor() as executor:
-        future = executor.submit(read_and_detect, file_path)
-        try:
-            encodings = future.result(timeout=timeout)
-        except concurrent.futures.TimeoutError as caught_error:
-            raise TimeoutError(f"Timeout reached while detecting encoding for {file_path}") from caught_error
+    # Not a `with` block: its exit joins the worker thread, so the caller would wait past the timeout.
+    executor = concurrent.futures.ThreadPoolExecutor()
+    future = executor.submit(read_and_detect, file_path)
+    try:
+        encodings = future.result(timeout=timeout)
+    except concurrent.futures.TimeoutError as caught_error:
+        raise TimeoutError(f"Timeout reached while detecting encoding for {file_path}") from caught_error
+    finally:
+        executor.shutdown(wait=False)
 
     if all(encoding.encoding is None for encoding in encodings):
         raise RuntimeError(f"Could not detect encoding for {file_path}")

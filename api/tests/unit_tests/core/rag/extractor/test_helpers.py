@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -61,25 +62,35 @@ class TestHelpers:
         # Assert the language field for full coverage
         assert encodings[0].language is not None
 
-    def test_detect_file_encodings_timeout(self, monkeypatch: pytest.MonkeyPatch):
-        class FakeFuture:
-            def result(self, timeout=None):
-                raise helpers.concurrent.futures.TimeoutError()
+    def test_detect_file_encodings_timeout_does_not_wait_for_detector(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        file_path = tmp_path / "sample.txt"
+        file_path.write_bytes(b"sample")
+        release = threading.Event()
+        detector_returned = threading.Event()
+        from_bytes = helpers.charset_normalizer.from_bytes
+        workers: list[threading.Thread] = []
 
-        class FakeExecutor:
-            def __enter__(self):
-                return self
+        def blocked_from_bytes(data: bytes):
+            workers.append(threading.current_thread())
+            release.wait(timeout=5)
+            detector_returned.set()
+            return from_bytes(data)
 
-            def __exit__(self, exc_type, exc, tb):
-                return False
+        monkeypatch.setattr(helpers.charset_normalizer, "from_bytes", blocked_from_bytes)
 
-            def submit(self, fn, file_path):
-                return FakeFuture()
+        try:
+            with pytest.raises(TimeoutError, match="Timeout reached while detecting encoding") as exc_info:
+                detect_file_encodings(str(file_path), timeout=1)
+            assert not detector_returned.is_set()
+        finally:
+            release.set()
 
-        monkeypatch.setattr(helpers.concurrent.futures, "ThreadPoolExecutor", lambda: FakeExecutor())
-
-        with pytest.raises(TimeoutError, match="Timeout reached while detecting encoding"):
-            detect_file_encodings("file.txt", timeout=1)
+        # The traceback keeps the executor alive, so the idle worker exits only if the executor was shut down.
+        assert exc_info.value.__traceback__ is not None
+        workers[0].join(timeout=5)
+        assert not workers[0].is_alive()
 
     @pytest.mark.parametrize("no_match", [False, True])
     def test_detect_file_encodings_raises_when_encoding_not_detected(
