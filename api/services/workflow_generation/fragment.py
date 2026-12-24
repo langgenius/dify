@@ -9,12 +9,12 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import closing
 from enum import StrEnum
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
@@ -726,6 +726,158 @@ def _edit_parameters(instance: StreamingModel, effort: str) -> dict[str, object]
     return {"reasoning_effort": "low"} if "low" in options else {}
 
 
+class _NoArgs(BaseModel, extra="forbid"):
+    pass
+
+
+class _InspectNodeArgs(BaseModel, extra="forbid"):
+    node_id: str
+    include_config: bool = False
+
+
+class _SearchNodesArgs(BaseModel, extra="forbid"):
+    query: str = ""
+    node_type: str = ""
+    offset: int = 0
+
+
+class _ListAvailableVariablesArgs(BaseModel, extra="forbid"):
+    node_id: str = ""
+    parent: str = ""
+
+
+class _FindReferencesArgs(BaseModel, extra="forbid"):
+    node_id: str
+    output: str = ""
+
+
+class _ListModelsArgs(BaseModel, extra="forbid"):
+    query: str = ""
+    offset: int = 0
+
+
+class _SearchKnowledgeBasesArgs(BaseModel, extra="forbid"):
+    query: str = ""
+    page: int = 1
+
+
+class _QueryArgs(BaseModel, extra="forbid"):
+    query: str
+
+
+class _DescribeNodeTypeArgs(BaseModel, extra="forbid"):
+    node_type: str
+
+
+class _ReadFileArgs(BaseModel, extra="forbid"):
+    path: str
+    offset: int = 0
+
+
+class _WriteFileArgs(BaseModel, extra="forbid"):
+    path: str
+    content: str
+
+
+_LOOKUP_SPECS: dict[str, tuple[str, type[BaseModel]]] = {
+    "inspect_node": (
+        "Read a node by alias or ID and its adjacent links. Set include_config=True for redacted settings.",
+        _InspectNodeArgs,
+    ),
+    "search_nodes": (
+        "Search nodes in the current draft by id, title, description or node_type without exposing secrets.",
+        _SearchNodesArgs,
+    ),
+    "list_available_variables": (
+        "List variables and types legally readable at a target node or container scope.",
+        _ListAvailableVariablesArgs,
+    ),
+    "find_references": (
+        "Find current consumers of a node or output by alias or ID. Results are bounded.",
+        _FindReferencesArgs,
+    ),
+    "validate_workflow": (
+        "Check current draft structure and bindings. Legacy snapshot requests check initial metadata only.",
+        _NoArgs,
+    ),
+    "list_models": (
+        "List this workspace's available chat models and capabilities. Filter by provider or name.",
+        _ListModelsArgs,
+    ),
+    "search_knowledge_bases": (
+        "Search accessible workspace knowledge bases by name or description. No document content or secrets.",
+        _SearchKnowledgeBasesArgs,
+    ),
+    "search_tools": (
+        "Find installed tools before placing one. If absent, search_marketplace by public name.",
+        _QueryArgs,
+    ),
+    "search_marketplace": (
+        "Find missing tool integrations by public product name. No installation or credentials.",
+        _QueryArgs,
+    ),
+    "describe_node_type": (
+        "Inspect native config for generic node/update only. Unneeded for input, llm, code, end or answer.",
+        _DescribeNodeTypeArgs,
+    ),
+    "list_files": (
+        "List read-only context and scratch files for this request.",
+        _NoArgs,
+    ),
+    "read_file": (
+        "Read one optional guide or missing canvas details, up to 8192 chars. Unknown paths/offsets unavailable.",
+        _ReadFileArgs,
+    ),
+    "write_file": (
+        "Create or replace /scratch/<filename>. Up to 8 files and 16 KiB total per task.",
+        _WriteFileArgs,
+    ),
+}
+
+
+@cache
+def _fragment_tools() -> tuple[tuple[PromptMessageTool, ...], tuple[PromptMessageTool, ...]]:
+    """Build and cache tool definitions once per process so requests avoid repeated schema generation."""
+    lookup_tools = [
+        PromptMessageTool(name=name, description=description, parameters=args_model.model_json_schema())
+        for name, (description, args_model) in _LOOKUP_SPECS.items()
+    ]
+    edit_tools = [
+        _operation_tool(),
+        PromptMessageTool(
+            name="move_to_container",
+            description="Place an isolated root step inside a loop or iteration. Preserve its ID and settings.",
+            parameters=MoveToContainer.model_json_schema(),
+        ),
+        PromptMessageTool(
+            name="replace_variable_reference",
+            description="In consumer id replace exact old [node, output] with new upstream [node, output].",
+            parameters=ReplaceVariableReference.model_json_schema(),
+        ),
+        PromptMessageTool(
+            name="add_variable",
+            description="Add a loop, conversation (Chatflow only), or non-secret environment variable "
+            "(string or number only). For scope=loop set id to the loop node ID or alias. "
+            "Never create secret variables.",
+            parameters=AddVariable.model_json_schema(),
+        ),
+        PromptMessageTool(
+            name="apply_edits",
+            description="Submit interdependent edits together using emit_operation fields. For "
+            "replace_variable_reference use config={old:[node,output],new:[node,output]}; for "
+            "add_variable use config={scope,name,value_type,value?,value_source?,description?} "
+            "with id=loop ID/alias for scope=loop or env/conversation otherwise.",
+            parameters=EditGroup.model_json_schema(),
+        ),
+        PromptMessageTool(
+            name="final_result",
+            description="Finish with {} after edits, or call alone with clarification to ask a question.",
+            parameters=FragmentFinish.model_json_schema(),
+        ),
+    ]
+    return (*lookup_tools, *edit_tools), tuple(edit_tools)
+
+
 def _operation_tool() -> PromptMessageTool:
     """Add authoring hints to the native tool without changing the canvas transport schema."""
     schema = FragmentOperation.model_json_schema()
@@ -1091,68 +1243,23 @@ def generate_fragment(
         messages.append(UserPromptMessage(content=json.dumps(prompt, ensure_ascii=False)))
         if apply_error:
             messages.append(UserPromptMessage(content=json.dumps({"apply_error": apply_error}, ensure_ascii=False)))
-        functions: list[Callable[..., object]] = [
-            inspect_node,
-            search_nodes,
-            list_available_variables,
-            find_references,
-            validate_workflow,
-            list_models,
-            search_knowledge_bases,
-            search_tools,
-            search_marketplace,
-            describe_node_type,
-            files.list_files,
-            files.read_file,
-            files.write_file,
-        ]
-        # TypeAdapter on a callable both validates its arguments and invokes it.
-        # Keep the allowlist and the schema exposed to the model identical.
-        handlers = {
-            fn.__name__: TypeAdapter(fn)  # guard-ignore: no-new-in-function-type-adapter -- per-request closures
-            for fn in functions
+        handlers: dict[str, Callable[..., object]] = {
+            "inspect_node": inspect_node,
+            "search_nodes": search_nodes,
+            "list_available_variables": list_available_variables,
+            "find_references": find_references,
+            "validate_workflow": validate_workflow,
+            "list_models": list_models,
+            "search_knowledge_bases": search_knowledge_bases,
+            "search_tools": search_tools,
+            "search_marketplace": search_marketplace,
+            "describe_node_type": describe_node_type,
+            "list_files": files.list_files,
+            "read_file": files.read_file,
+            "write_file": files.write_file,
         }
-        tools = [
-            PromptMessageTool(
-                name=fn.__name__, description=fn.__doc__ or "", parameters=handlers[fn.__name__].json_schema()
-            )
-            for fn in functions
-        ]
-        tools.extend(
-            [
-                _operation_tool(),
-                PromptMessageTool(
-                    name="move_to_container",
-                    description="Place an isolated root step inside a loop or iteration. Preserve its ID and settings.",
-                    parameters=MoveToContainer.model_json_schema(),
-                ),
-                PromptMessageTool(
-                    name="replace_variable_reference",
-                    description="In consumer id replace exact old [node, output] with new upstream [node, output].",
-                    parameters=ReplaceVariableReference.model_json_schema(),
-                ),
-                PromptMessageTool(
-                    name="add_variable",
-                    description="Add a loop, conversation (Chatflow only), or non-secret environment variable "
-                    "(string or number only). For scope=loop set id to the loop node ID or alias. "
-                    "Never create secret variables.",
-                    parameters=AddVariable.model_json_schema(),
-                ),
-                PromptMessageTool(
-                    name="apply_edits",
-                    description="Submit interdependent edits together using emit_operation fields. For "
-                    "replace_variable_reference use config={old:[node,output],new:[node,output]}; for "
-                    "add_variable use config={scope,name,value_type,value?,value_source?,description?} "
-                    "with id=loop ID/alias for scope=loop or env/conversation otherwise.",
-                    parameters=EditGroup.model_json_schema(),
-                ),
-                PromptMessageTool(
-                    name="final_result",
-                    description="Finish with {} after edits, or call alone with clarification to ask a question.",
-                    parameters=FragmentFinish.model_json_schema(),
-                ),
-            ]
-        )
+        cached_all_tools, cached_edit_tools = _fragment_tools()
+        tools = list(cached_all_tools)
         staged: list[FragmentOperation] = []
         cumulative = ResolvedFragmentPlan(operations=[])
         dependencies: dict[str, FragmentDependency] = {}
@@ -1176,7 +1283,7 @@ def generate_fragment(
         outline: list[str] = []
         call_count = 0
         lookup_rounds = 0
-        edit_tools = [tool for tool in tools if tool.name in _EDIT_TOOLS or tool.name == "final_result"]
+        edit_tools = list(cached_edit_tools)
         seen_queries: set[tuple[str, str]] = set()
         repeated_rounds = 0
         attempts = 0
@@ -1328,9 +1435,11 @@ def generate_fragment(
                         yield FragmentToolStarted(tool=name, sequence=call_count)
                         tool_start = time.monotonic()
                         try:
-                            reply = handlers[name].validate_json(args)
+                            parsed = _LOOKUP_SPECS[name][1].model_validate_json(args)
                         except ValidationError:
                             reply = {"error": "Invalid tool arguments. Check the declared parameters."}
+                        else:
+                            reply = handlers[name](**parsed.model_dump())
                         yield FragmentToolFinished(
                             sequence=call_count,
                             elapsed_ms=round((time.monotonic() - tool_start) * 1000),
