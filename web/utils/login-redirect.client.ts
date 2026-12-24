@@ -1,5 +1,3 @@
-'use client'
-
 import type { LoginRedirectTarget } from './login-redirect'
 import { resolveLoginRedirectTarget } from './login-redirect'
 

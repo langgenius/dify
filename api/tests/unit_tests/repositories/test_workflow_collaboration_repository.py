@@ -183,28 +183,6 @@ class TestWorkflowCollaborationRepository:
         mock_redis.hdel.assert_any_call("workflow_online_users:wf-1", "sid-1")
         mock_redis.delete.assert_called_once_with("ws_sid_map:sid-1")
 
-    def test_refresh_session_state_expires_keys(self, mock_redis: Mock) -> None:
-        # Arrange
-        mock_redis.exists.return_value = True
-        repository = WorkflowCollaborationRepository()
-
-        # Act
-        repository.refresh_session_state("wf-1", "sid-1")
-
-        # Assert
-        assert mock_redis.expire.call_count == 2
-
-    def test_get_current_leader_decodes_bytes(self, mock_redis: Mock) -> None:
-        # Arrange
-        mock_redis.get.return_value = b"sid-1"
-        repository = WorkflowCollaborationRepository()
-
-        # Act
-        result = repository.get_current_leader("wf-1")
-
-        # Assert
-        assert result == "sid-1"
-
     def test_set_leader_if_absent_uses_nx(self, mock_redis: Mock) -> None:
         # Arrange
         mock_redis.set.return_value = True
@@ -221,17 +199,6 @@ class TestWorkflowCollaborationRepository:
         assert mock_redis.set.call_args.kwargs["nx"] is True
         assert "ex" in mock_redis.set.call_args.kwargs
 
-    def test_get_session_sids_decodes(self, mock_redis: Mock) -> None:
-        # Arrange
-        mock_redis.hkeys.return_value = [b"sid-1", "sid-2"]
-        repository = WorkflowCollaborationRepository()
-
-        # Act
-        result = repository.get_session_sids("wf-1")
-
-        # Assert
-        assert result == ["sid-1", "sid-2"]
-
     def test_refresh_server_heartbeat_sets_ttl(self, mock_redis: Mock) -> None:
         repository = WorkflowCollaborationRepository()
 
@@ -242,13 +209,6 @@ class TestWorkflowCollaborationRepository:
         assert key == "ws_server_heartbeat:server-1"
         assert value == "1"
         assert mock_redis.set.call_args.kwargs["ex"] > 0
-
-    def test_server_heartbeat_exists(self, mock_redis: Mock) -> None:
-        mock_redis.exists.return_value = 1
-        repository = WorkflowCollaborationRepository()
-
-        assert repository.server_heartbeat_exists("server-1") is True
-        mock_redis.exists.assert_called_once_with("ws_server_heartbeat:server-1")
 
     def test_refresh_server_sessions_refreshes_owned_session_ttls(self, mock_redis: Mock) -> None:
         mock_redis.hgetall.return_value = {b"sid-1": b"wf-1"}

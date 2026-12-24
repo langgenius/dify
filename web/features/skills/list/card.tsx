@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'

@@ -1,4 +1,3 @@
-'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Invitee } from './invited-row'

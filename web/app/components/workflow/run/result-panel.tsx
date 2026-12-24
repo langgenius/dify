@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { ExternalAgentCaptureSource } from './external-agent-capture-row'
 import type { ExternalTraceSource } from './external-trace-row'

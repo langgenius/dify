@@ -1,5 +1,3 @@
-'use client'
-
 import type { contract } from '@dify/contracts/api/console/account/orpc.gen'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'

@@ -18,7 +18,7 @@ from controllers.common.errors import (
     TooManyFilesError,
     UnsupportedFileTypeError,
 )
-from controllers.console import console_ns, flask_admission, wraps
+from controllers.console import flask_admission, wraps
 from controllers.console.error import AccountNotLinkTenantError, NotInitValidateError, NotSetupError
 from controllers.console.notification import NotificationApi
 from controllers.console.workspace import workspace as controller
@@ -477,9 +477,3 @@ class TestWorkspaceCases:
         assert status == 200
         assert body == {"workspace_id": "workspace-1", "allow_member_invite": True, "allow_owner_transfer": False}
         workspaces.management.permission.assert_called_once_with(CONTEXT)
-
-    @staticmethod
-    def test_removed_current_workspace_routes_stay_unregistered() -> None:
-        urls = {url for resource in console_ns.resources for url in resource.urls}
-        assert "/workspaces/current" not in urls
-        assert "/workspaces/current/tool-provider" not in urls

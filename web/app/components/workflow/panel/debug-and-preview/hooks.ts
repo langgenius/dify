@@ -19,6 +19,7 @@ import {
   updateHumanInputFormTimeout,
   updatePendingHumanInputForm,
 } from '@/app/components/base/chat/chat/answer/human-input-content/form-state'
+import { snapshotResponseItem } from '@/app/components/base/chat/chat/snapshot-response-item'
 import { getProcessedInputs, processOpeningStatement } from '@/app/components/base/chat/chat/utils'
 import { getThreadMessages } from '@/app/components/base/chat/utils'
 import { upsertWorkflowToolActivity } from '@/app/components/base/chat/workflow-agent-tool-activity'
@@ -344,7 +345,10 @@ export const useChat = (
       questionItem: ChatItem
     }) => {
       let nextState: ChatItemInTree[]
-      const currentQA = { ...questionItem, children: [{ ...responseItem, children: [] }] }
+      const currentQA = {
+        ...questionItem,
+        children: [{ ...snapshotResponseItem(responseItem), children: [] }],
+      }
       if (
         !parentId &&
         !chatTree.some((item) => [placeholderQuestionId, questionItem.id].includes(item.id))

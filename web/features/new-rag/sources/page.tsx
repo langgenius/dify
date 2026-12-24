@@ -1,5 +1,3 @@
-'use client'
-
 import type { SourceEditValues } from './source-list-model'
 import type { SourceFilter } from './source-list-query-state'
 import type { Source } from './source-models'

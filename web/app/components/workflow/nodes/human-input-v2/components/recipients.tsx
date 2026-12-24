@@ -1,5 +1,3 @@
-'use client'
-
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { HumanInputV2Recipient } from '../types'
 import type { Node, Var } from '@/app/components/workflow/types'

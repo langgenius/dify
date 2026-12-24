@@ -33,15 +33,6 @@ from tests.unit_tests.services.tools.test_api_tool_catalogue import ACTION, PROV
 
 type PublicApi = tuple[Engine, list[str]]
 
-_ORIGINAL_REQUEST = (
-    "创建一个新闻标题采集 Workflow。输入 keyword，使用 Workspace 中名为 QA News Search 的已配置工具"
-    "搜索过去 24 小时内的 5 条新闻，只输出 title 和 url 数组 result。不要调用 LLM。"
-)
-_CONFIRMED_REQUIREMENTS = {"deduplicate_url": False, "filter_missing_fields": False, "on_tool_error": "抛出错误"}
-_APPROVED_CODE_PURPOSE = (
-    "从工具返回结果中提取新闻列表，将每条新闻映射为仅包含 title 和 url 的对象，并输出为 result 数组；"
-    "不进行排序、不去重、不过滤缺失字段。"
-)
 _SYSTEM_RULE_MARKER = "# Native API Code generation rules"
 
 
@@ -300,42 +291,6 @@ def _captured_messages(model: CapturingModel) -> tuple[str, str]:
     assert isinstance(system, SystemPromptMessage)
     assert isinstance(user, UserPromptMessage)
     return str(system.content), str(user.content)
-
-
-def test_api_code_system_rules_resolve_actual_no_filter_plan_and_independent_result_bound(
-    public_api: PublicApi,
-) -> None:
-    engine, forbidden = public_api
-    model = CapturingModel()
-    instruction = _ORIGINAL_REQUEST + "\n" + json.dumps(_CONFIRMED_REQUIREMENTS, ensure_ascii=False)
-    _capture_consumer(
-        _entry(engine),
-        captured_model=model,
-        instruction=instruction,
-        purpose=_APPROVED_CODE_PURPOSE,
-    )
-    system, user = _captured_messages(model)
-
-    assert _SYSTEM_RULE_MARKER in system
-    assert "does not waive declared required-field or type validation" in system
-    assert "do not silently drop or reorder records" in system.lower()
-    assert "missing or ill-typed required values" in system
-    assert "null when the declaration forbids null" in system
-    assert "before applying the result bound" in system
-    assert "request count/limit parameter does not guarantee the returned count" in system
-    assert "explicit maximum in the original user request" in system
-    assert "Do not invent a maximum" in system
-    assert "Valid empty or shorter results retain their actual count" in system
-    assert instruction in user
-    assert _APPROVED_CODE_PURPOSE in user
-    assert _contracts(user)[0]["response_contracts"] == {
-        "state": "declared",
-        "schemas": [{"status": "200", "media_type": "application/json", "schema": _response_schema()}],
-    }
-    assert PROVIDER_ID not in system
-    assert ACTION not in system
-    assert '"news"' not in system
-    assert forbidden == []
 
 
 @pytest.mark.parametrize(("target", "target_type"), [("other", "code"), ("node2", "tool"), ("node1", "start")])

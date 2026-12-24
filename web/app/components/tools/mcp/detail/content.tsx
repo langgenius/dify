@@ -1,4 +1,3 @@
-'use client'
 import type { DeleteMCPDialogPayload } from '../delete-mcp-dialog-content'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import {

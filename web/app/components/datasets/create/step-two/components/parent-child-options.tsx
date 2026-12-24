@@ -1,5 +1,3 @@
-'use client'
-
 import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MouseEventHandler } from 'react'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'

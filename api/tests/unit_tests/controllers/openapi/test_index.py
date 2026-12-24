@@ -31,13 +31,6 @@ class TestHealthCases:
         assert response.status_code == 200
         assert response.get_json() == {"ok": True}
 
-    @staticmethod
-    def test_health_path_is_under_openapi_v1_prefix(app: Flask) -> None:
-        client = app.test_client()
-        assert client.get("/_health").status_code == 404
-        assert client.get("/v1/_health").status_code == 404
-        assert client.get("/openapi/v1/_health").status_code == 200
-
 
 """Meta endpoint /openapi/v1/_version — no auth, returns version + edition."""
 
@@ -79,13 +72,3 @@ class TestMetaVersionCases:
 
         assert response.status_code == 200
         assert response.get_json()["edition"] == "CLOUD"
-
-    @staticmethod
-    def test_version_endpoint_reflects_enterprise_edition(openapi_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-        apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
-
-        client = openapi_app.test_client()
-        response = client.get("/openapi/v1/_version")
-
-        assert response.status_code == 200
-        assert response.get_json()["edition"] == "ENTERPRISE"

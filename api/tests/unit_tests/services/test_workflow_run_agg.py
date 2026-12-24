@@ -29,6 +29,7 @@ from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.helper import encrypter
 from core.human_input_v2.shared.values import AccountId
+from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, ParagraphInputConfig, UserActionConfig
@@ -396,6 +397,50 @@ def make_workflow_runner(
     return runner, workflow_repository, node_repository
 
 
+def _successor_runner(
+    original: WorkflowAppRunner,
+    entity: WorkflowAppGenerateEntity,
+    checkpoint: WorkflowResumptionContext | None = None,
+) -> WorkflowAppRunner:
+    """Run ``entity`` on the original workflow with a new queue, from ``checkpoint`` when there is one."""
+    return WorkflowAppRunner(
+        application_generate_entity=entity,
+        queue_manager=WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW),
+        knowledge_retrieval=make_knowledge_retriever(),
+        variable_loader=DUMMY_VARIABLE_LOADER,
+        workflow=original._workflow,
+        system_user_id=entity.user_id,
+        graph_runtime_state=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state)
+        if checkpoint
+        else None,
+        response_stream_filter=checkpoint.get_response_stream_filter() if checkpoint else None,
+        execution_driver=WorkflowRunAgg.run,
+    )
+
+
+def _entity_for_new_task(checkpoint: WorkflowResumptionContext) -> WorkflowAppGenerateEntity:
+    entity = checkpoint.get_generate_entity().model_copy(update={"task_id": str(uuid4())})
+    assert isinstance(entity, WorkflowAppGenerateEntity)
+    return entity
+
+
+def _load_checkpoint(session: Session, entity: WorkflowAppGenerateEntity) -> WorkflowResumptionContext:
+    pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id))
+    assert pause is not None
+    return WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+
+
+def _submit_legacy_form(form_id: str, answer: str) -> None:
+    HumanInputFormSubmissionRepository().mark_submitted(
+        form_id=form_id,
+        recipient_id=None,
+        selected_action_id="approve",
+        form_data={"answer": answer},
+        submission_user_id=None,
+        submission_end_user_id=None,
+    )
+
+
 class TestWorkflowRunAggCases:
     @staticmethod
     def test_driver_publishes_persisted_start_index_and_success(sqlite_engine: Engine) -> None:
@@ -588,8 +633,6 @@ class TestWorkflowRunAggCases:
     @staticmethod
     def test_late_form_submission_is_refreshed_before_the_real_queue_closes(sqlite_session: Session) -> None:
         from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
-        from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent
-        from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from core.workflow.nodes.human_input.enums import HumanInputFormStatus
         from graphon.engine_events import NodeRunStartedEvent
         from tests.unit_tests.core.app.apps.test_workflow_app_runner import (
@@ -612,14 +655,7 @@ class TestWorkflowRunAggCases:
             runner.handle_event(entry, event)
             if not late_submitted and isinstance(event, NodeRunStartedEvent):
                 late_submitted = True
-                HumanInputFormSubmissionRepository().mark_submitted(
-                    form_id=late.id,
-                    recipient_id=None,
-                    selected_action_id="approve",
-                    form_data={"answer": "late answer"},
-                    submission_user_id=None,
-                    submission_end_user_id=None,
-                )
+                _submit_legacy_form(late.id, "late answer")
         events = [message.event for message in queue.listen()]
         completions = [event for event in events if isinstance(event, QueueHumanInputFormFilledEvent)]
         assert [event.form_id for event in completions] == [first.id, late.id]
@@ -637,9 +673,7 @@ class TestWorkflowRunAggCases:
         sqlite_engine: Engine, entry_node_id: str, legacy_pause: bool
     ) -> None:
         """Submitting the saved form finishes the original run from its selected entry."""
-        from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent, QueueWorkflowStartedEvent
-        from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
-        from models.human_input import HumanInputForm
+        from core.app.entities.queue_entities import QueueWorkflowStartedEvent
 
         original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         if entry_node_id == "schedule":
@@ -669,32 +703,14 @@ class TestWorkflowRunAggCases:
         if legacy_pause:
             del saved["generate_entity"]["entity"]["root_node_id"]
         snapshot = WorkflowResumptionContext.loads(json.dumps(saved))
-        HumanInputFormSubmissionRepository().mark_submitted(
-            form_id=form_id,
-            recipient_id=None,
-            selected_action_id="approve",
-            form_data={"answer": "approved result"},
-            submission_user_id=None,
-            submission_end_user_id=None,
-        )
+        _submit_legacy_form(form_id, "approved result")
         entity = snapshot.get_generate_entity()
         assert isinstance(entity, WorkflowAppGenerateEntity)
         if legacy_pause:
             entity.root_node_id = snapshot.legacy_workflow_root_node_id(original._workflow.graph_dict)
-        queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
-        resumed = WorkflowAppRunner(
-            application_generate_entity=entity,
-            queue_manager=queue,
-            knowledge_retrieval=make_knowledge_retriever(),
-            variable_loader=DUMMY_VARIABLE_LOADER,
-            workflow=original._workflow,
-            system_user_id=entity.user_id,
-            graph_runtime_state=RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state),
-            response_stream_filter=snapshot.get_response_stream_filter(),
-            execution_driver=WorkflowRunAgg.run,
-        )
+        resumed = _successor_runner(original, entity, snapshot)
         WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
-        after = [message.event for message in queue.listen()]
+        after = [message.event for message in resumed._queue_manager.listen()]
         assert isinstance(after[0], QueueWorkflowStartedEvent)
         assert len(after[0].node_execution_snapshots) == 2
         completions = [event for event in after if isinstance(event, QueueHumanInputFormFilledEvent)]
@@ -716,12 +732,6 @@ class TestWorkflowRunAggCases:
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
     def test_pause_before_first_tool_call_preserves_its_published_definition(sqlite_engine: Engine) -> None:
-        from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent
-        from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
-        from graphon.nodes.tool.entities import ToolNodeData
-        from models.human_input import HumanInputForm
-        from models.model import App
-        from models.tools import WorkflowToolProvider
 
         original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         original_entity = original.application_generate_entity
@@ -839,30 +849,11 @@ class TestWorkflowRunAggCases:
             snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
             provider.version = "new"
             provider.label = "Republished source"
-        HumanInputFormSubmissionRepository().mark_submitted(
-            form_id=form_id,
-            recipient_id=None,
-            selected_action_id="approve",
-            form_data={"answer": "approved"},
-            submission_user_id=None,
-            submission_end_user_id=None,
-        )
-        entity = snapshot.get_generate_entity().model_copy(update={"task_id": str(uuid4())})
-        assert isinstance(entity, WorkflowAppGenerateEntity)
-        queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
-        resumed = WorkflowAppRunner(
-            application_generate_entity=entity,
-            queue_manager=queue,
-            knowledge_retrieval=make_knowledge_retriever(),
-            variable_loader=DUMMY_VARIABLE_LOADER,
-            workflow=original._workflow,
-            system_user_id=entity.user_id,
-            graph_runtime_state=RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state),
-            response_stream_filter=snapshot.get_response_stream_filter(),
-            execution_driver=WorkflowRunAgg.run,
-        )
+        _submit_legacy_form(form_id, "approved")
+        entity = _entity_for_new_task(snapshot)
+        resumed = _successor_runner(original, entity, snapshot)
         WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
-        after = [message.event for message in queue.listen()]
+        after = [message.event for message in resumed._queue_manager.listen()]
         assert [event.form_id for event in after if isinstance(event, QueueHumanInputFormFilledEvent)] == [form_id]
         assert isinstance(after[-1], QueueWorkflowSucceededEvent), after
         assert after[-1].outputs == {"result": [{"marker": "original"}]}
@@ -881,27 +872,14 @@ class TestWorkflowRunAggCases:
         fresh_entity = original_entity.model_copy(
             update={"task_id": str(uuid4()), "workflow_execution_id": str(uuid4()), "extras": {}}
         )
-        fresh_queue = WorkflowAppQueueManager(
-            fresh_entity.task_id, fresh_entity.user_id, fresh_entity.invoke_from, AppMode.WORKFLOW
-        )
-        fresh = WorkflowAppRunner(
-            application_generate_entity=fresh_entity,
-            queue_manager=fresh_queue,
-            knowledge_retrieval=make_knowledge_retriever(),
-            variable_loader=DUMMY_VARIABLE_LOADER,
-            workflow=original._workflow,
-            system_user_id=fresh_entity.user_id,
-            execution_driver=WorkflowRunAgg.run,
-        )
+        fresh = _successor_runner(original, fresh_entity)
         WorkflowRunAgg.run(fresh, None, workflow_repository, node_repository)
-        fresh_events = [message.event for message in fresh_queue.listen()]
+        fresh_events = [message.event for message in fresh._queue_manager.listen()]
         assert isinstance(fresh_events[-1], QueueWorkflowSucceededEvent), fresh_events
         assert fresh_events[-1].outputs == {"result": [{"marker": "republished"}]}
 
     @staticmethod
     def test_active_execution_snapshot_failure_is_not_published_as_a_pause(sqlite_engine: Engine) -> None:
-        from graphon.engine_events import GraphRunFailedEvent, GraphRunPausedEvent
-
         runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         prepared = runner.prepare()
         assert prepared is not None
@@ -946,11 +924,9 @@ class TestWorkflowRunAggCases:
     ) -> None:
         from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
         from core.app.entities.task_entities import WorkflowPauseStreamResponse
-        from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from core.workflow.nodes.human_input.enums import HumanInputFormStatus
         from core.workflow.system_variables import build_system_variables
         from graphon.entities import WorkflowStartReason
-        from models.human_input import HumanInputForm
 
         clock = [100.0]
         monkeypatch.setattr("repositories.entities.workflow_execution.perf_counter", lambda: clock[0])
@@ -1040,28 +1016,9 @@ class TestWorkflowRunAggCases:
                 entity = snapshot.get_generate_entity()
                 assert isinstance(entity, WorkflowAppGenerateEntity)
                 assert entity.workflow_execution_timing.elapsed_time == snapshot.elapsed_time == total
-                HumanInputFormSubmissionRepository().mark_submitted(
-                    form_id=form_id,
-                    recipient_id=None,
-                    selected_action_id="approve",
-                    form_data={"answer": "approved result"},
-                    submission_user_id=None,
-                    submission_end_user_id=None,
-                )
+                _submit_legacy_form(form_id, "approved result")
                 entity.task_id = str(uuid4())
-                runner = WorkflowAppRunner(
-                    application_generate_entity=entity,
-                    queue_manager=WorkflowAppQueueManager(
-                        entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW
-                    ),
-                    knowledge_retrieval=make_knowledge_retriever(),
-                    variable_loader=DUMMY_VARIABLE_LOADER,
-                    workflow=original._workflow,
-                    system_user_id=entity.user_id,
-                    graph_runtime_state=RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state),
-                    response_stream_filter=snapshot.get_response_stream_filter(),
-                    execution_driver=WorkflowRunAgg.run,
-                )
+                runner = _successor_runner(original, entity, snapshot)
             else:
                 response = converter.workflow_finish_to_stream_response(
                     task_id=entity.task_id,
@@ -1078,12 +1035,8 @@ class TestWorkflowRunAggCases:
     def test_stop_wins_while_engine_is_persisting_a_pause(
         sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, stop_timing: str
     ) -> None:
-        from sqlalchemy.orm import sessionmaker
-
         from core.app.entities.queue_entities import QueueStopEvent
         from core.workflow.nodes.human_input.enums import HumanInputFormStatus
-        from graphon.enums import WorkflowExecutionStatus
-        from models.human_input import HumanInputForm
         from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 
         runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
@@ -1139,7 +1092,6 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     def test_legacy_caller_rejects_human_input_before_creating_run_or_form(sqlite_engine: Engine) -> None:
-        from models.human_input import HumanInputForm
 
         runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         runner.application_generate_entity.allow_human_input = False
@@ -1263,7 +1215,6 @@ def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
     from core.app.entities.queue_entities import QueueTextChunkEvent
     from extensions.application_services.external_agents import ExternalAgentServices
     from graphon.entities.pause_reason import ExternalWait
-    from models.account import Tenant, TenantAccountJoin, TenantAccountRole
     from models.agent import Agent, AgentKind, AgentScope, AgentSource, WorkflowAgentNodeBinding
     from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead, ExternalAgentInvocation
     from models.model import ConversationFromSource
@@ -1669,27 +1620,22 @@ def _workflow_tool_v2_linear_graph(
     }
 
 
-@pytest.mark.parametrize("placement", ["direct", "loop-in-tool", "tool-in-loop", "nested-tool"])
-def test_workflow_tool_v2_approval_pauses_submits_and_resumes(
-    sqlite_engine: Engine,
-    sqlite_session_factory: sessionmaker[Session],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    placement: str,
-) -> None:
-    """A caller run owns the form; submission completes the pinned child exactly once."""
+@pytest.fixture
+def resume_requests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Give V2 approvals local storage and encryption, and collect the resume tasks they send."""
     monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
     cipher = Fernet(Fernet.generate_key())
     monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant, token: cipher.encrypt(token.encode()).decode())
     monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant, token: cipher.decrypt(token.encode()).decode())
     monkeypatch.setattr(update_human_input_im_card_task, "apply_async", lambda **_kwargs: None)
-    resume_requests: list[dict[str, object]] = []
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **kwargs: resume_requests.append(kwargs))
-    runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
-    entity = runner.application_generate_entity
+    requests: list[dict[str, object]] = []
+    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **kwargs: requests.append(kwargs))
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-    tenant_id = entity.app_config.tenant_id
-    approval: dict[str, object] = {
+    return requests
+
+
+def _approval_data() -> dict[str, object]:
+    return {
         "type": "human-input",
         "version": "2",
         "title": "Child approval",
@@ -1700,6 +1646,88 @@ def test_workflow_tool_v2_approval_pauses_submits_and_resumes(
         "inputs": [{"type": "paragraph", "output_variable_name": "answer"}],
         "user_actions": [{"id": "approve", "title": "Approve"}],
     }
+
+
+def _add_approver(session: Session, entity: WorkflowAppGenerateEntity) -> None:
+    """Make the run's user an active workspace member who can receive approvals."""
+    tenant_id = entity.app_config.tenant_id
+    tenant = Tenant(name="Workspace")
+    tenant.id = tenant_id
+    account = Account(name="Approver", email="approver@example.com", status=AccountStatus.ACTIVE)
+    account.id = entity.user_id
+    session.add_all(
+        [
+            tenant,
+            account,
+            TenantAccountJoin(tenant_id=tenant_id, account_id=entity.user_id, role=TenantAccountRole.NORMAL),
+            HumanInputContactIdentity(subject_type=ContactSubjectType.ACCOUNT, account_id=entity.user_id),
+        ]
+    )
+
+
+def _add_workflow_tool(
+    session: Session, entity: WorkflowAppGenerateEntity, graph: str, *, name: str
+) -> tuple[str, dict[str, object]]:
+    """Publish ``graph`` as a workflow tool; return its app and the data of a node that calls it."""
+    tenant_id, source_app_id = entity.app_config.tenant_id, str(uuid4())
+    provider = WorkflowToolProvider(
+        tenant_id=tenant_id,
+        app_id=source_app_id,
+        user_id=entity.user_id,
+        version="published",
+        name=name,
+        label="Child",
+        description="Child approval",
+        icon="{}",
+    )
+    session.add_all(
+        [
+            App(
+                id=source_app_id,
+                tenant_id=tenant_id,
+                name="Child",
+                mode=AppMode.WORKFLOW,
+                enable_site=False,
+                enable_api=False,
+            ),
+            Workflow(
+                id=str(uuid4()),
+                tenant_id=tenant_id,
+                app_id=source_app_id,
+                type=ModelWorkflowType.WORKFLOW,
+                version="published",
+                graph=graph,
+                _features="{}",
+                created_by=entity.user_id,
+            ),
+            provider,
+        ]
+    )
+    session.flush()
+    tool = ToolNodeData(
+        title="Child tool",
+        provider_type="workflow",
+        provider_id=provider.id,
+        provider_name=name,
+        tool_name=name,
+        tool_label="Child",
+        tool_configurations={},
+        tool_parameters={},
+    )
+    return source_app_id, {"type": "tool", **tool.model_dump(mode="json")}
+
+
+@pytest.mark.parametrize("placement", ["direct", "loop-in-tool", "tool-in-loop", "nested-tool"])
+def test_workflow_tool_v2_approval_pauses_submits_and_resumes(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    resume_requests: list[dict[str, object]],
+    placement: str,
+) -> None:
+    """A caller run owns the form; submission completes the pinned child exactly once."""
+    runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+    entity = runner.application_generate_entity
+    approval = _approval_data()
     source_graph = _workflow_tool_v2_linear_graph(approval, node_id="child-approval", source_handle="approve")
     source_graph_json = json.dumps(
         _workflow_tool_v2_loop_graph(approval, node_id="child-approval", source_handle="approve")
@@ -1711,70 +1739,14 @@ def test_workflow_tool_v2_approval_pauses_submits_and_resumes(
     source_app_ids: list[str] = []
     outer_tool_node_data: dict[str, object] = {}
     with sqlite_session_factory.begin() as session:
-        tenant = Tenant(name="Workspace")
-        tenant.id = tenant_id
-        account = Account(name="Approver", email="approver@example.com", status=AccountStatus.ACTIVE)
-        account.id = entity.user_id
-        session.add_all(
-            [
-                tenant,
-                account,
-                TenantAccountJoin(tenant_id=tenant_id, account_id=entity.user_id, role=TenantAccountRole.NORMAL),
-                HumanInputContactIdentity(subject_type=ContactSubjectType.ACCOUNT, account_id=entity.user_id),
-            ]
-        )
+        _add_approver(session, entity)
         # Distinct IDs across every layer (child-approval -> inner-tool -> outer-tool) prove outer projection.
         depth = 2 if placement == "nested-tool" else 1
         for level in range(depth):
-            source_app_id, source_workflow_id = str(uuid4()), str(uuid4())
+            source_app_id, outer_tool_node_data = _add_workflow_tool(
+                session, entity, source_graph_json, name=f"child_{level + 1}"
+            )
             source_app_ids.append(source_app_id)
-            session.add(
-                App(
-                    id=source_app_id,
-                    tenant_id=tenant_id,
-                    name="Child",
-                    mode=AppMode.WORKFLOW,
-                    enable_site=False,
-                    enable_api=False,
-                )
-            )
-            session.add(
-                Workflow(
-                    id=source_workflow_id,
-                    tenant_id=tenant_id,
-                    app_id=source_app_id,
-                    type=ModelWorkflowType.WORKFLOW,
-                    version="published",
-                    graph=source_graph_json,
-                    _features="{}",
-                    created_by=entity.user_id,
-                )
-            )
-            provider = WorkflowToolProvider(
-                tenant_id=tenant_id,
-                app_id=source_app_id,
-                user_id=entity.user_id,
-                version="published",
-                name=f"child_{len(source_app_ids)}",
-                label="Child",
-                description="Child approval",
-                icon="{}",
-            )
-            session.add(provider)
-            session.flush()
-            outer_tool_node_data = {
-                "type": "tool",
-                **ToolNodeData(
-                    title="Child tool",
-                    provider_type="workflow",
-                    provider_id=provider.id,
-                    provider_name=provider.name,
-                    tool_name=provider.name,
-                    tool_label="Child",
-                    tool_configurations={},
-                    tool_parameters={},
-                ).model_dump(mode="json"),
-            }
             next_node_id = "inner-tool" if level + 1 < depth else visible_node_id
             source_graph_json = json.dumps(
                 _workflow_tool_v2_linear_graph(outer_tool_node_data, node_id=next_node_id, source_handle="source")
@@ -1798,11 +1770,7 @@ def test_workflow_tool_v2_approval_pauses_submits_and_resumes(
     assert prepared.form.workflow_run_id == entity.workflow_execution_id
     assert prepared.form_token is not None
     with sqlite_session_factory() as session:
-        pause = session.scalar(
-            select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id)
-        )
-        assert pause is not None
-        checkpoint = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+        checkpoint = _load_checkpoint(session, entity)
     # Engine checkpoint retains the source child node identity for resumption.
     restored_state = RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state)
     # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
@@ -1822,22 +1790,9 @@ def test_workflow_tool_v2_approval_pauses_submits_and_resumes(
         action="approve",
         inputs={"answer": "approved-child"},
     )
-    resumed_entity = checkpoint.get_generate_entity().model_copy(update={"task_id": str(uuid4())})
-    assert isinstance(resumed_entity, WorkflowAppGenerateEntity)
-    queue = WorkflowAppQueueManager(resumed_entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
-    resumed = WorkflowAppRunner(
-        application_generate_entity=resumed_entity,
-        queue_manager=queue,
-        knowledge_retrieval=make_knowledge_retriever(),
-        variable_loader=DUMMY_VARIABLE_LOADER,
-        workflow=runner._workflow,
-        system_user_id=entity.user_id,
-        graph_runtime_state=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state),
-        response_stream_filter=checkpoint.get_response_stream_filter(),
-        execution_driver=WorkflowRunAgg.run,
-    )
+    resumed = _successor_runner(runner, _entity_for_new_task(checkpoint), checkpoint)
     WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
-    after = [message.event for message in queue.listen()]
+    after = [message.event for message in resumed._queue_manager.listen()]
     filled = [event for event in after if isinstance(event, QueueHumanInputFormFilledEvent)]
     assert [(event.form_id, event.node_id) for event in filled] == [(reason.form_id, visible_node_id)]
     assert isinstance(after[-1], QueueWorkflowSucceededEvent), after
@@ -1867,36 +1822,16 @@ def test_workflow_tool_v2_approval_pauses_submits_and_resumes(
 def test_workflow_tool_v2_timeout_projects_visible_node(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    resume_requests: list[dict[str, object]],
 ) -> None:
     """Timed-out HITLv2 forms inside nested Workflow Tools emit timeout events on the outer visible Tool node."""
     from core.human_input_v2.shared.values import TenantId
     from services.human_input_v2.form_service import handle_form_timeouts
 
-    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-    cipher = Fernet(Fernet.generate_key())
-    monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant, token: cipher.encrypt(token.encode()).decode())
-    monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant, token: cipher.decrypt(token.encode()).decode())
-    monkeypatch.setattr(update_human_input_im_card_task, "apply_async", lambda **_kwargs: None)
-    resume_requests: list[dict[str, object]] = []
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **kwargs: resume_requests.append(kwargs))
-    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-
     runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
     entity = runner.application_generate_entity
     tenant_id = entity.app_config.tenant_id
-    approval: dict[str, object] = {
-        "type": "human-input",
-        "version": "2",
-        "title": "Timed approval",
-        "recipients_spec": [{"type": "initiator"}],
-        "message_template": {"subject": "Review", "body": "Open {{#url#}}"},
-        "debug_mode": {"enabled": False, "channels": list[str]()},
-        "form_content": "Review timeout",
-        "inputs": list[object](),
-        "user_actions": [{"id": "approve", "title": "Approve"}],
-    }
+    approval: dict[str, object] = {**_approval_data(), "form_content": "Review timeout", "inputs": list[object]()}
     leaf_graph = _workflow_tool_v2_linear_graph(
         approval,
         node_id="child-approval",
@@ -1907,67 +1842,9 @@ def test_workflow_tool_v2_timeout_projects_visible_node(
     source_graph_json = json.dumps(leaf_graph)
 
     with sqlite_session_factory.begin() as session:
-        tenant = Tenant(name="Workspace")
-        tenant.id = tenant_id
-        account = Account(name="Approver", email="approver@example.com", status=AccountStatus.ACTIVE)
-        account.id = entity.user_id
-        session.add_all(
-            [
-                tenant,
-                account,
-                TenantAccountJoin(tenant_id=tenant_id, account_id=entity.user_id, role=TenantAccountRole.NORMAL),
-                HumanInputContactIdentity(subject_type=ContactSubjectType.ACCOUNT, account_id=entity.user_id),
-            ]
-        )
+        _add_approver(session, entity)
         for level in range(2):
-            source_app_id, source_workflow_id = str(uuid4()), str(uuid4())
-            session.add(
-                App(
-                    id=source_app_id,
-                    tenant_id=tenant_id,
-                    name=f"Child {level}",
-                    mode=AppMode.WORKFLOW,
-                    enable_site=False,
-                    enable_api=False,
-                )
-            )
-            session.add(
-                Workflow(
-                    id=source_workflow_id,
-                    tenant_id=tenant_id,
-                    app_id=source_app_id,
-                    type=ModelWorkflowType.WORKFLOW,
-                    version="published",
-                    graph=source_graph_json,
-                    _features="{}",
-                    created_by=entity.user_id,
-                )
-            )
-            provider = WorkflowToolProvider(
-                tenant_id=tenant_id,
-                app_id=source_app_id,
-                user_id=entity.user_id,
-                version="published",
-                name=f"timeout_child_{level}",
-                label="Child",
-                description="Timeout child",
-                icon="{}",
-            )
-            session.add(provider)
-            session.flush()
-            tool_data = {
-                "type": "tool",
-                **ToolNodeData(
-                    title="Child tool",
-                    provider_type="workflow",
-                    provider_id=provider.id,
-                    provider_name=provider.name,
-                    tool_name=provider.name,
-                    tool_label="Child",
-                    tool_configurations={},
-                    tool_parameters={},
-                ).model_dump(mode="json"),
-            }
+            _, tool_data = _add_workflow_tool(session, entity, source_graph_json, name=f"timeout_child_{level}")
             next_node_id = "inner-tool" if level == 0 else "outer-tool"
             source_graph_json = json.dumps(
                 _workflow_tool_v2_linear_graph(tool_data, node_id=next_node_id, source_handle="source")
@@ -1986,11 +1863,7 @@ def test_workflow_tool_v2_timeout_projects_visible_node(
         form_row = session.get(V2HumanInputForm, reason.form_id)
         assert form_row is not None
         form_row.expiration_time = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=1)
-        pause = session.scalar(
-            select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id)
-        )
-        assert pause is not None
-        checkpoint = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+        checkpoint = _load_checkpoint(session, entity)
 
     handle_form_timeouts(
         session_factory=sqlite_session_factory,
@@ -2000,59 +1873,27 @@ def test_workflow_tool_v2_timeout_projects_visible_node(
     )
     assert len(resume_requests) == 1
 
-    resumed_entity = checkpoint.get_generate_entity().model_copy(update={"task_id": str(uuid4())})
-    assert isinstance(resumed_entity, WorkflowAppGenerateEntity)
-    queue = WorkflowAppQueueManager(resumed_entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
-    resumed = WorkflowAppRunner(
-        application_generate_entity=resumed_entity,
-        queue_manager=queue,
-        knowledge_retrieval=make_knowledge_retriever(),
-        variable_loader=DUMMY_VARIABLE_LOADER,
-        workflow=runner._workflow,
-        system_user_id=entity.user_id,
-        graph_runtime_state=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state),
-        response_stream_filter=checkpoint.get_response_stream_filter(),
-        execution_driver=WorkflowRunAgg.run,
-    )
+    resumed = _successor_runner(runner, _entity_for_new_task(checkpoint), checkpoint)
     WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
-    after = [message.event for message in queue.listen()]
+    after = [message.event for message in resumed._queue_manager.listen()]
     timed_out = [event for event in after if isinstance(event, QueueHumanInputFormTimeoutEvent)]
     assert [(event.form_id, event.node_id) for event in timed_out] == [(reason.form_id, "outer-tool")]
     assert isinstance(after[-1], QueueWorkflowSucceededEvent), after
     assert after[-1].outputs == {"answer": "Review timeout"}
 
 
+@pytest.mark.usefixtures("resume_requests")
 @pytest.mark.parametrize("scenario", ["tool-in-iteration", "iteration-in-tool", "multi-round-loop"])
 def test_workflow_tool_v2_iteration_and_multi_round_loop(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     scenario: str,
 ) -> None:
     """Iteration containers and multi-round loops isolate form identities and project onto the outer Tool node."""
-    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-    cipher = Fernet(Fernet.generate_key())
-    monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant, token: cipher.encrypt(token.encode()).decode())
-    monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant, token: cipher.decrypt(token.encode()).decode())
-    monkeypatch.setattr(update_human_input_im_card_task, "apply_async", lambda **_kwargs: None)
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
-    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-
     runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
     entity = runner.application_generate_entity
-    tenant_id = entity.app_config.tenant_id
-    approval: dict[str, object] = {
-        "type": "human-input",
-        "version": "2",
-        "title": "Batch approval",
-        "recipients_spec": [{"type": "initiator"}],
-        "message_template": {"subject": "Review", "body": "Open {{#url#}}"},
-        "debug_mode": {"enabled": False, "channels": list[str]()},
-        "form_content": "Review: {{#$output.answer#}}",
-        "inputs": [{"type": "paragraph", "output_variable_name": "answer"}],
-        "user_actions": [{"id": "approve", "title": "Approve"}],
-    }
+    approval = _approval_data()
     if scenario == "iteration-in-tool":
         from core.helper.code_executor.code_executor import CodeExecutor
 
@@ -2089,69 +1930,12 @@ def test_workflow_tool_v2_iteration_and_multi_round_loop(
             {"source": "iteration", "target": "end"},
             {"source": "iteration-start", "target": "child-approval"},
         ]
-        child_env_vars = "{}"
     else:
         child_graph = _workflow_tool_v2_linear_graph(approval, node_id="child-approval", source_handle="approve")
-        child_env_vars = "{}"
 
-    source_app_id, source_workflow_id = str(uuid4()), str(uuid4())
     with sqlite_session_factory.begin() as session:
-        tenant = Tenant(name="Workspace")
-        tenant.id = tenant_id
-        account = Account(name="Approver", email="approver@example.com", status=AccountStatus.ACTIVE)
-        account.id = entity.user_id
-        session.add_all(
-            [
-                tenant,
-                account,
-                TenantAccountJoin(tenant_id=tenant_id, account_id=entity.user_id, role=TenantAccountRole.NORMAL),
-                HumanInputContactIdentity(subject_type=ContactSubjectType.ACCOUNT, account_id=entity.user_id),
-                App(
-                    id=source_app_id,
-                    tenant_id=tenant_id,
-                    name="Child",
-                    mode=AppMode.WORKFLOW,
-                    enable_site=False,
-                    enable_api=False,
-                ),
-                Workflow(
-                    id=source_workflow_id,
-                    tenant_id=tenant_id,
-                    app_id=source_app_id,
-                    type=ModelWorkflowType.WORKFLOW,
-                    version="published",
-                    graph=json.dumps(child_graph),
-                    _features="{}",
-                    _environment_variables=child_env_vars,
-                    created_by=entity.user_id,
-                ),
-            ]
-        )
-        provider = WorkflowToolProvider(
-            tenant_id=tenant_id,
-            app_id=source_app_id,
-            user_id=entity.user_id,
-            version="published",
-            name="batch_child",
-            label="Batch child",
-            description="Batch approval",
-            icon="{}",
-        )
-        session.add(provider)
-        session.flush()
-        tool_data = {
-            "type": "tool",
-            **ToolNodeData(
-                title="Outer tool",
-                provider_type="workflow",
-                provider_id=provider.id,
-                provider_name=provider.name,
-                tool_name=provider.name,
-                tool_label="Batch child",
-                tool_configurations={},
-                tool_parameters={},
-            ).model_dump(mode="json"),
-        }
+        _add_approver(session, entity)
+        _, tool_data = _add_workflow_tool(session, entity, json.dumps(child_graph), name="batch_child")
 
     if scenario == "tool-in-iteration":
         entity.inputs = {"items": ["first", "second"]}
@@ -2196,11 +1980,7 @@ def test_workflow_tool_v2_iteration_and_multi_round_loop(
         prepared = terminal.human_input_v2_forms[target_reason.form_id]
         assert prepared.form_token is not None
         with sqlite_session_factory() as session:
-            pause = session.scalar(
-                select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id)
-            )
-            assert pause is not None
-            checkpoint = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+            checkpoint = _load_checkpoint(session, entity)
         HumanInputSubmissionService(session_factory=sqlite_session_factory).submit_console_form(
             account_id=AccountId(entity.user_id),
             form_token=prepared.form_token.get_secret_value(),
@@ -2209,22 +1989,9 @@ def test_workflow_tool_v2_iteration_and_multi_round_loop(
         )
         submitted_forms.append(target_reason.form_id)
 
-        resumed_entity = checkpoint.get_generate_entity().model_copy(update={"task_id": str(uuid4())})
-        assert isinstance(resumed_entity, WorkflowAppGenerateEntity)
-        queue = WorkflowAppQueueManager(resumed_entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
-        resumed = WorkflowAppRunner(
-            application_generate_entity=resumed_entity,
-            queue_manager=queue,
-            knowledge_retrieval=make_knowledge_retriever(),
-            variable_loader=DUMMY_VARIABLE_LOADER,
-            workflow=runner._workflow,
-            system_user_id=entity.user_id,
-            graph_runtime_state=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state),
-            response_stream_filter=checkpoint.get_response_stream_filter(),
-            execution_driver=WorkflowRunAgg.run,
-        )
+        resumed = _successor_runner(runner, _entity_for_new_task(checkpoint), checkpoint)
         WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
-        events = [message.event for message in queue.listen()]
+        events = [message.event for message in resumed._queue_manager.listen()]
         step_filled = [
             (event.form_id, event.node_id) for event in events if isinstance(event, QueueHumanInputFormFilledEvent)
         ]
@@ -2257,68 +2024,10 @@ def test_single_container_debug_rejects_workflow_tool_human_input_without_run_or
 
     runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
     entity = runner.application_generate_entity
-    tenant_id = entity.app_config.tenant_id
-    approval: dict[str, object] = {
-        "type": "human-input",
-        "version": "2",
-        "title": "Child approval",
-        "recipients_spec": [{"type": "initiator"}],
-        "message_template": {"subject": "Review", "body": "Open {{#url#}}"},
-        "debug_mode": {"enabled": False, "channels": list[str]()},
-        "form_content": "Review: {{#$output.answer#}}",
-        "inputs": [{"type": "paragraph", "output_variable_name": "answer"}],
-        "user_actions": [{"id": "approve", "title": "Approve"}],
-    }
+    approval = _approval_data()
     child_graph = _workflow_tool_v2_linear_graph(approval, node_id="child-approval", source_handle="approve")
-    source_app_id, source_workflow_id = str(uuid4()), str(uuid4())
     with sqlite_session_factory.begin() as session:
-        session.add_all(
-            [
-                App(
-                    id=source_app_id,
-                    tenant_id=tenant_id,
-                    name="Child",
-                    mode=AppMode.WORKFLOW,
-                    enable_site=False,
-                    enable_api=False,
-                ),
-                Workflow(
-                    id=source_workflow_id,
-                    tenant_id=tenant_id,
-                    app_id=source_app_id,
-                    type=ModelWorkflowType.WORKFLOW,
-                    version="published",
-                    graph=json.dumps(child_graph),
-                    _features="{}",
-                    created_by=entity.user_id,
-                ),
-            ]
-        )
-        provider = WorkflowToolProvider(
-            tenant_id=tenant_id,
-            app_id=source_app_id,
-            user_id=entity.user_id,
-            version="published",
-            name="debug_child_hitl",
-            label="Child",
-            description="Child approval",
-            icon="{}",
-        )
-        session.add(provider)
-        session.flush()
-        hitl_tool_data = {
-            "type": "tool",
-            **ToolNodeData(
-                title="Child tool",
-                provider_type="workflow",
-                provider_id=provider.id,
-                provider_name=provider.name,
-                tool_name=provider.name,
-                tool_label="Child",
-                tool_configurations={},
-                tool_parameters={},
-            ).model_dump(mode="json"),
-        }
+        _, hitl_tool_data = _add_workflow_tool(session, entity, json.dumps(child_graph), name="debug_child_hitl")
 
     # 1. Target container reaches a Workflow Tool with HITLv2 -> rejected before creating run/form/notification.
     if container_mode == "single_loop_run":

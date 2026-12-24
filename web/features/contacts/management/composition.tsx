@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { ContactsFeatureContextValue } from './types'
 import { useQuery } from '@tanstack/react-query'

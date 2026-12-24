@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { CollapsibleProps } from '@langgenius/dify-ui/collapsible'
 import type { ComponentProps } from 'react'

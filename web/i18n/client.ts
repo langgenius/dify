@@ -1,4 +1,3 @@
-'use client'
 import Cookies from 'js-cookie'
 import { getI18n } from 'react-i18next'
 import { LOCALE_COOKIE_NAME } from '@/config'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { PropsWithChildren } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useAtomValueRawSync } from 'jotai/react'

@@ -1,4 +1,3 @@
-'use client'
 import type { ChangeEvent } from 'react'
 import type { ValueSelector, Var, Variable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'

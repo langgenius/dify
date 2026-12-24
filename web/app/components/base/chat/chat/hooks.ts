@@ -47,6 +47,7 @@ import {
   updateHumanInputFormTimeout,
   updatePendingHumanInputForm,
 } from './answer/human-input-content/form-state'
+import { snapshotResponseItem } from './snapshot-response-item'
 import { getProcessedInputs, processOpeningStatement } from './utils'
 
 type GetAbortController = (abortController: AbortController) => void
@@ -1144,7 +1145,10 @@ export const useChat = (
       questionItem: ChatItem
     }) => {
       let nextState: ChatItemInTree[]
-      const currentQA = { ...questionItem, children: [{ ...responseItem, children: [] }] }
+      const currentQA = {
+        ...questionItem,
+        children: [{ ...snapshotResponseItem(responseItem), children: [] }],
+      }
       if (
         !parentId &&
         !chatTree.some((item) => [placeholderQuestionId, questionItem.id].includes(item.id))

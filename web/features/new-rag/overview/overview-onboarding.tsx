@@ -1,5 +1,3 @@
-'use client'
-
 import type { MouseEvent, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Progress, ProgressIndicator, ProgressTrack } from '@langgenius/dify-ui/progress'

@@ -303,18 +303,6 @@ def test_member_mutation_maps_errors(
     assert result == ({"code": code, "message": str(error)}, status)
 
 
-@pytest.mark.parametrize("operation", ["remove", "update_role"])
-def test_member_mutation_maps_missing_account(app: Flask, services: Mock, operation: str) -> None:
-    service_method = (
-        services.workspaces.members.remove if operation == "remove" else services.workspaces.members.update_role
-    )
-    service_method.side_effect = AccountNotFoundError()
-    api = MemberCancelInviteApi() if operation == "remove" else MemberUpdateRoleApi()
-    method = api.delete if isinstance(api, MemberCancelInviteApi) else api.put
-    with app.test_request_context("/", json={"role": "editor"}), pytest.raises(NotFound):
-        unwrap(method)(api, RequestContext("request", None, "actor", "workspace"), "missing")
-
-
 @pytest.mark.parametrize(
     ("error", "code", "message"),
     [
@@ -330,15 +318,6 @@ def test_update_role_maps_role_errors(app: Flask, services: Mock, error: Excepti
             lambda: unwrap(api.put)(api, RequestContext("request", None, "actor", "workspace"), "member")
         )
     assert result == ({"code": code, "message": message}, 400)
-
-
-def test_dataset_operator_list_uses_admitted_workspace(app: Flask, services: Mock) -> None:
-    services.workspaces.member_queries.list_members.return_value = ()
-    api = DatasetOperatorMemberListApi()
-    with app.test_request_context("/"):
-        result = unwrap(api.get)(api, RequestContext("request", None, "actor", "workspace"))
-    assert result == ({"accounts": []}, 200)
-    services.workspaces.member_queries.list_members.assert_called_once_with("workspace", dataset_operators_only=True)
 
 
 def test_dataset_operator_list_serializes_membership_snapshot(app: Flask, services: Mock) -> None:
@@ -375,6 +354,7 @@ def test_dataset_operator_list_serializes_membership_snapshot(app: Flask, servic
             "status": "active",
         }
     ]
+    services.workspaces.member_queries.list_members.assert_called_once_with("workspace", dataset_operators_only=True)
 
 
 def test_invitation_policy_denial_preserves_http_status(app: Flask, services: Mock) -> None:

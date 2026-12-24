@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalAgentOverview } from '../model'
 import { Button } from '@langgenius/dify-ui/button'
 import { Menu, MenuContent, MenuLinkItem, MenuTrigger } from '@langgenius/dify-ui/menu'

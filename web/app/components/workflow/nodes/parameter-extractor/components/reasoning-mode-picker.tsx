@@ -1,4 +1,3 @@
-'use client'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '../../_base/components/field'

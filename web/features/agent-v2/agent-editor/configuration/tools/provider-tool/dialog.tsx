@@ -1,5 +1,3 @@
-'use client'
-
 import type { ToolSettingTarget } from '../types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'

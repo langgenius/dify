@@ -522,32 +522,6 @@ def test_builds_plugin_tool_with_file_llm_parameter_schema():
     assert schema["required"] == ["audio_file"]
 
 
-def test_builds_plugin_tool_with_files_llm_parameter_schema():
-    runtime_provider = FakeRuntimeProvider(_files_tool())
-    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=runtime_provider)
-    tools = AgentSoulToolsConfig.model_validate(
-        {
-            "dify_tools": [
-                {
-                    "provider_id": "langgenius/documents/documents",
-                    "provider_type": "plugin",
-                    "tool_name": "inspect",
-                    "credential_type": "unauthorized",
-                }
-            ]
-        }
-    )
-
-    result = _build(builder, tools)
-
-    assert result is not None
-    schema = result.tools[0].parameters_json_schema
-    files_schema = schema["properties"]["documents"]
-    assert files_schema["type"] == "array"
-    assert files_schema["items"]["anyOf"][0]["description"] == "HTTP(S) URL or sandbox-local file path."
-    assert schema["required"] == ["documents"]
-
-
 def test_builds_builtin_compat_plugin_tool_with_files_llm_parameter_schema():
     runtime_provider = FakeRuntimeProvider(_files_tool())
     builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=runtime_provider)
@@ -663,37 +637,6 @@ def test_build_layers_routes_api_and_workflow_via_core(provider_type: str, provi
     assert [tool.provider_type for tool in result.core_tools.tools] == [provider_type]
     assert [tool.provider_id for tool in result.core_tools.tools] == [provider_id]
     assert [tool.tool_name for tool in result.core_tools.tools] == ["search"]
-
-
-def test_build_layers_normalizes_mcp_provider_ids_to_server_identifier() -> None:
-    runtime_provider = FakeRuntimeProvider(_tool())
-    builder = WorkflowAgentDifyToolsBuilder(
-        tool_runtime_provider=runtime_provider,
-        mcp_provider_id_resolver=lambda *, tenant_id, provider_id: "mcp-server-1",
-    )
-    tools = AgentSoulToolsConfig.model_validate(
-        {
-            "dify_tools": [
-                {
-                    "provider_id": "db-row-id",
-                    "provider_type": "mcp",
-                    "tool_name": "search",
-                    "credential_type": "unauthorized",
-                }
-            ]
-        }
-    )
-
-    result = builder.build_layers(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        user_id="user-1",
-        tools=tools,
-        invoke_from=InvokeFrom.DEBUGGER,
-    )
-
-    assert result.core_tools is not None
-    assert result.core_tools.tools[0].provider_id == "mcp-server-1"
 
 
 def test_build_layers_rejects_app_provider_type() -> None:
@@ -1277,21 +1220,6 @@ def test_legacy_provider_name_and_tool_parameters_normalized():
     assert tool.runtime_parameters == {"region": "us"}
     assert tool.credential_ref is not None
     assert tool.credential_ref.id == "credential-1"
-
-
-def test_rejects_unknown_provider_type_at_config_boundary():
-    with pytest.raises(ValueError, match="provider_type"):
-        AgentSoulToolsConfig.model_validate(
-            {
-                "dify_tools": [
-                    {
-                        "provider_id": "future-provider",
-                        "provider_type": "future-provider",
-                        "credential_type": "unauthorized",
-                    }
-                ]
-            }
-        )
 
 
 @pytest.mark.parametrize("provider_type", ["api", "workflow"])

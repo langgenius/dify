@@ -1,4 +1,3 @@
-'use client'
 import type { InputVarType } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'

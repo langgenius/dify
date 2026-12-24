@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps, ReactNode } from 'react'
 import type { ContactTypeFilter, ContactView } from './types'
 import {
