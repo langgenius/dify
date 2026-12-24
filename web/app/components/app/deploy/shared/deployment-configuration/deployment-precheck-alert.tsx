@@ -1,5 +1,3 @@
-'use client'
-
 import type { UnsupportedNode, WorkflowPath } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { Emoji } from '@/app/components/tools/types'
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'

@@ -8,10 +8,10 @@ from collections.abc import Sequence
 from hashlib import sha256
 from typing import Protocol
 
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL
 from machinery.context import RequestContext
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_contracts import (
-    ACCOUNT_ISSUER_SENTINEL,
     DEFAULT_POLL_INTERVAL_SECONDS,
     DEVICE_FLOW_TTL_SECONDS,
     AccessDeniedError,
@@ -19,6 +19,7 @@ from services.oauth_device_contracts import (
     ApprovalInProgressError,
     ApprovalOutcomeUnknownError,
     ApprovalSessionConsumedError,
+    ApprovalSupersededError,
     ApprovalTransitionConfirmation,
     AuthorizationPendingError,
     DeviceApprovalContext,
@@ -46,8 +47,6 @@ from services.oauth_device_contracts import (
     InvalidTransitionError,
     InvalidUserCodeError,
     IssuedOAuthToken,
-    OAuthDeviceSessionNotFoundError,
-    OAuthDeviceSessionPage,
     OAuthDeviceSSOConfigurationError,
     OAuthDeviceSSOInitiationError,
     OAuthDeviceTokenRotation,
@@ -129,23 +128,15 @@ class OAuthDeviceTokenIssuer(Protocol):
 
     def rollback_token(self, token: IssuedOAuthToken) -> bool: ...
 
-
-class OAuthDeviceSessionRepository(Protocol):
-    def list_account_sessions(
-        self,
-        *,
-        account_id: str,
-        page: int,
-        limit: int,
-    ) -> OAuthDeviceSessionPage: ...
-
-    def revoke_account_session(self, *, account_id: str, token_id: str) -> bool: ...
+    def token_is_live(self, *, token_id: str, token: str) -> bool: ...
 
 
 class OAuthDeviceTokenPersistence(Protocol):
     def rotate_token(self, token: OAuthDeviceTokenWrite) -> OAuthDeviceTokenRotation: ...
 
     def rollback_rotation(self, rotation: OAuthDeviceTokenRotation) -> bool: ...
+
+    def is_live(self, *, token_id: str, token_hash: str) -> bool: ...
 
 
 class OAuthDeviceTokenTTLPolicy(Protocol):
@@ -200,7 +191,6 @@ class OAuthDeviceApplicationService:
         accounts: OAuthDeviceAccountQuery,
         workspaces: DeviceWorkspaceQuery,
         tokens: OAuthDeviceTokenIssuer,
-        sessions: OAuthDeviceSessionRepository,
         sso: OAuthDeviceSSOGateway,
         external_approval_limiter: ExternalApprovalLimiter,
         settings: OAuthDeviceSettings,
@@ -209,18 +199,9 @@ class OAuthDeviceApplicationService:
         self._accounts = accounts
         self._workspaces = workspaces
         self._tokens = tokens
-        self._sessions = sessions
         self._sso = sso
         self._external_approval_limiter = external_approval_limiter
         self._settings = settings
-
-    def list_account_sessions(self, *, account_id: str, page: int, limit: int) -> OAuthDeviceSessionPage:
-        return self._sessions.list_account_sessions(account_id=account_id, page=page, limit=limit)
-
-    def revoke_account_session(self, *, account_id: str, token_id: str) -> DeviceMutation:
-        if not self._sessions.revoke_account_session(account_id=account_id, token_id=token_id):
-            raise OAuthDeviceSessionNotFoundError(token_id)
-        return DeviceMutation(status="revoked")
 
     def start(
         self,
@@ -252,6 +233,12 @@ class OAuthDeviceApplicationService:
             raise ExpiredTokenError
         if state.status is DeviceFlowStatus.PENDING:
             raise AuthorizationPendingError
+        # The token is minted at approval, so a later approval for the same device may already have
+        # replaced it. Checked before the approval is consumed, so a failed check leaves it for the
+        # retry; a replacement landing after the check is handled by the client saving in poll order.
+        if self._approval_superseded(state):
+            self._store.consume_on_poll(device_code)
+            raise ApprovalSupersededError
 
         terminal = self._store.consume_on_poll(device_code)
         if terminal is None:
@@ -266,6 +253,12 @@ class OAuthDeviceApplicationService:
 
         self._audit_cross_ip_if_needed(state, poll_ip)
         return poll_payload
+
+    def _approval_superseded(self, state: DeviceFlowStateView) -> bool:
+        payload = state.poll_payload
+        if payload is None or "token" not in payload:
+            return False
+        return not self._tokens.token_is_live(token_id=payload["token_id"], token=payload["token"])
 
     def lookup(self, *, user_code: str) -> DeviceLookup:
         found = self._store.load_by_user_code(user_code.strip().upper())

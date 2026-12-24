@@ -1,7 +1,8 @@
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { createStore } from 'jotai'
 import { atom } from 'jotai'
-import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { TEST_WORKSPACE_ID } from './ids'
+import { createSystemFeaturesFixture } from './system-features'
 
 export type ConsoleStateFixture = {
   userProfile?: {
@@ -30,7 +31,7 @@ type JotaiStore = ReturnType<typeof createStore>
 type ConsoleStateOwner = 'workspace' | 'permission' | 'systemFeatures'
 
 const defaultCurrentWorkspace = {
-  id: 'workspace-1',
+  id: TEST_WORKSPACE_ID,
   name: 'Workspace',
   plan: null,
   credits: null,

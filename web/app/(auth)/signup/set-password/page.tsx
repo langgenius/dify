@@ -1,4 +1,3 @@
-'use client'
 import type { FormActions } from '@langgenius/dify-ui/form'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -11,24 +10,25 @@ import {
 import { Form } from '@langgenius/dify-ui/form'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Cookies from 'js-cookie'
 import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { resolvePostLoginRedirect } from '@/app/(auth)/signin/utils/post-login-redirect'
+import { resolvePostLoginRedirect } from '@/app/(auth)/signin/_utils/post-login-redirect'
 import { rememberRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { validPassword } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
 import { sendGAEvent } from '@/utils/gtag'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
-import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
 
 type PasswordFormValues = {
@@ -50,7 +50,6 @@ const parseUtmInfo = () => {
 const ChangePasswordForm = () => {
   const { t } = useTranslation(['common', 'login', 'accountSettings'])
   const router = useRouter()
-  const queryClient = useQueryClient()
   const searchParams = useSearchParams()
   const token = decodeURIComponent(searchParams.get('token') || '')
   const locale = useLocale()
@@ -90,18 +89,18 @@ const ChangePasswordForm = () => {
             {
               method: 'email',
               ...utmInfo,
+              entry_mode: 'console',
             },
           )
           Cookies.remove('utm_info') // Clean up: remove utm_info cookie
 
-          await queryClient.resetQueries({ queryKey: consoleQuery.account.profile.get.key() })
           replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
         }
       } catch (error) {
         console.error(error)
       }
     },
-    [token, register, locale, queryClient, router, searchParams, isPending],
+    [token, register, locale, router, searchParams, isPending],
   )
 
   return (
@@ -131,16 +130,18 @@ const ChangePasswordForm = () => {
           >
             <FieldLabel>{t(($) => $['account.newPassword'], { ns: 'accountSettings' })}</FieldLabel>
             <PasswordField>
-              <PasswordFieldInput
-                required
-                autoComplete="new-password"
-                onValueChange={() => {
-                  if (confirmPasswordRef.current?.value)
-                    formActionsRef.current?.validate('confirmPassword')
-                }}
-                placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
-              />
-              <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+              <PasswordFieldGroup>
+                <PasswordFieldInput
+                  required
+                  autoComplete="new-password"
+                  onValueChange={() => {
+                    if (confirmPasswordRef.current?.value)
+                      formActionsRef.current?.validate('confirmPassword')
+                  }}
+                  placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
+                />
+                <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+              </PasswordFieldGroup>
             </PasswordField>
             <FieldValidity>
               {({ validity }) =>
@@ -177,13 +178,15 @@ const ChangePasswordForm = () => {
               {t(($) => $['account.confirmPassword'], { ns: 'accountSettings' })}
             </FieldLabel>
             <PasswordField>
-              <PasswordFieldInput
-                required
-                autoComplete="new-password"
-                ref={confirmPasswordRef}
-                placeholder={t(($) => $.confirmPasswordPlaceholder, { ns: 'login' })}
-              />
-              <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+              <PasswordFieldGroup>
+                <PasswordFieldInput
+                  required
+                  autoComplete="new-password"
+                  ref={confirmPasswordRef}
+                  placeholder={t(($) => $.confirmPasswordPlaceholder, { ns: 'login' })}
+                />
+                <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+              </PasswordFieldGroup>
             </PasswordField>
             <FieldError>{t(($) => $['account.notEqual'], { ns: 'accountSettings' })}</FieldError>
           </Field>

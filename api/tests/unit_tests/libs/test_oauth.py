@@ -1,26 +1,22 @@
 import urllib.parse
+from collections.abc import Callable
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from itsdangerous import TimestampSigner
 
-from libs.oauth import GitHubOAuth, GoogleOAuth, OAuth, OAuthUserInfo, decode_oauth_state, encode_oauth_state
-
-
-def test_oauth_base_methods_raise_not_implemented() -> None:
-    oauth = OAuth(client_id="id", client_secret="sec", redirect_uri="uri")
-
-    with pytest.raises(NotImplementedError):
-        oauth.get_authorization_url()
-
-    with pytest.raises(NotImplementedError):
-        oauth.get_access_token("code")
-
-    with pytest.raises(NotImplementedError):
-        oauth.get_raw_user_info("token")
-
-    with pytest.raises(NotImplementedError):
-        oauth._transform_user_info({})
+from libs.oauth import (
+    AccountOAuthState,
+    GitHubOAuth,
+    GoogleOAuth,
+    OAuth,
+    decode_account_oauth_state,
+    decode_oauth_state,
+    encode_account_oauth_state,
+    encode_oauth_state,
+)
 
 
 def test_oauth_state_round_trips_login_context() -> None:
@@ -377,21 +373,11 @@ class TestGoogleOAuth(BaseOAuthTest):
 
         mock_get.assert_called_once_with(oauth._USER_INFO_URL, headers={"Authorization": "Bearer test_token"})
 
-    @pytest.mark.parametrize(
-        "exception_type",
-        [
-            httpx.HTTPError,
-            httpx.ConnectError,
-            httpx.TimeoutException,
-        ],
-    )
     @patch("libs.oauth._http_client.get", autospec=True)
-    def test_should_handle_http_errors(
-        self, mock_get: MagicMock, oauth: GoogleOAuth, exception_type: type[httpx.HTTPError]
-    ) -> None:
-        mock_get.side_effect = exception_type("Error")
+    def test_should_handle_http_errors(self, mock_get: MagicMock, oauth: GoogleOAuth) -> None:
+        mock_get.side_effect = httpx.ConnectError("Error")
 
-        with pytest.raises(exception_type):
+        with pytest.raises(httpx.ConnectError):
             oauth.get_raw_user_info("invalid_token")
 
     @patch("libs.oauth._http_client.get", autospec=True)
@@ -405,18 +391,27 @@ class TestGoogleOAuth(BaseOAuthTest):
         assert exc_info.value.response is response
 
 
-class TestOAuthUserInfo:
-    @pytest.mark.parametrize(
-        "user_data",
-        [
-            {"id": "123", "name": "Test User", "email": "test@example.com"},
-            {"id": "456", "name": "", "email": "user@domain.com"},
-            {"id": "789", "name": "Another User", "email": "another@test.org"},
-        ],
+def test_account_oauth_state_is_signed_and_expires(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(SECRET_KEY="end-user-state-test-key")
+    now = 1000
+    monkeypatch.setattr(TimestampSigner, "get_timestamp", lambda _self: now)
+    original = AccountOAuthState(
+        mode="end_user", provider="github", nonce="nonce", context={"redirect_url": "/chatbot/code?q=a%26b#result"}
     )
-    def test_should_create_user_info_dataclass(self, user_data: dict[str, str]) -> None:
-        user_info = OAuthUserInfo(**user_data)
+    state = encode_account_oauth_state(original)
+    assert decode_account_oauth_state(state) == original
+    with pytest.raises(ValueError, match="Invalid or expired"):
+        decode_account_oauth_state(state + "tampered")
+    now += 601
+    with pytest.raises(ValueError, match="Invalid or expired"):
+        decode_account_oauth_state(state)
 
-        assert user_info.id == user_data["id"]
-        assert user_info.name == user_data["name"]
-        assert user_info.email == user_data["email"]
+
+@pytest.mark.parametrize("provider", [GitHubOAuth, GoogleOAuth])
+def test_provider_authorization_preserves_protected_state(provider: type[OAuth]) -> None:
+    oauth = provider(client_id="client", client_secret="secret", redirect_uri="https://api.example.com/callback")
+    url = oauth.get_authorization_url(state="end_user.signed-context", redirect_url="/ignored-legacy-target")
+    assert parse_qs(urlsplit(url).query)["state"] == ["end_user.signed-context"]

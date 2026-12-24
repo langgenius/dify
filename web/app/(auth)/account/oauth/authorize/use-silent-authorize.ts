@@ -3,11 +3,49 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { flushRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { flushEvents } from '@/app/components/base/amplitude/utils'
-import { reportOAuthRegistrationIfNewUser } from '@/app/components/oauth-registration-attribution'
+import {
+  OAUTH_NEW_USER_PARAM,
+  reportOAuthRegistrationIfNewUser,
+} from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
+import { getErrorMessage } from '@/utils/error-message'
 
-export function buildReturnUrl(pathname: string, search: string) {
+const ANALYTICS_FLUSH_TIMEOUT_MS = 500
+
+function settleBestEffort(fn: () => PromiseLike<unknown> | undefined): Promise<void> {
+  try {
+    return Promise.resolve(fn()).then(
+      () => undefined,
+      () => undefined,
+    )
+  } catch {
+    return Promise.resolve()
+  }
+}
+
+async function flushAnalyticsBestEffort() {
+  let timerId: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      Promise.all([
+        settleBestEffort(() => flushRegistrationSuccess()),
+        settleBestEffort(() => flushEvents()?.promise),
+      ]),
+      new Promise<void>((resolve) => {
+        timerId = globalThis.setTimeout(resolve, ANALYTICS_FLUSH_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    if (timerId !== undefined) globalThis.clearTimeout(timerId)
+  }
+}
+
+/** Leaves out the new-account marker, which must not count the account that signs in next. */
+export function buildReturnUrl(pathname: string, searchParams: URLSearchParams) {
+  const params = new URLSearchParams(searchParams)
+  params.delete(OAUTH_NEW_USER_PARAM)
+  const search = `?${params.toString()}`
   try {
     return `${globalThis.location.origin}${pathname}${search}`
   } catch {
@@ -30,7 +68,7 @@ type SilentAuthorizeOptions = {
   isLoggedIn: boolean
   isProfileLoading: boolean
   redirectUri: string
-  searchParams: { toString: () => string }
+  searchParams: URLSearchParams
   state: string | null
 }
 
@@ -63,25 +101,24 @@ export function useSilentAuthorize({
 
     if (!isLoggedIn) {
       startedRef.current = true
-      const returnUrl = buildReturnUrl('/account/oauth/authorize', `?${searchParams.toString()}`)
+      const returnUrl = buildReturnUrl('/account/oauth/authorize', searchParams)
       router.replace(`/signin?redirect_url=${encodeURIComponent(returnUrl)}`)
       return
     }
 
     startedRef.current = true
-    const authorizeSearchParams = new URLSearchParams(searchParams.toString())
+    const authorizeSearchParams = new URLSearchParams(searchParams)
     const persistedNewUser = reportOAuthRegistrationIfNewUser(authorizeSearchParams)
     if (persistedNewUser) Cookies.remove('utm_info')
 
     void authorize({ body: { client_id: clientId } })
       .then(async ({ code }) => {
-        await flushRegistrationSuccess()
-        await flushEvents()
+        await flushAnalyticsBestEffort()
         globalThis.location.href = buildOAuthCallbackUrl(redirectUri, code, state)
       })
       .catch((error: unknown) => {
         setAutoAuthorizationFailed(true)
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error) ?? String(error)
         toast.error(`${t(($) => $['error.authorizeFailed'], { ns: 'oauth' })}: ${message}`)
       })
   }, [

@@ -1,12 +1,9 @@
-'use client'
-
 import type { LogicalDocument } from './models'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Dialog,
   DialogBody,
-  DialogContent,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -15,7 +12,7 @@ import {
 import { Input } from '@langgenius/dify-ui/input'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useAtomValueRawSync } from 'jotai'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   documentCanDownload,
@@ -24,8 +21,9 @@ import {
   documentShowsAvailabilityAction,
   taskCanRetry,
 } from './model'
+import { ReindexConfirmDialogContent } from './reindex-confirm-dialog'
 import {
-  useDocumentRowActionBusy,
+  useDocumentRowPendingAction,
   useDownloadDocumentAction,
   useReindexDocumentAction,
   useRenameDocumentAction,
@@ -54,7 +52,7 @@ function RenameDocumentMenuItem({
 }) {
   const { t: tCommon } = useTranslation(['common'])
   const canEdit = useDocumentCanEdit(document.id)
-  const busy = useDocumentRowActionBusy(document.id)
+  const busy = Boolean(useDocumentRowPendingAction(document.id))
 
   return (
     <MenuItem
@@ -68,22 +66,28 @@ function RenameDocumentMenuItem({
   )
 }
 
-function RenameDocumentForm({
+export function RenameDocumentDialogContent({
   document,
-  onClose,
+  onPendingChange,
+  onSaved,
 }: {
   document: LogicalDocument
-  onClose: () => void
+  onPendingChange?: (pending: boolean) => void
+  onSaved: () => void
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const { t: tCommon } = useTranslation(['common'])
   const [nextTitle, setNextTitle] = useState(document.title)
   const { busy, pending, run } = useRenameDocumentAction(document)
+  useEffect(() => {
+    onPendingChange?.(pending)
+    return () => onPendingChange?.(false)
+  }, [onPendingChange, pending])
   const inputId = `new-document-${document.id}-rename`
   const submit = async () => {
     const title = nextTitle.trim()
     if (!title || title === document.title || busy) return
-    if (await run(title)) onClose()
+    if (await run(title)) onSaved()
   }
 
   return (
@@ -112,9 +116,9 @@ function RenameDocumentForm({
         />
       </DialogBody>
       <DialogFooter>
-        <Button disabled={pending} onClick={onClose} type="button">
+        <DialogClose render={<Button disabled={pending} />}>
           {tCommon(($) => $['operation.cancel'])}
-        </Button>
+        </DialogClose>
         <Button
           disabled={!nextTitle.trim() || nextTitle.trim() === document.title}
           loading={pending}
@@ -149,11 +153,17 @@ function RetryDocumentMenuItem({ document }: { document: LogicalDocument }) {
   )
 }
 
-function ReindexDocumentMenuItem({ document }: { document: LogicalDocument }) {
+function ReindexDocumentMenuItem({
+  document,
+  onOpen,
+}: {
+  document: LogicalDocument
+  onOpen: () => void
+}) {
   const { t } = useTranslation(['dataset', 'knowledgeDocuments'])
   const canEdit = useDocumentCanEdit(document.id)
   const { status } = useDocumentActionFacts(document.id)
-  const { busy, run } = useReindexDocumentAction(document, status)
+  const busy = Boolean(useDocumentRowPendingAction(document.id))
   const disabled = !canEdit || !documentCanReindex(status)
 
   return (
@@ -161,7 +171,7 @@ function ReindexDocumentMenuItem({ document }: { document: LogicalDocument }) {
       aria-describedby={disabled ? `new-document-${document.id}-actions-unavailable` : undefined}
       className="mb-px h-7 gap-2 px-2 system-sm-medium"
       disabled={busy || disabled}
-      onClick={() => void run()}
+      onClick={onOpen}
     >
       <span aria-hidden className="i-ri-loop-left-line size-4" />
       {t(($) => $.reindexDocument, { ns: 'knowledgeDocuments' })}
@@ -169,12 +179,44 @@ function ReindexDocumentMenuItem({ document }: { document: LogicalDocument }) {
   )
 }
 
-function ReprocessDocumentMenuItem({ document }: { document: LogicalDocument }) {
+export function ReindexDocumentDialogContent({
+  document,
+  onClose,
+}: {
+  document: LogicalDocument
+  onClose: () => void
+}) {
+  const canEdit = useDocumentCanEdit(document.id)
+  const { status } = useDocumentActionFacts(document.id)
+  const { busy, run } = useReindexDocumentAction(document, status)
+  const available = canEdit && documentCanReindex(status) && !busy
+
+  useEffect(() => {
+    if (!available) onClose()
+  }, [available, onClose])
+
+  return (
+    <ReindexConfirmDialogContent
+      onConfirm={() => {
+        onClose()
+        void run()
+      }}
+    />
+  )
+}
+
+function ReprocessDocumentMenuItem({
+  document,
+  onReindex,
+}: {
+  document: LogicalDocument
+  onReindex: () => void
+}) {
   const { status } = useDocumentActionFacts(document.id)
   return status === 'failed' ? (
     <RetryDocumentMenuItem document={document} />
   ) : (
-    <ReindexDocumentMenuItem document={document} />
+    <ReindexDocumentMenuItem document={document} onOpen={onReindex} />
   )
 }
 
@@ -235,7 +277,7 @@ function RemoveDocumentMenuItem({
 }) {
   const { t: tCommon } = useTranslation(['common'])
   const canEdit = useDocumentCanEdit(document.id)
-  const busy = useDocumentRowActionBusy(document.id)
+  const busy = Boolean(useDocumentRowPendingAction(document.id))
   const disabled = !canEdit || document.status === 'deleting'
 
   return (
@@ -255,15 +297,19 @@ function RemoveDocumentMenuItem({
 export function DocumentActionsMenu({
   className,
   document,
+  onReindex,
   onRemove,
+  onRename,
 }: {
   className?: string
-  onRemove: () => void
   document: LogicalDocument
+  onReindex: () => void
+  onRemove: () => void
+  onRename: () => void
 }) {
   const { t } = useTranslation(['dataset', 'knowledgeDocuments'])
-  const busy = useDocumentRowActionBusy(document.id)
-  const [renameDialogOpen, setRenameDialogOpen] = useState(false)
+  const pendingAction = useDocumentRowPendingAction(document.id)
+  const busy = Boolean(pendingAction)
   const unavailableReasonId = `new-document-${document.id}-actions-unavailable`
 
   return (
@@ -276,7 +322,7 @@ export function DocumentActionsMenu({
           })}
           disabled={busy}
           className={cn(
-            'ml-auto flex size-7 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:text-text-disabled',
+            'ms-auto flex size-7 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover disabled:cursor-not-allowed disabled:text-text-disabled',
             className,
           )}
         >
@@ -291,8 +337,8 @@ export function DocumentActionsMenu({
           />
         </MenuTrigger>
         <MenuContent align="end" className="w-50">
-          <RenameDocumentMenuItem document={document} onOpen={() => setRenameDialogOpen(true)} />
-          <ReprocessDocumentMenuItem document={document} />
+          <RenameDocumentMenuItem document={document} onOpen={onRename} />
+          <ReprocessDocumentMenuItem document={document} onReindex={onReindex} />
           <DownloadDocumentMenuItem document={document} />
           <ToggleDocumentAvailabilityMenuItem document={document} />
           <MenuSeparator className="my-px" />
@@ -302,11 +348,6 @@ export function DocumentActionsMenu({
       <span id={unavailableReasonId} className="sr-only">
         {t(($) => $.documentActionsUnavailable, { ns: 'knowledgeDocuments' })}
       </span>
-      <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
-        <DialogContent>
-          <RenameDocumentForm document={document} onClose={() => setRenameDialogOpen(false)} />
-        </DialogContent>
-      </Dialog>
     </>
   )
 }

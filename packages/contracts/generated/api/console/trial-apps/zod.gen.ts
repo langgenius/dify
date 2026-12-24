@@ -139,18 +139,6 @@ export const zProviderNotInitializeError = zErrorResponse.and(
 )
 
 /**
- * ProviderNotSupportSpeechToTextError
- *
- * Provider not support speech to text.
- */
-export const zProviderNotSupportSpeechToTextError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_speech_to_text'),
-    status: z.literal(400),
-  }),
-)
-
-/**
  * ProviderQuotaExceededError
  *
  * Your quota for Dify Hosted Model Provider has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
@@ -207,18 +195,6 @@ export const zTrialAppNotAllowedError = zErrorResponse.and(
   z.object({
     code: z.literal('trial_app_not_allowed'),
     status: z.literal(403),
-  }),
-)
-
-/**
- * AgentVersionNotFoundError
- *
- * Agent config version not found.
- */
-export const zAgentVersionNotFoundError = zErrorResponse.and(
-  z.object({
-    code: z.literal('agent_version_not_found_error'),
-    status: z.literal(404),
   }),
 )
 
@@ -468,6 +444,18 @@ export const zAppSuggestedQuestionsAfterAnswerDisabledError = zErrorResponse.and
 )
 
 /**
+ * AgentVersionNotFoundError
+ *
+ * Agent config version not found.
+ */
+export const zAgentVersionNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_version_not_found_error'),
+    status: z.literal(404),
+  }),
+)
+
+/**
  * RemoteFileUploadPayload
  */
 export const zRemoteFileUploadPayload = z.object({
@@ -602,18 +590,6 @@ export const zTextToSpeechRequest = z.object({
   text: z.string().nullish(),
   voice: z.string().nullish(),
 })
-
-/**
- * ProviderNotSupportTextToSpeechError
- *
- * Provider does not support text to speech.
- */
-export const zProviderNotSupportTextToSpeechError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_text_to_speech'),
-    status: z.literal(400),
-  }),
-)
 
 /**
  * WorkflowRunRequest
@@ -1856,6 +1832,28 @@ export const zToolProviderType = z.enum([
 ])
 
 /**
+ * AgentToolModelSelection
+ */
+export const zAgentToolModelSelection = z.object({
+  completion_params: z.record(z.string(), z.unknown()).optional(),
+  language: z.string().optional(),
+  mode: z.string().optional(),
+  model: z.string(),
+  model_type: z.string(),
+  provider: z.string(),
+  voice: z.string().optional(),
+})
+
+/**
+ * AgentToolAppSelection
+ */
+export const zAgentToolAppSelection = z.object({
+  app_id: z.string(),
+  files: z.array(z.unknown()).optional(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
  * AgentSoulDifyToolConfig
  *
  * One Dify tool configured on Agent Soul.
@@ -1866,13 +1864,17 @@ export const zToolProviderType = z.enum([
  * ``dify.plugin.tools`` transport; ``builtin`` / ``api`` / ``workflow`` /
  * ``mcp`` providers are prepared for ``dify.core.tools``. ``provider_id``
  * keeps compatibility with existing Agent tool config payloads; new callers
- * should send ``plugin_id`` + ``provider`` when available.
+ * should send ``plugin_id`` + ``provider`` when available. A per-run call
+ * limit is either absent/unlimited or a strict positive integer for one
+ * concrete operation; provider-wide entries cannot define a call limit.
  */
 export const zAgentSoulDifyToolConfig = z.object({
   credential_ref: zAgentSoulDifyToolCredentialRef.nullish(),
   credential_type: z.enum(['api-key', 'oauth2', 'unauthorized']).optional().default('api-key'),
   description: z.string().nullish(),
   enabled: z.boolean().optional().default(true),
+  last_max_calls_per_run: z.int().gt(0).nullish(),
+  max_calls_per_run: z.int().gt(0).nullish(),
   name: z.string().max(255).nullish(),
   plugin_id: z.string().max(255).nullish(),
   provider: z.string().max(255).nullish(),
@@ -1891,6 +1893,8 @@ export const zAgentSoulDifyToolConfig = z.object({
           z.array(z.int()),
           z.array(z.number()),
           z.array(z.boolean()),
+          zAgentToolModelSelection,
+          zAgentToolAppSelection,
         ])
         .nullable(),
     )
@@ -2326,6 +2330,10 @@ export const zGetTrialAppsByAppIdAgentConfigSkillsByNameInspectQuery = z.object(
 export const zGetTrialAppsByAppIdAgentConfigSkillsByNameInspectResponse =
   zAgentConfigSkillInspectResponse
 
+export const zPostTrialAppsByAppIdAudioToTextBody = z.object({
+  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+})
+
 export const zPostTrialAppsByAppIdAudioToTextPath = z.object({
   app_id: z.uuid(),
 })
@@ -2401,7 +2409,7 @@ export const zGetTrialAppsByAppIdExportResponse = z.union([
 
 export const zPostTrialAppsByAppIdFilesUploadBody = z.object({
   file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
-  source: z.enum(['datasets']).optional(),
+  source: z.enum(['datasets', 'knowledge_pipeline']).optional(),
 })
 
 export const zPostTrialAppsByAppIdFilesUploadPath = z.object({
@@ -2462,9 +2470,9 @@ export const zPostTrialAppsByAppIdTextToAudioPath = z.object({
 /**
  * Success
  */
-export const zPostTrialAppsByAppIdTextToAudioResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
+export const zPostTrialAppsByAppIdTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
 export const zGetTrialAppsByAppIdWorkflowsPath = z.object({
   app_id: z.uuid(),

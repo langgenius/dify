@@ -12,7 +12,7 @@ type Analysis = {
     entryModule?: number
     imports?: { targetChunkIndex: number; type: string }[]
   }[]
-  modules: { path: string; size: number }[]
+  modules: { path: string; size: number; importers?: number[] }[]
 }
 type Snapshot = {
   version: 1
@@ -45,6 +45,15 @@ export function parseAnalysis(text: string): Analysis {
     throw new Error('Invalid Rolldown analysis.')
   const moduleCount = v.modules.length
   const chunkCount = v.chunks.length
+  for (const module of v.modules as unknown[]) {
+    if (
+      !record(module) ||
+      (module.importers !== undefined &&
+        (!Array.isArray(module.importers) ||
+          !module.importers.every((index) => bytes(index) && index < moduleCount)))
+    )
+      throw new Error('Invalid Rolldown module graph.')
+  }
   for (const c of v.chunks as unknown[]) {
     if (
       !record(c) ||
@@ -110,18 +119,38 @@ export async function collect(appDirectory: string, commit: string): Promise<Sna
       else if (item.isFile() && item.name.endsWith('.css')) css.push(path)
     }
   }
-  await visit(join(client, '_next/static'))
+  await visit(client)
   const entries: Record<string, Size> = Object.create(null)
+  const entryChunks = new Map<string, Set<number>>()
   for (const [index, chunk] of analysis.chunks.entries()) {
     if (chunk.entryModule === undefined || chunk.type === 'common') continue
-    const source = analysis.modules[chunk.entryModule]!.path
-    // Application and virtual browser entries are stable across chunk hash changes.
-    if (!source.startsWith('app/') && !source.includes('virtual:vinext-app-browser-entry')) continue
-    const key = `${chunk.type}: ${source}`
-    if (Object.hasOwn(entries, key)) throw new Error(`Duplicate entry: ${key}`)
-    entries[key] = await sumFiles(
-      [...staticClosure(analysis, index)].map((i) => analysis.chunks[i]!.name),
+    const entryModule = chunk.entryModule
+    let source = analysis.modules[entryModule]!.path
+    const clientReference = source.includes('virtual:vinext-client-reference-module/')
+    if (clientReference) {
+      source =
+        analysis.modules.find(
+          (module) =>
+            module.importers?.includes(entryModule) &&
+            (module.path.startsWith('app/') || module.path.startsWith('features/')),
+        )?.path ?? source
+    }
+    // Application entries are stable across chunk hash changes.
+    if (
+      !source.startsWith('app/') &&
+      !source.startsWith('features/') &&
+      !source.includes('index.html') &&
+      !source.includes('virtual:vinext-app-browser-entry')
     )
+      continue
+    const key = `${clientReference ? 'client-reference' : chunk.type}: ${source}`
+    const chunks = entryChunks.get(key) ?? new Set<number>()
+    if (entryChunks.has(key) && !clientReference) throw new Error(`Duplicate entry: ${key}`)
+    for (const dependency of staticClosure(analysis, index)) chunks.add(dependency)
+    entryChunks.set(key, chunks)
+  }
+  for (const [key, chunks] of entryChunks) {
+    entries[key] = await sumFiles([...chunks].map((i) => analysis.chunks[i]!.name))
   }
   if (!Object.keys(entries).length) throw new Error('No application entries in Rolldown analysis.')
   const packages: Record<string, number> = Object.create(null)
@@ -132,14 +161,35 @@ export async function collect(appDirectory: string, commit: string): Promise<Sna
     const name = tail.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!
     packages[name] = (packages[name] ?? 0) + module.size
   }
-  const pkg: unknown = JSON.parse(
-    await readFile(join(app, 'node_modules/vinext/package.json'), 'utf8'),
-  )
-  if (!record(pkg) || typeof pkg.version !== 'string') throw new Error('Missing Vinext version.')
+  const pkgCandidates = [
+    join(app, 'node_modules/vinext/package.json'),
+    join(app, '../node_modules/vinext/package.json'),
+    join(app, 'node_modules/vite-plus/package.json'),
+    join(app, '../node_modules/vite-plus/package.json'),
+    join(app, 'node_modules/vite/package.json'),
+    join(app, '../node_modules/vite/package.json'),
+    join(app, '../package.json'),
+  ]
+  let bundlerVersion: string | null = null
+  for (const candidate of pkgCandidates) {
+    const raw = await readFile(candidate, 'utf8').catch(() => null)
+    if (!raw) continue
+    const parsed: unknown = JSON.parse(raw)
+    if (!record(parsed)) continue
+    if (typeof parsed.version === 'string') {
+      bundlerVersion = parsed.version
+      break
+    }
+    if (record(parsed.devDependencies) && typeof parsed.devDependencies['vite-plus'] === 'string') {
+      bundlerVersion = parsed.devDependencies['vite-plus']
+      break
+    }
+  }
+  if (!bundlerVersion) throw new Error('Missing Vite+/Vinext version.')
   return {
     version: 1,
     commit,
-    vinext: pkg.version,
+    vinext: bundlerVersion,
     rolldown: analysis.meta.version,
     totals: { js: await sumFiles(analysis.chunks.map((c) => c.name)), css: await sumFiles(css) },
     entries,

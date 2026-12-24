@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'react'
 import type { openOAuthPopup } from '@/hooks/use-oauth'
 import type { consoleClient } from '@/service/console'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -67,19 +68,28 @@ const setup = ({
   const onUpdate = vi.fn()
   const onFirstCreate = vi.fn()
   const onEdit = vi.fn()
-  const onDelete = vi.fn()
+  const onDeleted = vi.fn()
   const onHide = vi.fn()
   const view = render(
-    <MCPDetailContent
-      detail={createMcpProviderFixture()}
-      isTriggerAuthorize={false}
-      onUpdate={onUpdate}
-      onFirstCreate={onFirstCreate}
-      onEdit={onEdit}
-      onDelete={onDelete}
-      onHide={onHide}
-      {...props}
-    />,
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onHide()
+      }}
+    >
+      <SheetContent className="w-100">
+        <MCPDetailContent
+          detail={createMcpProviderFixture()}
+          isTriggerAuthorize={false}
+          onUpdate={onUpdate}
+          onFirstCreate={onFirstCreate}
+          onEdit={onEdit}
+          onDeleted={onDeleted}
+          getAdjacentCards={() => []}
+          {...props}
+        />
+      </SheetContent>
+    </Sheet>,
     { wrapper },
   )
   return {
@@ -88,7 +98,7 @@ const setup = ({
     onUpdate,
     onFirstCreate,
     onEdit,
-    onDelete,
+    onDeleted,
     onHide,
     user: userEvent.setup(),
   }
@@ -105,6 +115,22 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP detail tools', () => {
+  it('uses the tool artwork for a broken logo while preserving a chosen emoji', () => {
+    const { unmount } = setup({
+      props: { detail: createMcpProviderFixture({ icon: '/missing.svg' }) },
+    })
+    const dialog = screen.getByRole('dialog')
+    fireEvent.error(dialog.querySelector('img')!)
+    expect(dialog.querySelector('[data-category="tool"]')).toBeVisible()
+    unmount()
+    setup({
+      props: {
+        detail: createMcpProviderFixture({ icon: { content: '🚀', background: '#123456' } }),
+      },
+    })
+    expect(screen.getByText('🚀')).toHaveStyle({ background: '#123456' })
+  })
+
   it('loads the server tools through the real query and renders their names and descriptions', async () => {
     const pending = createDeferred<ReturnType<typeof toolsResponse>>()
     getTools.mockReturnValueOnce(pending.promise)
@@ -118,6 +144,18 @@ describe('MCP detail tools', () => {
     expect(screen.queryByText('tools.mcp.gettingTools')).not.toBeInTheDocument()
   })
 
+  it('keeps the tools on screen while they refresh in the background', async () => {
+    const pending = createDeferred<ReturnType<typeof toolsResponse>>()
+    getTools.mockReturnValueOnce(pending.promise)
+    const { queryClient } = setup({ tools: toolsResponse('old-tool') })
+    act(() => void queryClient.invalidateQueries({ queryKey: providerToolsKey }))
+    await waitFor(() => expect(getTools).toHaveBeenCalledOnce())
+    expect(screen.getByRole('button', { name: 'old-tool' })).toBeInTheDocument()
+    expect(screen.queryByText('tools.mcp.gettingTools')).not.toBeInTheDocument()
+    await act(async () => pending.resolve(toolsResponse('new-tool')))
+    expect(await screen.findByRole('button', { name: 'new-tool' })).toBeInTheDocument()
+  })
+
   it('fetches tools from the authorized empty state', async () => {
     const { user, onUpdate } = setup()
     expect(screen.getByText('tools.mcp.toolsEmpty')).toBeInTheDocument()
@@ -129,7 +167,9 @@ describe('MCP detail tools', () => {
 
   it('refreshes the list and invalidates the provider catalog after a confirmed update', async () => {
     const pending = createDeferred<Awaited<ReturnType<typeof updateTools>>>()
+    const refetched = createDeferred<ReturnType<typeof toolsResponse>>()
     updateTools.mockReturnValueOnce(pending.promise)
+    getTools.mockReturnValueOnce(refetched.promise)
     const { user, onUpdate, queryClient } = setup({ tools: toolsResponse('old-tool') })
     await user.click(button('tools.mcp.update'))
     expect(updateTools).not.toHaveBeenCalled()
@@ -137,6 +177,10 @@ describe('MCP detail tools', () => {
     expect(await screen.findByText('tools.mcp.updateTools')).toBeInTheDocument()
     expect(onUpdate).not.toHaveBeenCalled()
     await act(async () => pending.resolve(toolsResponse('refreshed-tool')))
+    await waitFor(() => expect(getTools).toHaveBeenCalledOnce())
+    expect(screen.getByText('tools.mcp.updateTools')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'old-tool' })).not.toBeInTheDocument()
+    await act(async () => refetched.resolve(toolsResponse('refreshed-tool')))
     expect(await screen.findByRole('button', { name: 'refreshed-tool' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'old-tool' })).not.toBeInTheDocument()
     expect(updateTools).toHaveBeenCalledWith({ params: { provider_id: 'mcp-1' } })
@@ -213,7 +257,7 @@ describe('MCP authorization', () => {
         canManage: false,
         props: { detail: createMcpProviderFixture({ is_team_authorization: authorized }) },
       })
-      expect(screen.getByText('Existing Server')).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Existing Server' })).toBeInTheDocument()
       expect(
         screen.queryByRole('button', { name: 'common.operation.more' }),
       ).not.toBeInTheDocument()
@@ -226,11 +270,11 @@ describe('MCP authorization', () => {
 })
 
 describe('MCP detail actions', () => {
-  it.each(['edit', 'remove'] as const)('requests %s for the current provider', async (action) => {
-    const { user, onEdit, onDelete } = setup()
+  it('requests editing for the current provider', async () => {
+    const { user, onEdit } = setup()
     await user.click(button('common.operation.more'))
-    await user.click(screen.getByRole('menuitem', { name: `tools.mcp.operation.${action}` }))
-    expect(action === 'edit' ? onEdit : onDelete).toHaveBeenCalledWith('mcp-1')
+    await user.click(screen.getByRole('menuitem', { name: 'tools.mcp.operation.edit' }))
+    expect(onEdit).toHaveBeenCalledWith('mcp-1')
   })
 
   it('closes the provider detail', async () => {

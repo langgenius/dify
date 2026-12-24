@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { IntegrationSection } from './routes'
 import { ApiBasedExtensionPage } from '@/app/components/header/account-setting/api-based-extension-page'
@@ -11,6 +9,7 @@ import {
   toolsContentFrameClassNames,
   toolsContentInsetClassNames,
 } from '@/app/components/tools/content-inset'
+import { FileScanProvidersPage } from '@/features/file-scan/scanner-page'
 import { IntegrationPageHeader } from './page-header'
 import PluginCategoryPage from './plugin-category-page'
 import { IntegrationSectionLayout } from './section-layout'
@@ -23,7 +22,6 @@ type IntegrationSectionRendererProps = {
   canUpdatePlugin?: boolean
   description?: ReactNode
   onProviderSearchTextChange: (value: string) => void
-  onSwitchToMarketplace?: () => void
   pluginCategoryToolbarAction?: ReactNode
   providerSearchText: string
   scrollAreaLabel?: string
@@ -38,7 +36,6 @@ const IntegrationSectionRenderer = ({
   canUpdatePlugin = true,
   description,
   onProviderSearchTextChange,
-  onSwitchToMarketplace,
   pluginCategoryToolbarAction,
   providerSearchText,
   scrollAreaLabel,
@@ -84,7 +81,6 @@ const IntegrationSectionRenderer = ({
       canUpdatePlugin={canUpdatePlugin}
       category={category}
       layout={renderDirectLayout}
-      onSwitchToMarketplace={onSwitchToMarketplace}
       toolbarAction={pluginCategoryToolbarAction}
     />
   )
@@ -101,9 +97,7 @@ const IntegrationSectionRenderer = ({
       return (
         <>
           <ModelProviderPage
-            hideSystemModelSelectorProviderSettingsFooter
             layout={renderScrollableLayout}
-            onOpenMarketplace={onSwitchToMarketplace}
             searchText={providerSearchText}
             stickyToolbar
             onSearchTextChange={onProviderSearchTextChange}
@@ -124,16 +118,14 @@ const IntegrationSectionRenderer = ({
     case 'data-source':
       return (
         <>
-          <DataSourcePage
-            stickyToolbar
-            layout={renderScrollableLayout}
-            onOpenMarketplace={onSwitchToMarketplace}
-          />
+          <DataSourcePage stickyToolbar layout={renderScrollableLayout} />
           {renderMarketplaceInstallQuery(PluginCategoryEnum.datasource)}
         </>
       )
     case 'custom-endpoint':
       return <ApiBasedExtensionPage layout={renderScrollableLayout} />
+    case 'file-scan':
+      return <FileScanProvidersPage layout={renderScrollableLayout} />
     case 'trigger':
       return renderPluginCategoryPage(PluginCategoryEnum.trigger)
     case 'agent-strategy':

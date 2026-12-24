@@ -1,5 +1,5 @@
-'use client'
-
+import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { RefObject } from 'react'
 import type { AccessRule } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -26,6 +26,8 @@ type AccessRuleSectionProps = {
   onCreate?: () => void
   onViewRule?: (rule: AccessRule) => void
   onEditRule?: (rule: AccessRule) => void
+  onDeleteRule: (policy: AccessPolicy) => void
+  headingTriggerRef: RefObject<HTMLButtonElement | null>
   onRetry?: () => void
   className?: string
 }
@@ -43,6 +45,8 @@ const AccessRuleSection = ({
   onCreate,
   onViewRule,
   onEditRule,
+  onDeleteRule,
+  headingTriggerRef,
   onRetry,
   className,
 }: AccessRuleSectionProps) => {
@@ -52,7 +56,7 @@ const AccessRuleSection = ({
   const anchorRef = useRef<HTMLDivElement>(null)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canManage = hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-  const ruleCount = totalCount ?? rules.length
+  const ruleCount = totalCount ?? (isLoadingRules || error ? undefined : rules.length)
 
   useEffect(() => {
     const hasMore = hasNextPage ?? true
@@ -66,8 +70,9 @@ const AccessRuleSection = ({
 
       observer = new IntersectionObserver(
         (entries) => {
+          // A callback can batch multiple transitions for the same pagination anchor.
           if (
-            entries[0]!.isIntersecting &&
+            entries.at(-1)?.isIntersecting &&
             !isLoadingRules &&
             !isFetchingNextPage &&
             !error &&
@@ -100,17 +105,22 @@ const AccessRuleSection = ({
       }
     >
       <div className="flex items-center gap-4 p-4">
-        <CollapsibleTrigger className="flex min-h-0 min-w-0 flex-1 touch-manipulation items-center justify-start gap-0 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary data-panel-open:text-text-primary">
+        <CollapsibleTrigger
+          ref={headingTriggerRef}
+          className="flex min-h-0 min-w-0 flex-1 touch-manipulation items-center justify-start gap-0 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary data-panel-open:text-text-primary"
+        >
           <div className="flex min-w-0 items-center gap-4">
             <span className="truncate system-sm-semibold text-text-primary">{title}</span>
-            <span className="shrink-0 system-xs-regular text-text-tertiary">
-              {t(($) => $['accessRule.summary'], { ns: 'permission', count: ruleCount })}
-            </span>
+            {ruleCount !== undefined && (
+              <span className="shrink-0 system-xs-regular text-text-tertiary">
+                {t(($) => $['accessRule.summary'], { ns: 'permission', count: ruleCount })}
+              </span>
+            )}
           </div>
         </CollapsibleTrigger>
         <div className="flex shrink-0 items-center gap-3">
           {canManage && (
-            <Button variant="primary" size="medium" onClick={onCreate} disabled={isLoadingRules}>
+            <Button variant="primary" size="md" onClick={onCreate} disabled={isLoadingRules}>
               <span className="i-ri-add-line size-3.5" />
               <span>{t(($) => $['accessRule.newPermissionSet'], { ns: 'permission' })}</span>
             </Button>
@@ -166,6 +176,7 @@ const AccessRuleSection = ({
                 className={cn(index > 0 && 'border-t border-divider-regular')}
                 onView={onViewRule}
                 onEdit={onEditRule}
+                onDelete={onDeleteRule}
               />
             ))}
             <div ref={anchorRef} className="h-1" />

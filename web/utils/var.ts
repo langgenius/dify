@@ -110,6 +110,24 @@ export const hasDuplicateStr = (strArr: string[]) => {
   return !!Object.keys(strObj).find((key) => strObj[key]! > 1)
 }
 
+const inputKeyRegex = /\{\{([^}]+)\}\}/g
+export const getInputKeys = (value: string) => {
+  const keys =
+    value.match(inputKeyRegex)?.map((item) => {
+      return item.replace('{{', '').replace('}}', '')
+    }) || []
+  const keyObj: Record<string, boolean> = {}
+  // remove duplicate keys
+  const res: string[] = []
+  keys.forEach((key) => {
+    if (keyObj[key]) return
+
+    keyObj[key] = true
+    res.push(key)
+  })
+  return res
+}
+
 const varRegex = /\{\{([a-z_]\w*)\}\}/gi
 export const getVars = (value: string) => {
   if (!value) return []

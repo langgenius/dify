@@ -9,6 +9,7 @@ import {
   documentsQueryIsFetchingNextPageAtom,
   documentsQueryIsFetchNextPageErrorAtom,
   documentsQueryIsPendingAtom,
+  documentsQueryIsPlaceholderDataAtom,
   documentsQueryIsRefetchingAtom,
   documentsQueryPageCountAtom,
   documentsQueryRefetchAtom,
@@ -50,6 +51,7 @@ export const documentCollectionFactsAtom = atom((get) => ({
   hasData: get(documentsQueryHasDataAtom),
   isFetching: get(documentsQueryIsFetchingAtom),
   isPending: get(documentsQueryIsPendingAtom),
+  isPlaceholderData: get(documentsQueryIsPlaceholderDataAtom),
 }))
 
 export const dependencyRecoveryFactsAtom = atom((get) => {

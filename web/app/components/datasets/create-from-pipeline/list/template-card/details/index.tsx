@@ -2,15 +2,16 @@ import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { RiAddLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import WorkflowPreview from '@/app/components/workflow/workflow-preview'
 import { consoleQuery } from '@/service/console'
+import { retryUnlessRefused } from '@/service/prefetch-query'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import ChunkStructureCard from './chunk-structure-card'
 import { useChunkStructureConfig } from './hooks'
 
@@ -22,14 +23,26 @@ type DetailsProps = {
 }
 
 const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
-  const structureLabelId = React.useId()
+  const structureLabelId = useId()
 
   const { t } = useTranslation(['datasetPipeline', 'common'])
-  const { data: pipelineTemplateInfo } = useQuery(
+  const {
+    data: pipelineTemplateInfo,
+    error,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery(
     consoleQuery.rag.pipeline.templates.byTemplateId.get.queryOptions({
       input: { params: { template_id: id }, query: { type } },
       select: selectPipelineTemplate,
+      retry: retryUnlessRefused,
+      meta: { errorToast: false },
     }),
+  )
+  const errorMessage = useRequestErrorMessage(
+    error,
+    t(($) => $['api.actionFailed'], { ns: 'common' }),
   )
 
   const chunkStructureConfig = useChunkStructureConfig()
@@ -41,7 +54,7 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
           <IconButton
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             size="lg"
-            className="absolute top-4 right-4 z-10"
+            className="absolute inset-e-4 top-4 z-10"
           >
             <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden />
           </IconButton>
@@ -49,14 +62,14 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
       />
       {pipelineTemplateInfo ? (
         <div className="flex h-full">
-          <div className="flex grow items-center justify-center p-3 pr-0">
+          <div className="flex grow items-center justify-center p-3 pe-0">
             <WorkflowPreview
               {...pipelineTemplateInfo.graph}
               className="overflow-hidden rounded-2xl"
             />
           </div>
           <div className="relative flex w-90 shrink-0 flex-col">
-            <div className="flex items-start gap-x-3 pt-6 pr-12 pb-2 pl-4">
+            <div className="flex items-start gap-x-3 ps-4 pe-12 pt-6 pb-2">
               <AppIcon size="large" icon={pipelineTemplateInfo.icon_info} />
               <div className="flex grow flex-col gap-y-1 overflow-hidden py-px">
                 <DialogTitle
@@ -84,7 +97,7 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
             </p>
             <div className="p-3">
               <Button variant="primary" onClick={onApplyTemplate} className="w-full">
-                <RiAddLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-add-line size-4" />
                 <span>{t(($) => $['operations.useTemplate'], { ns: 'datasetPipeline' })}</span>
               </Button>
             </div>
@@ -110,11 +123,22 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
       ) : (
         <>
           <DialogTitle className="sr-only">{name}</DialogTitle>
-          <LoadingPlaceholder className="h-full" />
+          {isError ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3">
+              <p role="alert" className="px-4 text-center system-sm-regular text-text-tertiary">
+                {errorMessage}
+              </p>
+              <Button loading={isFetching} onClick={() => void refetch()}>
+                {t(($) => $['operation.retry'], { ns: 'common' })}
+              </Button>
+            </div>
+          ) : (
+            <LoadingPlaceholder className="h-full" />
+          )}
         </>
       )}
     </>
   )
 }
 
-export default React.memo(Details)
+export default memo(Details)

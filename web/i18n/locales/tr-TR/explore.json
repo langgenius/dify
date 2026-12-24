@@ -1,7 +1,6 @@
 {
   "appCard.try": "Detaylar",
   "appCustomize.nameRequired": "Uygulama ismi gereklidir",
-  "appCustomize.subTitle": "Uygulama simgesi ve ismi",
   "appCustomize.title": "{{name}} uygulamasından uygulama oluştur",
   "apps.allCategories": "Tümü",
   "apps.description": "Topluluk ve Dify ekibinden kullanıma hazır şablonlar.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "Sabitle",
   "sidebar.action.rename": "Yeniden Adlandır",
   "sidebar.action.unpin": "Sabitlemeyi Kaldır",
-  "sidebar.webApps": "Web uygulamaları",
   "tryApp.agentConfiguration": "Ajan yapılandırması",
   "tryApp.category": "Kategori",
   "tryApp.createFromSampleApp": "Bu örnek uygulamadan oluştur",

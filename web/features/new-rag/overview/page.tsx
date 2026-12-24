@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
@@ -136,7 +134,7 @@ function OverviewRecoveryStatus() {
           <p className="system-sm-regular text-text-destructive">
             {t(($) => $.detailErrorDescription)}
           </p>
-          <Button size="small" variant="secondary" onClick={retry}>
+          <Button size="sm" variant="secondary" onClick={retry}>
             {tCommon(($) => $['operation.retry'])}
           </Button>
         </div>

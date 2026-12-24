@@ -1,10 +1,8 @@
-'use client'
-
 import Cookies from 'js-cookie'
 import { useEffect } from 'react'
-import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { useSearchParams } from '@/next/navigation'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
+import { useAnalyticsConsent } from './base/analytics-consent/consent-store'
 
 const UTM_INFO_COOKIE = 'utm_info'
 const UTM_INFO_COOKIE_EXPIRES_DAYS = 1

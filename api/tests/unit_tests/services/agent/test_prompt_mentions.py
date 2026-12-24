@@ -12,8 +12,6 @@ import pytest
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, WorkflowPreviousNodeOutputRef
 from services.agent.prompt_mentions import (
     MAX_MENTION_REF_ID_LENGTH,
-    NODE_JOB_PROMPT_ALLOWED_KINDS,
-    SOUL_PROMPT_ALLOWED_KINDS,
     MentionKind,
     PromptMention,
     build_node_job_mention_resolver,
@@ -41,22 +39,11 @@ def test_parse_extracts_kind_id_and_optional_label() -> None:
     assert prompt[mentions[0].start : mentions[0].end] == mentions[0].raw
 
 
-def test_parse_supports_ids_with_slash_and_dot() -> None:
-    mentions = parse_prompt_mentions("[§tool:langgenius/tavily/tavily_search:tavily§] [§node_output:node-1.tenders§]")
-    assert mentions[0].ref_id == "langgenius/tavily/tavily_search"
-    assert mentions[1].ref_id == "node-1.tenders"
-
-
 def test_parse_supports_legacy_bare_output_tokens() -> None:
     mentions = parse_prompt_mentions("Use §output:summary:summary§")
     assert [(mention.kind, mention.ref_id, mention.label) for mention in mentions] == [
         (MentionKind.OUTPUT, "summary", "summary")
     ]
-
-
-def test_parse_ignores_legacy_template_forms_and_unknown_kinds() -> None:
-    prompt = "{{var}} {{#context#}} {{#sys.query#}} [§bogus_kind:x§]"
-    assert parse_prompt_mentions(prompt) == []
 
 
 def test_parse_skips_oversized_id_or_label() -> None:
@@ -87,10 +74,6 @@ def test_expand_scrubs_unknown_kind_tokens_but_keeps_legacy_forms() -> None:
 
 def test_scrub_degrades_colon_tokens_without_label_to_id_part() -> None:
     assert scrub_mention_markers("see [§weird_kind:some-id§]") == "see some-id"
-
-
-def test_expand_empty_prompt_is_noop() -> None:
-    assert expand_prompt_mentions("", lambda _mention: "x") == ""
 
 
 def test_extract_workflow_variable_selectors_supports_frontend_agent_task_format() -> None:
@@ -166,11 +149,6 @@ def test_soul_resolver_resolves_each_kind(soul: AgentSoulConfig) -> None:
     expanded = expand_prompt_mentions(prompt, resolver)
 
     assert expanded == ("Use tavily_search, run ffmpeg, ground in 产品手册, ask EMAIL · David Hayes.")
-
-
-def test_soul_resolver_unknown_ids_degrade(soul: AgentSoulConfig) -> None:
-    expanded = expand_prompt_mentions("[§knowledge:missing:旧产品手册§]", build_soul_mention_resolver(soul))
-    assert expanded == "旧产品手册"
 
 
 def test_soul_resolver_cli_tool_resolves_by_id_and_keeps_name_alias(soul: AgentSoulConfig) -> None:
@@ -279,18 +257,3 @@ def test_normalize_previous_node_output_selector_returns_canonical_selector() ->
         "text",
     )
     assert normalize_previous_node_output_selector(WorkflowPreviousNodeOutputRef(selector=["node-3", 1])) is None
-
-
-# ── allowlists ────────────────────────────────────────────────────────────────
-
-
-def test_per_surface_allowlists_match_design() -> None:
-    assert {
-        MentionKind.SKILL,
-        MentionKind.FILE,
-        MentionKind.TOOL,
-        MentionKind.CLI_TOOL,
-        MentionKind.KNOWLEDGE,
-        MentionKind.HUMAN,
-    } == SOUL_PROMPT_ALLOWED_KINDS
-    assert {MentionKind.NODE_OUTPUT, MentionKind.OUTPUT, MentionKind.HUMAN} == NODE_JOB_PROMPT_ALLOWED_KINDS

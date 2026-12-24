@@ -1,20 +1,16 @@
-'use client'
-
 import type { KnowledgeFsTaskFailureMessageKey } from '../../knowledge-fs-task-error'
 import type { BackgroundTask, DocumentProcessingTask } from '../models'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -24,8 +20,10 @@ import { toast } from '@/app/notifications'
 import { KnowledgeTaskFailure } from '@/features/new-rag/components/knowledge-task-failure'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
   knowledgeFsRequestFailureMessageKey,
   knowledgeFsTaskFailureMessageKey,
@@ -77,42 +75,31 @@ function DocumentsTaskDrawerHeader() {
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
 
   return (
-    <header className="relative shrink-0 ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-3.5">
-      <DrawerTitle className="pe-9 system-md-semibold text-text-primary">
-        {t(($) => $.backgroundTasks)}
-      </DrawerTitle>
-      <DrawerClose
-        data-documents-task-drawer-close
-        render={
-          <IconButton
-            aria-label={tCommon(($) => $['operation.close'])}
-            size="lg"
-            className="absolute inset-e-[calc(1.5rem+env(safe-area-inset-right,0px))] top-[calc(1.25rem+env(safe-area-inset-top,0px))]"
-          >
-            <span aria-hidden className="i-ri-close-line size-5" />
-          </IconButton>
-        }
-      />
-      <DrawerDescription className="mt-1 system-xs-regular text-text-tertiary">
+    <SheetHeader>
+      <SheetTitle>{t(($) => $.backgroundTasks)}</SheetTitle>
+      <SheetDescription>
         {t(($) => $.backgroundTasksDescription, { ns: 'knowledgeTasks' })}
-      </DrawerDescription>
+      </SheetDescription>
       {!canWrite && (
         <p
-          className="mt-2 inline-flex items-center gap-1.5 system-xs-regular text-text-warning"
+          className="mt-1.5 inline-flex items-center gap-1.5 system-xs-regular text-text-warning"
           role="status"
         >
           <span aria-hidden className="i-ri-lock-line size-3.5" />
           {t(($) => $.documentPermissionRestricted)}
         </p>
       )}
-    </header>
+      <SheetHeaderCloseButton
+        data-documents-task-drawer-close=""
+        aria-label={tCommon(($) => $['operation.close'])}
+      />
+    </SheetHeader>
   )
 }
 
 function DocumentsTaskQueryRecovery() {
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
-  const open = useAtomValueRawSync(taskDrawerOpenAtom)
   const recovery = useAtomValueRawSync(taskDrawerQueryRecoveryFactsAtom)
   const retryDocuments = useSetAtom(retryTaskDrawerDocumentsAtom)
   const retryTasks = useSetAtom(retryTaskDrawerTasksAtom)
@@ -122,10 +109,6 @@ function DocumentsTaskQueryRecovery() {
   const retryFocusRequestedRef = useRef(false)
 
   useEffect(() => {
-    if (!open) {
-      retryFocusRequestedRef.current = false
-      return
-    }
     if (!retryFocusRequestedRef.current) return
     if (recovery.taskError) taskRetryButtonRef.current?.focus()
     else if (recovery.documentError) documentRetryButtonRef.current?.focus()
@@ -133,7 +116,7 @@ function DocumentsTaskQueryRecovery() {
       retryFocusRequestedRef.current = false
       retryCloseButtonRef.current?.focus()
     }
-  }, [open, recovery.documentError, recovery.taskError])
+  }, [recovery.documentError, recovery.taskError])
 
   return (
     <>
@@ -147,7 +130,7 @@ function DocumentsTaskQueryRecovery() {
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.tasksErrorDescription)}`}
             className="mt-3"
             loading={recovery.taskFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -171,7 +154,7 @@ function DocumentsTaskQueryRecovery() {
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
             className="mt-3"
             loading={recovery.documentFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -297,6 +280,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeTasks'])
   const { t: tError } = useTranslation(['knowledgeErrors'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const title = useDocumentsTaskRowTitle(task)
   const { canRead, canWrite, includeCancelTarget, includeRetryTarget, knowledgeSpaceId } =
@@ -308,6 +292,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
   const [pending, setPending] = useState(false)
   const [actionFailure, setActionFailure] = useState<{
     lifecycle: string
+    error: unknown
     messageKey?: KnowledgeFsTaskFailureMessageKey
   }>()
   const mountedRef = useRef(true)
@@ -324,46 +309,30 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
       mountedRef.current = false
     }
   }, [])
-  const cancelTask = useMutation({
-    mutationFn: async () =>
-      backgroundTaskFromApi(
-        await consoleClient.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.cancel.post(
-          {
-            params: {
-              control_space_id: knowledgeSpaceId,
-              task_id: task.id,
-              task_kind: task.taskKind,
-            },
-          },
-        ),
-      ),
-  })
-  const retryTask = useMutation({
-    mutationFn: async () =>
-      backgroundTaskFromApi(
-        await consoleClient.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.retry.post(
-          {
-            params: {
-              control_space_id: knowledgeSpaceId,
-              task_id: task.id,
-              task_kind: task.taskKind,
-            },
-          },
-          { context: { silent: true } },
-        ),
-      ),
-  })
+  const cancelTask = useMutation(
+    // Cancel and retry failures are shown next to the task's action button.
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.cancel.post.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
+  )
+  const retryTask = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.retry.post.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
+  )
+  // A rejected cancel or retry may still have reached the server; the fallback refreshes after
+  // a successful one.
   const refreshDocumentsAndTasks = () => {
-    void Promise.allSettled([
-      queryClient.invalidateQueries({
+    void invalidateQueryKeys(
+      queryClient,
+      [
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
+      ],
+      {
         predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
-      }),
-    ])
+      },
+    ).catch(() => undefined)
   }
   const performAction = async (action: 'cancel' | 'retry') => {
     if (!canWrite || pendingActionRef.current) return
@@ -373,9 +342,20 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
     const closeButton = taskDrawerCloseButton(focusTarget)
     setPending(true)
     setActionFailure(undefined)
+    let failed = false
     try {
-      const updated =
-        action === 'cancel' ? await cancelTask.mutateAsync() : await retryTask.mutateAsync()
+      const input = {
+        params: {
+          control_space_id: knowledgeSpaceId,
+          task_id: task.id,
+          task_kind: task.taskKind,
+        },
+      }
+      const updated = backgroundTaskFromApi(
+        action === 'cancel'
+          ? await cancelTask.mutateAsync(input)
+          : await retryTask.mutateAsync(input),
+      )
       if (
         !mountedRef.current ||
         !canReadRef.current ||
@@ -386,22 +366,30 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
         onTaskUpdated(updated as DocumentProcessingTask)
       if (document.activeElement === focusTarget) closeButton?.focus()
     } catch (error) {
+      failed = true
       const messageKey = await knowledgeFsRequestFailureMessageKey(error)
+      // A 403 is also how a knowledge rate limit fails, so the failure stays recorded while write
+      // access is rechecked; it is shown only if that access holds.
       if (getHttpErrorStatus(error) === 403) {
         closeButton?.focus()
-        denyWrite()
-      } else if (
+        void denyWrite()
+      }
+      if (
         mountedRef.current &&
         canReadRef.current &&
         taskLifecycleRef.current === actionLifecycle
       ) {
-        setActionFailure({ lifecycle: actionLifecycle, messageKey })
+        setActionFailure({
+          lifecycle: actionLifecycle,
+          error,
+          messageKey,
+        })
       }
     } finally {
       pendingActionRef.current = false
       if (mountedRef.current) {
         setPending(false)
-        if (canReadRef.current) refreshDocumentsAndTasks()
+        if (failed && canReadRef.current) refreshDocumentsAndTasks()
       }
     }
   }
@@ -438,11 +426,14 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
 
   return (
     <div className="flex shrink-0 flex-col items-end">
-      {actionFailure?.lifecycle === taskLifecycle(task) && (
+      {canWrite && actionFailure?.lifecycle === taskLifecycle(task) && (
         <p className="mt-1 system-2xs-regular text-text-destructive" role="alert">
           {actionFailureMessageKey
             ? tError(($) => $[actionFailureMessageKey])
-            : t(($) => $.taskActionFailed)}
+            : describeRequestError(
+                actionFailure.error,
+                t(($) => $.taskActionFailed),
+              )}
         </p>
       )}
       <div className="flex items-center gap-1">
@@ -458,7 +449,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
                   ? `${retryLabel} · ${actionTarget}`
                   : undefined
             }
-            size="small"
+            size="sm"
             loading={pending}
             onClick={() => void performAction(action)}
           >
@@ -468,7 +459,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
         {!action && showRecovery && recoveryPath && recoveryLabel && (
           <Link
             aria-label={`${recoveryLabel} · ${actionTarget}`}
-            className={buttonVariants({ size: 'small' })}
+            className={buttonVariants({ size: 'sm' })}
             href={recoveryPath}
           >
             {recoveryLabel}
@@ -480,13 +471,21 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
             aria-label={`${dismissLabel} · ${actionTarget}`}
             size="md"
             onClick={() => {
+              const toastId = `knowledge-task-dismissed:${knowledgeSpaceId}:${task.id}`
               dismissTask(task.id)
-              toast.info(
+              toast.success(
                 t(($) => $.taskDismissed, { ns: 'knowledgeTasks' }),
                 {
+                  id: toastId,
+                  description: title,
+                  timeout: 10000,
                   actionProps: {
                     children: t(($) => $.undoTaskDismissal, { ns: 'knowledgeTasks' }),
-                    onClick: () => restoreTask(task.id),
+                    variant: 'secondary-accent',
+                    onClick: () => {
+                      toast.dismiss(toastId)
+                      restoreTask({ knowledgeSpaceId, taskId: task.id })
+                    },
                   },
                 },
               )
@@ -526,7 +525,6 @@ function DocumentsTaskRow({ task: baseTask }: { task: BackgroundTask }) {
 
 function DocumentsTaskRows() {
   const { t } = useTranslation(['knowledgeTasks'])
-  const open = useAtomValueRawSync(taskDrawerOpenAtom)
   const orderedTasks = useAtomValueRawSync(taskDrawerOrderedBaseTasksAtom)
   const rowsState = useAtomValueRawSync(taskDrawerRowsStateAtom)
   const focusedTaskActionRef = useRef<HTMLButtonElement | null>(null)
@@ -534,10 +532,10 @@ function DocumentsTaskRows() {
 
   useEffect(() => {
     const focusedAction = focusedTaskActionRef.current
-    if (!open || !focusedAction || focusedAction.isConnected) return
+    if (!focusedAction || focusedAction.isConnected) return
     focusedTaskActionRef.current = null
     focusedTaskActionCloseRef.current?.focus()
-  }, [open, orderedTasks])
+  })
 
   if (rowsState.isPending && !orderedTasks.length)
     return (
@@ -578,7 +576,6 @@ function DocumentsTaskRows() {
 
 function DocumentsTaskLoadMore() {
   const { t } = useTranslation(['knowledgeSpace'])
-  const open = useAtomValueRawSync(taskDrawerOpenAtom)
   const pagination = useAtomValueRawSync(taskDrawerLoadMoreFactsAtom)
   const showMore = useSetAtom(showMoreTaskDrawerResultsAtom)
   const loadMoreRequestedRef = useRef(false)
@@ -586,14 +583,10 @@ function DocumentsTaskLoadMore() {
   const loadMoreCloseButtonRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
-    if (!open) {
-      loadMoreRequestedRef.current = false
-      return
-    }
     if (pagination.hasMore || !loadMoreRequestedRef.current) return
     loadMoreRequestedRef.current = false
     loadMoreCloseButtonRef.current?.focus()
-  }, [open, pagination.hasMore])
+  }, [pagination.hasMore])
 
   if (!pagination.hasMore) return null
 
@@ -623,30 +616,21 @@ export function DocumentsProcessingTasksDrawer() {
   const resetResultsWindow = useSetAtom(resetTaskDrawerResultsWindowAtom)
 
   return (
-    <Drawer
+    <Sheet
       open={open}
-      modal
-      swipeDirection="right"
-      onOpenChange={(nextOpen) => {
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) resetResultsWindow()
-        setOpen(nextOpen)
       }}
     >
-      <DrawerPortal>
-        <DrawerBackdrop />
-        <DrawerViewport>
-          <DrawerPopup className="data-[swipe-direction=right]:w-110 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)]">
-            <DrawerContent className="bg-components-panel-bg">
-              <DocumentsTaskDrawerHeader />
-              <div className="min-h-0 flex-1 overflow-y-auto ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
-                <DocumentsTaskQueryRecovery />
-                <DocumentsTaskRows />
-                <DocumentsTaskLoadMore />
-              </div>
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      <SheetContent className="w-110">
+        <DocumentsTaskDrawerHeader />
+        <SheetBody>
+          <DocumentsTaskQueryRecovery />
+          <DocumentsTaskRows />
+          <DocumentsTaskLoadMore />
+        </SheetBody>
+      </SheetContent>
+    </Sheet>
   )
 }

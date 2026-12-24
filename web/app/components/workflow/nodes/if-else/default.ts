@@ -3,7 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { IfElseNodeType } from './types'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { VarType } from '../../types'
 import { LogicalOperator } from './types'
 import { isEmptyRelatedOperator } from './utils'
@@ -38,11 +38,25 @@ const nodeDefault: NodeDefault<IfElseNodeType> = {
     ],
   },
   checkValid(payload: IfElseNodeType, t: TFunction<['workflow']>) {
-    let errorMessages = ''
-    const { cases } = payload
-    if (!cases || cases.length === 0)
-      errorMessages = t(($) => $[`${i18nPrefix}.fieldRequired`], { ns: 'workflow', field: 'IF' })
+    const { cases, _targetBranches } = payload
+    if (!Array.isArray(cases)) {
+      return {
+        isValid: false,
+        errorMessage: t(($) => $[`${i18nPrefix}.fieldRequired`], { ns: 'workflow', field: 'IF' }),
+      }
+    }
 
+    if (
+      !Array.isArray(_targetBranches) ||
+      !_targetBranches.some((branch) => branch?.id === 'false')
+    ) {
+      return {
+        isValid: false,
+        errorMessage: t(($) => $[`${i18nPrefix}.fieldRequired`], { ns: 'workflow', field: 'ELSE' }),
+      }
+    }
+
+    let errorMessages = ''
     cases.forEach((caseItem, index) => {
       if (!caseItem.conditions.length)
         errorMessages = t(($) => $[`${i18nPrefix}.fieldRequired`], {
@@ -69,7 +83,7 @@ const nodeDefault: NodeDefault<IfElseNodeType> = {
             const isSet = condition.sub_variable_condition.conditions.every((c) => {
               if (!c.comparison_operator) return false
 
-              if (isEmptyRelatedOperator(c.comparison_operator!)) return true
+              if (isEmptyRelatedOperator(c.comparison_operator)) return true
 
               return c.varType === VarType.boolean || c.varType === VarType.arrayBoolean
                 ? c.value === undefined

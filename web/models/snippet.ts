@@ -1,9 +1,9 @@
 import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.gen'
 import type { Viewport } from 'reactflow'
+import type { InputVar } from './pipeline'
 import type { Edge, Node } from '@/app/components/workflow/types'
-import type { InputVar } from '@/models/pipeline'
 
-export type SnippetSection = 'orchestrate'
+export type SnippetSection = 'orchestrate' | 'evaluation'
 
 export type SnippetListItem = {
   id: string

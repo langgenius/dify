@@ -105,6 +105,22 @@ def test_plan_cli_selects_only_files_assigned_to_shard(
     assert capsys.readouterr().out.splitlines() == ["api/test_b.py", "api/test_big.py"]
 
 
+def test_plan_for_more_shards_than_the_matrix_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = tmp_path / "plan.json"
+    plan.write_text('{"api/test_a.py": [1], "api/test_b.py": [2, 3]}')
+    monkeypatch.setattr(
+        "sys.argv", ["pytest_sharding.py", "--shard-index", "1", "--shard-total", "2", "--plan", str(plan), "api"]
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "beyond --shard-total" in captured.err
+
+
 @pytest.mark.parametrize("with_history", [False, True])
 def test_cli_freezes_current_files_and_every_shard_consumes_the_same_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], with_history: bool

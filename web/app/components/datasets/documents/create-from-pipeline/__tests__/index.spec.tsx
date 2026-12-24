@@ -6,6 +6,7 @@ import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -16,22 +17,54 @@ import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response
 import { DatasetACLPermission } from '@/utils/permission'
 import CreateFromPipeline from '../index'
 
+const workspace = vi.hoisted(() => ({
+  workspace_id: 'workspace-1',
+  workspace_name: 'Workspace',
+  workspace_icon: null,
+  pages: ['Report', 'Notes'].map((page_name) => ({
+    page_id: page_name,
+    page_name,
+    parent_id: 'root',
+    type: 'page',
+    page_icon: null,
+    is_bound: false,
+  })),
+}))
 const api = vi.hoisted(() => ({
-  upload: vi.fn<typeof import('@/service/base').upload>(),
+  upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   capacity: vi.fn<typeof import('@/service/console').consoleClient.features.vectorSpace.get>(),
   replace: vi.fn(),
 }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  upload: api.upload,
-}))
+// Virtualizer measurement is supplied by the browser in production.
+vi.mock('@tanstack/react-virtual')
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': api.upload,
+      'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.run.post':
+        async () =>
+          (async function* () {
+            yield { event: 'datasource_completed', time_consuming: 1, data: [workspace] }
+          })(),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.vectorSpace.get': api.capacity,
+      'auth.plugin.datasource.byProviderId.get': async () => ({
+        result: [
+          {
+            id: 'credential-1',
+            name: 'Notion',
+            avatar_url: '',
+            type: 'oauth2',
+            is_default: true,
+            credential: {},
+          },
+        ],
+      }),
       'rag.pipelines.datasourcePlugins.get': async () => [],
       'rag.pipelines.byPipelineId.workflows.published.processing.parameters.get': async () => ({
         variables: [],
@@ -92,6 +125,20 @@ function renderPage({
               fileExtensions: ['pdf'],
             },
           }),
+          createNode({
+            id: 'notion',
+            data: {
+              ...datasourceDefault.defaultValue,
+              type: BlockEnum.DataSource,
+              title: 'Notion pages',
+              provider_type: DatasourceType.onlineDocument,
+              provider_name: 'notion',
+              datasource_name: 'notion',
+              datasource_label: 'Notion',
+              datasource_parameters: {},
+              plugin_id: 'plugin-1',
+            },
+          }),
         ],
         edges: [],
         viewport: { x: 0, y: 0, zoom: 1 },
@@ -107,8 +154,8 @@ function renderPage({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts are not React 19 context components. */}
-      <DatasetDetailContext.Provider
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
         value={{
           dataset: createDatasetFixture({
             id: 'dataset-1',
@@ -118,7 +165,7 @@ function renderPage({
         }}
       >
         <CreateFromPipeline />
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </NuqsTestingAdapter>,
     {
       queryClient,
@@ -127,12 +174,14 @@ function renderPage({
       workspacePermissionKeys: ['dataset.create_and_management'],
     },
   )
+  return { queryClient }
 }
 
 const nextButton = () => screen.getByRole('button', { name: 'datasetCreation.stepOne.button' })
 async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
   await user.upload(
-    await screen.findByLabelText('datasetCreation.stepOne.uploader.browse'),
+    document.querySelector<HTMLInputElement>('input[type="file"]')!,
     new File(['document'], 'Guide.pdf', { type: 'application/pdf' }),
   )
 }
@@ -140,7 +189,9 @@ async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
 it('redirects users without document-use permission before offering an upload', async () => {
   renderPage({ permissions: [DatasetACLPermission.Edit] })
   await waitFor(() => expect(api.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'))
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
   expect(api.upload).not.toHaveBeenCalled()
 })
 
@@ -177,4 +228,37 @@ it('lets paid users advance after an upload even when capacity usage is unknown'
   expect(
     await screen.findByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
   ).toBeEnabled()
+})
+
+it('keeps the uploaded document while the pipeline reloads in the background', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderPage()
+  await uploadDocument(user)
+  expect(await screen.findByText('Guide.pdf')).toBeInTheDocument()
+
+  // A refetch that has not landed yet, such as one after a write elsewhere in the pipeline.
+  void queryClient
+    .query({
+      queryKey: consoleQuery.rag.pipelines.byPipelineId.workflows.publish.get.queryKey({
+        input: { params: { pipeline_id: 'pipeline-1' } },
+      }),
+      queryFn: () => new Promise<never>(() => {}),
+      staleTime: 0,
+    })
+    .catch(() => undefined)
+
+  await waitFor(() => expect(screen.getByText('Guide.pdf')).toBeInTheDocument())
+  expect(nextButton()).toBeInTheDocument()
+})
+
+it('counts and selects the pages of the connected workspace', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(await screen.findByText('Notion pages'))
+  expect(await screen.findByRole('checkbox', { name: 'Report' })).not.toBeChecked()
+
+  await user.click(screen.getByRole('checkbox', { name: /selectAll/ }))
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Notes' })).toBeChecked()
+  await waitFor(() => expect(nextButton()).toBeEnabled())
 })

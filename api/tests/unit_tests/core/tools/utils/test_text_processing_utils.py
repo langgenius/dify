@@ -70,6 +70,19 @@ from core.tools.utils.text_processing_utils import remove_leading_symbols
         ("【【【", "【【【"),
         ("\t制表符", "\t制表符"),
         ("\n换行", "\n换行"),
+        # Every ASCII symbol in the removal pattern, as one run
+        ("\"#$%&'()*+,./:;<=>?@^_`~tail", "tail"),
+        ("、。ItemList", "ItemList"),
+        ("\u201cquoted\u201d", "quoted\u201d"),
+        ("—–dash", "dash"),
+        # Symbols that the pattern leaves out
+        ("!exclamation-kept", "!exclamation-kept"),
+        ("-hyphen-kept", "-hyphen-kept"),
+        ("…ellipsis-kept", "…ellipsis-kept"),
+        ("[label](https://example.com)", "[label](https://example.com)"),
+        ("[label](https://example.com/a(b))", "[label](https://example.com/a(b))"),
+        # Only http(s) links match the preserve pattern; this one is kept because "[" is never removed
+        ("[label](ftp://example.com)", "[label](ftp://example.com)"),
     ],
 )
 def test_remove_leading_symbols(input_text: str, expected_output: str) -> None:

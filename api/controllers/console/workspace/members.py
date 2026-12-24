@@ -1,3 +1,4 @@
+from datetime import datetime
 from http import HTTPStatus
 from typing import Annotated, Literal, NoReturn
 from urllib import parse
@@ -36,6 +37,7 @@ from controllers.console.workspace.error import (
     MemberCannotOperateSelfError,
     MemberNotFoundError,
     MemberRoleAlreadyAssignedError,
+    PendingInvitationNotFoundError,
 )
 from controllers.console.workspace.rbac.schemas import _AccessControlLanguageQuery
 from enums.account import TenantAccountRole
@@ -55,6 +57,17 @@ from services.errors.workspace import (
 )
 
 
+class MemberListQuery(_AccessControlLanguageQuery):
+    page: int | None = Field(default=None, ge=1, le=2**31 - 1)
+    limit: int | None = Field(default=None, ge=1, le=100)
+    keyword: str | None = Field(default=None, max_length=255)
+
+
+class WorkspaceMemberListResponse(AccountWithRoleListResponse):
+    total: int | None = None
+    pending_total: int | None = None
+
+
 class MemberInvitePayload(BaseModel):
     emails: list[EmailStr] = Field(min_length=1)
     role: str
@@ -66,8 +79,19 @@ class MemberInvitePayload(BaseModel):
         return list(dict.fromkeys(email.lower() for email in emails))
 
 
+class PendingInvitationRevokePayload(BaseModel):
+    email: EmailStr
+
+
 class MemberRoleUpdatePayload(BaseModel):
     role: str
+
+
+class MemberRemovalQuery(BaseModel):
+    keep_as_platform_contact: bool = Field(
+        default=False,
+        description="Keep the member as a Platform Contact after removal. Ignored when im_centrally_managed is false.",
+    )
 
 
 class OwnerTransferEmailPayload(BaseModel):
@@ -81,6 +105,16 @@ class OwnerTransferCheckPayload(BaseModel):
 
 class OwnerTransferPayload(BaseModel):
     token: str
+
+
+class PendingWorkspaceInvitationResponse(ResponseModel):
+    email: str
+    role: TenantAccountRole
+    expires_at: datetime
+
+
+class PendingWorkspaceInvitationListResponse(ResponseModel):
+    invitations: list[PendingWorkspaceInvitationResponse]
 
 
 class MemberInviteSuccessResponse(ResponseModel):
@@ -128,6 +162,7 @@ register_enum_models(console_ns, TenantAccountRole)
 register_schema_models(
     console_ns,
     MemberInvitePayload,
+    PendingInvitationRevokePayload,
     MemberRoleUpdatePayload,
     OwnerTransferEmailPayload,
     OwnerTransferCheckPayload,
@@ -137,7 +172,10 @@ register_response_schema_models(
     console_ns,
     AccountWithRoleResponse,
     AccountWithRoleListResponse,
+    WorkspaceMemberListResponse,
     MemberActionResponse,
+    PendingWorkspaceInvitationListResponse,
+    PendingWorkspaceInvitationResponse,
     MemberInviteErrorResponse,
     MemberInviteResponse,
     MemberInviteSuccessResponse,
@@ -153,13 +191,24 @@ register_response_schema_models(
 class MemberListApi(Resource):
     """List all members of current tenant."""
 
-    @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
-    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountWithRoleListResponse.__name__])
+    @console_ns.doc(params=query_params_from_model(MemberListQuery))
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspaceMemberListResponse.__name__])
     @console_account_admission()
     def get(self, request_context: RequestContext):
-        members = application_services().workspaces.member_queries.list_current(
-            request_context, language=rbac_language()
-        )
+        """Return the legacy roster or, when pagination/search is requested, a bounded page with its total."""
+        queries = application_services().workspaces.member_queries
+        total = pending_total = None
+        query = MemberListQuery.model_validate({**request.args.to_dict(), "language": rbac_language()})
+        if query.page is not None or query.limit is not None or query.keyword is not None:
+            members, total, pending_total = queries.list_current_page(
+                request_context,
+                page=query.page or 1,
+                limit=query.limit or 50,
+                keyword=(query.keyword or "").strip(),
+                language=query.language,
+            )
+        else:
+            members = queries.list_current(request_context, language=query.language)
         serialized_members = [
             {
                 "id": member.id,
@@ -175,7 +224,58 @@ class MemberListApi(Resource):
             }
             for member in members
         ]
-        return dump_response(AccountWithRoleListResponse, {"accounts": serialized_members}), HTTPStatus.OK
+        if total is not None:
+            return dump_response(
+                WorkspaceMemberListResponse,
+                {"accounts": serialized_members, "total": total, "pending_total": pending_total},
+            ), HTTPStatus.OK
+        return dump_response(
+            WorkspaceMemberListResponse, {"accounts": serialized_members}, include={"accounts"}
+        ), HTTPStatus.OK
+
+
+@console_ns.route("/workspaces/<uuid:workspace_id>/members/pending-invitations")
+class PendingWorkspaceInvitationListApi(Resource):
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[PendingWorkspaceInvitationListResponse.__name__])
+    @error_responses(ForbiddenError)
+    @console_account_admission()
+    def get(self, request_context: RequestContext, workspace_id: UUID):
+        """List pending invitations for the active workspace."""
+        if str(workspace_id) != request_context.active_workspace_id:
+            raise ForbiddenError()
+        try:
+            invitations = application_services().workspaces.invitations.list_pending(request_context)
+        except NoPermissionError as error:
+            raise ForbiddenError() from error
+        return dump_response(
+            PendingWorkspaceInvitationListResponse,
+            {
+                "invitations": [
+                    {"email": invitation.email, "role": invitation.role, "expires_at": invitation.expires_at}
+                    for invitation in invitations
+                ]
+            },
+        ), HTTPStatus.OK
+
+
+@console_ns.route("/workspaces/<uuid:workspace_id>/members/pending-invitations/revoke")
+class PendingWorkspaceInvitationRevokeApi(Resource):
+    @console_ns.expect(console_ns.models[PendingInvitationRevokePayload.__name__])
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
+    @error_responses(ForbiddenError, PendingInvitationNotFoundError)
+    @console_account_admission()
+    def post(self, request_context: RequestContext, workspace_id: UUID):
+        """Revoke an email's invitation: links stop working, a pending member is removed, the seat is freed."""
+        if str(workspace_id) != request_context.active_workspace_id:
+            raise ForbiddenError()
+        args = PendingInvitationRevokePayload.model_validate(console_ns.payload or {})
+        try:
+            application_services().workspaces.invitations.revoke_pending(request_context, args.email)
+        except NoPermissionError as error:
+            raise ForbiddenError() from error
+        except workspace_errors.PendingInvitationNotFoundError as error:
+            raise PendingInvitationNotFoundError() from error
+        return dump_response(SimpleResultResponse, {"result": "success"}), HTTPStatus.OK
 
 
 @console_ns.route("/workspaces/current/members/invite-email")
@@ -237,15 +337,21 @@ class MemberInviteEmailApi(Resource):
 
 @console_ns.route("/workspaces/current/members/<uuid:member_id>")
 class MemberCancelInviteApi(Resource):
-    """Cancel an invitation by member id."""
+    """Remove a member from the current workspace."""
 
+    @console_ns.doc(params=query_params_from_model(MemberRemovalQuery))
     @error_responses(ForbiddenError, MemberCannotOperateSelfError, MemberNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[MemberActionResponse.__name__])
     @console_account_admission()
     def delete(self, request_context: RequestContext, member_id: UUID):
+        """Remove a managed member and apply the requested Contact retention on success."""
+        query = MemberRemovalQuery.model_validate(request.args.to_dict(flat=True))
         try:
             application_services().workspaces.members.remove(
-                request_context.active_workspace_id, str(member_id), request_context.account_id
+                request_context.active_workspace_id,
+                str(member_id),
+                request_context.account_id,
+                keep_as_platform_contact=query.keep_as_platform_contact,
             )
         except (WorkspaceApplicationError, AccountNotFoundError, NoPermissionError) as error:
             _raise_member_mutation_error(error)

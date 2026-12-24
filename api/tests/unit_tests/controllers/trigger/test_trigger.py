@@ -10,6 +10,7 @@ from flask import Flask
 from sqlalchemy import Engine
 
 from controllers.trigger.trigger import trigger_endpoint
+from models.base import TypeBase
 from models.trigger import TriggerSubscription
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client, test_trigger_subscription_builder
 from tests.unit_tests.controllers.console.workspace.test_trigger_oauth_client import _Harness
@@ -43,7 +44,7 @@ def test_invalid_endpoint_preserves_json_error_contract(endpoint_id: str) -> Non
 def test_subscription_query_failure_preserves_text_error_without_plugin_lookup(
     endpoint_harness: _Harness, daemon: _Daemon, sqlite_engine: Engine
 ) -> None:
-    TriggerSubscription.__table__.drop(sqlite_engine)
+    TypeBase.metadata.tables[TriggerSubscription.__tablename__].drop(sqlite_engine)
 
     response = endpoint_harness.client.post(f"/triggers/plugin/{uuid4()}", json={})
 
@@ -100,6 +101,22 @@ def test_provider_metadata_daemon_errors_reach_http_mapping_after_subscription_t
     assert len(daemon.requests) == 1
     assert daemon.requests[0].method == "GET"
     assert not daemon.requests[0].open_transactions
+
+
+def test_provider_rejection_keeps_redacted_client_error(endpoint_harness: _Harness, daemon: _Daemon) -> None:
+    """An explicit provider rejection is a 400 without exposing its diagnostic."""
+    subscription = _add_subscription(endpoint_harness)
+    daemon.response_code = 1
+    daemon.response_message = "private test diagnostic"
+    daemon.response_data = None
+
+    response = Context().run(endpoint_harness.client.post, f"/triggers/plugin/{subscription.endpoint_id}", json={})
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json() == {
+        "error": "Endpoint processing failed",
+        "message": "Invalid webhook request or plugin response.",
+    }
 
 
 def test_invalid_persisted_provider_is_load_failure_not_missing_plugin(

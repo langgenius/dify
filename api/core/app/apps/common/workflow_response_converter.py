@@ -9,6 +9,7 @@ from typing import Any, NewType, TypedDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     NodeExecutionSnapshot,
@@ -48,10 +49,9 @@ from core.app.entities.task_entities import (
     WorkflowStartStreamResponse,
 )
 from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.impl.trigger import PluginTriggerClient
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
-from core.trigger.constants import TRIGGER_PLUGIN_NODE_TYPE
-from core.trigger.trigger_manager import TriggerManager
 from core.workflow.human_input_forms import (
     load_form_dispositions_by_form_id,
 )
@@ -60,11 +60,10 @@ from core.workflow.human_input_policy import (
     enrich_human_input_pause_reasons,
     resolve_variable_select_input_options,
 )
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, serialize_workflow_pause_reason
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import SystemVariableKey, system_variables_to_mapping
-from core.workflow.workflow_entry import WorkflowEntry
 from extensions.ext_database import db
 from graphon.entities import WorkflowStartReason
 from graphon.enums import (
@@ -82,15 +81,22 @@ from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from models import Account, EndUser
 from models.human_input import HumanInputForm
+from models.provider_ids import TriggerProviderID
+from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
 from models.workflow import WorkflowRun
 from services.variable_truncator import BaseTruncator, DummyVariableTruncator, VariableTruncator
 
-# Maps the entry surface a workflow was invoked from to the HITL surface that
-# its resume tokens must be filtered for. Surfaces not in this map fall back to
-# the general priority ordering (typically CONSOLE > BACKSTAGE).
-_INVOKE_FROM_TO_HITL_SURFACE: Mapping[InvokeFrom, HumanInputSurface] = {
+# Live responses target the initiating entry. None explicitly means there is no
+# interactive form response surface; later access uses the endpoint's surface.
+_INVOKE_FROM_TO_HITL_SURFACE: Mapping[InvokeFrom, HumanInputSurface | None] = {
     InvokeFrom.SERVICE_API: HumanInputSurface.SERVICE_API,
     InvokeFrom.OPENAPI: HumanInputSurface.OPENAPI,
+    InvokeFrom.WEB_APP: HumanInputSurface.WEB_APP,
+    InvokeFrom.DEBUGGER: HumanInputSurface.CONSOLE,
+    InvokeFrom.EXPLORE: HumanInputSurface.CONSOLE,
+    InvokeFrom.TRIGGER: None,
+    InvokeFrom.VALIDATION: None,
+    InvokeFrom.PUBLISHED_PIPELINE: None,
 }
 
 NodeExecutionId = NewType("NodeExecutionId", str)
@@ -122,10 +128,11 @@ class _HumanInputPauseOutput:
 class WorkflowResponseConverter:
     @staticmethod
     def human_input_v2_required_data(prepared: PreparedForm, *, node_id: str) -> HumanInputRequiredResponse.Data:
-        """Project Dify-owned form data into the existing HITL wire contract.
+        """Project an admitted runtime form into the HITL stream payload.
 
         Live execution supplies the node's snapshot; reconnect loads the form
-        from its run-owned v2 records. Neither path resolves a v1 token.
+        from its run-owned v2 records. The payload identifies the execution
+        that is waiting for the form.
         """
         reason = build_human_input_v2_pause_reason(
             prepared.form.resolved_form, form_id=prepared.form.id, node_id=node_id
@@ -133,6 +140,7 @@ class WorkflowResponseConverter:
         return HumanInputRequiredResponse.Data(
             form_version=reason.form_version,
             form_id=reason.form_id,
+            node_execution_id=prepared.form.node_execution_id,
             node_id=node_id,
             node_title=reason.node_title,
             form_content=reason.form_content,
@@ -181,7 +189,7 @@ class WorkflowResponseConverter:
                 # reusable without pinning new runs to a prior conversation.
                 continue
             inputs[f"sys.{field_name}"] = value
-        handled = WorkflowEntry.handle_special_values(inputs)
+        handled = WorkflowRuntimeTypeConverter().to_json_encodable(inputs)
         return dict(handled or {})
 
     def _ensure_workflow_run_id(self, workflow_run_id: str | None = None) -> str:
@@ -219,17 +227,28 @@ class WorkflowResponseConverter:
     def _pop_snapshot(self, node_execution_id: str) -> NodeExecutionSnapshot | None:
         return self._node_snapshots.pop(NodeExecutionId(node_execution_id), None)
 
-    @staticmethod
     def _merge_metadata(
+        self,
         base_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] | None,
         snapshot: NodeExecutionSnapshot | None,
     ) -> Mapping[WorkflowNodeExecutionMetadataKey, Any] | None:
+        """Merge optional node context for finish/retry streams without changing stored execution metadata.
+
+        Only debugger streams may include V2 action history. Missing metadata and context yield the original value.
+        """
         if not base_metadata and not snapshot:
             return base_metadata
 
         merged: dict[WorkflowNodeExecutionMetadataKey, Any] = {}
         if base_metadata:
             merged.update(base_metadata)
+            agent_log = merged.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+            if isinstance(agent_log, Mapping) and self._application_generate_entity.invoke_from != InvokeFrom.DEBUGGER:
+                merged[WorkflowNodeExecutionMetadataKey.AGENT_LOG] = {
+                    key: value
+                    for key, value in agent_log.items()
+                    if key not in {"action_logs", "action_logs_truncated"}
+                }
 
         if snapshot:
             if snapshot.iteration_id:
@@ -248,7 +267,7 @@ class WorkflowResponseConverter:
         if not mapping:
             return {}, False
 
-        normalized = WorkflowEntry.handle_special_values(dict(mapping))
+        normalized = WorkflowRuntimeTypeConverter().to_json_encodable(dict(mapping))
         if normalized is None:
             return None, False
 
@@ -260,7 +279,7 @@ class WorkflowResponseConverter:
         if outputs is None:
             return None
         converter = WorkflowRuntimeTypeConverter()
-        return converter.to_json_encodable(outputs)
+        return converter.to_json_encodable(dict(outputs))
 
     def workflow_start_to_stream_response(
         self,
@@ -395,7 +414,7 @@ class WorkflowResponseConverter:
         # order, including scheduling reasons interleaved with approval forms.
         for reason in event.reasons:
             if not isinstance(reason, HumanInputRequired):
-                pause_reasons.append(reason.model_dump(mode="json"))
+                pause_reasons.append(serialize_workflow_pause_reason(reason))
                 continue
             match reason.form_version:
                 case "1":
@@ -467,7 +486,7 @@ class WorkflowResponseConverter:
         *,
         task_id: str,
         workflow_run: WorkflowRun,
-        creator_user: Account | EndUser,
+        creator_user: Account | EndUser | None,
     ) -> WorkflowFinishStreamResponse:
         run_id = workflow_run.id
         elapsed_time = workflow_run.elapsed_time
@@ -479,6 +498,8 @@ class WorkflowResponseConverter:
         created_by: Mapping[str, object]
         user = creator_user
         match user:
+            case None:
+                created_by = {"id": workflow_run.created_by}
             case Account():
                 created_by = {
                     "id": user.id,
@@ -557,9 +578,10 @@ class WorkflowResponseConverter:
                     self._application_generate_entity.app_config.tenant_id
                 )
             elif event.node_type == TRIGGER_PLUGIN_NODE_TYPE:
-                response.data.extras["icon"] = TriggerManager.get_trigger_plugin_icon(
-                    self._application_generate_entity.app_config.tenant_id,
-                    event.provider_id,
+                tenant_id = self._application_generate_entity.app_config.tenant_id
+                provider = PluginTriggerClient().fetch_trigger_provider(tenant_id, TriggerProviderID(event.provider_id))
+                response.data.extras["icon"] = generate_trigger_plugin_icon_url(
+                    tenant_id, provider.declaration.identity.icon
                 )
         except Exception:
             # metadata fetch may fail, for example, the plugin daemon is down or plugin is uninstalled.
@@ -584,8 +606,7 @@ class WorkflowResponseConverter:
 
         inputs, inputs_truncated = self._truncate_mapping(event.inputs)
         process_data, process_data_truncated = self._truncate_mapping(event.process_data)
-        encoded_outputs = self._encode_outputs(event.outputs)
-        outputs, outputs_truncated = self._truncate_mapping(encoded_outputs)
+        outputs, outputs_truncated = self._truncate_mapping(event.outputs)
         metadata = self._merge_metadata(event.execution_metadata, snapshot)
 
         match event:
@@ -644,8 +665,7 @@ class WorkflowResponseConverter:
 
         inputs, inputs_truncated = self._truncate_mapping(event.inputs)
         process_data, process_data_truncated = self._truncate_mapping(event.process_data)
-        encoded_outputs = self._encode_outputs(event.outputs)
-        outputs, outputs_truncated = self._truncate_mapping(encoded_outputs)
+        outputs, outputs_truncated = self._truncate_mapping(event.outputs)
         metadata = self._merge_metadata(event.execution_metadata, snapshot)
 
         return NodeRetryStreamResponse(
@@ -683,7 +703,7 @@ class WorkflowResponseConverter:
         workflow_execution_id: str,
         event: QueueIterationStartEvent,
     ) -> IterationNodeStartStreamResponse:
-        new_inputs, truncated = self._truncator.truncate_variable_mapping(event.inputs or {})
+        new_inputs, truncated = self._truncate_mapping(event.inputs or {})
         return IterationNodeStartStreamResponse(
             task_id=task_id,
             workflow_run_id=workflow_execution_id,
@@ -694,7 +714,7 @@ class WorkflowResponseConverter:
                 title=event.node_title,
                 created_at=int(time.time()),
                 extras={},
-                inputs=new_inputs,
+                inputs=new_inputs or {},
                 inputs_truncated=truncated,
                 metadata=event.metadata or {},
             ),
@@ -728,12 +748,8 @@ class WorkflowResponseConverter:
         workflow_execution_id: str,
         event: QueueIterationCompletedEvent,
     ) -> IterationNodeCompletedStreamResponse:
-        json_converter = WorkflowRuntimeTypeConverter()
-
-        new_inputs, inputs_truncated = self._truncator.truncate_variable_mapping(event.inputs or {})
-        new_outputs, outputs_truncated = self._truncator.truncate_variable_mapping(
-            json_converter.to_json_encodable(event.outputs) or {}
-        )
+        new_inputs, inputs_truncated = self._truncate_mapping(event.inputs or {})
+        new_outputs, outputs_truncated = self._truncate_mapping(event.outputs or {})
         return IterationNodeCompletedStreamResponse(
             task_id=task_id,
             workflow_run_id=workflow_execution_id,
@@ -742,11 +758,11 @@ class WorkflowResponseConverter:
                 node_id=event.node_id,
                 node_type=event.node_type,
                 title=event.node_title,
-                outputs=new_outputs,
+                outputs=new_outputs or {},
                 outputs_truncated=outputs_truncated,
                 created_at=int(time.time()),
                 extras={},
-                inputs=new_inputs,
+                inputs=new_inputs or {},
                 inputs_truncated=inputs_truncated,
                 status=WorkflowNodeExecutionStatus.SUCCEEDED
                 if event.error is None
@@ -763,7 +779,7 @@ class WorkflowResponseConverter:
     def workflow_loop_start_to_stream_response(
         self, *, task_id: str, workflow_execution_id: str, event: QueueLoopStartEvent
     ) -> LoopNodeStartStreamResponse:
-        new_inputs, truncated = self._truncator.truncate_variable_mapping(event.inputs or {})
+        new_inputs, truncated = self._truncate_mapping(event.inputs or {})
         return LoopNodeStartStreamResponse(
             task_id=task_id,
             workflow_run_id=workflow_execution_id,
@@ -774,7 +790,7 @@ class WorkflowResponseConverter:
                 title=event.node_title,
                 created_at=int(time.time()),
                 extras={},
-                inputs=new_inputs,
+                inputs=new_inputs or {},
                 inputs_truncated=truncated,
                 metadata=event.metadata or {},
             ),
@@ -811,11 +827,8 @@ class WorkflowResponseConverter:
         workflow_execution_id: str,
         event: QueueLoopCompletedEvent,
     ) -> LoopNodeCompletedStreamResponse:
-        json_converter = WorkflowRuntimeTypeConverter()
-        new_inputs, inputs_truncated = self._truncator.truncate_variable_mapping(event.inputs or {})
-        new_outputs, outputs_truncated = self._truncator.truncate_variable_mapping(
-            json_converter.to_json_encodable(event.outputs) or {}
-        )
+        new_inputs, inputs_truncated = self._truncate_mapping(event.inputs or {})
+        new_outputs, outputs_truncated = self._truncate_mapping(event.outputs or {})
         return LoopNodeCompletedStreamResponse(
             task_id=task_id,
             workflow_run_id=workflow_execution_id,
@@ -824,11 +837,11 @@ class WorkflowResponseConverter:
                 node_id=event.node_id,
                 node_type=event.node_type,
                 title=event.node_title,
-                outputs=new_outputs,
+                outputs=new_outputs or {},
                 outputs_truncated=outputs_truncated,
                 created_at=int(time.time()),
                 extras={},
-                inputs=new_inputs,
+                inputs=new_inputs or {},
                 inputs_truncated=inputs_truncated,
                 status=WorkflowNodeExecutionStatus.SUCCEEDED
                 if event.error is None
@@ -943,7 +956,12 @@ class WorkflowResponseConverter:
         task_id: str,
         variable_pool: ReadOnlyVariablePool,
     ) -> list[_HumanInputPauseOutput]:
-        """Resolve legacy inputs, access channels, and both V1 response payloads."""
+        """Build both V1 pause payloads from persisted forms for the initiating entry.
+
+        Requires a started run and existing forms. Tokens are restricted to the
+        response surface, or withheld for origins without an interactive entry.
+        Missing forms raise ValueError; resolving a response never changes them.
+        """
         if not reasons:
             return []
         run_id = self._ensure_workflow_run_id()
@@ -961,7 +979,7 @@ class WorkflowResponseConverter:
         stmt = select(HumanInputForm.id, HumanInputForm.expiration_time, HumanInputForm.form_definition).where(
             HumanInputForm.id.in_(form_ids)
         )
-        surface = _INVOKE_FROM_TO_HITL_SURFACE.get(self._application_generate_entity.invoke_from)
+        surface = _INVOKE_FROM_TO_HITL_SURFACE[self._application_generate_entity.invoke_from]
         with Session(bind=db.engine) as session:
             for form_id, expiration_time, form_definition in session.execute(stmt):
                 expiration_times[str(form_id)] = expiration_time
@@ -970,7 +988,11 @@ class WorkflowResponseConverter:
                 except (TypeError, json.JSONDecodeError):
                     definition_payload = {}
                 display_in_ui[str(form_id)] = bool(definition_payload.get("display_in_ui"))
-            dispositions = load_form_dispositions_by_form_id(form_ids, session=session, surface=surface)
+            dispositions = (
+                load_form_dispositions_by_form_id(form_ids, session=session, surface=surface)
+                if surface is not None
+                else {}
+            )
         # Preserve the legacy pause-reason fields, which differ from the
         # human_input_required data payload (notably display_in_ui).
         pause_reasons = enrich_human_input_pause_reasons(

@@ -1,4 +1,5 @@
 import type { Features } from './types'
+import { createContext } from 'react'
 import { createStore } from 'zustand'
 import { Resolution, TransferMethod } from '@/types/app'
 
@@ -67,3 +68,5 @@ export const createFeaturesStore = (initProps?: Partial<FeaturesState>) => {
     setShowFeaturesModal: (showFeaturesModal) => set(() => ({ showFeaturesModal })),
   }))
 }
+
+export const FeaturesContext = createContext<FeaturesStore | null>(null)

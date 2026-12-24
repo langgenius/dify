@@ -1,9 +1,11 @@
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { RenderHookOptions } from '@testing-library/react'
 import type { Mock } from 'vite-plus/test'
-import type { DefaultModelResponse, ModelProvider } from '../declarations'
-import { zModelWithProviderEntityResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
-import { QueryObserver } from '@tanstack/react-query'
+import type { z } from 'zod'
+import {
+  zDefaultModelResponse,
+  zProviderWithModelsResponse,
+} from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createElement } from 'react'
@@ -11,29 +13,16 @@ import { useLocale } from '#i18n'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { useModelProviderListExpanded } from '../atoms'
-import {
-  ConfigurationMethodEnum,
-  CurrentSystemQuotaTypeEnum,
-  CustomConfigurationStatusEnum,
-  ModelModalModeEnum,
-  ModelStatusEnum,
-  ModelTypeEnum,
-  PreferredProviderTypeEnum,
-} from '../declarations'
+import { ConfigurationMethodEnum, ModelStatusEnum, ModelTypeEnum } from '../declarations'
 import {
   getCurrentProviderAndModel,
   useDefaultModel,
-  useInvalidateDefaultModel,
   useLanguage,
   useMarketplaceAllPlugins,
   useModelListAndDefaultModelAndCurrentProviderAndModel,
-  useModelModalHandler,
-  useRefreshModel,
   useTextGenerationCurrentProviderAndModelAndModelList,
-  useUpdateModelList,
-  useUpdateModelProviders,
 } from '../hooks'
+import { modelCredentialDialog } from '../model-modal/handle'
 import { createCredentialProvider, renderCredentialComponent } from './credential-test-env'
 
 vi.mock('#i18n', async (importOriginal) => ({
@@ -44,17 +33,23 @@ vi.mock('#i18n', async (importOriginal) => ({
 // Mock dependencies
 
 vi.mock('@/app/components/plugins/marketplace/hooks', () => ({
-  useMarketplacePlugins: vi.fn(() => ({
-    plugins: [],
-    queryPlugins: vi.fn(),
-    queryPluginsWithDebounced: vi.fn(),
-    isLoading: false,
-  })),
   useMarketplacePluginsByCollectionId: vi.fn(() => ({
     plugins: [],
     isLoading: false,
   })),
 }))
+
+vi.mock('@/app/components/plugins/marketplace/query', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/components/plugins/marketplace/query')>()),
+  useMarketplacePlugins: vi.fn(),
+}))
+
+/** The infinite search result the marketplace plugins hook returns. */
+const searchResult = (plugins?: unknown[], { isLoading = false, isError = false } = {}) => ({
+  data: plugins && { pages: [{ plugins }] },
+  isLoading,
+  isError,
+})
 
 const { getDefaultModel, getModels, saveProvider, saveModel, editModel } = vi.hoisted(() => ({
   getDefaultModel: vi.fn(),
@@ -65,16 +60,13 @@ const { getDefaultModel, getModels, saveProvider, saveModel, editModel } = vi.ho
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.credentials.post': saveProvider,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': saveModel,
       'workspaces.current.modelProviders.byProvider.models.credentials.put': editModel,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: { api_key: '[__HIDDEN__]' },
         available_credentials: [],
@@ -100,20 +92,18 @@ const getModelListQueryKey = (modelType: ModelTypeEnum) =>
     },
   })
 
-const seedModelList = (data: ProviderWithModelsResponse[]) =>
-  queryClient.setQueryData<{ data: ProviderWithModelsResponse[] }>(
-    getModelListQueryKey(ModelTypeEnum.textGeneration),
-    { data },
-  )
-const seedDefaultModel = (data: DefaultModelResponse) =>
-  queryClient.setQueryData<{ data: DefaultModelResponse }>(
+const seedModelList = (data: z.output<typeof zProviderWithModelsResponse>[]) =>
+  queryClient.setQueryData(getModelListQueryKey(ModelTypeEnum.textGeneration), { data })
+const seedDefaultModel = (data: z.output<typeof zDefaultModelResponse>) =>
+  queryClient.setQueryData(
     consoleQuery.workspaces.current.defaultModel.get.queryKey({
       input: { query: { model_type: ModelTypeEnum.textGeneration } },
     }),
     { data },
   )
-const { useMarketplacePlugins, useMarketplacePluginsByCollectionId } =
+const { useMarketplacePluginsByCollectionId } =
   await import('@/app/components/plugins/marketplace/hooks')
+const { useMarketplacePlugins } = await import('@/app/components/plugins/marketplace/query')
 
 describe('hooks', () => {
   beforeEach(() => {
@@ -122,12 +112,7 @@ describe('hooks', () => {
     saveModel.mockResolvedValue({ result: 'success' })
     editModel.mockResolvedValue({ result: 'success' })
     vi.mocked(useLocale).mockReturnValue('en-US')
-    ;(useMarketplacePlugins as Mock).mockReturnValue({
-      plugins: [],
-      queryPlugins: vi.fn(),
-      queryPluginsWithDebounced: vi.fn(),
-      isLoading: false,
-    })
+    ;(useMarketplacePlugins as Mock).mockReturnValue(searchResult([]))
     ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
       plugins: [],
       isLoading: false,
@@ -152,7 +137,7 @@ describe('hooks', () => {
   })
 
   describe('useDefaultModel', () => {
-    const defaultModel = {
+    const defaultModel = zDefaultModelResponse.parse({
       model: 'gpt-4',
       model_type: ModelTypeEnum.textGeneration,
       provider: {
@@ -162,7 +147,7 @@ describe('hooks', () => {
         supported_model_types: [],
         tenant_id: 'tenant-1',
       },
-    }
+    })
     it('loads the default model and exposes the resolved response', async () => {
       const request = createDeferred<{ data: typeof defaultModel }>()
       getDefaultModel.mockReturnValue(request.promise)
@@ -284,44 +269,45 @@ describe('hooks', () => {
   })
 
   describe('useTextGenerationCurrentProviderAndModelAndModelList', () => {
-    const createModelList = (): ProviderWithModelsResponse[] => [
-      {
-        tenant_id: 'test-workspace',
-        provider: 'openai',
-        icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-        label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
-        models: [
-          {
-            model: 'gpt-4',
-            label: { en_US: 'GPT-4', zh_Hans: 'GPT-4' },
-            model_type: ModelTypeEnum.textGeneration,
-            fetch_from: ConfigurationMethodEnum.predefinedModel,
-            status: ModelStatusEnum.active,
-            model_properties: {},
-            load_balancing_enabled: false,
-          },
-        ],
-        status: ModelStatusEnum.active,
-      },
-      {
-        tenant_id: 'test-workspace',
-        provider: 'anthropic',
-        icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-        label: { en_US: 'Anthropic', zh_Hans: 'Anthropic' },
-        models: [
-          {
-            model: 'claude-3',
-            label: { en_US: 'Claude 3', zh_Hans: 'Claude 3' },
-            model_type: ModelTypeEnum.textGeneration,
-            fetch_from: ConfigurationMethodEnum.predefinedModel,
-            status: 'no-configure',
-            model_properties: {},
-            load_balancing_enabled: false,
-          },
-        ],
-        status: 'no-configure',
-      },
-    ]
+    const createModelList = () =>
+      [
+        {
+          tenant_id: 'test-workspace',
+          provider: 'openai',
+          icon_small: { en_US: 'icon', zh_Hans: 'icon' },
+          label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
+          models: [
+            {
+              model: 'gpt-4',
+              label: { en_US: 'GPT-4', zh_Hans: 'GPT-4' },
+              model_type: ModelTypeEnum.textGeneration,
+              fetch_from: ConfigurationMethodEnum.predefinedModel,
+              status: ModelStatusEnum.active,
+              model_properties: {},
+              load_balancing_enabled: false,
+            },
+          ],
+          status: ModelStatusEnum.active,
+        },
+        {
+          tenant_id: 'test-workspace',
+          provider: 'anthropic',
+          icon_small: { en_US: 'icon', zh_Hans: 'icon' },
+          label: { en_US: 'Anthropic', zh_Hans: 'Anthropic' },
+          models: [
+            {
+              model: 'claude-3',
+              label: { en_US: 'Claude 3', zh_Hans: 'Claude 3' },
+              model_type: ModelTypeEnum.textGeneration,
+              fetch_from: ConfigurationMethodEnum.predefinedModel,
+              status: 'no-configure',
+              model_properties: {},
+              load_balancing_enabled: false,
+            },
+          ],
+          status: 'no-configure',
+        },
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
 
     it('should return all text generation model lists', () => {
       const modelList = createModelList()
@@ -362,7 +348,7 @@ describe('hooks', () => {
 
   describe('useModelListAndDefaultModelAndCurrentProviderAndModel', () => {
     it('should return complete data structure', () => {
-      const mockModelData: ProviderWithModelsResponse[] = [
+      const mockModelData = [
         {
           tenant_id: 'test-workspace',
           provider: 'openai',
@@ -381,8 +367,8 @@ describe('hooks', () => {
           ],
           status: ModelStatusEnum.active,
         },
-      ]
-      const mockDefaultModel = {
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
+      const mockDefaultModel = zDefaultModelResponse.parse({
         model: 'gpt-4',
         model_type: ModelTypeEnum.textGeneration,
         provider: {
@@ -392,7 +378,7 @@ describe('hooks', () => {
           supported_model_types: [],
           tenant_id: 'tenant-1',
         },
-      }
+      })
       seedModelList(mockModelData)
       seedDefaultModel(mockDefaultModel)
 
@@ -407,7 +393,7 @@ describe('hooks', () => {
     })
 
     it('should handle missing default model', () => {
-      const mockModelData: ProviderWithModelsResponse[] = [
+      const mockModelData = [
         {
           provider: 'openai',
           models: [],
@@ -415,7 +401,7 @@ describe('hooks', () => {
           label: { en_US: 'OpenAI' },
           status: ModelStatusEnum.active,
         },
-      ]
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
       seedModelList(mockModelData)
 
       const { result } = renderHook(() =>
@@ -424,41 +410,6 @@ describe('hooks', () => {
 
       expect(result.current.currentProvider).toBeUndefined()
       expect(result.current.currentModel).toBeUndefined()
-    })
-  })
-
-  describe('model cache refresh', () => {
-    it.each([
-      { name: 'model list', useRefresh: useUpdateModelList, key: getModelListQueryKey },
-      {
-        name: 'default model',
-        useRefresh: useInvalidateDefaultModel,
-        key: (type: ModelTypeEnum) =>
-          consoleQuery.workspaces.current.defaultModel.get.queryKey({
-            input: { query: { model_type: type } },
-          }),
-      },
-    ])('invalidates only the requested $name type', ({ useRefresh, key }) => {
-      const selected = key(ModelTypeEnum.textGeneration)
-      const unrelated = key(ModelTypeEnum.textEmbedding)
-      queryClient.setQueryData(selected, { data: [] })
-      queryClient.setQueryData(unrelated, { data: [] })
-      const { result } = renderHook(() => useRefresh())
-      act(() => result.current(ModelTypeEnum.textGeneration))
-      expect(queryClient.getQueryState(selected)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false)
-    })
-
-    it('invalidates summary and full provider caches together', () => {
-      const summary = consoleQuery.workspaces.current.modelProviders.summary.get.queryKey()
-      const providers = consoleQuery.workspaces.current.modelProviders.get.queryKey({ input: {} })
-      const unrelated = getModelListQueryKey(ModelTypeEnum.rerank)
-      for (const key of [summary, providers, unrelated]) queryClient.setQueryData(key, { data: [] })
-      const { result } = renderHook(() => useUpdateModelProviders())
-      act(() => result.current())
-      expect(queryClient.getQueryState(summary)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(providers)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false)
     })
   })
 
@@ -475,12 +426,7 @@ describe('hooks', () => {
         plugins: collectionPlugins,
         isLoading: false,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: regularPlugins,
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced: vi.fn(),
-        isLoading: false,
-      })
+      ;(useMarketplacePlugins as Mock).mockReturnValue(searchResult(regularPlugins))
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('', []))
 
@@ -497,15 +443,12 @@ describe('hooks', () => {
         plugins: collectionPlugins,
         isLoading: false,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: [
+      ;(useMarketplacePlugins as Mock).mockReturnValue(
+        searchResult([
           { plugin_id: 'openai', type: 'plugin' },
           { plugin_id: 'regular-only', type: 'plugin' },
-        ],
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced: vi.fn(),
-        isLoading: false,
-      })
+        ]),
+      )
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('', ['openai']))
 
@@ -516,29 +459,45 @@ describe('hooks', () => {
       ])
     })
 
-    it('should use search when searchText is provided', () => {
-      const queryPluginsWithDebounced = vi.fn()
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: [],
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced,
-        isLoading: false,
-      })
-      ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
-        plugins: [],
-        isLoading: false,
+    it('should search the typed text and list the whole category without one', () => {
+      const { rerender } = renderHook(({ search }) => useMarketplaceAllPlugins(search, []), {
+        initialProps: { search: 'test search' },
       })
 
-      renderHook(() => useMarketplaceAllPlugins('test search', []))
+      expect(useMarketplacePlugins).toHaveBeenLastCalledWith(
+        {
+          query: 'test search',
+          category: 'model',
+          exclude: [],
+          type: 'plugin',
+          sort_by: 'install_count',
+          sort_order: 'DESC',
+        },
+        expect.objectContaining({ keepPreviousResults: false }),
+      )
 
-      expect(queryPluginsWithDebounced).toHaveBeenCalledWith({
-        query: 'test search',
-        category: 'model',
-        exclude: [],
-        type: 'plugin',
-        sort_by: 'install_count',
-        sort_order: 'DESC',
-      })
+      rerender({ search: '' })
+
+      expect(useMarketplacePlugins).toHaveBeenLastCalledWith(
+        {
+          query: '',
+          category: 'model',
+          type: 'plugin',
+          page_size: 1000,
+          exclude: [],
+          sort_by: 'install_count',
+          sort_order: 'DESC',
+        },
+        expect.objectContaining({ keepPreviousResults: false }),
+      )
+    })
+
+    it('should show no search results when the search fails', () => {
+      ;(useMarketplacePlugins as Mock).mockReturnValue(searchResult(undefined, { isError: true }))
+
+      const { result } = renderHook(() => useMarketplaceAllPlugins('openai', []))
+
+      expect(result.current.plugins).toEqual([])
     })
 
     it('should filter out bundle types', () => {
@@ -550,12 +509,7 @@ describe('hooks', () => {
         plugins: [],
         isLoading: false,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins,
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced: vi.fn(),
-        isLoading: false,
-      })
+      ;(useMarketplacePlugins as Mock).mockReturnValue(searchResult(plugins))
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('', []))
 
@@ -569,12 +523,9 @@ describe('hooks', () => {
         plugins: [duplicatePlugin],
         isLoading: false,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: [{ ...duplicatePlugin }, { plugin_id: 'unique-plugin', type: 'plugin' }],
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced: vi.fn(),
-        isLoading: false,
-      })
+      ;(useMarketplacePlugins as Mock).mockReturnValue(
+        searchResult([{ ...duplicatePlugin }, { plugin_id: 'unique-plugin', type: 'plugin' }]),
+      )
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('', []))
 
@@ -587,12 +538,7 @@ describe('hooks', () => {
         plugins: [],
         isLoading: true,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: [],
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced: vi.fn(),
-        isLoading: true,
-      })
+      ;(useMarketplacePlugins as Mock).mockReturnValue(searchResult([], { isLoading: true }))
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('', []))
 
@@ -604,12 +550,7 @@ describe('hooks', () => {
         plugins: [],
         isLoading: false,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: undefined,
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced: vi.fn(),
-        isLoading: false,
-      })
+      ;(useMarketplacePlugins as Mock).mockReturnValue(searchResult(undefined))
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('', []))
 
@@ -624,12 +565,7 @@ describe('hooks', () => {
         plugins: collectionPlugins,
         isLoading: false,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: searchPlugins,
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced: vi.fn(),
-        isLoading: false,
-      })
+      ;(useMarketplacePlugins as Mock).mockReturnValue(searchResult(searchPlugins))
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('openai', []))
 
@@ -642,174 +578,52 @@ describe('hooks', () => {
         plugins: [],
         isLoading: false,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: [
+      ;(useMarketplacePlugins as Mock).mockReturnValue(
+        searchResult([
           { plugin_id: 'langgenius/openai', type: 'plugin' },
           { plugin_id: 'langgenius/other', type: 'plugin' },
-        ],
-        queryPlugins: vi.fn(),
-        queryPluginsWithDebounced: vi.fn(),
-        isLoading: false,
-      })
+        ]),
+      )
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('openai', ['langgenius/openai']))
 
       expect(result.current.plugins).toEqual([{ plugin_id: 'langgenius/other', type: 'plugin' }])
     })
 
-    it('should preserve marketplace cache when disabled', () => {
-      const queryPlugins = vi.fn()
-      const queryPluginsWithDebounced = vi.fn()
-      const cancelQueryPluginsWithDebounced = vi.fn()
-      const resetPlugins = vi.fn()
+    it('should stop searching without clearing the marketplace cache when disabled', () => {
       ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
         plugins: [{ plugin_id: 'collection-only', type: 'plugin' }],
         isLoading: true,
       })
-      ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: [{ plugin_id: 'search-result', type: 'plugin' }],
-        queryPlugins,
-        queryPluginsWithDebounced,
-        cancelQueryPluginsWithDebounced,
-        resetPlugins,
-        isLoading: true,
-      })
+      ;(useMarketplacePlugins as Mock).mockReturnValue(
+        searchResult([{ plugin_id: 'search-result', type: 'plugin' }], { isLoading: true }),
+      )
 
       const { result } = renderHook(() => useMarketplaceAllPlugins('', [], false))
 
       expect(useMarketplacePluginsByCollectionId).toHaveBeenCalledWith(undefined)
-      expect(queryPlugins).not.toHaveBeenCalled()
-      expect(queryPluginsWithDebounced).not.toHaveBeenCalled()
-      expect(cancelQueryPluginsWithDebounced).toHaveBeenCalled()
-      expect(resetPlugins).not.toHaveBeenCalled()
-      expect(useMarketplacePlugins).toHaveBeenCalledWith(false)
+      expect(useMarketplacePlugins).toHaveBeenCalledWith(undefined, expect.any(Object))
       expect(result.current.plugins).toEqual([])
       expect(result.current.isLoading).toBe(false)
     })
   })
 
-  describe('useRefreshModel', () => {
-    const createMockProvider = (): ModelProvider => ({
-      provider: 'openai',
-      label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
-      icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-      supported_model_types: [ModelTypeEnum.textGeneration, ModelTypeEnum.textEmbedding],
-      configurate_methods: [ConfigurationMethodEnum.predefinedModel],
-      provider_credential_schema: { credential_form_schemas: [] },
-      model_credential_schema: {
-        model: {
-          label: { en_US: 'Model', zh_Hans: '模型' },
-          placeholder: { en_US: 'Select model', zh_Hans: '选择模型' },
-        },
-        credential_form_schemas: [],
-      },
-      preferred_provider_type: PreferredProviderTypeEnum.system,
-      custom_configuration: {
-        status: CustomConfigurationStatusEnum.active,
-      },
-      system_configuration: {
-        enabled: true,
-        current_quota_type: CurrentSystemQuotaTypeEnum.trial,
-        quota_configurations: [],
-      },
-      help: {
-        title: {
-          en_US: '',
-          zh_Hans: '',
-        },
-        url: {
-          en_US: '',
-          zh_Hans: '',
-        },
-      },
-    })
-
-    it('marks the provider and all supported model caches stale without touching another provider', () => {
-      const provider = createMockProvider()
-      const providerKey =
-        consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'openai' } },
-        })
-      const otherProviderKey =
-        consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'anthropic' } },
-        })
-      const keys = [providerKey, ...provider.supported_model_types.map(getModelListQueryKey)]
-      for (const key of [...keys, otherProviderKey]) queryClient.setQueryData(key, { data: [] })
-      const { result } = renderHook(() => useRefreshModel())
-      act(() => result.current.handleRefreshModel(provider))
-      for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(otherProviderKey)?.isInvalidated).toBe(false)
-    })
-
-    it.each([
-      { refresh: false, active: true, expected: false },
-      { refresh: true, active: false, expected: false },
-      { refresh: true, active: true, expected: true },
-    ])(
-      'refetches the visible provider only when configured and requested ($refresh, $active)',
-      async ({ refresh, active, expected }) => {
-        const provider = createMockProvider()
-        provider.custom_configuration.status = active
-          ? CustomConfigurationStatusEnum.active
-          : CustomConfigurationStatusEnum.noConfigure
-        const key = consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'openai' } },
-        })
-        const model = zModelWithProviderEntityResponse.parse({
-          model: 'old',
-          model_type: 'llm',
-          label: { en_US: 'Model' },
-          fetch_from: 'predefined-model',
-          model_properties: {},
-          status: 'active',
-          provider: {
-            provider: 'openai',
-            label: { en_US: 'OpenAI' },
-            tenant_id: 'workspace-1',
-            supported_model_types: ['llm'],
-          },
-        })
-        queryClient.setQueryData(key, { data: [model] })
-        const updatedModels = { data: [{ ...model, model: 'updated' }] }
-        const fetchModels = vi.fn().mockResolvedValue(updatedModels)
-        const observer = new QueryObserver(queryClient, {
-          queryKey: key,
-          queryFn: fetchModels,
-          staleTime: Infinity,
-        })
-        const unsubscribe = observer.subscribe(() => {})
-        const { result } = renderHook(() => ({
-          ...useRefreshModel(),
-          expanded: useModelProviderListExpanded('openai'),
-        }))
-        await act(async () => result.current.handleRefreshModel(provider, undefined, refresh))
-        expect(result.current.expanded).toBe(expected)
-        if (expected) {
-          await waitFor(() => expect(queryClient.getQueryData(key)).toEqual(updatedModels))
-          expect(fetchModels).toHaveBeenCalledTimes(1)
-        } else {
-          expect(fetchModels).not.toHaveBeenCalled()
-          expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-        }
-        unsubscribe()
-      },
-    )
-  })
-
-  describe('useModelModalHandler', () => {
+  describe('model credential dialog', () => {
     beforeAll(async () => {
       // Load the real lazy dialog before measuring its user interactions.
-      await import('../model-modal')
+      await import('../model-modal/credential-form')
     })
 
     function ModalLauncher({
       args,
     }: {
-      args: Parameters<ReturnType<typeof useModelModalHandler>>
+      args: Parameters<typeof modelCredentialDialog.openWithPayload>[0]
     }) {
-      const open = useModelModalHandler()
-      return createElement('button', { onClick: () => open(...args) }, 'Configure model')
+      return createElement(
+        'button',
+        { onClick: () => modelCredentialDialog.openWithPayload(args) },
+        'Configure model',
+      )
     }
     async function fillAndSave(user: ReturnType<typeof userEvent.setup>) {
       const key = await screen.findByLabelText(/API key/)
@@ -826,7 +640,10 @@ describe('hooks', () => {
       const user = userEvent.setup()
       renderCredentialComponent(
         createElement(ModalLauncher, {
-          args: [createCredentialProvider(), ConfigurationMethodEnum.predefinedModel],
+          args: {
+            provider: createCredentialProvider(),
+            type: 'provider-credential',
+          },
         }),
       )
       await user.click(screen.getByRole('button', { name: 'Configure model' }))
@@ -838,19 +655,18 @@ describe('hooks', () => {
       expect(saveModel).not.toHaveBeenCalled()
     })
 
-    it('opens a custom model form with the fixed name and type', async () => {
+    it('adds a credential for the given custom model', async () => {
       const user = userEvent.setup()
       renderCredentialComponent(
         createElement(ModalLauncher, {
-          args: [
-            createCredentialProvider({
+          args: {
+            provider: createCredentialProvider({
               configurate_methods: [ConfigurationMethodEnum.customizableModel],
               provider_credential_schema: { credential_form_schemas: [] },
             }),
-            ConfigurationMethodEnum.customizableModel,
-            { __model_name: 'gpt-4', __model_type: ModelTypeEnum.textGeneration },
-            { isModelCredential: true, mode: ModelModalModeEnum.configModelCredential },
-          ],
+            type: 'model-credential',
+            model: { model: 'gpt-4', model_type: ModelTypeEnum.textGeneration },
+          },
         }),
       )
       await user.click(screen.getByRole('button', { name: 'Configure model' }))
@@ -859,7 +675,7 @@ describe('hooks', () => {
         params: { provider: 'openai' },
         body: {
           credential_id: undefined,
-          credentials: { api_key: 'new-key' },
+          credentials: { api_key: 'new-key', __model_name: 'gpt-4', __model_type: 'llm' },
           name: 'My key',
           model: 'gpt-4',
           model_type: 'llm',
@@ -867,7 +683,7 @@ describe('hooks', () => {
       })
     })
 
-    it('preserves the model credential identity and delivers actual saved form values to its caller', async () => {
+    it('preserves the model credential identity and delivers the saved credential to its caller', async () => {
       const user = userEvent.setup()
       const provider = createCredentialProvider()
       const credential = { credential_id: 'cred-1', credential_name: 'Existing key' }
@@ -875,18 +691,13 @@ describe('hooks', () => {
       const onUpdate = vi.fn()
       renderCredentialComponent(
         createElement(ModalLauncher, {
-          args: [
+          args: {
+            type: 'model-credential',
             provider,
-            ConfigurationMethodEnum.predefinedModel,
-            undefined,
-            {
-              isModelCredential: true,
-              credential,
-              model,
-              onUpdate,
-              mode: ModelModalModeEnum.configModelCredential,
-            },
-          ],
+            credential,
+            model,
+            onSave: onUpdate,
+          },
         }),
       )
       await user.click(screen.getByRole('button', { name: 'Configure model' }))
@@ -904,15 +715,11 @@ describe('hooks', () => {
         },
       })
       expect(onUpdate).toHaveBeenCalledExactlyOnceWith(
+        credential,
         expect.objectContaining({
-          currentProvider: provider,
-          currentConfigurationMethod: ConfigurationMethodEnum.predefinedModel,
-          isModelCredential: true,
-          credential,
-          model,
-          mode: ModelModalModeEnum.configModelCredential,
+          name: 'My key',
+          credentials: expect.objectContaining({ api_key: 'new-key' }),
         }),
-        expect.objectContaining({ api_key: 'new-key', __authorization_name__: 'My key' }),
       )
       expect(saveProvider).not.toHaveBeenCalled()
       expect(saveModel).not.toHaveBeenCalled()

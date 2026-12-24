@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}" dir="{{ direction }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block document_title %}{{ copy.subject }}{% endblock %}</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #f2f4f7;
+      color: #354052;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif;
+      font-size: 14px;
+      line-height: 22px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrapper {
+      padding: 40px 16px;
+    }
+
+    .container {
+      max-width: 600px;
+      width: 100%;
+      box-sizing: border-box;
+      margin: 0 auto;
+      padding: 36px 48px;
+      background-color: #ffffff;
+      border-radius: 16px;
+      border: 1px solid #eaecf0;
+      box-shadow: 0 2px 6px -2px rgba(9, 9, 11, 0.06);
+    }
+
+    .header {
+      margin: 0 0 24px;
+    }
+
+    .header img {
+      display: block;
+      height: 28px;
+      width: auto;
+    }
+
+    .title {
+      margin: 0 0 16px;
+      color: #101828;
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 30px;
+    }
+
+    .text {
+      margin: 0 0 12px;
+      color: #354052;
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 22px;
+    }
+
+    .text:last-child {
+      margin-bottom: 0;
+    }
+
+    .section-title {
+      margin: 20px 0 8px;
+      color: #101828;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 20px;
+    }
+
+    .code-box {
+      margin: 20px 0;
+      padding: 16px 24px;
+      text-align: center;
+      border-radius: 12px;
+      background-color: #f2f4f7;
+    }
+
+    .code {
+      display: inline-block;
+      color: #101828;
+      font-size: 30px;
+      font-weight: 700;
+      line-height: 36px;
+      letter-spacing: 2px;
+    }
+
+    .code-email {
+      display: inline-block;
+      color: #101828;
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 28px;
+      word-break: break-all;
+    }
+
+    .action {
+      margin: 24px 0;
+      text-align: center;
+    }
+
+    .button {
+      display: inline-block;
+      min-width: 200px;
+      box-sizing: border-box;
+      padding: 10px 24px;
+      background-color: #155AEF;
+      color: #ffffff !important;
+      text-decoration: none;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 20px;
+      text-align: center;
+    }
+
+    .button:hover {
+      background-color: #004AEB;
+    }
+
+    .link {
+      color: #155AEF;
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    .link:hover {
+      text-decoration: underline;
+    }
+
+    .fallback {
+      margin: 12px 0 0;
+      color: #676f83;
+      font-size: 12px;
+      line-height: 18px;
+      text-align: center;
+    }
+
+    .fallback-url {
+      margin: 4px 0 0;
+      font-size: 12px;
+      line-height: 18px;
+      text-align: center;
+      word-break: break-all;
+    }
+
+    .list {
+      margin: 0 0 16px;
+      padding-{{ "right" if direction == "rtl" else "left" }}: 20px;
+      color: #354052;
+      font-size: 14px;
+      line-height: 22px;
+    }
+
+    .list li {
+      margin: 0 0 6px;
+    }
+
+    .list li:last-child {
+      margin-bottom: 0;
+    }
+
+    .card-list {
+      margin: 16px 0 20px;
+      padding: 16px 20px;
+      border-radius: 12px;
+      background-color: #f2f4f7;
+      list-style-type: none;
+      color: #354052;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 22px;
+    }
+
+    .card-list li {
+      margin: 0 0 6px;
+    }
+
+    .card-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    .comment-box {
+      margin: 16px 0 20px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background-color: #f2f4f7;
+    }
+
+    .comment-text {
+      margin: 0;
+      color: #101828;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 22px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .alert-box {
+      margin: 20px 0;
+      padding: 16px 20px;
+      border-radius: 12px;
+      background-color: #fef2f2;
+      border: 1px solid #fecaca;
+    }
+
+    .alert-title {
+      margin: 0 0 6px;
+      color: #d92d20;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 20px;
+    }
+
+    .alert-detail {
+      margin: 0;
+      color: #7f1d1d;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 22px;
+    }
+
+    .tips {
+      margin: 16px 0 0;
+      color: #676f83;
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 20px;
+    }
+
+    .signoff {
+      margin: 20px 0 0;
+    }
+
+    .signoff .text {
+      margin-bottom: 4px;
+    }
+
+    .signoff .text:last-child {
+      margin-bottom: 0;
+    }
+
+    .footer {
+      max-width: 600px;
+      margin: 16px auto 0;
+      padding: 0 16px;
+      color: #676f83;
+      text-align: center;
+      font-size: 12px;
+      line-height: 18px;
+    }
+
+    @media (max-width: 640px) {
+      .wrapper {
+        padding: 16px 12px;
+      }
+
+      .container {
+        padding: 24px 20px;
+      }
+    }
+  </style>
+</head>
+<body dir="{{ direction }}">
+  <div class="wrapper">
+    <div class="container">
+      {% block header %}
+      {% if not branding_enabled %}
+      <div class="header">
+        <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
+      </div>
+      {% endif %}
+      {% endblock %}
+      {% block content %}{% endblock %}
+    </div>
+    {% block footer %}{% endblock %}
+  </div>
+</body>
+</html>

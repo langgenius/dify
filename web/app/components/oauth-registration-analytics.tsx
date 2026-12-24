@@ -1,9 +1,7 @@
-'use client'
-
 import Cookies from 'js-cookie'
+import { parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef } from 'react'
-import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { useSearchParams } from '@/next/navigation'
+import { useSearchParams } from 'react-router'
 import { sendGAEvent } from '@/utils/gtag'
 import {
   clearOAuthRegistrationGAGuard,
@@ -11,21 +9,19 @@ import {
   markOAuthRegistrationGASent,
 } from './base/amplitude/registration-session-state'
 import { rememberRegistrationSuccess } from './base/amplitude/registration-tracking'
+import { useAnalyticsConsent } from './base/analytics-consent/consent-store'
 import {
   OAUTH_NEW_USER_PARAM,
   readOAuthRegistrationAttribution,
 } from './oauth-registration-attribution'
 
-const removeOAuthNewUserParam = () => {
-  const url = new URL(window.location.href)
-  url.searchParams.delete(OAUTH_NEW_USER_PARAM)
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-}
-
 export function OAuthRegistrationAnalytics() {
   const analyticsConsent = useAnalyticsConsent()
-  const searchParams = useSearchParams()
-  const oauthNewUserParam = searchParams.get(OAUTH_NEW_USER_PARAM)
+  const [searchParams] = useSearchParams()
+  const [oauthNewUserParam, setOauthNewUserParam] = useQueryState(
+    OAUTH_NEW_USER_PARAM,
+    parseAsString,
+  )
   const gaHandledRef = useRef(false)
   const amplitudeHandledRef = useRef(false)
   const cleanedRef = useRef(false)
@@ -44,7 +40,7 @@ export function OAuthRegistrationAnalytics() {
       if (!cleanedRef.current) {
         cleanedRef.current = true
         clearOAuthRegistrationGAGuard()
-        removeOAuthNewUserParam()
+        void setOauthNewUserParam(null)
       }
       return
     }
@@ -65,6 +61,7 @@ export function OAuthRegistrationAnalytics() {
         sendGAEvent(eventName, {
           method: 'oauth',
           ...utmInfo,
+          entry_mode: 'console',
         })
         markOAuthRegistrationGASent()
       }
@@ -82,9 +79,9 @@ export function OAuthRegistrationAnalytics() {
     if (!cleanedRef.current) {
       cleanedRef.current = true
       Cookies.remove('utm_info')
-      removeOAuthNewUserParam()
+      void setOauthNewUserParam(null)
     }
-  }, [analyticsConsent, oauthNewUserParam, searchParams])
+  }, [analyticsConsent, oauthNewUserParam, searchParams, setOauthNewUserParam])
 
   return null
 }
