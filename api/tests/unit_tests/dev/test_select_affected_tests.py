@@ -35,6 +35,17 @@ SOURCES = {
     "api/services/child.py": (
         "from services.base import Base\n\nclass Child(Base):\n    def go(self):\n        return self.run()\n"
     ),
+    # A guarded relative import runs; a type-only import does not.
+    "api/services/optional.py": (
+        "try:\n    from .base import Base\nexcept ImportError:\n    Base = None\n\ndef maybe():\n    return Base\n"
+    ),
+    "api/services/typed.py": (
+        "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from services.base import Base\n\n"
+        "def typed(value: 'Base'):\n    return value\n"
+    ),
+    "api/libs/build.py": "def make():\n    return 1\n\nVALUE = make()\n\ndef value():\n    return VALUE\n",
+    "api/libs/email_i18n.py": "def render(): ...\n",
+    "api/services/loader.py": "def load():\n    return open('plans.yaml')\n",
     "api/configs/app.py": "class Config:\n    TIMEOUT: int = 1\n    RETRIES: int = 2\n",
     "api/services/reads_timeout.py": "from configs import dify_config\n\ndef wait():\n    return dify_config.TIMEOUT\n",
     f"{UNIT}/conftest.py": (
@@ -48,9 +59,17 @@ SOURCES = {
     f"{UNIT}/test_other.py": "def test_other(): ...\n",
     f"{UNIT}/test_child.py": "def test_child(): ...\n",
     f"{UNIT}/test_wait.py": "from tests.helpers.clock import tick\n",
-    f"{UNIT}/configs/test_config.py": "def test_config(): ...\n",
+    f"{UNIT}/test_optional.py": "def test_optional(): ...\n",
+    f"{UNIT}/test_typed.py": "def test_typed(): ...\n",
+    f"{UNIT}/test_value.py": "def test_value(): ...\n",
+    f"{UNIT}/test_mail.py": "def test_mail(): ...\n",
+    f"{UNIT}/test_load.py": "def test_load(): ...\n",
+    f"{UNIT}/test_direct.py": "from libs.limits import OTHER\n",
+    f"{UNIT}/test_migrate.py": "PATH = 'migrations/versions'\n",
+    f"{UNIT}/configs/test_config.py": "pytest_plugins = ['tests.helpers.plugin']\n",
     "api/tests/e2e_tests/contracts/configs/test_env.py": "def test_env(): ...\n",
     "api/tests/e2e_tests/containers/test_database.py": "from tests.helpers.database import connect\n",
+    "api/tests/helpers/plugin.py": "def hook(): ...\n",
     "api/tests/helpers/clock.py": "def tick(): ...\n",
     "api/tests/helpers/database.py": "def connect(): ...\n",
 }
@@ -61,6 +80,11 @@ EXECUTED: dict[str, dict[str, set[str]]] = {
     "api/services/uses_other.py": {"other": {"test_other.py"}},
     "api/services/base.py": {"Base.run": {"test_child.py", "test_free.py"}},
     "api/services/child.py": {"Child.go": {"test_child.py"}},
+    "api/services/optional.py": {"maybe": {"test_optional.py"}},
+    "api/services/typed.py": {"typed": {"test_typed.py"}},
+    "api/libs/build.py": {"make": set(), "value": {"test_value.py"}},
+    "api/libs/email_i18n.py": {"render": {"test_mail.py"}},
+    "api/services/loader.py": {"load": {"test_load.py"}},
     "api/configs/app.py": {},
     "api/services/reads_timeout.py": {"wait": {"test_wait.py"}},
 }
@@ -71,7 +95,7 @@ def _map() -> CoverageMap:
         path: {name: {f"{UNIT}/{test}" for test in tests} for name, tests in executed.items()}
         for path, executed in EXECUTED.items()
     }
-    return CoverageMap({path for path in SOURCES if _is_test_file(path)}, functions, {})
+    return CoverageMap({path for path in SOURCES if _is_test_file(path)}, functions, {"api/libs/build.py": {"make"}})
 
 
 def _select(path: str, old: str | None, new: str | None, *, coverage_map: CoverageMap | None = None) -> Selection:
@@ -99,7 +123,26 @@ def _names(selection: Selection) -> set[str]:
         # The same name now comes from another module.
         ("api/services/uses_max.py", "from libs.limits", "from libs.others", {"test_capped.py"}),
         # A bare statement has effects that no name leads to.
-        ("api/services/base.py", "class Base", "register()\nclass Base", {"test_child.py", "test_free.py"}),
+        (
+            "api/services/base.py",
+            "class Base",
+            "register()\nclass Base",
+            {"test_child.py", "test_free.py", "test_optional.py"},
+        ),
+        (
+            "api/services/base.py",
+            "class Base:",
+            "class Base(dict):",
+            {"test_child.py", "test_free.py", "test_optional.py"},
+        ),
+        # A test can read the constant itself.
+        ("api/libs/limits.py", "OTHER = 2", "OTHER = 3", {"test_other.py", "test_direct.py"}),
+        # No test owns a function that ran during import, but its result has a name.
+        ("api/libs/build.py", "return 1", "return 2", {"test_value.py"}),
+        ("api/services/added.py", None, "def added(): ...\n", set()),
+        ("api/services/plans.yaml", None, None, {"test_load.py"}),
+        ("api/locales/email/en-US.json", None, None, {"test_mail.py"}),
+        ("api/migrations/versions/a.py", None, "def upgrade(): ...\n", {"test_migrate.py"}),
         # A new override replaces an inherited method that only some tests call on the subclass.
         (
             "api/services/child.py",
@@ -118,7 +161,9 @@ def _names(selection: Selection) -> set[str]:
         ("api/libs/limits.py", "def unused", "def added(): ...\n\ndef unused", set()),
     ],
 )
-def test_production_change_selects_the_tests_it_reaches(path: str, old: str, new: str, expected: set[str]) -> None:
+def test_production_change_selects_the_tests_it_reaches(
+    path: str, old: str | None, new: str | None, expected: set[str]
+) -> None:
     selection = _select(path, old, new)
     assert _names(selection) == expected
     assert selection.integration
@@ -133,6 +178,9 @@ def test_production_change_selects_the_tests_it_reaches(path: str, old: str, new
         ("api/tests/helpers/database.py", "...", "return 1", set(), True),
         # `tenant` depends on `account`, and only one test requests it.
         (f"{UNIT}/conftest.py", "return 1", "return 2", {"test_capped.py"}, False),
+        ("api/tests/helpers/plugin.py", "...", "return 1", {"test_config.py"}, False),
+        (f"{UNIT}/configs/conftest.py", None, "import pytest\n", {"test_config.py"}, False),
+        (f"{UNIT}/configs/data/sample.json", None, None, {"test_config.py"}, False),
         ("api/.importlinter", None, None, set(), False),
         ("web/app/page.tsx", None, None, set(), False),
     ],
@@ -145,8 +193,9 @@ def test_test_change_follows_imports_and_fixtures(
     assert selection.integration is integration
 
 
-def test_autouse_fixture_affects_every_test_below_its_conftest() -> None:
-    selected = _select(f"{UNIT}/conftest.py", "yield", "yield 1").tests
+@pytest.mark.parametrize(("old", "new"), [("yield", "yield 1"), ("import pytest\n", "import pytest\nREADY = 1\n")])
+def test_implicit_conftest_change_affects_every_test_below_it(old: str, new: str) -> None:
+    selected = _select(f"{UNIT}/conftest.py", old, new).tests
     assert selected == {path for path in SOURCES if path.startswith(f"{UNIT}/") and _is_test_file(path)}
 
 
@@ -160,7 +209,7 @@ def test_module_without_a_record_falls_back_to_its_importers() -> None:
     coverage_map = _map()
     del coverage_map.functions["api/services/base.py"]
     selection = _select("api/services/base.py", "return 1", "return 2", coverage_map=coverage_map)
-    assert _names(selection) == {"test_child.py"}
+    assert _names(selection) == {"test_child.py", "test_optional.py"}
 
 
 @pytest.mark.parametrize("path", ["api/uv.lock", "api/services/unknown.yaml", f"{UNIT}/data/unknown.json"])
@@ -174,6 +223,12 @@ def test_production_change_without_a_record_runs_everything() -> None:
     change = Change("api/libs/limits.py", "MAX = 1\n", "MAX = 2\n")
     with pytest.raises(RunEverythingError):
         Selector(SOURCES, None, set()).select([change])
+
+
+def test_deleted_module_without_a_record_runs_everything() -> None:
+    change = Change("api/libs/gone.py", "def gone():\n    return 1\n", None)
+    with pytest.raises(RunEverythingError):
+        Selector(SOURCES, _map(), set()).select([change])
 
 
 def _write_part(directory: Path, suite: str, shard: int, shards: int) -> Path:
@@ -212,33 +267,41 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "api/never_imported.py": "def idle():\n    return 1\n",
         "api/omitted.py": "def hidden():\n    return 1\n",
         "api/templates/mail.html": "{% extends 'base' %}\n",
-        "api/tests/test_app.py": "def test_app(): ...\n",
+        "api/tests/unit_tests/test_app.py": "def test_app(): ...\n",
     }
     for name, text in files.items():
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
-    for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
-        subprocess.run([*git, *command], cwd=tmp_path, check=True)
     monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q"], check=True)
+    _commit()
     return tmp_path
 
 
-def test_record_reduces_coverage_to_functions(repository: Path) -> None:
+def _commit() -> None:
+    subprocess.run(["git", "add", "-A"], check=True)
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", *identity, "commit", "-qm", "change"], check=True)
+
+
+def _record(repository: Path, suite: str) -> None:
     data = CoverageData(str(repository / "coverage-data"))
     app = str(repository / "api/app.py")
     data.set_context("")
     data.add_arcs({app: [(8, 9)]})
-    data.set_context("api/tests/test_app.py")
+    data.set_context("api/tests/unit_tests/test_app.py")
     data.add_arcs({app: [(-7, 7)], str(repository / "api/templates/mail.html"): [(1, 1)]})
     data.write()
 
-    options = ["--suite", "unit", "--shard-index", "1", "--shard-total", "1", "--output", "map/unit-1.json"]
+    options = ["--suite", suite, "--shard-index", "1", "--shard-total", "1", "--output", f"map/{suite}-1.json"]
     main(["record", "--data-file", "coverage-data", *options])
 
+
+def test_record_reduces_coverage_to_functions(repository: Path) -> None:
+    _record(repository, "unit")
     part = json.loads((repository / "map/unit-1.json").read_text())
-    assert part["tests"] == ["api/tests/test_app.py"]
+    assert part["tests"] == ["api/tests/unit_tests/test_app.py"]
     assert part["functions"] == {
         "api/app.py": {"App.name": [], "App.name'": [0], "setup": []},
         "api/never_imported.py": {"idle": []},
@@ -253,3 +316,21 @@ def test_unreadable_record_runs_everything_instead_of_failing(repository: Path) 
     result = json.loads((repository / "selection.json").read_text())
     assert result["mode"] == "full"
     assert result["integration"] is True
+
+
+def test_recorded_map_selects_tests_for_a_committed_change(
+    repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _record(repository, "unit")
+    _record(repository, "controllers")
+    app = repository / "api/app.py"
+    app.write_text(app.read_text().replace("self.x = value", "self.y = value"))
+    (repository / "README.md").write_text("changed")
+    _commit()
+    main(["select", "--base", "HEAD^1", "--map-dir", "map", "--output", "selection.json"])
+    assert json.loads((repository / "selection.json").read_text()) == {
+        "mode": "partial",
+        "tests": ["api/tests/unit_tests/test_app.py"],
+        "integration": True,
+    }
+    assert capsys.readouterr().out == "1 API test files are affected. Integration tests run in full.\n"
