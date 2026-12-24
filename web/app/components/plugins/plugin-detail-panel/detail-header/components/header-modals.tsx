@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginDetail } from '../../../types'
 import type { ModalStates, VersionTarget } from '../hooks/use-detail-header-state'
 import {
@@ -78,7 +76,7 @@ const HeaderModals = ({
           else if (!open) hideDeleteConfirm()
         }}
       >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(($) => $[`${i18nPrefix}.delete`], { ns: 'plugin' })}

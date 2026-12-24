@@ -20,7 +20,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
-from enums import DeploymentEdition, QuotaType
+from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
@@ -32,6 +32,7 @@ from services.end_user_connection_execution_adapters import (
     prepare_web_connection_execution,
 )
 from services.errors.app import (
+    PinnedWorkflowVersionNotAllowedError,
     QuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
@@ -39,6 +40,7 @@ from services.errors.app import (
     WorkflowNotPublishedError,
 )
 from services.errors.llm import InvokeRateLimitError
+from services.feature_service import FeatureService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService, unlimited
 from services.workflow_execution_identity import build_workflow_execution_identity
@@ -158,7 +160,10 @@ class AppGenerateService:
         :param stream_idle_timeout: seconds a streamed workflow or chatflow run's stream may stay silent before it
             ends; core's default when None
         :return:
+        :raises PinnedWorkflowVersionNotAllowedError: a version is requested on the Sandbox plan; no quota is used
         """
+        if self._pinned_workflow_id(app_model, args, invoke_from):
+            self._require_pinned_version_allowed(app_model.tenant_id)
         used_at = naive_utc_now()
         result = self._run_with_guardrails(
             app_model=app_model,
@@ -198,6 +203,20 @@ class AppGenerateService:
                 # A preference write must not fail an already accepted execution.
                 logger.warning("Failed to record personal WebApp usage for App %s", app_model.id)
         return result
+
+    @staticmethod
+    def _pinned_workflow_id(app_model: App, args: Mapping[str, Any], invoke_from: InvokeFrom) -> str | None:
+        """Return the version a workflow or chatflow run asks for; web app runs always take the current one."""
+        if app_model.mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
+            return None
+        if invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE}:
+            return None
+        return args.get("workflow_id")
+
+    @staticmethod
+    def _require_pinned_version_allowed(tenant_id: str) -> None:
+        if FeatureService.get_workspace_plan(tenant_id) == CloudPlan.SANDBOX:
+            raise PinnedWorkflowVersionNotAllowedError
 
     @classmethod
     def _run_with_guardrails(
@@ -316,9 +335,7 @@ class AppGenerateService:
                     request_id=request_id,
                 )
             case AppMode.ADVANCED_CHAT:
-                workflow_id = (
-                    None if invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE} else args.get("workflow_id")
-                )
+                workflow_id = self._pinned_workflow_id(app_model, args, invoke_from)
                 workflow = self._get_workflow(app_model, invoke_from, workflow_id, session=session)
                 if invoke_from == InvokeFrom.DEBUGGER:
                     if not isinstance(user, Account):
@@ -410,9 +427,7 @@ class AppGenerateService:
                     request_id=request_id,
                 )
             case AppMode.WORKFLOW:
-                workflow_id = (
-                    None if invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE} else args.get("workflow_id")
-                )
+                workflow_id = self._pinned_workflow_id(app_model, args, invoke_from)
                 workflow = self._get_workflow(app_model, invoke_from, workflow_id, session=session)
                 if invoke_from == InvokeFrom.DEBUGGER:
                     if not isinstance(user, Account):

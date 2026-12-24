@@ -30,8 +30,8 @@ import Dot from '../common/dot'
 import { SegmentIndexTag } from '../common/segment-index-tag'
 import SummaryLabel from '../common/summary-label'
 import Tag from '../common/tag'
-import ParentChunkCardSkeleton from '../skeleton/parent-chunk-card-skeleton'
 import ChunkContent from './chunk-content'
+import { ParentChunkCardSkeleton } from './skeleton'
 
 type ISegmentCardProps = {
   loading: boolean

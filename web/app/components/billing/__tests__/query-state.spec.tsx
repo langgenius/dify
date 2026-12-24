@@ -16,10 +16,11 @@ vi.mock('@/service/base', () => ({
 }))
 vi.mock('../upgrade-btn', () => ({ default: () => null }))
 
-it('reveals the plan and all usage together when both billing queries have data', async () => {
+it('shows the plan and other usage while only the storage usage is loading', async () => {
   const queryClient = createConsoleQueryClient()
   const { wrapper } = createConsoleQueryWrapper({
     queryClient,
+    features: null,
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
   render(<Billing />, { wrapper })
@@ -34,10 +35,14 @@ it('reveals the plan and all usage together when both billing queries have data'
       apps: { size: 17, limit: 50 },
     })
   })
-  expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
-  expect(
-    screen.queryByRole('group', { name: 'billing.usagePage.buildApps' }),
-  ).not.toBeInTheDocument()
+  const apps = await screen.findByRole('group', { name: 'billing.usagePage.buildApps' })
+  expect(within(apps).getByText('17')).toBeInTheDocument()
+  expect(within(apps).getByText('50')).toBeInTheDocument()
+  expect(screen.getByText('billing.plans.professional.name')).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
+  const getStorage = () => screen.getByRole('group', { name: 'billing.usagePage.vectorSpace' })
+  expect(within(getStorage()).getByTestId('billing-quota-value').textContent).toBe('')
+  expect(within(getStorage()).queryByText('billing.errors.unavailable')).not.toBeInTheDocument()
   await act(async () => {
     queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
       size: 256,
@@ -45,14 +50,8 @@ it('reveals the plan and all usage together when both billing queries have data'
       usage_unknown: false,
     })
   })
-  const apps = await screen.findByRole('group', { name: 'billing.usagePage.buildApps' })
-  expect(within(apps).getByText('17')).toBeInTheDocument()
-  expect(within(apps).getByText('50')).toBeInTheDocument()
-  expect(screen.getByText('billing.plans.professional.name')).toBeInTheDocument()
-  const storage = screen.getByRole('group', { name: 'billing.usagePage.vectorSpace' })
-  expect(within(storage).getByText('256')).toBeInTheDocument()
-  expect(within(storage).getByText('900MB')).toBeInTheDocument()
-  expect(screen.queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
+  await waitFor(() => expect(within(getStorage()).getByText('256')).toBeInTheDocument())
+  expect(within(getStorage()).getByText('900MB')).toBeInTheDocument()
 })
 
 it('renders annotation usage only from returned data and shows a zero limit as unlimited without usage', async () => {

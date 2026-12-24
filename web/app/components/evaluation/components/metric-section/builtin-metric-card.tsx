@@ -1,5 +1,3 @@
-'use client'
-
 import type { NodeInfo } from '@dify/contracts/api/console/evaluate-target-type/types.gen'
 import type { EvaluationMetric, EvaluationResourceProps } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'

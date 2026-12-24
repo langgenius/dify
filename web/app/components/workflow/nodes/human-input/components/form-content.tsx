@@ -1,4 +1,3 @@
-'use client'
 import type { FormInputItem } from '../types'
 import type { ShortcutPopupInsertHandler } from '@/app/components/base/prompt-editor/plugins/shortcuts-popup-plugin'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'

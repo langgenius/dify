@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -116,7 +114,7 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
           if (!open) close()
         }}
       >
-        <DialogContent backdropProps={{ forceRender: true }} className="w-100">
+        <DialogContent className="w-100">
           <DialogHeader>
             <DialogTitle>
               {t(($) => $['nodes.knowledgeRetrievalV2.selectTitle'], { ns: 'workflow' })}

@@ -1,4 +1,3 @@
-'use client'
 import type { ToastType } from '@langgenius/dify-ui/toast'
 import type { WorkflowRunSnapshot } from '../workflow-run-configuration'
 import type { PromptConfig } from '@/models/debug'

@@ -1,4 +1,3 @@
-'use client'
 import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import type { AgentConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'

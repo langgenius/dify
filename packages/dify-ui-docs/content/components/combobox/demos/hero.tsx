@@ -4,7 +4,6 @@ import {
   ComboboxEmpty,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -12,51 +11,52 @@ import {
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
+  ComboboxTrigger,
 } from '@langgenius/dify-ui/combobox'
-import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
+import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 
-type KnowledgeBase = {
+type City = {
   value: string
   label: string
 }
 
-const knowledgeBases: KnowledgeBase[] = [
-  { value: 'product-docs', label: 'Product documentation' },
-  { value: 'api-reference', label: 'API reference' },
-  { value: 'release-notes', label: 'Release notes' },
-  { value: 'support-tickets', label: 'Support tickets 2026' },
-  { value: 'refund-policy', label: 'Refund & billing policy' },
-  { value: 'security-faq', label: 'Security & compliance FAQ' },
-  { value: 'enterprise-sla', label: 'Enterprise SLA terms' },
-  { value: 'sales-playbook', label: 'Sales playbook' },
-  { value: 'onboarding-guide', label: 'Customer onboarding guide' },
-  { value: 'sdk-migration', label: 'SDK migration guides' },
-  { value: 'runbooks', label: 'Troubleshooting runbooks' },
-  { value: 'model-benchmarks', label: 'Model provider benchmarks' },
-  { value: 'prompt-handbook', label: 'Prompt engineering handbook' },
-  { value: 'webhook-schemas', label: 'Webhook payload schemas' },
-  { value: 'workspace-admin', label: 'Workspace admin guide' },
-  { value: 'privacy-gdpr', label: 'Privacy & GDPR handbook' },
+const cities: City[] = [
+  { value: 'amsterdam', label: 'Amsterdam' },
+  { value: 'barcelona', label: 'Barcelona' },
+  { value: 'buenos-aires', label: 'Buenos Aires' },
+  { value: 'cape-town', label: 'Cape Town' },
+  { value: 'copenhagen', label: 'Copenhagen' },
+  { value: 'istanbul', label: 'Istanbul' },
+  { value: 'kyoto', label: 'Kyoto' },
+  { value: 'lisbon', label: 'Lisbon' },
+  { value: 'marrakesh', label: 'Marrakesh' },
+  { value: 'mexico-city', label: 'Mexico City' },
+  { value: 'reykjavik', label: 'Reykjavík' },
+  { value: 'seoul', label: 'Seoul' },
+  { value: 'singapore', label: 'Singapore' },
+  { value: 'sydney', label: 'Sydney' },
+  { value: 'vancouver', label: 'Vancouver' },
+  { value: 'vienna', label: 'Vienna' },
 ]
 
 export function ComboboxHeroDemo() {
   return (
-    <Field name="knowledgeBase" className="w-full max-w-72">
-      <FieldLabel>Knowledge base</FieldLabel>
-      <Combobox items={knowledgeBases}>
+    <Field name="destination" className="w-full max-w-72">
+      <FieldLabel>Destination</FieldLabel>
+      <Combobox items={cities}>
         <ComboboxInputGroup>
-          <ComboboxInput placeholder="e.g. Product documentation" />
+          <ComboboxInput placeholder="e.g. Lisbon" />
           <ComboboxClear />
-          <ComboboxInputTrigger />
+          <ComboboxTrigger />
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>
             <ComboboxPopup>
-              <ComboboxEmpty>No knowledge base matches.</ComboboxEmpty>
-              <ComboboxList<KnowledgeBase>>
-                {(knowledgeBase) => (
-                  <ComboboxItem key={knowledgeBase.value} value={knowledgeBase}>
-                    <ComboboxItemText>{knowledgeBase.label}</ComboboxItemText>
+              <ComboboxEmpty>No city matches.</ComboboxEmpty>
+              <ComboboxList<City>>
+                {(city) => (
+                  <ComboboxItem key={city.value} value={city}>
+                    <ComboboxItemText>{city.label}</ComboboxItemText>
                     <ComboboxItemIndicator />
                   </ComboboxItem>
                 )}
@@ -65,7 +65,6 @@ export function ComboboxHeroDemo() {
           </ComboboxPositioner>
         </ComboboxPortal>
       </Combobox>
-      <FieldDescription>The chatbot answers from this knowledge base.</FieldDescription>
     </Field>
   )
 }

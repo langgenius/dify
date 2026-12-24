@@ -1,4 +1,3 @@
-'use client'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { memo } from 'react'

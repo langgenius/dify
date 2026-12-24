@@ -1,4 +1,3 @@
-'use client'
 import type { JSX } from 'react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { memo } from 'react'

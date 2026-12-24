@@ -1,4 +1,3 @@
-'use client'
 import type { ComponentProps } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'

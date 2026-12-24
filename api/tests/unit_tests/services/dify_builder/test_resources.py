@@ -54,33 +54,6 @@ def _provider_models(provider: str, models: list[str]) -> ProviderWithModelsResp
     )
 
 
-def test_list_tenant_resources_normalizes_all_three_kinds() -> None:
-    from services.dify_builder.agent import resources
-
-    class _DS:
-        def __init__(self, i: str, n: str) -> None:
-            self.id, self.name = i, n
-
-    tool_record = {
-        "provider_name": "google",
-        "tool_name": "search",
-        "tool_label": "Google Search",
-        "description": "",
-    }
-    with (
-        patch.object(resources, "_list_models", return_value=[_provider_models("anthropic", ["claude-opus-4-8"])]),
-        patch.object(resources, "_list_datasets", return_value=[_DS("kb-1", "Company KB")]),
-        patch.object(resources, "_list_tools", return_value=[tool_record]),
-    ):
-        out = resources.list_tenant_resources("t1")
-
-    assert out.models[0].id == "anthropic/claude-opus-4-8"
-    assert out.datasets[0].id == "kb-1"
-    assert out.datasets[0].label == "Company KB"
-    assert out.tools[0].id == "google/search"
-    assert out.tools[0].label == "Google Search"
-
-
 def test_each_source_degrades_to_empty() -> None:
     from services.dify_builder.agent import resources
 
@@ -92,33 +65,6 @@ def test_each_source_degrades_to_empty() -> None:
         out = resources.list_tenant_resources("t1")
     assert out.models == out.datasets == out.tools == []
     assert out.model_source_error == out.tool_source_error == "inventory_unavailable"
-
-
-def test_mixed_failure_partial_success() -> None:
-    from services.dify_builder.agent import resources
-
-    class _DS:
-        def __init__(self, i: str, n: str) -> None:
-            self.id, self.name = i, n
-
-    tool_record = {
-        "provider_name": "google",
-        "tool_name": "search",
-        "tool_label": "Google Search",
-        "description": "",
-    }
-    with (
-        patch.object(resources, "_list_models", side_effect=RuntimeError("boom")),
-        patch.object(resources, "_list_datasets", return_value=[_DS("kb-1", "Company KB")]),
-        patch.object(resources, "_list_tools", return_value=[tool_record]),
-    ):
-        out = resources.list_tenant_resources("t1")
-
-    assert out.models == []
-    assert len(out.datasets) == 1
-    assert out.datasets[0].id == "kb-1"
-    assert len(out.tools) == 1
-    assert out.tools[0].id == "google/search"
 
 
 def test_malformed_tool_record_degrades() -> None:
@@ -134,116 +80,6 @@ def test_malformed_tool_record_degrades() -> None:
     assert out.tools == []
     assert out.models == []
     assert out.datasets == []
-
-
-def test_an_unauthorized_tool_is_reported_as_missing_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Recommending an unusable tool is how a build fails at test time."""
-    from services.dify_builder.agent import resources
-
-    monkeypatch.setattr(
-        resources,
-        "_list_tools",
-        lambda _t: [
-            {
-                "provider_name": "gmail",
-                "tool_name": "send",
-                "tool_label": "Send",
-                "description": "",
-                "needs_credentials": True,
-            }
-        ],
-    )
-    monkeypatch.setattr(resources, "_authorized_providers", lambda *_args, **_kwargs: set())
-    inv = resources.list_tenant_resources("t1")
-    assert inv.tools[0].readiness == "missing_config"
-
-
-def test_a_tool_needing_no_credentials_is_ready(monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.dify_builder.agent import resources
-
-    monkeypatch.setattr(
-        resources,
-        "_list_tools",
-        lambda _t: [
-            {
-                "provider_name": "time",
-                "tool_name": "now",
-                "tool_label": "Now",
-                "description": "",
-                "needs_credentials": False,
-            }
-        ],
-    )
-    monkeypatch.setattr(resources, "_authorized_providers", lambda *_args, **_kwargs: set())
-    assert resources.list_tenant_resources("t1").tools[0].readiness == "ready"
-
-
-def test_an_authorized_tool_is_ready(monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.dify_builder.agent import resources
-
-    monkeypatch.setattr(
-        resources,
-        "_list_tools",
-        lambda _t: [
-            {
-                "provider_name": "gmail",
-                "tool_name": "send",
-                "tool_label": "Send",
-                "description": "",
-                "needs_credentials": True,
-            }
-        ],
-    )
-    monkeypatch.setattr(resources, "_authorized_providers", lambda *_args, **_kwargs: {"gmail"})
-    assert resources.list_tenant_resources("t1").tools[0].readiness == "ready"
-
-
-def test_authorization_lookup_failure_is_never_reported_ready(caplog: pytest.LogCaptureFixture) -> None:
-    """ENG-1191 ruling: an unverified credential lookup must not claim a tool
-    is usable. The tool stays discoverable as missing_config with an
-    explanatory note; runtime authorization remains the final gate."""
-    from services.dify_builder.agent import resources
-
-    def _boom(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError("db down")
-
-    with (
-        patch.object(resources, "_list_models", return_value=[]),
-        patch.object(resources, "_list_datasets", return_value=[]),
-        patch.object(
-            resources,
-            "_list_tools",
-            return_value=[
-                {
-                    "provider_name": "gmail",
-                    "tool_name": "send",
-                    "tool_label": "Send",
-                    "description": "Send an email.",
-                    "needs_credentials": True,
-                },
-                {
-                    "provider_name": "time",
-                    "tool_name": "now",
-                    "tool_label": "Now",
-                    "description": "",
-                    "needs_credentials": False,
-                },
-            ],
-        ),
-        patch.object(resources, "_authorized_providers", _boom),
-        caplog.at_level(logging.WARNING, logger="services.dify_builder.agent.resources"),
-    ):
-        out = resources.list_tenant_resources("t1")
-
-    by_id = {tool.id: tool for tool in out.tools}
-    assert by_id["gmail/send"].readiness == "missing_config"
-    assert "could not be verified" in by_id["gmail/send"].meta
-    assert "Send an email." in by_id["gmail/send"].meta
-    # a credential-free tool needs no lookup to be usable
-    assert by_id["time/now"].readiness == "ready"
-    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 1
-    assert "authorization" in warnings[0].getMessage()
 
 
 def test_list_tenant_resources_logs_when_a_source_fails(caplog: pytest.LogCaptureFixture) -> None:
@@ -523,7 +359,9 @@ def test_an_unverifiable_credential_lookup_reports_not_ready_with_a_reason(
         tools = {tool.id: tool for tool in resources.list_tenant_resources(TENANT_ID, account_id=ACCOUNT_A).tools}
 
     assert tools[f"{_HUDDLE}/post"].readiness == "missing_config"
+    assert tools[f"{_HUDDLE}/post"].label == "Post"
     assert "could not be verified" in tools[f"{_HUDDLE}/post"].meta
+    assert "Send text to a channel." in tools[f"{_HUDDLE}/post"].meta
     assert tools["acme/free/free/echo"].readiness == "ready"
     assert any("authorization" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
 

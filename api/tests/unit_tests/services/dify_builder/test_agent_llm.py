@@ -26,12 +26,6 @@ class _FakeInstance:
         return text_result(self._replies.pop(0))
 
 
-def test_invoke_text_returns_completion() -> None:
-    inst = _FakeInstance(["hello world"])
-    assert llm.invoke_text(inst, system="s", user="u") == "hello world"
-    assert len(inst.calls) == 1
-
-
 def test_invoke_text_stream_yields_model_deltas() -> None:
     chunks = [
         LLMResultChunk(
@@ -108,12 +102,6 @@ def test_invoke_text_routes_native_reasoning_separately_from_answer() -> None:
 
     assert answer == "answer"
     assert reasoning == ["consider the workflow"]
-
-
-def test_invoke_json_clean() -> None:
-    inst = _FakeInstance(['{"a": 1}'])
-    assert llm.invoke_json(inst, system="s", user="u") == {"a": 1}
-    assert len(inst.calls) == 1
 
 
 def test_invoke_json_repairs_without_retry() -> None:

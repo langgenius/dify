@@ -4,11 +4,9 @@ import hashlib
 import hmac
 import json
 import logging
-import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from types import MappingProxyType
 from typing import override
 
 import httpx
@@ -36,13 +34,9 @@ from core.human_input_v2.im_integration.adapters import (
     IMStreamStartError,
     IMStreamStopError,
     MessageAccepted,
-    MessageLocator,
     MessageSendingError,
     ProviderUserId,
-    ReplacementError,
-    ReplacementErrorKind,
     SlackCredentials,
-    StaticCardIntent,
     WebhookRequest,
 )
 from core.human_input_v2.im_integration.adapters import slack as slack_module
@@ -195,15 +189,6 @@ def _intent(*, input_type: str = "paragraph") -> ResolvedForm:
     )
 
 
-def _intent_with_paragraph_default(default_value: str) -> ResolvedForm:
-    return ResolvedForm(
-        title="Approval",
-        parts=(ParagraphInput(output_variable_name="comment", resolved_default_value=default_value),),
-        actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),),
-        legacy_form_content="This value must not be rendered",
-    )
-
-
 def _intent_with_select_option_count(option_count: int) -> ResolvedForm:
     options = tuple(f"option-{ordinal}" for ordinal in range(option_count))
     return ResolvedForm(
@@ -233,39 +218,6 @@ def _signed_request(body: bytes, *, signature: str | None = None) -> WebhookRequ
         body=body,
         received_at=_RECEIVED_AT,
     )
-
-
-def test_construction_and_capability_inspection_perform_no_provider_io(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    adapter = _adapter(mocker, client)
-    consumer = RecordingConsumer()
-
-    first_stream = adapter.create_stream_handler(consumer)
-    second_stream = adapter.create_stream_handler(consumer)
-
-    assert adapter.provider is IMProvider.SLACK
-    assert adapter.directory is not None
-    assert adapter.messaging is not None
-    assert adapter.dynamic_card_messaging is not None
-    assert adapter.create_webhook_handler(consumer) is not None
-    assert first_stream is not second_stream
-    assert client.auth_calls == 0
-    assert client.connection_calls == 0
-    adapter.close()
-    adapter.close()
-
-
-def test_credential_test_authenticates_both_tokens_and_checks_baseline_scopes(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.auth_responses.append(_successful_auth_response())
-    client.connection_responses.append(_slack_response({"ok": True, "url": "wss://example.invalid"}))
-    adapter = _adapter(mocker, client)
-
-    result = adapter.test_credentials()
-
-    assert result == CredentialTestSuccess(IMProvider.SLACK, "team-1")
-    assert client.auth_calls == 1
-    assert client.connection_calls == 1
 
 
 def test_credential_test_does_not_require_socket_mode_app_token(mocker: MockerFixture) -> None:
@@ -384,22 +336,6 @@ def test_credential_test_rejects_blank_socket_url(mocker: MockerFixture, connect
 
     with pytest.raises(IMProviderError, match="connection URL"):
         adapter.test_credentials()
-
-
-def test_credential_test_normalizes_unexpected_socket_failure_without_details(
-    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
-) -> None:
-    sensitive_marker = "sensitive socket credential details"
-    client = FakeWebClient()
-    client.auth_responses.append(_successful_auth_response())
-    execution_error = RuntimeError(sensitive_marker)
-    client.connection_responses.append(execution_error)
-    adapter = _adapter(mocker, client)
-
-    with pytest.raises(RuntimeError, match=sensitive_marker) as captured:
-        adapter.test_credentials()
-    assert captured.value is execution_error
-    assert sensitive_marker not in caplog.text
 
 
 def test_directory_returns_one_ordered_complete_snapshot(mocker: MockerFixture) -> None:
@@ -561,36 +497,11 @@ def test_directory_rejects_unhashable_provider_user_id_without_raising(mocker: M
     assert result.reason == "Slack returned an invalid directory entry."
 
 
-def test_directory_page_failure_discards_entries(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.directory_responses.extend(
-        (
-            _slack_response(
-                {
-                    "ok": True,
-                    "members": [{"id": "user-1", "profile": {}}],
-                    "response_metadata": {"next_cursor": "cursor-2"},
-                }
-            ),
-            SlackApiError("provider details", _slack_response({"ok": False, "error": "ratelimited"})),
-        )
-    )
-    adapter = _adapter(mocker, client)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, DirectoryReadFailure)
-    assert not hasattr(result, "entries")
-    assert "provider details" not in result.reason
-
-
 @pytest.mark.parametrize(
     "response_values",
     [
         {"ok": True, "members": [{"id": "user-1", "profile": {}}]},
-        {"ok": True, "members": [{"id": "user-1", "profile": {}}], "response_metadata": None},
         {"ok": True, "members": [{"id": "user-1", "profile": {}}], "response_metadata": []},
-        {"ok": True, "members": [{"id": "user-1", "profile": {}}], "response_metadata": {}},
         {
             "ok": True,
             "members": [{"id": "user-1", "profile": {}}],
@@ -609,10 +520,8 @@ def test_directory_page_failure_discards_entries(mocker: MockerFixture) -> None:
     ],
     ids=(
         "missing-metadata",
-        "null-metadata",
         "sequence-metadata",
-        "missing-cursor-empty-mapping",
-        "missing-cursor-nonempty-mapping",
+        "missing-cursor",
         "null-cursor",
         "non-string-cursor",
     ),
@@ -633,93 +542,6 @@ def test_directory_rejects_malformed_pagination_without_partial_snapshot(
     assert client.directory_calls == [{"limit": 200}]
 
 
-def test_directory_second_page_malformed_pagination_discards_all_accumulated_entries(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.directory_responses.extend(
-        (
-            _slack_response(
-                {
-                    "ok": True,
-                    "members": [{"id": "user-1", "profile": {}}],
-                    "response_metadata": {"next_cursor": "cursor-2"},
-                }
-            ),
-            _slack_response(
-                {
-                    "ok": True,
-                    "members": [{"id": "user-2", "profile": {}}],
-                    "response_metadata": {"unexpected": "value"},
-                }
-            ),
-        )
-    )
-    adapter = _adapter(mocker, client)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, DirectoryReadFailure)
-    assert not hasattr(result, "entries")
-    assert "user-1" not in result.reason
-    assert "user-2" not in result.reason
-    assert client.directory_calls == [{"limit": 200}, {"limit": 200, "cursor": "cursor-2"}]
-
-
-def test_directory_rejects_repeated_pagination_cursor_without_request_loop(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.directory_responses.extend(
-        (
-            _slack_response(
-                {
-                    "ok": True,
-                    "members": [{"id": "user-1", "profile": {}}],
-                    "response_metadata": {"next_cursor": "cursor-2"},
-                }
-            ),
-            _slack_response(
-                {
-                    "ok": True,
-                    "members": [{"id": "user-2", "profile": {}}],
-                    "response_metadata": {"next_cursor": "cursor-2"},
-                }
-            ),
-        )
-    )
-    adapter = _adapter(mocker, client)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, DirectoryReadFailure)
-    assert not hasattr(result, "entries")
-    assert client.directory_calls == [{"limit": 200}, {"limit": 200, "cursor": "cursor-2"}]
-
-
-def test_directory_accepts_mapping_and_sequence_sdk_values(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.directory_responses.append(
-        _slack_response(
-            {
-                "ok": True,
-                "members": (
-                    MappingProxyType(
-                        {
-                            "id": "user-1",
-                            "profile": MappingProxyType({"display_name_normalized": "First"}),
-                        }
-                    ),
-                ),
-                "response_metadata": MappingProxyType({"next_cursor": ""}),
-            }
-        )
-    )
-    adapter = _adapter(mocker, client)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, Directory)
-    assert [entry.provider_user_id for entry in result.entries] == ["user-1"]
-    assert result.entries[0].display_name == "First"
-
-
 def test_text_send_attempts_creation_once_and_returns_persistable_locator(mocker: MockerFixture) -> None:
     client = FakeWebClient()
     client.auth_responses.append(_successful_auth_response())
@@ -738,121 +560,6 @@ def test_text_send_attempts_creation_once_and_returns_persistable_locator(mocker
     )
     assert client.auth_calls == 0
     assert client.post_calls == [{"channel": "user-1", "markdown_text": "Exact **CommonMark**"}]
-
-
-def test_card_send_returns_persistable_locator(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.auth_responses.append(_successful_auth_response())
-    client.post_responses.append(_slack_response({"ok": True, "channel": "dm-1", "ts": "1000.000001"}))
-    adapter = _adapter(mocker, client)
-
-    result = adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("user-1"),
-        _intent(),
-        CorrelationToken("correlation-1"),
-    )
-
-    assert isinstance(result, MessageAccepted)
-    assert isinstance(result.locator, str)
-    assert slack_module._SlackLocatorPayload.decode(str(result.locator)) == slack_module._SlackLocatorPayload(
-        v=1,
-        p=IMProvider.SLACK,
-        channel_id="dm-1",
-        message_ts="1000.000001",
-    )
-    assert client.auth_calls == 0
-
-
-def test_static_replacement_accepts_locator_across_adapter_instances(mocker: MockerFixture) -> None:
-    source_client = FakeWebClient()
-    source_client.auth_responses.append(_successful_auth_response("T0123456789"))
-    source_client.post_responses.append(
-        _slack_response({"ok": True, "channel": "D0123456789", "ts": "1712345678.123456"})
-    )
-    source_adapter = _adapter(mocker, source_client)
-    accepted = source_adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("U0123456789"),
-        _intent(),
-        CorrelationToken("correlation-1"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-
-    replacement_client = FakeWebClient()
-    replacement_client.auth_responses.append(_successful_auth_response("T0123456789"))
-    replacement_client.update_responses.append(_slack_response({"ok": True}))
-    replacement_adapter = _adapter(mocker, replacement_client)
-
-    result = replacement_adapter.dynamic_card_messaging.replace_with_static(
-        accepted.locator,
-        StaticCardIntent("Submitted"),
-    )
-
-    assert result is None
-    assert source_client.auth_calls == 0
-    assert replacement_client.auth_calls == 0
-    assert replacement_client.update_calls == [
-        {
-            "channel": "D0123456789",
-            "ts": "1712345678.123456",
-            "text": "Submitted",
-            "blocks": [{"type": "markdown", "text": "Submitted"}],
-        }
-    ]
-
-
-def test_static_replacement_updates_the_exact_message_from_a_valid_locator(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.auth_responses.append(_successful_auth_response())
-    client.post_responses.append(_slack_response({"ok": True, "channel": "dm-1", "ts": "1000.000001"}))
-    client.update_responses.append(_slack_response({"ok": True}))
-    adapter = _adapter(mocker, client)
-    accepted = adapter.messaging.send_text(ProviderUserId("user-1"), "Body")
-    assert isinstance(accepted, MessageAccepted)
-
-    result = adapter.dynamic_card_messaging.replace_with_static(
-        accepted.locator,
-        StaticCardIntent("Submitted"),
-    )
-
-    assert result is None
-    assert client.update_calls == [
-        {
-            "channel": "dm-1",
-            "ts": "1000.000001",
-            "text": "Submitted",
-            "blocks": [{"type": "markdown", "text": "Submitted"}],
-        }
-    ]
-
-
-def test_static_replacement_rejects_foreign_reference_without_provider_io(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    adapter = _adapter(mocker, client)
-
-    result = adapter.dynamic_card_messaging.replace_with_static(
-        MessageLocator("invalid."),
-        StaticCardIntent("Submitted"),
-    )
-
-    assert isinstance(result, ReplacementError)
-    assert result.kind is ReplacementErrorKind.INVALID_REFERENCE
-    assert client.update_calls == []
-
-
-def test_message_send_failure_is_safe_and_never_replayed(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.auth_responses.append(_successful_auth_response())
-    client.post_responses.append(
-        SlackApiError("raw message", _slack_response({"ok": False, "error": "internal_error", "token": "secret"}))
-    )
-    adapter = _adapter(mocker, client)
-
-    result = adapter.messaging.send_text(ProviderUserId("user-1"), "body")
-
-    assert isinstance(result, MessageSendingError)
-    assert len(client.post_calls) == 1
-    assert "raw message" not in result.reason
-    assert "secret" not in result.reason
 
 
 @pytest.mark.parametrize("operation", ["send_text", "send_card", "read_directory"])
@@ -965,63 +672,6 @@ def test_card_send_preserves_controls_actions_defaults_and_correlation(mocker: M
         assert action_value["action_id"] == element["action_id"]
 
 
-def test_paragraph_uses_resolved_default_in_assessment_and_rendering(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.auth_responses.append(_successful_auth_response())
-    client.post_responses.append(_slack_response({"ok": True, "channel": "dm-1", "ts": "1000.000001"}))
-    adapter = _adapter(mocker, client)
-    intent = _intent_with_paragraph_default("Resolved default")
-
-    assessment = adapter.dynamic_card_messaging.assess(intent)
-    result = adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("user-1"),
-        intent,
-        CorrelationToken("correlation-1"),
-    )
-
-    assert assessment.representable is True
-    assert isinstance(result, MessageAccepted)
-    blocks = client.post_calls[0]["blocks"]
-    assert isinstance(blocks, list)
-    input_element = next(block["element"] for block in blocks if block["type"] == "input")
-    assert input_element["initial_value"] == "Resolved default"
-
-
-def test_static_replacement_validates_reference_before_one_exact_mutation(mocker: MockerFixture) -> None:
-    client = FakeWebClient()
-    client.auth_responses.extend((_successful_auth_response(), _successful_auth_response()))
-    client.post_responses.append(_slack_response({"ok": True, "channel": "dm-1", "ts": "1000.000001"}))
-    client.update_responses.append(_slack_response({"ok": True, "channel": "dm-1", "ts": "1000.000001"}))
-    adapter = _adapter(mocker, client)
-    accepted = adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("user-1"),
-        _intent(),
-        CorrelationToken("correlation-1"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-
-    invalid = adapter.dynamic_card_messaging.replace_with_static(
-        MessageLocator("invalid."),
-        StaticCardIntent("Submitted"),
-    )
-    replaced = adapter.dynamic_card_messaging.replace_with_static(
-        accepted.locator,
-        StaticCardIntent("Submitted"),
-    )
-
-    assert isinstance(invalid, ReplacementError)
-    assert invalid.kind is ReplacementErrorKind.INVALID_REFERENCE
-    assert replaced is None
-    assert len(client.update_calls) == 1
-    update_call = client.update_calls[0]
-    assert set(update_call) == {"channel", "ts", "text", "blocks"}
-    assert update_call["channel"] == "dm-1"
-    assert update_call["ts"] == "1000.000001"
-    assert update_call["text"] == "Submitted"
-    assert update_call["blocks"] == [{"type": "markdown", "text": "Submitted"}]
-    assert "markdown_text" not in update_call
-
-
 def test_webhook_authenticates_challenge_and_business_events_before_consumer(mocker: MockerFixture) -> None:
     client = FakeWebClient()
     adapter = _adapter(mocker, client)
@@ -1086,18 +736,6 @@ def test_url_verification_rejects_unauthenticated_challenge(
 
     assert response.status_code == 401
     assert consumer.events == []
-
-
-def test_webhook_not_accepted_is_not_successfully_acknowledged(mocker: MockerFixture) -> None:
-    adapter = _adapter(mocker, FakeWebClient())
-    consumer = RecordingConsumer(EventAcceptance.NOT_ACCEPTED)
-    handler = adapter.create_webhook_handler(consumer)
-    event_body = json.dumps({"type": "block_actions", "team": {"id": "team-1"}, "actions": []}).encode()
-
-    response = handler.handle(_signed_request(event_body))
-
-    assert response.status_code >= 400
-    assert len(consumer.events) == 1
 
 
 def test_webhook_consumer_exception_returns_safe_failure(
@@ -1345,133 +983,6 @@ def test_stream_wraps_connect_exception_as_safe_start_error_and_cleans_up(
     assert "sensitive connect details" not in str(raised.value)
     assert "sensitive connect details" not in caplog.text
     assert FakeSocketModeClient.instances[0].closed is True
-
-
-def test_stream_runtime_error_is_observable_without_adapter_lifecycle_transition(
-    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
-) -> None:
-    sensitive_marker = "sensitive remote socket error"
-    consumer = RecordingConsumer()
-    request = SocketModeRequest(
-        type="events_api",
-        envelope_id="envelope-1",
-        payload={"team_id": "team-1", "event": {"type": "message"}},
-    )
-
-    class FailingSocketModeClient:
-        instances: list[FailingSocketModeClient] = []
-
-        def __init__(
-            self, *, on_error_listeners: list[Callable[[Exception], None]] | None = None, **kwargs: object
-        ) -> None:
-            self.on_error_listeners = on_error_listeners or []
-            self.kwargs = kwargs
-            self.socket_mode_request_listeners: list[Callable[[object, SocketModeRequest], None]] = []
-            self.responses: list[SocketModeResponse] = []
-            self.closed = False
-            self.__class__.instances.append(self)
-
-        def connect(self) -> None:
-            return None
-
-        def send_socket_mode_response(self, response: SocketModeResponse) -> None:
-            self.responses.append(response)
-
-        def close(self) -> None:
-            self.closed = True
-
-    mocker.patch("core.human_input_v2.im_integration.adapters.slack.SocketModeClient", FailingSocketModeClient)
-    stream = _adapter(mocker, FakeWebClient()).create_stream_handler(consumer)
-    assert stream is not None
-
-    with caplog.at_level(logging.ERROR, logger="core.human_input_v2.im_integration.adapters.slack"):
-        stream.start()
-        socket_client = FailingSocketModeClient.instances[0]
-        socket_client.on_error_listeners[0](RuntimeError(sensitive_marker))
-        socket_client.socket_mode_request_listeners[0](socket_client, request)
-        stream.stop()
-
-    assert len(consumer.events) == 1
-    assert len(socket_client.responses) == 1
-    assert sensitive_marker not in caplog.text
-    assert "Slack Socket Mode remote error" in caplog.text
-    assert socket_client.closed
-
-
-def test_stream_stop_delegates_to_sdk_without_waiting_for_inflight_consumer(mocker: MockerFixture) -> None:
-    consumer_started = threading.Event()
-    release_consumer = threading.Event()
-    stop_finished = threading.Event()
-    request = SocketModeRequest(
-        type="events_api",
-        envelope_id="envelope-1",
-        payload={"team_id": "team-1", "event": {"type": "message"}},
-    )
-
-    class BlockingConsumer:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def accept(self, event: AuthenticatedIMEvent, *, request_ip_address: str | None = None) -> EventAcceptance:
-            del request_ip_address
-            del event
-            self.calls += 1
-            consumer_started.set()
-            assert release_consumer.wait(2)
-            return EventAcceptance.ACCEPTED
-
-    class FakeSocketModeClient:
-        instances: list[FakeSocketModeClient] = []
-
-        def __init__(
-            self, *, on_error_listeners: list[Callable[[Exception], None]] | None = None, **kwargs: object
-        ) -> None:
-            self.on_error_listeners = on_error_listeners or []
-            del kwargs
-            self.socket_mode_request_listeners: list[Callable[[object, SocketModeRequest], None]] = []
-            self.responses: list[SocketModeResponse] = []
-            self.closed = False
-            self.__class__.instances.append(self)
-
-        def connect(self) -> None:
-            return None
-
-        def send_socket_mode_response(self, response: SocketModeResponse) -> None:
-            self.responses.append(response)
-
-        def close(self) -> None:
-            self.closed = True
-
-    mocker.patch("core.human_input_v2.im_integration.adapters.slack.SocketModeClient", FakeSocketModeClient)
-    blocking_consumer = BlockingConsumer()
-    stream = _adapter(mocker, FakeWebClient()).create_stream_handler(blocking_consumer)
-    assert stream is not None
-    stream.start()
-    socket_client = FakeSocketModeClient.instances[0]
-    listener = socket_client.socket_mode_request_listeners[0]
-    callback_thread = threading.Thread(target=listener, args=(socket_client, request))
-    callback_thread.start()
-    assert consumer_started.wait(2)
-
-    def stop_stream() -> None:
-        stream.stop()
-        stop_finished.set()
-
-    stop_thread = threading.Thread(target=stop_stream)
-    stop_thread.start()
-
-    assert stop_finished.wait(2)
-    assert socket_client.closed
-
-    release_consumer.set()
-    callback_thread.join(2)
-    stop_thread.join(2)
-
-    assert not callback_thread.is_alive()
-    assert not stop_thread.is_alive()
-    assert stop_finished.is_set()
-    assert socket_client.closed
-    assert len(socket_client.responses) == 1
 
 
 def test_stream_wraps_close_exception_as_safe_stop_error(

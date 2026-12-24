@@ -3,6 +3,7 @@ import ReactFlow, { ReactFlowProvider } from 'reactflow'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createWorkflowAppStore as createWorkflowStore } from '@/app/components/workflow-app/__tests__/workflow-store'
+import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import Header from '@/app/components/workflow/header/index'
 import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import { WorkflowContext } from '@/app/components/workflow/store/workflow'
@@ -91,14 +92,23 @@ describe('Workflow header positioning', () => {
                     { id: 'selected-node', position: { x: 0, y: 100 }, data: { selected: true } },
                   ]}
                 />
-                <Header
-                  normal={{
-                    components: {
-                      middle: <Button>Publish</Button>,
-                      actions: <DifyBuilderPanelToggle />,
-                    },
+                <EditorResourceScope
+                  resource={{
+                    kind: 'app',
+                    appId: 'app-1',
+                    mode: 'workflow',
+                    collaborationEnabled: false,
                   }}
-                />
+                >
+                  <Header
+                    normal={{
+                      components: {
+                        middle: <Button>Publish</Button>,
+                        actions: <DifyBuilderPanelToggle />,
+                      },
+                    }}
+                  />
+                </EditorResourceScope>
               </ReactFlowProvider>
             </section>
           </HooksStoreContext>

@@ -566,6 +566,72 @@ def test_summary_scores_only_use_current_node_identity_and_preserve_parent_mappi
     )
 
 
+@pytest.mark.parametrize(
+    ("include_direct_image_hit", "current_summary", "expected_files"),
+    [
+        pytest.param(False, True, ["bound-image"], id="summary-only"),
+        pytest.param(True, True, ["bound-image"], id="summary-and-image"),
+        pytest.param(False, False, [], id="stale-summary-and-text"),
+    ],
+)
+def test_summary_hit_returns_bound_image_once(
+    gateway: DatasetHitTestingGateway,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    include_direct_image_hit: bool,
+    current_summary: bool,
+    expected_files: list[str],
+) -> None:
+    """Return a bound image once for a current summary, without changing the score."""
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                _document("document"),
+                _segment("safe-segment", "parent-node"),
+                _file("bound-image"),
+                _binding("bound-image"),
+                DocumentSegmentSummary(
+                    dataset_id=REF.dataset_id,
+                    document_id="document",
+                    chunk_id="safe-segment",
+                    summary_content="manual summary",
+                    summary_index_node_id="summary-node",
+                    status=SummaryStatus.COMPLETED,
+                ),
+            ]
+        )
+    hits = [
+        _hit(
+            "summary-node" if current_summary else "stale-summary-node",
+            summary=True,
+            summary_segment_id="safe-segment",
+            score=0.9,
+        )
+    ]
+    if not current_summary:
+        hits.append(_hit("parent-node", score=0.7))
+    if include_direct_image_hit:
+        hits.append(_hit("bound-image", image=True, score=0.5))
+    monkeypatch.setattr(
+        RetrievalService,
+        "retrieve",
+        create_autospec(RetrievalService.retrieve, spec_set=True, return_value=hits),
+    )
+
+    with bind_file_access_scope(_scope()):
+        response = HitTestingResponse.model_validate(
+            gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", None, None, None)).response
+        )
+
+    assert len(response.records) == 1
+    record = response.records[0]
+    assert isinstance(record, HitTestingRecord)
+    assert record.segment.id == "safe-segment"
+    assert record.summary == ("manual summary" if current_summary else None)
+    assert record.score == (0.9 if current_summary else 0.7)
+    assert [file.id for file in record.files] == expected_files
+
+
 @pytest.mark.parametrize("missing_node_id", [None, ""])
 def test_summary_hit_without_vector_node_identity_is_rejected(
     gateway: DatasetHitTestingGateway,

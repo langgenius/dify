@@ -7,7 +7,7 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi, route } from '@/test/fake-api'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { SnippetSidebarContent } from '../snippet-sidebar'
 
 const MIB = 1024 * 1024
@@ -72,7 +72,6 @@ it('adds a default file list from the Snippet sidebar and enforces the configure
     </Query>,
     {
       wrapper: createTestNavigation({
-        segments: ['orchestrate'],
         url: '/snippets/snippet-1/orchestrate',
         params: { snippetId: 'snippet-1' },
       }).NavigationProvider,

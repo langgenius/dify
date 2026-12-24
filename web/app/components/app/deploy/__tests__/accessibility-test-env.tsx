@@ -40,7 +40,7 @@ import {
 } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import AppDeploy from '..'
 

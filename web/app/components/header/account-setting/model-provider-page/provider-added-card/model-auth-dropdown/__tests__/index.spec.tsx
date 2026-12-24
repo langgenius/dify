@@ -13,17 +13,6 @@ import ModelAuthDropdown from '../index'
 
 const render = (ui: React.ReactElement) => renderWithConsoleQuery(ui)
 
-vi.mock('../../../model-auth/hooks/use-auth', () => ({
-  useAuth: () => ({
-    openConfirmDelete: vi.fn(),
-    closeConfirmDelete: vi.fn(),
-    doingAction: false,
-    handleConfirmDelete: vi.fn(),
-    deleteCredentialId: null,
-    handleOpenModal: vi.fn(),
-  }),
-}))
-
 const createState = (overrides: Partial<CredentialPanelState> = {}): CredentialPanelState => ({
   variant: 'credits-active',
   priority: 'credits',

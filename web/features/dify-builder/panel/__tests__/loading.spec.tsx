@@ -3,8 +3,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
-import dynamic from 'next/dist/shared/lib/app-dynamic'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
+import { lazy, Suspense } from 'react'
 import englishCommon from '@/i18n/locales/en-US/common.json'
 import englishBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import englishWorkflowAgent from '@/i18n/locales/en-US/workflow-agent.json'
@@ -18,6 +17,7 @@ import chineseBuilder from '@/i18n/locales/zh-Hans/dify-builder.json'
 import chineseWorkflowAgent from '@/i18n/locales/zh-Hans/workflow-agent.json'
 import chineseWorkflow from '@/i18n/locales/zh-Hans/workflow.json'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import DifyBuilderPanel from '..'
 import { difyBuilderConversationAtom, difyBuilderSessionViewAtom } from '../../session/state'
 vi.unmock('react-i18next')
@@ -52,9 +52,7 @@ vi.mock('@/app/components/workflow/store/workflow', () => ({
 }))
 
 // The default test resolver uses Pages Router dynamic; the editor uses App Router dynamic.
-const DynamicDifyBuilderPanel = dynamic(() => Promise.resolve({ default: DifyBuilderPanel }), {
-  ssr: false,
-})
+const DynamicDifyBuilderPanel = lazy(() => Promise.resolve({ default: DifyBuilderPanel }))
 
 const translations = {
   'en-US': {
@@ -156,7 +154,9 @@ const renderPanel = async (
               ]),
           )}
         >
-          <DynamicDifyBuilderPanel />
+          <Suspense fallback={null}>
+            <DynamicDifyBuilderPanel />
+          </Suspense>
         </I18nClientProvider>
       </Provider>,
       { queryClient },

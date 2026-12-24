@@ -5,7 +5,7 @@ import { autoAvatarLibraryRoutes, browserEmojiCatalogRoutes } from '@/test/auto-
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { basePath } from '@/utils/var'
 import { CreateAgentDialog } from '../create-agent-dialog'
 

@@ -1,21 +1,22 @@
 import type { ReactNode } from 'react'
 import type { AgentV2NodeType } from '../types'
 import { screen } from '@testing-library/react'
-import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ErrorHandleTypeEnum } from '../../_base/components/error-handle/types'
 import BaseNode from '../../_base/node'
 import { AgentV2Node } from '../node'
 
-const { mockUseAgentRosterDetail, mockUseWorkflowInlineAgentDetail } = vi.hoisted(() => ({
-  mockUseAgentRosterDetail: vi.fn(),
-  mockUseWorkflowInlineAgentDetail: vi.fn(),
-}))
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWorkflowFlowComponent = createRouterTestRenderer(
+  renderWorkflowFlowComponentWithoutRouter,
+  navigation,
+)
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
+const { mockUseAgentRosterDetail } = vi.hoisted(() => ({
+  mockUseAgentRosterDetail: vi.fn(),
 }))
 
 vi.mock('../../_base/components/setting-item', () => ({
@@ -40,8 +41,6 @@ vi.mock('../../_base/components/setting-item', () => ({
 vi.mock('../hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../hooks')>()),
   useAgentRosterDetail: (agentId?: string) => mockUseAgentRosterDetail(agentId),
-  useWorkflowInlineAgentDetail: (nodeId?: string, agentId?: string | null) =>
-    mockUseWorkflowInlineAgentDetail(nodeId, agentId),
   useCreateInlineAgentBinding: () => ({ createInlineAgentBinding: vi.fn() }),
 }))
 
@@ -88,26 +87,9 @@ describe('agent/node', () => {
           }
         : undefined,
     }))
-    mockUseWorkflowInlineAgentDetail.mockImplementation(
-      (nodeId?: string, agentId?: string | null) => ({
-        isPending: false,
-        data:
-          nodeId && agentId
-            ? {
-                agent: {
-                  id: agentId,
-                  name: 'Workflow Agent 1',
-                  description: '',
-                  scope: 'workflow_only',
-                  status: 'active',
-                },
-              }
-            : undefined,
-      }),
-    )
   })
 
-  it('renders the fixed inline setup name when workflow composer state is loaded', () => {
+  it('renders the fixed inline setup name without waiting for the agent', () => {
     render(
       <AgentV2Node
         id="agent-node"
@@ -122,8 +104,6 @@ describe('agent/node', () => {
     )
 
     expect(mockUseAgentRosterDetail).toHaveBeenCalledWith(undefined)
-    expect(mockUseWorkflowInlineAgentDetail).toHaveBeenCalledWith('agent-node', 'inline-agent-1')
-    expect(screen.queryByText('Workflow Agent 1')).not.toBeInTheDocument()
     expect(
       screen.getByText('workflowAgent.nodes.agent.roster.inlineSetup.name'),
     ).toBeInTheDocument()
@@ -132,28 +112,14 @@ describe('agent/node', () => {
     ).toBeInTheDocument()
   })
 
-  it('renders a stable inline placeholder while agent detail is loading', () => {
-    mockUseWorkflowInlineAgentDetail.mockReturnValue({
-      isPending: true,
-      data: undefined,
-    })
+  it('draws a loading skeleton only while the roster agent loads', () => {
+    mockUseAgentRosterDetail.mockReturnValue({ isPending: true, data: undefined })
+    const { container, rerender } = render(<AgentV2Node id="agent-node" data={createData()} />)
+    expect(container.querySelector('[data-dify-skeleton]')).toBeInTheDocument()
 
-    render(
-      <AgentV2Node
-        id="agent-node"
-        data={createData({
-          agent_binding: {
-            binding_type: 'inline_agent',
-            agent_id: 'inline-agent-1',
-            current_snapshot_id: 'snapshot-1',
-          },
-        })}
-      />,
-    )
-
-    expect(
-      screen.queryByText('workflowAgent.nodes.agent.roster.inlineSetup.name'),
-    ).not.toBeInTheDocument()
+    mockUseAgentRosterDetail.mockReturnValue({ isPending: false, data: undefined })
+    rerender(<AgentV2Node id="agent-node" data={createData()} />)
+    expect(container.querySelector('[data-dify-skeleton]')).not.toBeInTheDocument()
   })
 
   it('renders an error state when no roster agent is selected', () => {

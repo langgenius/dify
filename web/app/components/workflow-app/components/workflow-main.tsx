@@ -1,3 +1,4 @@
+import type { WorkflowDslDialogHandles } from '../dsl/workflow-dsl-dialogs'
 import type { Features as FeaturesData } from '@/app/components/base/features/types'
 import type { WorkflowProps } from '@/app/components/workflow'
 import type {
@@ -7,12 +8,13 @@ import type {
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -33,7 +35,7 @@ import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import HumanInputMigrationProvider from '@/app/components/workflow/nodes/human-input-v2/migration/provider'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { permissionContextAtom } from '@/context/permission-state'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DifyBuilderProvider } from '@/features/dify-builder/editor'
@@ -43,7 +45,8 @@ import { useDifyBuilderViewportInteraction } from '@/features/dify-builder/edito
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
-import { useDSLByCanEdit } from '../hooks/use-DSL'
+import { useWorkflowDslExport } from '../dsl/use-workflow-dsl-export'
+import { WorkflowDslDialogs } from '../dsl/workflow-dsl-dialogs'
 import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
@@ -53,7 +56,7 @@ import WorkflowChildren from './workflow-children'
 import { WorkflowEditorLayout } from './workflow-editor-layout'
 import WorkflowPanel from './workflow-panel'
 
-const DifyBuilderPanel = dynamic(() => import('@/features/dify-builder/panel'), { ssr: false })
+const DifyBuilderPanel = lazy(() => import('@/features/dify-builder/panel'))
 
 type WorkflowMainProps = Pick<WorkflowProps, 'nodes' | 'edges' | 'viewport'>
 type WorkflowDataUpdatePayload = Pick<
@@ -115,15 +118,10 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
   })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-      }),
-    [appDetail.maintainer, appDetail.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getAppACLCapabilities(appDetail, permissionContext),
+    [appDetail, permissionContext],
   )
   const {
     startCursorTracking,
@@ -276,13 +274,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&
         collaborationManager.getIsLeader()
       ) {
-        let syncSucceeded = false
-        await doSyncWorkflowDraft(false, {
-          onSuccess: () => {
-            syncSucceeded = true
-          },
-        })
-        if (syncSucceeded)
+        const saved = await doSyncWorkflowDraft(false, undefined, { forceLocal: true })
+        if (saved)
           varsUpdateCompletedSyncRef.current = Math.max(
             varsUpdateCompletedSyncRef.current,
             snapshot.syncRequest,
@@ -407,7 +400,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         return
       }
 
-      collaborationManager.refreshGraphSynchronously()
       void doSyncWorkflowDraft(false, undefined, { forceLocal: true })
         .then((result) => {
           acknowledge(
@@ -473,14 +465,28 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowRunAllTriggersInWorkflow,
   } = useWorkflowStartRun(handleRun, doSyncWorkflowDraft)
   const availableNodesMetaData = useWorkflowNodeCatalog()
-  const { exportCheck, handleExportDSL, isExporting } = useDSLByCanEdit(appACLCapabilities.canEdit)
+  const [dslDialogs] = useState<WorkflowDslDialogHandles>(() => ({
+    export: createAlertDialogHandle(),
+    import: createDialogHandle(),
+  }))
+  const { exportDraft, exportDSL } = useWorkflowDslExport(doSyncWorkflowDraft)
+  const handleExportDSL = useCallback(() => {
+    void exportDraft().then((result) => {
+      if (result.status === 'confirmation-required')
+        dslDialogs.export.openWithPayload(result.secretEnvList)
+    })
+  }, [dslDialogs.export, exportDraft])
+  const handleImportDSL = useCallback(() => {
+    dslDialogs.import.open(null)
+  }, [dslDialogs.import])
+  const clearContextMenuTarget = useCallback(() => {
+    workflowStore.setState({ contextMenuTarget: undefined })
+  }, [workflowStore])
 
   const fileSettings = useFeatures((state) => state.features.file)
 
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const {
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -488,7 +494,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -516,12 +521,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       handleWorkflowTriggerPluginRunInWorkflow,
       handleWorkflowRunAllTriggersInWorkflow,
       availableNodesMetaData,
-      exportCheck,
-      handleExportDSL,
-      isExporting,
       fetchInspectVars,
-      hasNodeInspectVars,
-      hasSetInspectVar,
       fetchInspectVarValue,
       editInspectVarValue,
       renameInspectVarName,
@@ -529,7 +529,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       deleteInspectVar,
       deleteNodeInspectorVars,
       deleteAllInspectorVars,
-      isInspectVarEdited,
       resetToLastRunVar,
       invalidateSysVarValues,
       resetConversationVar,
@@ -562,12 +561,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
-    exportCheck,
-    handleExportDSL,
-    isExporting,
     fetchInspectVars,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -575,7 +569,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -651,6 +644,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
                 nodes={nodes}
                 edges={edges}
                 viewport={viewport}
+                onExportDSL={appACLCapabilities.canImportExportDSL ? handleExportDSL : undefined}
+                onImportDSL={appACLCapabilities.canImportExportDSL ? handleImportDSL : undefined}
                 onWorkflowDataUpdate={handleWorkflowDataUpdate}
                 isCollaborationEnabled={isCollaborationEnabled}
                 cursors={filteredCursors}
@@ -661,6 +656,16 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
                 <WorkflowChildren />
               </Workflow>
             </div>
+            {appACLCapabilities.canImportExportDSL && (
+              <WorkflowDslDialogs
+                appId={appId}
+                appMode={appDetail.mode}
+                handles={dslDialogs}
+                onBackup={exportDraft}
+                onExport={exportDSL}
+                onImport={clearContextMenuTarget}
+              />
+            )}
             {isCollaborationGraphLoading && (
               <div
                 data-testid="collaboration-graph-loading"

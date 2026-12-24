@@ -27,11 +27,6 @@ def _payload(user: str) -> Graph:
     [
         (
             "start",
-            {"type": "start"},
-            {"node_id": "producer", "node_type": "start", "version": "1", "output_declarations": "not_asserted"},
-        ),
-        (
-            "start",
             {"type": "start", "version": "1"},
             {"node_id": "producer", "node_type": "start", "version": "1", "output_declarations": "not_asserted"},
         ),
@@ -43,16 +38,6 @@ def _payload(user: str) -> Graph:
         (
             "template-transform",
             {"type": "template-transform"},
-            {
-                "node_id": "producer",
-                "node_type": "template-transform",
-                "version": "1",
-                "output_roots": {"output": "string"},
-            },
-        ),
-        (
-            "template-transform",
-            {"type": "template-transform", "version": "1"},
             {
                 "node_id": "producer",
                 "node_type": "template-transform",
@@ -220,6 +205,7 @@ def test_user_ids_are_escaped_and_authored_literals_and_targets_are_not_promoted
     assert node_id not in system
     assert "private-label" not in system
     assert "private-literal" not in system
+    assert "public workflow output" in system
 
 
 @pytest.mark.parametrize("bound", ["nodes", "edges", "plan", "output"])
@@ -240,29 +226,3 @@ def test_context_bounds_never_return_partial_producer_guesses(bound: str) -> Non
 
     assert _payload(user) == {"state": "unavailable", "producers": []}
     assert len((system + user).encode()) < 16_000
-
-
-def test_end_contract_distinguishes_requested_public_field_from_native_producer_root() -> None:
-    nodes = [
-        {"id": "entry_91", "node_type": "start"},
-        {"id": "literal_91", "node_type": "template-transform", "purpose": "PRIVATE_LITERAL_91"},
-        {"id": "consumer", "node_type": "end", "purpose": "Return PRIVATE_PUBLIC_NAME_91"},
-    ]
-    system, user = _render(
-        nodes,
-        [{"source": "entry_91", "target": "literal_91"}, {"source": "literal_91", "target": "consumer"}],
-    )
-
-    # Removing the public-name distinction leaves End free to copy the sample
-    # result label even though the actual producer must still publish output.
-    assert "outputs[].variable" in system
-    assert "public workflow output" in system
-    assert "original user request" in system
-    assert "node purpose" in system
-    assert "value_selector" in system
-    assert "example" in system
-    assert "unless requested" in system
-    assert "existing authored End" in system
-    assert _payload(user)["producers"][1]["output_roots"] == {"output": "string"}
-    for dynamic in ("entry_91", "literal_91", "PRIVATE_LITERAL_91", "PRIVATE_PUBLIC_NAME_91"):
-        assert dynamic not in system

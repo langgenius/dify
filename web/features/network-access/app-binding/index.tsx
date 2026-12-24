@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogChangeEventDetails } from '@langgenius/dify-ui/dialog'
 import type { AccessControlAssignment } from './chip-status'
