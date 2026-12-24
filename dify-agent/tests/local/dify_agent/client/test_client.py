@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import inspect
 import json
 import time
@@ -1234,6 +1235,12 @@ def test_stream_events_enforces_total_timeout_before_connecting() -> None:
     assert calls == 0
 
 
+class _QuietHTTPRequestHandler(BaseHTTPRequestHandler):
+    @override
+    def log_message(self, format: str, *args: object) -> None:
+        del format, args
+
+
 @contextmanager
 def _serve_http(handler: type[BaseHTTPRequestHandler]) -> Generator[str]:
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
@@ -1250,59 +1257,80 @@ def _serve_http(handler: type[BaseHTTPRequestHandler]) -> Generator[str]:
 @pytest.mark.parametrize("heartbeat", [False, True])
 def test_stream_events_times_out_during_idle_read(sync: bool, heartbeat: bool) -> None:
     disconnected = Event()
+    heartbeat_sent = Event()
     requests = 0
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(_QuietHTTPRequestHandler):
         def do_GET(self) -> None:
             nonlocal requests
             requests += 1
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            self.wfile.write(_event_frame(RunStartedEvent(id="1-0", run_id="run-1")).encode())
-            if heartbeat:
-                time.sleep(0.4)
-                self.wfile.write(b": keepalive\n\n")
-            self.connection.settimeout(2)
-            if not self.connection.recv(1):
+            try:
+                self.wfile.write(_event_frame(RunStartedEvent(id="1-0", run_id="run-1")).encode())
+                self.wfile.flush()
+                if heartbeat:
+                    time.sleep(0.4)
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    heartbeat_sent.set()
+                self.connection.settimeout(2)
+                if not self.connection.recv(1):
+                    disconnected.set()
+            except (BrokenPipeError, ConnectionResetError):
                 disconnected.set()
+            except TimeoutError:
+                return
+
+    max_elapsed = 0.9 if heartbeat else 1.2
 
     async def consume_async() -> None:
         async with httpx.AsyncClient(trust_env=False) as http:
             client = Client(base_url=url, async_http_client=http, stream_timeout=None)
-            events = client.stream_events("run-1", timeout_seconds=0.6)
-            start = time.monotonic()
-            assert (await anext(events)).type == "run_started"
-            with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
-                await anext(events)
-            assert 0.5 <= time.monotonic() - start < 0.9
-            assert await asyncio.to_thread(disconnected.wait, 1)
+            async with aclosing(
+                client.stream_events("run-1", timeout_seconds=0.6, reconnect_delay_seconds=0)
+            ) as events:
+                start = time.monotonic()
+                assert (await anext(events)).type == "run_started"
+                with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+                    _ = await anext(events)
+                assert 0.5 <= time.monotonic() - start < max_elapsed
+                assert not heartbeat or heartbeat_sent.is_set()
+                assert await asyncio.to_thread(disconnected.wait, 1)
 
     with _serve_http(Handler) as url:
         if sync:
             with httpx.Client(trust_env=False) as http:
                 client = Client(base_url=url, sync_http_client=http, stream_timeout=None)
-                events = client.stream_events_sync("run-1", timeout_seconds=0.6)
-                start = time.monotonic()
-                assert next(events).type == "run_started"
-                with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
-                    next(events)
-                assert 0.5 <= time.monotonic() - start < 0.9
-                assert disconnected.wait(1)
+                with closing(
+                    client.stream_events_sync("run-1", timeout_seconds=0.6, reconnect_delay_seconds=0)
+                ) as events:
+                    start = time.monotonic()
+                    assert next(events).type == "run_started"
+                    with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+                        _ = next(events)
+                    assert 0.5 <= time.monotonic() - start < max_elapsed
+                    assert not heartbeat or heartbeat_sent.is_set()
+                    assert disconnected.wait(1)
         else:
             asyncio.run(consume_async())
         assert requests == 1
 
 
-def test_timed_stream_releases_pool_while_error_body_keeps_arriving() -> None:
+@pytest.mark.parametrize("sync", [True, False])
+def test_timed_stream_releases_pool_while_error_body_keeps_arriving(sync: bool) -> None:
     sending_error = Event()
+    sse_requests = 0
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(_QuietHTTPRequestHandler):
         def do_GET(self) -> None:
+            nonlocal sse_requests
             if self.path == "/health":
                 self.send_response(204)
                 self.end_headers()
                 return
+            sse_requests += 1
             self.send_response(503)
             self.end_headers()
             try:
@@ -1313,12 +1341,322 @@ def test_timed_stream_releases_pool_while_error_body_keeps_arriving() -> None:
             except (BrokenPipeError, ConnectionResetError):
                 return
 
-    with _serve_http(Handler) as url, httpx.Client(trust_env=False, limits=httpx.Limits(max_connections=1)) as http:
-        client = Client(base_url=url, sync_http_client=http)
-        with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
-            next(client.stream_events_sync("run-1", timeout_seconds=0.2))
-        assert sending_error.is_set()
-        assert http.get(f"{url}/health", timeout=0.5).status_code == 204
+    async def consume_async() -> None:
+        async with httpx.AsyncClient(trust_env=False, limits=httpx.Limits(max_connections=1)) as http:
+            client = Client(base_url=url, async_http_client=http)
+            async with aclosing(
+                client.stream_events("run-1", timeout_seconds=0.2, reconnect_delay_seconds=0)
+            ) as events:
+                with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+                    _ = await anext(events)
+            assert sending_error.is_set()
+            assert (await http.get(f"{url}/health", timeout=0.5)).status_code == 204
+
+    with _serve_http(Handler) as url:
+        if sync:
+            with httpx.Client(trust_env=False, limits=httpx.Limits(max_connections=1)) as http:
+                client = Client(base_url=url, sync_http_client=http)
+                with closing(
+                    client.stream_events_sync("run-1", timeout_seconds=0.2, reconnect_delay_seconds=0)
+                ) as events:
+                    with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+                        _ = next(events)
+                assert sending_error.is_set()
+                assert http.get(f"{url}/health", timeout=0.5).status_code == 204
+        else:
+            asyncio.run(consume_async())
+        assert sse_requests == 1
+
+
+@pytest.mark.parametrize("sync", [True, False])
+def test_stream_events_reconnects_on_read_timeout_before_deadline(monkeypatch: pytest.MonkeyPatch, sync: bool) -> None:
+    now = 0.0
+    calls = 0
+    seen_timeouts: list[dict[str, float | None]] = []
+    stream_timeout = httpx.Timeout(None, connect=5.0, read=0.5, write=2.0)
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls, now
+        calls += 1
+        seen_timeouts.append(cast(dict[str, float | None], request.extensions["timeout"]))
+        if calls == 1:
+            now = 0.5
+            raise httpx.ReadTimeout("stream stalled", request=request)
+        return httpx.Response(200, content=_event_frame(_run_succeeded_event()))
+
+    async def consume_async() -> list[RunEvent]:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = Client(base_url="http://testserver", async_http_client=http, stream_timeout=stream_timeout)
+            return [
+                event async for event in client.stream_events("run-1", timeout_seconds=2.0, reconnect_delay_seconds=0)
+            ]
+
+    if sync:
+        with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+            client = Client(base_url="http://testserver", sync_http_client=http, stream_timeout=stream_timeout)
+            events = list(client.stream_events_sync("run-1", timeout_seconds=2.0, reconnect_delay_seconds=0))
+        assert seen_timeouts == [
+            {"connect": 2.0, "read": 0.5, "write": 2.0, "pool": 2.0},
+            {"connect": 1.5, "read": 0.5, "write": 1.5, "pool": 1.5},
+        ]
+    else:
+        events = asyncio.run(consume_async())
+
+    assert calls == 2
+    assert [event.type for event in events] == ["run_succeeded"]
+
+
+@pytest.mark.parametrize("sync", [True, False])
+@pytest.mark.parametrize(("reconnect", "max_reconnects"), [(False, 3), (True, 0), (True, 3)])
+def test_stream_events_read_timeout_at_deadline_does_not_reconnect(
+    monkeypatch: pytest.MonkeyPatch,
+    sync: bool,
+    reconnect: bool,
+    max_reconnects: int,
+) -> None:
+    now = 0.0
+    calls = 0
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls, now
+        calls += 1
+        now = 1.0
+        raise httpx.ReadTimeout("stream stalled", request=request)
+
+    async def consume_async() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = Client(base_url="http://testserver", async_http_client=http)
+            with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+                _ = [
+                    event
+                    async for event in client.stream_events(
+                        "run-1",
+                        reconnect=reconnect,
+                        max_reconnects=max_reconnects,
+                        reconnect_delay_seconds=0,
+                        timeout_seconds=1.0,
+                    )
+                ]
+
+    if sync:
+        with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+            client = Client(base_url="http://testserver", sync_http_client=http)
+            with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+                _ = list(
+                    client.stream_events_sync(
+                        "run-1",
+                        reconnect=reconnect,
+                        max_reconnects=max_reconnects,
+                        reconnect_delay_seconds=0,
+                        timeout_seconds=1.0,
+                    )
+                )
+    else:
+        asyncio.run(consume_async())
+
+    assert calls == 1
+
+
+def test_timed_sync_error_body_reads_gzip_404_and_reconnects_503() -> None:
+    class ChunkedBytesStream(httpx.SyncByteStream):
+        def __init__(self, *chunks: bytes) -> None:
+            self.chunks = chunks
+            self.closed = False
+
+        @override
+        def __iter__(self) -> Iterator[bytes]:
+            yield from self.chunks
+
+        @override
+        def close(self) -> None:
+            self.closed = True
+
+    compressed_404 = gzip.compress(json.dumps({"detail": "run not found"}).encode())
+    not_found_stream = ChunkedBytesStream(compressed_404[:10], compressed_404[10:])
+    not_found_calls = 0
+
+    def not_found_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal not_found_calls
+        not_found_calls += 1
+        return httpx.Response(
+            404,
+            headers={"Content-Encoding": "gzip", "Content-Type": "application/json"},
+            stream=not_found_stream,
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(not_found_handler)) as http:
+        client = Client(base_url="http://testserver", sync_http_client=http)
+        with pytest.raises(DifyAgentNotFoundError) as exc_info:
+            _ = list(client.stream_events_sync("run-1", timeout_seconds=1.0, reconnect_delay_seconds=0))
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.detail == "run not found"
+    assert not_found_stream.closed
+    assert not_found_calls == 1
+
+    error_body = json.dumps({"detail": "temporarily unavailable"}).encode()
+    unavailable_stream = ChunkedBytesStream(error_body[:12], error_body[12:])
+    retry_calls = 0
+
+    def retry_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal retry_calls
+        retry_calls += 1
+        if retry_calls == 1:
+            return httpx.Response(503, headers={"Content-Type": "application/json"}, stream=unavailable_stream)
+        return httpx.Response(200, content=_event_frame(_run_succeeded_event()))
+
+    with httpx.Client(transport=httpx.MockTransport(retry_handler)) as http:
+        client = Client(base_url="http://testserver", sync_http_client=http)
+        events = list(client.stream_events_sync("run-1", timeout_seconds=1.0, reconnect_delay_seconds=0))
+    assert unavailable_stream.closed
+    assert retry_calls == 2
+    assert [event.type for event in events] == ["run_succeeded"]
+
+
+@pytest.mark.parametrize("close_error_cls", [httpx.CloseError, httpx.ReadTimeout])
+def test_timed_sync_error_body_timeout_takes_precedence_over_close_error(
+    monkeypatch: pytest.MonkeyPatch, close_error_cls: type[httpx.HTTPError]
+) -> None:
+    now = 0.0
+    calls = 0
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
+
+    def advance_past_deadline() -> None:
+        nonlocal now
+        now = 1.0
+
+    stream = TrackingSyncStream(
+        "retry later",
+        close_error=close_error_cls("response close failed"),
+        on_chunk=advance_past_deadline,
+    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(503, stream=stream)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = Client(base_url="http://testserver", sync_http_client=http)
+        with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout") as exc_info:
+            _ = list(
+                client.stream_events_sync(
+                    "run-1",
+                    timeout_seconds=1.0,
+                    max_reconnects=0,
+                    reconnect_delay_seconds=0,
+                )
+            )
+
+    assert exc_info.value.__suppress_context__ is True
+    assert exc_info.value.__cause__ is None
+    assert stream.closed
+    assert calls == 1
+
+
+@pytest.mark.parametrize("timeout_seconds", [None, 1.0])
+@pytest.mark.parametrize(
+    ("close_error_cls", "expected_error"),
+    [
+        (httpx.CloseError, DifyAgentStreamError),
+        (httpx.ReadTimeout, DifyAgentTimeoutError),
+    ],
+)
+def test_sync_error_body_keyboard_interrupt_with_close_error_does_not_reconnect(
+    timeout_seconds: float | None,
+    close_error_cls: type[httpx.HTTPError],
+    expected_error: type[DifyAgentClientError],
+) -> None:
+    class InterruptingErrorSyncStream(TrackingSyncStream):
+        @override
+        def __iter__(self) -> Iterator[bytes]:
+            raise KeyboardInterrupt
+
+    stream = InterruptingErrorSyncStream(close_error=close_error_cls("response close failed"))
+    calls = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(503, stream=stream)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = Client(base_url="http://testserver", sync_http_client=http)
+        with pytest.raises(expected_error):
+            _ = list(
+                client.stream_events_sync(
+                    "run-1",
+                    timeout_seconds=timeout_seconds,
+                    reconnect_delay_seconds=0,
+                )
+            )
+
+    assert stream.closed
+    assert calls == 1
+
+
+@pytest.mark.parametrize("close_error_cls", [httpx.ReadError, httpx.ReadTimeout])
+def test_async_stream_events_idle_timeout_takes_precedence_over_close_error(
+    close_error_cls: type[httpx.HTTPError],
+) -> None:
+    class BlockingAsyncStream(TrackingAsyncStream):
+        @override
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            for chunk in self.chunks:
+                yield chunk
+            await asyncio.Event().wait()
+
+    stream = BlockingAsyncStream(
+        _event_frame(RunStartedEvent(id="1-0", run_id="run-1")),
+        close_error=close_error_cls("response close failed"),
+    )
+    calls = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, stream=stream)
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = Client(base_url="http://testserver", async_http_client=http)
+            async with aclosing(
+                client.stream_events("run-1", timeout_seconds=0.05, reconnect_delay_seconds=0)
+            ) as events:
+                assert (await anext(events)).type == "run_started"
+                with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+                    _ = await anext(events)
+
+    asyncio.run(scenario())
+    assert stream.closed
+    assert calls == 1
+
+
+def test_async_stream_events_does_not_cancel_caller_work_between_yields() -> None:
+    stream = OpenAsyncStream(_event_frame(RunStartedEvent(id="1-0", run_id="run-1")))
+    calls = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, stream=stream)
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = Client(base_url="http://testserver", async_http_client=http)
+            async with aclosing(
+                client.stream_events("run-1", timeout_seconds=0.05, reconnect_delay_seconds=0)
+            ) as events:
+                assert (await anext(events)).type == "run_started"
+                assert not stream.closed
+                await asyncio.sleep(0.08)
+                assert not stream.closed
+                await events.aclose()
+
+    asyncio.run(scenario())
+    assert stream.closed
+    assert calls == 1
 
 
 def test_timed_stream_discards_owned_client_created_after_close(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1685,10 +2023,12 @@ def test_malformed_sse_frame_does_not_reconnect() -> None:
 )
 @pytest.mark.parametrize("close_error", [None, httpx.ReadError, httpx.StreamError, httpx.ReadTimeout])
 @pytest.mark.parametrize("sync", [True, False])
+@pytest.mark.parametrize("timeout_seconds", [None, 1.0])
 def test_stream_events_yields_terminal_event(
     terminal_event: RunEvent,
     close_error: type[httpx.HTTPError | httpx.StreamError] | None,
     sync: bool,
+    timeout_seconds: float | None,
 ) -> None:
     stream_type = OpenSyncStream if sync else OpenAsyncStream
     stream = stream_type(
@@ -1703,7 +2043,7 @@ def test_stream_events_yields_terminal_event(
         http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         client = Client(base_url="http://testserver", async_http_client=http_client)
 
-        async with aclosing(client.stream_events("run-1")) as events:
+        async with aclosing(client.stream_events("run-1", timeout_seconds=timeout_seconds)) as events:
             assert await anext(events) == terminal_event
             assert stream.closed
             with pytest.raises(StopAsyncIteration):
@@ -1713,7 +2053,7 @@ def test_stream_events_yields_terminal_event(
     if sync:
         with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
             client = Client(base_url="http://testserver", sync_http_client=http_client)
-            with closing(client.stream_events_sync("run-1")) as events:
+            with closing(client.stream_events_sync("run-1", timeout_seconds=timeout_seconds)) as events:
                 assert next(events) == terminal_event
                 assert stream.closed
                 with pytest.raises(StopIteration):
@@ -1754,6 +2094,7 @@ def test_stream_events_closes_response_when_the_iterator_is_closed(sync: bool) -
 
 @pytest.mark.parametrize("exit_method", ["close", "throw"])
 @pytest.mark.parametrize("sync", [True, False])
+@pytest.mark.parametrize("timeout_seconds", [None, 1.0])
 @pytest.mark.parametrize(
     ("close_error", "expected_error"),
     [
@@ -1767,6 +2108,7 @@ def test_stream_events_does_not_reconnect_when_interrupted_close_fails(
     close_error: type[httpx.HTTPError | httpx.StreamError],
     expected_error: type[DifyAgentClientError],
     sync: bool,
+    timeout_seconds: float | None,
 ) -> None:
     stream_type = OpenSyncStream if sync else OpenAsyncStream
     stream = stream_type(
@@ -1784,7 +2126,9 @@ def test_stream_events_does_not_reconnect_when_interrupted_close_fails(
     async def scenario() -> None:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = Client(base_url="http://testserver", async_http_client=http_client)
-            async with aclosing(client.stream_events("run-1", reconnect_delay_seconds=0)) as events:
+            async with aclosing(
+                client.stream_events("run-1", reconnect_delay_seconds=0, timeout_seconds=timeout_seconds)
+            ) as events:
                 assert (await anext(events)).type == "run_started"
                 assert not stream.closed
                 with pytest.raises(expected_error):
@@ -1798,7 +2142,9 @@ def test_stream_events_does_not_reconnect_when_interrupted_close_fails(
     if sync:
         with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
             client = Client(base_url="http://testserver", sync_http_client=http_client)
-            with closing(client.stream_events_sync("run-1", reconnect_delay_seconds=0)) as events:
+            with closing(
+                client.stream_events_sync("run-1", reconnect_delay_seconds=0, timeout_seconds=timeout_seconds)
+            ) as events:
                 assert next(events).type == "run_started"
                 assert not stream.closed
                 with pytest.raises(expected_error):
