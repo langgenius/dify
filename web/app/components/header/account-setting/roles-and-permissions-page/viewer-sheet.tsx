@@ -19,7 +19,7 @@ export function ViewerSheet<Payload>({
   return (
     <Sheet<Payload> handle={handle} modal={coversList} disablePointerDismissal={!coversList}>
       {({ payload }) => (
-        <SheetContent className="w-180">{payload !== undefined && children(payload)}</SheetContent>
+        <SheetContent className="w-160">{payload !== undefined && children(payload)}</SheetContent>
       )}
     </Sheet>
   )
