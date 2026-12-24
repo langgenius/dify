@@ -935,7 +935,7 @@ class TestWorkflowRunAggCases:
         account = Account(name="Test", email="test@example.com")
         account.id = runner.application_generate_entity.user_id
         total = 0.0
-        final_snapshot: WorkflowResumptionContext | None = None
+        final_snapshot_raw: str | None = None
 
         for index, duration in enumerate([2.0, 3.0]):
             prepared = runner.prepare()
@@ -997,16 +997,17 @@ class TestWorkflowRunAggCases:
                 assert pause is not None
                 assert form is not None
                 form_id = form.id
-                snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+                raw_snapshot = storage.load(pause.state_object_key).decode()
+                snapshot = WorkflowResumptionContext.loads(raw_snapshot)
             entity = snapshot.get_generate_entity()
             assert isinstance(entity, WorkflowAppGenerateEntity)
             assert entity.workflow_execution_timing.elapsed_time == snapshot.elapsed_time == total
             _submit_legacy_form(form_id, "approved result")
             entity.task_id = str(uuid4())
             runner = _successor_runner(original, entity, snapshot)
-            final_snapshot = snapshot
+            final_snapshot_raw = raw_snapshot
 
-        assert final_snapshot is not None
+        assert final_snapshot_raw is not None
         terminal_cases: tuple[
             tuple[
                 GraphRunSucceededEvent | GraphRunPartialSucceededEvent | GraphRunFailedEvent | GraphRunAbortedEvent,
@@ -1026,10 +1027,12 @@ class TestWorkflowRunAggCases:
                 execution.status = WorkflowExecutionStatus.PAUSED
                 execution.finished_at = None
                 session.commit()
-            entity = final_snapshot.get_generate_entity()
+            case_snapshot = WorkflowResumptionContext.loads(final_snapshot_raw)
+            entity = case_snapshot.get_generate_entity()
             assert isinstance(entity, WorkflowAppGenerateEntity)
+            assert entity.workflow_execution_timing.elapsed_time == total
             entity.task_id = str(uuid4())
-            resumed = _successor_runner(original, entity, final_snapshot)
+            resumed = _successor_runner(original, entity, case_snapshot)
             prepared = resumed.prepare()
             assert prepared is not None
             aggregate = WorkflowRunAgg(

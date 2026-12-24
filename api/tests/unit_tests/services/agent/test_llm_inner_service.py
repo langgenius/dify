@@ -122,7 +122,7 @@ def test_managed_media_resolution_uses_authorized_records_and_preserves_wire_req
     service, invoke = media_gateway
     for filename in ("chart.png", "chart.pdf"):
         for authoritative_mime in ("image/png", "application/octet-stream", "image/jpg"):
-            request = _request()
+            request = base_request.model_copy(deep=True)
             requested_mime = "image/jpeg" if authoritative_mime == "image/jpg" else "image/png"
             requested_format = "jpeg" if requested_mime == "image/jpeg" else "png"
             if transfer_method == "tool_file":
