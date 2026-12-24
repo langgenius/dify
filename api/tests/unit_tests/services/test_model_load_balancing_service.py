@@ -567,6 +567,59 @@ def test_update_configs_updates_creates_and_deletes_persisted_rows(
     )
 
 
+@pytest.mark.parametrize(
+    "submitted",
+    [
+        pytest.param({}, id="credentials-omitted"),
+        pytest.param({"credentials": {}}, id="credentials-empty"),
+        pytest.param({"credentials": {"api_key": HIDDEN_VALUE}}, id="hidden-secret-without-stored-value"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("name", "encrypted_config"),
+    [("__inherit__", None), ("primary", LoadBalancingCredentials({"endpoint": "kept"}).model_dump_json())],
+)
+def test_update_configs_keeps_stored_credentials_of_existing_config(
+    submitted: dict[str, dict[str, str]],
+    name: str,
+    encrypted_config: str | None,
+    service: ServiceFixture,
+    sqlite_session: Session,
+) -> None:
+    svc, _, _ = service
+    config = _config(sqlite_session, name=name, encrypted_config=encrypted_config)
+    svc.update_load_balancing_configs(
+        "tenant-1",
+        "openai",
+        "gpt-4o-mini",
+        ModelType.LLM,
+        [{"id": config.id, "name": name, "enabled": False, **submitted}],
+        "predefined-model",
+        sqlite_session,
+        token_cipher=PrefixTokenCipher(),
+    )
+    sqlite_session.expire_all()
+    assert (config.name, config.enabled, config.encrypted_config) == (name, False, encrypted_config)
+
+
+def test_update_configs_rejects_new_config_with_only_a_hidden_secret(
+    service: ServiceFixture, sqlite_session: Session
+) -> None:
+    svc, _, _ = service
+    with pytest.raises(ValueError, match="Invalid load balancing config credentials"):
+        svc.update_load_balancing_configs(
+            "tenant-1",
+            "openai",
+            "gpt-4o-mini",
+            ModelType.LLM,
+            [{"name": "new", "enabled": True, "credentials": {"api_key": HIDDEN_VALUE}}],
+            "custom-model",
+            sqlite_session,
+            token_cipher=PrefixTokenCipher(),
+        )
+    assert sqlite_session.scalar(select(LoadBalancingModelConfig)) is None
+
+
 def test_update_configs_creates_from_tenant_scoped_provider_credential(
     service: ServiceFixture, sqlite_session: Session
 ) -> None:
@@ -724,7 +777,7 @@ def test_custom_credentials_validate_reuses_hidden_secret_and_encrypts(
     assert result == LoadBalancingCredentials({"api_key": "enc-old-plain", "endpoint": "https://example.com"})
 
 
-def test_custom_credentials_validate_skips_hidden_secret_without_stored_string(
+def test_custom_credentials_validate_drops_hidden_secret_without_stored_string(
     service: ServiceFixture,
     sqlite_session: Session,
 ) -> None:
@@ -736,12 +789,12 @@ def test_custom_credentials_validate_skips_hidden_secret_without_stored_string(
         configuration,
         ModelType.LLM,
         "gpt-4o-mini",
-        LoadBalancingCredentials({"api_key": HIDDEN_VALUE}),
+        LoadBalancingCredentials({"api_key": HIDDEN_VALUE, "endpoint": "new"}),
         config,
         validate=False,
         token_cipher=cipher,
     )
-    assert result == LoadBalancingCredentials({"api_key": f"enc-{HIDDEN_VALUE}"})
+    assert result == LoadBalancingCredentials({"endpoint": "new"})
 
 
 def test_default_token_cipher_delegates_to_injected_encrypter(

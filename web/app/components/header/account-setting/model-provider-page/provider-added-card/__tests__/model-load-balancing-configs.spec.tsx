@@ -16,9 +16,7 @@ const provider = modelProviderDetailsQueryOptions().select({
 const model = { model: 'gpt-4', model_type: ModelTypeEnum.textGeneration }
 const createDraft = (enabled = true): ModelLoadBalancingConfig => ({
   enabled,
-  configs: [
-    { id: 'cfg-1', credential_id: 'cred-1', enabled: true, name: 'Key 1', credentials: {} },
-  ],
+  configs: [{ id: 'cfg-1', credential_id: 'cred-1', enabled: true, name: 'Key 1' }],
 })
 const credential: ModelCredential = {
   credentials: {},
@@ -94,14 +92,12 @@ it('selects an existing credential through the real menu and removes only the ch
   expect(screen.queryByText(/loadBalancingLeastKeyWarning/)).not.toBeInTheDocument()
   expect(readDraft().configs).toEqual([
     ...createDraft().configs,
-    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2' },
   ])
   await user.click(screen.getByRole('button', { name: 'common.operation.remove Key 1' }))
   expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
   expect(screen.getByRole('switch', { name: 'Key 2' })).toBeChecked()
-  expect(readDraft().configs).toEqual([
-    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
-  ])
+  expect(readDraft().configs).toEqual([{ credential_id: 'cred-2', enabled: true, name: 'Key 2' }])
   expect(screen.getByText(/loadBalancingLeastKeyWarning/)).toBeInTheDocument()
 })
 
@@ -171,9 +167,7 @@ function renderInheritedDefaultConfig(configurationMethod: ConfigurationMethodEn
     configurationMethod,
     initialConfig: {
       enabled: true,
-      configs: [
-        { id: 'inherit', credential_id: '', enabled: true, name: '__inherit__', credentials: {} },
-      ],
+      configs: [{ id: 'inherit', credential_id: '', enabled: true, name: '__inherit__' }],
     },
   })
   expect(screen.getByText('modelProvider.modelProvider.defaultConfig')).toBeInTheDocument()
@@ -199,8 +193,8 @@ it('identifies enterprise credentials while preventing use of a restricted crede
   const initialConfig: ModelLoadBalancingConfig = {
     enabled: true,
     configs: [
-      { credential_id: 'cred-enterprise', name: 'Enterprise Key', enabled: true, credentials: {} },
-      { credential_id: 'restricted', name: 'Restricted Key', enabled: true, credentials: {} },
+      { credential_id: 'cred-enterprise', name: 'Enterprise Key', enabled: true },
+      { credential_id: 'restricted', name: 'Restricted Key', enabled: true },
     ],
   }
   const { user } = setup({

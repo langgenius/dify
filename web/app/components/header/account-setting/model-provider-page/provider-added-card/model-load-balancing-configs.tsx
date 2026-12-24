@@ -83,10 +83,7 @@ const ModelLoadBalancingConfigs = ({
   const addConfigEntry = ({ credential_id, credential_name = '' }: Credential) => {
     setDraftConfig((previous) => ({
       ...previous,
-      configs: [
-        ...previous.configs,
-        { credential_id, enabled: true, name: credential_name, credentials: {} },
-      ],
+      configs: [...previous.configs, { credential_id, enabled: true, name: credential_name }],
     }))
   }
 

@@ -253,3 +253,104 @@ it('keeps the settings of another model open when it replaces a session that is 
   await expect.element(dialog.getByRole('button', { name: 'gpt-5 key' })).toBeVisible()
   refresh.resolve(createSettings('gpt-4', []))
 })
+
+it.each([
+  { configFrom: 'predefined-model', fetchFrom: ConfigurationMethodEnum.predefinedModel },
+  { configFrom: 'custom-model', fetchFrom: ConfigurationMethodEnum.customizableModel },
+])(
+  'sends no credential values for a $configFrom after one was edited in the dialog',
+  async ({ configFrom, fetchFrom }) => {
+    let apiKey = 'old***key'
+    const secretField = (variable: string, label: string, required: boolean) => ({
+      variable,
+      type: 'secret-input' as const,
+      label: { en_US: label },
+      required,
+      max_length: 0,
+      show_on: [],
+    })
+    const form = [
+      secretField('api_key', 'API key', true),
+      secretField('organization', 'Organization', false),
+    ]
+    const edit = vi.fn(() => {
+      apiKey = 'new***key'
+      return { result: 'success' }
+    })
+    const entry = { enabled: true, in_cooldown: false, ttl: 0 }
+    const inherited = { ...entry, id: 'cfg-inherit', credential_id: null, name: '__inherit__' }
+    const primary = { ...entry, id: 'cfg-1', credential_id: 'Primary key', name: 'Primary key' }
+    fake.use({
+      console: {
+        workspaces: {
+          current: {
+            modelProviders: {
+              get: () => ({
+                data: [
+                  createProviderResponseFixture({
+                    provider,
+                    provider_credential_schema: { credential_form_schemas: form },
+                    model_credential_schema: {
+                      model: { label: { en_US: 'Model' } },
+                      credential_form_schemas: form,
+                    },
+                  }),
+                ],
+              }),
+              byProvider: {
+                credentials: { get: () => ({ credentials: { api_key: apiKey } }), put: edit },
+                models: {
+                  credentials: {
+                    get: () => ({
+                      ...createSettings('gpt-4', ['Primary key']),
+                      credentials: { api_key: apiKey },
+                      load_balancing: {
+                        enabled: true,
+                        configs: [
+                          { ...inherited, credentials: {} },
+                          { ...primary, credentials: { api_key: apiKey } },
+                        ],
+                      },
+                    }),
+                    put: edit,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+    const { screen } = await setup([createModel('gpt-4', fetchFrom)])
+    const dialog = screen.getByRole('dialog', { name: /configLoadBalancing/ })
+    await screen.getByText('gpt-4').hover()
+    await configure(screen, 0).click()
+    await dialog.getByRole('button', { name: /addCredential/ }).click()
+    await screen.getByRole('button', { name: 'common.operation.edit' }).click()
+    const editor = screen.getByRole('dialog', { name: /editModelCredential/ })
+    await editor.getByLabelText(/API key/).fill('new-key')
+    await editor.getByRole('button', { name: 'common.operation.save' }).click()
+    await expect.element(editor).not.toBeInTheDocument()
+    expect(edit).toHaveBeenCalledOnce()
+    expect(apiKey).toBe('new***key')
+
+    const save = dialog.getByRole('button', { name: 'common.operation.save' })
+    await expect.element(save).toBeEnabled()
+    await save.click()
+    await expect.element(dialog).not.toBeInTheDocument()
+    const { post } = fake.console.workspaces.current.modelProviders.byProvider.models
+    expect(post).toHaveBeenCalledExactlyOnceWith({
+      params: { provider },
+      body: {
+        config_from: configFrom,
+        credential_id: 'Primary key',
+        model: 'gpt-4',
+        model_type: 'llm',
+        load_balancing: {
+          enabled: true,
+          configs: [{ ...inherited, credential_id: undefined }, primary],
+        },
+      },
+    })
+  },
+)

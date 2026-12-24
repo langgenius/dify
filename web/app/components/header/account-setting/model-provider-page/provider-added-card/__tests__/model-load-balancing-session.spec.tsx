@@ -324,7 +324,7 @@ describe('Model load balancing settings', () => {
     expect(api.save.mock.calls[0]?.[0].body.credential_id).toBe('cred-2')
   })
 
-  it('masks unchanged secrets in the request without changing cached credentials', async () => {
+  it('saves entries without credential values and leaves cached credentials unchanged', async () => {
     const { user, queryClient, onSave } = await renderModal()
     await screen.findByRole('switch', { name: 'Default' })
     const key =
@@ -359,10 +359,9 @@ describe('Model load balancing settings', () => {
         model_type: 'llm',
         load_balancing: {
           enabled: true,
-          configs: credentialData.load_balancing.configs.map((config) => ({
-            ...config,
-            credentials: { api_key: '[__HIDDEN__]' },
-          })),
+          configs: credentialData.load_balancing.configs.map(
+            ({ credentials: _credentials, ...config }) => config,
+          ),
         },
       },
       params: { provider: 'test-provider' },
@@ -386,9 +385,10 @@ describe('Model load balancing settings', () => {
     expect(saveButton()).toBeEnabled()
     await user.click(saveButton())
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1))
+    const { credentials: _credentials, ...remaining } = credentialData.load_balancing.configs[0]!
     expect(api.save.mock.calls[0]![0].body.load_balancing?.configs).toEqual([
-      { ...credentialData.load_balancing.configs[0], credentials: { api_key: '[__HIDDEN__]' } },
-      { credential_id: 'cred-3', name: 'New Key', enabled: true, credentials: {} },
+      remaining,
+      { credential_id: 'cred-3', name: 'New Key', enabled: true },
     ])
   })
 
@@ -462,7 +462,6 @@ describe('Model load balancing settings', () => {
       credential_id: 'cred-new',
       enabled: true,
       name: 'Created Key',
-      credentials: {},
     })
   })
 

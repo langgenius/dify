@@ -122,6 +122,32 @@ def _parse_submitted_credentials(raw: LoadBalancingCredentialInput) -> LoadBalan
         raise ValueError("Invalid load balancing config credentials") from exc
 
 
+def _resolve_hidden_secrets(
+    credentials: LoadBalancingCredentials,
+    stored_credentials: LoadBalancingCredentials,
+    secret_variables: list[str],
+    decrypt_token: Callable[[str], str],
+) -> LoadBalancingCredentials:
+    """Replace each ``HIDDEN_VALUE`` secret with the stored secret it stands for.
+
+    ``HIDDEN_VALUE`` means "keep the stored secret" and is never a secret itself. When nothing is
+    stored under the key, there is nothing to keep, so the key is omitted from the result.
+
+    :param credentials: submitted credentials; not modified
+    :param stored_credentials: credentials with encrypted secrets, empty when nothing is stored
+    :param secret_variables: names of the secret fields in the credential schema
+    :param decrypt_token: decrypts one stored secret; its errors propagate
+    :return: new credentials in which no secret field is ``HIDDEN_VALUE``, unless that text was itself stored
+    """
+    resolved: dict[str, str | bool] = {}
+    for key, value in credentials.root.items():
+        if key not in secret_variables or value != HIDDEN_VALUE:
+            resolved[key] = value
+        elif (stored_secret := stored_credentials.string_value(key)) is not None:
+            resolved[key] = decrypt_token(stored_secret)
+    return LoadBalancingCredentials(resolved)
+
+
 def _obfuscated_credentials(
     provider_configuration: ProviderConfiguration,
     credentials: LoadBalancingCredentials,
@@ -462,6 +488,10 @@ class ModelLoadBalancingService:
     ):
         """
         Update load balancing configurations.
+
+        An existing config keeps its stored credentials when none are submitted for it. A new config takes
+        them from ``credential_id``, or from its own non-empty ``credentials``.
+
         :param tenant_id: workspace id
         :param provider: provider name
         :param model: model name
@@ -567,8 +597,9 @@ class ModelLoadBalancingService:
                         token_cipher=token_cipher,
                     )
 
-                    # update load balancing config
-                    load_balancing_config.encrypted_config = parsed_credentials.model_dump_json()
+                    # Credentials that only held placeholders for missing secrets change nothing.
+                    if parsed_credentials.root:
+                        load_balancing_config.encrypted_config = parsed_credentials.model_dump_json()
 
                 load_balancing_config.name = name
                 load_balancing_config.enabled = enabled
@@ -617,6 +648,8 @@ class ModelLoadBalancingService:
                         validate=False,
                         token_cipher=token_cipher,
                     )
+                    if not parsed_credentials.root:
+                        raise ValueError("Invalid load balancing config credentials")
 
                     # create load balancing config
                     load_balancing_model_config = LoadBalancingModelConfig(
@@ -737,11 +770,11 @@ class ModelLoadBalancingService:
         :param provider_configuration: provider configuration
         :param model_type: model type
         :param model: model name
-        :param credentials: credentials
-        :param load_balancing_model_config: load balancing model config
+        :param credentials: submitted credentials, where a secret may be ``HIDDEN_VALUE``
+        :param load_balancing_model_config: config whose stored secrets ``HIDDEN_VALUE`` refers to
         :param model_provider_factory: model provider factory sharing the active runtime
         :param validate: validate credentials
-        :return:
+        :return: credentials with encrypted secrets, without the hidden ones that have no stored secret
         """
         # Get credential form schemas from model credential schema or provider credential schema
         credential_schemas = self._get_credential_schema(provider_configuration)
@@ -751,20 +784,14 @@ class ModelLoadBalancingService:
             credential_schemas.credential_form_schemas
         )
 
-        credentials = LoadBalancingCredentials.model_validate(dict(credentials.root))
-
-        if load_balancing_model_config:
-            # fix origin data
-            original_credentials = _decode_encrypted_config(load_balancing_model_config.encrypted_config)
-
-            for key, value in credentials.root.items():
-                if key not in provider_credential_secret_variables or value != HIDDEN_VALUE:
-                    continue
-                # A hidden secret is replaced with the previously stored token.
-                original = original_credentials.string_value(key)
-                if original is None:
-                    continue
-                credentials.set(key, token_cipher.decrypt_token(tenant_id, original))
+        credentials = _resolve_hidden_secrets(
+            credentials,
+            _decode_encrypted_config(
+                load_balancing_model_config.encrypted_config if load_balancing_model_config else None
+            ),
+            provider_credential_secret_variables,
+            lambda token: token_cipher.decrypt_token(tenant_id, token),
+        )
 
         if validate:
             assert model_provider_factory is not None

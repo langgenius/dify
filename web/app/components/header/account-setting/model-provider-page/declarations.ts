@@ -291,8 +291,6 @@ export type ModelLoadBalancingConfigEntry = {
   enabled?: boolean
   /** config entry name */
   name: string
-  /** model balancing credential */
-  credentials: Record<string, string | undefined | boolean>
   /** is config entry currently removed from Round-robin queue */
   in_cooldown?: boolean
   /** cooldown time (in seconds) */

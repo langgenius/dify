@@ -8,7 +8,6 @@ import type {
   ModelCredential,
   ModelItem,
   ModelLoadBalancingConfig,
-  ModelLoadBalancingConfigEntry,
   ModelProvider,
 } from '../declarations'
 import type { CredentialSaved } from '../model-modal/handle'
@@ -33,7 +32,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useRevealProviderModels } from '../atoms'
-import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
+import { ConfigurationMethodEnum } from '../declarations'
 import SwitchCredentialInLoadBalancing from '../model-auth/switch-credential-in-load-balancing'
 import ModelIcon from '../model-icon'
 import { CredentialLoadError } from '../model-modal/load-error'
@@ -147,15 +146,14 @@ type ModelLoadBalancingFormProps = Pick<
   onRefresh: () => Promise<ModelCredentialResponse['available_credentials']>
 }
 
+/** Leaves out the credential values: they are edited elsewhere, and a save without them keeps the stored ones. */
 const toLoadBalancingConfig = ({
   load_balancing,
 }: ModelCredentialResponse): ModelLoadBalancingConfig => ({
   enabled: load_balancing.enabled,
-  configs: load_balancing.configs.map((config) => ({
+  configs: load_balancing.configs.map(({ credentials: _credentials, ...config }) => ({
     ...config,
     credential_id: config.credential_id ?? undefined,
-    // Credential values are untyped JSON form values in the console API response.
-    credentials: config.credentials as ModelLoadBalancingConfigEntry['credentials'],
   })),
 })
 
@@ -197,7 +195,6 @@ function ModelLoadBalancingForm({
   const loading = save.isPending
 
   const isPredefinedModel = model.fetch_from === ConfigurationMethodEnum.predefinedModel
-  const savedConfig = toLoadBalancingConfig(saved)
   const modelCredential: ModelCredential = {
     ...saved,
     available_credentials: saved.available_credentials.filter(
@@ -205,7 +202,7 @@ function ModelLoadBalancingForm({
     ),
     current_credential_id: saved.current_credential_id ?? undefined,
     current_credential_name: saved.current_credential_name ?? undefined,
-    load_balancing: savedConfig,
+    load_balancing: toLoadBalancingConfig(saved),
   }
   const customModelCredential =
     selectedCredential ??
@@ -222,22 +219,6 @@ function ModelLoadBalancingForm({
     (!isPredefinedModel && !credentialIdToSave) ||
     Boolean(credentialIdToSave && removedCredentialIds.includes(credentialIdToSave))
 
-  const maskSavedSecrets = (entry: ModelLoadBalancingConfigEntry) => {
-    const credentials = { ...entry.credentials }
-    const savedEntry = savedConfig.configs.find(({ id }) => id && id === entry.id)
-    const schema = isPredefinedModel
-      ? provider.provider_credential_schema
-      : provider.model_credential_schema
-    for (const { type, variable } of schema?.credential_form_schemas ?? []) {
-      if (
-        type === FormTypeEnum.secretInput &&
-        entry.id &&
-        credentials[variable] === savedEntry?.credentials[variable]
-      )
-        credentials[variable] = '[__HIDDEN__]'
-    }
-    return { ...entry, credentials }
-  }
   const handleSave = () => {
     if (saveBlockedByCredentialChange || loading) return
     save.mutate(
@@ -248,10 +229,7 @@ function ModelLoadBalancingForm({
           config_from: getConfigFrom(model),
           model: model.model,
           model_type: model.model_type,
-          load_balancing: {
-            enabled: draftConfig.enabled,
-            configs: draftConfig.configs.map(maskSavedSecrets),
-          },
+          load_balancing: draftConfig,
         },
       },
       {
@@ -305,7 +283,6 @@ function ModelLoadBalancingForm({
             credential_id: created.credential_id,
             enabled: true,
             name: created.credential_name || '',
-            credentials: {},
           },
         ],
       }))
