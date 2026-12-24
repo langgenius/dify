@@ -1,6 +1,7 @@
 import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type {
   AppEnvironment,
+  BuiltInSuspension,
   EnvironmentDeployment,
   EnvironmentDeploymentOperation,
   GetWorkflowDeploymentOptionsResponse,
@@ -157,6 +158,7 @@ const SUBWORKFLOW_REFERENCE: WorkflowReference = {
 }
 
 const WORKFLOW_DEPLOYMENT_OPTIONS: GetWorkflowDeploymentOptionsResponse = {
+  trigger_subscription_slots: [],
   credential_slots: [
     {
       candidates: [
@@ -276,7 +278,7 @@ function deploymentOperation({
 }
 
 function environmentDeployment({
-  access = { enable_api: true, enable_site: true },
+  access = { enable_api: true, enable_site: true, enable_mcp: false, enable_trigger: false },
   currentVersion,
   id,
   latestOperation,
@@ -357,7 +359,7 @@ const APP_ENVIRONMENT_DEPLOYMENTS: EnvironmentDeployment[] = [
     versionsBehind: 1,
   }),
   environmentDeployment({
-    access: { enable_api: false, enable_site: false },
+    access: { enable_api: false, enable_site: false, enable_mcp: false, enable_trigger: false },
     currentVersion: VERSIONS.beta,
     id: 'eu-prod',
     latestOperation: deploymentOperation({
@@ -370,7 +372,7 @@ const APP_ENVIRONMENT_DEPLOYMENTS: EnvironmentDeployment[] = [
     versionsBehind: 2,
   }),
   environmentDeployment({
-    access: { enable_api: false, enable_site: false },
+    access: { enable_api: false, enable_site: false, enable_mcp: false, enable_trigger: false },
     currentVersion: VERSIONS.qa,
     id: 'qa',
     latestOperation: deploymentOperation({
@@ -382,7 +384,7 @@ const APP_ENVIRONMENT_DEPLOYMENTS: EnvironmentDeployment[] = [
     versionsBehind: 0,
   }),
   environmentDeployment({
-    access: { enable_api: false, enable_site: false },
+    access: { enable_api: false, enable_site: false, enable_mcp: false, enable_trigger: false },
     currentVersion: VERSIONS.qa,
     id: 'sandbox',
     latestOperation: deploymentOperation({
@@ -394,7 +396,7 @@ const APP_ENVIRONMENT_DEPLOYMENTS: EnvironmentDeployment[] = [
     versionsBehind: 0,
   }),
   environmentDeployment({
-    access: { enable_api: false, enable_site: false },
+    access: { enable_api: false, enable_site: false, enable_mcp: false, enable_trigger: false },
     id: 'preview',
     latestOperation: deploymentOperation({
       id: '15',
@@ -422,7 +424,7 @@ const ACTION_MATRIX_CASES: Array<{
     name: 'undeployed',
     row: {
       deployment_id: 'deployment-undeployed',
-      access: { enable_api: false, enable_site: false },
+      access: { enable_api: false, enable_site: false, enable_mcp: false, enable_trigger: false },
       environment: {
         description: '',
         display_name: 'Undeployed',
@@ -711,11 +713,13 @@ function render(
     appEnvironments = APP_ENVIRONMENTS,
     environmentDeployments = APP_ENVIRONMENT_DEPLOYMENTS,
     publishedWorkflowVersions = PUBLISHED_WORKFLOW_VERSIONS,
+    builtInSuspension,
     seedAppEnvironments = true,
     seedLatestPublishedWorkflow = true,
     errorToasts = false,
   }: {
     appEnvironments?: AppEnvironment[]
+    builtInSuspension?: BuiltInSuspension
     environmentDeployments?: EnvironmentDeployment[]
     publishedWorkflowVersions?: WorkflowResponse[]
     seedAppEnvironments?: boolean
@@ -740,6 +744,7 @@ function render(
   if (seedAppEnvironments) {
     queryClient.setQueryData(appEnvironmentsQueryOptions.queryKey, {
       data: appEnvironments,
+      built_in_suspension: builtInSuspension,
     })
   }
   queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
@@ -2309,6 +2314,7 @@ describe('AppDeploy', () => {
         )
       })
       const queryClient = createConsoleQueryClient()
+      seedAppDetail(queryClient, createAppDetailFixture({ id: APP_ID }))
       queryClient.setQueryData(appEnvironmentsQueryOptions.queryKey, {
         data: APP_ENVIRONMENTS,
       })
@@ -2385,7 +2391,7 @@ describe('AppDeploy', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('disables every row action while deployment is in progress', async () => {
+  it('allows suspension while deployment is in progress', async () => {
     const user = userEvent.setup()
     render(<AppDeploy />)
 
@@ -2403,8 +2409,9 @@ describe('AppDeploy', () => {
     )
 
     const menuItems = within(await screen.findByRole('menu')).getAllByRole('menuitem')
-    expect(menuItems).toHaveLength(1)
-    for (const item of menuItems) expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(menuItems).toHaveLength(2)
+    expect(menuItems[0]).not.toHaveAttribute('aria-disabled', 'true')
+    expect(menuItems[1]).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('asks for confirmation before undeploying an environment', async () => {
@@ -2513,5 +2520,30 @@ describe('AppDeploy', () => {
 
     expect(await screen.findByText('Published 17 days ago by Alice')).toBeInTheDocument()
     expect(screen.getByText('Production-ready workflow')).toBeInTheDocument()
+  })
+
+  it('shows built-in pause attribution on hover', async () => {
+    const user = userEvent.setup()
+
+    render(<AppDeploy />, {
+      builtInSuspension: {
+        suspended: true,
+        suspended_at: 1_710_000_000,
+        suspended_by: {
+          display_name: 'Admin',
+          id: 'admin-1',
+          type: OperatorType.OPERATOR_TYPE_DASHBOARD_ACCOUNT,
+        },
+      },
+    })
+    const pausedSection = screen
+      .getByRole('heading', { name: 'deployments.studio.builtInTitle' })
+      .closest('section')
+    if (!pausedSection) throw new Error('Built-in environment section was not rendered')
+
+    await user.hover(
+      within(pausedSection).getByRole('button', { name: 'deployments.studio.suspended' }),
+    )
+    expect(await screen.findByText(/deployments\.studio\.pausedFromDashboard/)).toBeInTheDocument()
   })
 })

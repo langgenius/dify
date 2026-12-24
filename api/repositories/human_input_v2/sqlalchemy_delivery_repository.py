@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import override
 
 import sqlalchemy as sa
+from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import Session
 
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
@@ -51,6 +53,29 @@ class SQLAlchemyDeliveryRepository(DeliveryRepository):
             .order_by(HumanInputDelivery.id)
         )
         return tuple(_to_delivery(record) for record in records)
+
+    @override
+    def list_initiator_deliveries(self, *, tenant_id: TenantId, form_ids: Sequence[str]) -> dict[str, Delivery]:
+        """Read authorized initiator deliveries once; reject inconsistent targets and duplicates."""
+        if not form_ids:
+            return {}
+        records = self._session.scalars(
+            self._query()
+            .where(
+                HumanInputDelivery.tenant_id == tenant_id,
+                HumanInputDelivery.form_id.in_(form_ids),
+                HumanInputDelivery.target_type == DeliveryTargetType.INITIATOR,
+            )
+            .order_by(HumanInputDelivery.id)
+        )
+        deliveries: dict[str, Delivery] = {}
+        for record in records:
+            if record.target_type != record.target_snapshot.type:
+                raise ValueError("Delivery target does not match its snapshot")
+            if record.form_id in deliveries:
+                raise MultipleResultsFound("Multiple initiator deliveries for one form")
+            deliveries[record.form_id] = _to_delivery(record)
+        return deliveries
 
     @override
     def get_delivery(self, *, tenant_id: TenantId, form_id: str, delivery_id: str) -> Delivery | None:

@@ -27,6 +27,7 @@ from models.model import (
     load_annotation_reply_config,
 )
 from models.workflow import Workflow
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_execution_identity import build_workflow_execution_identity
 
@@ -102,6 +103,7 @@ class PluginAppInvocationService:
         invoke app
         """
         app = self._get_app(app_id, tenant_id)
+        ensure_built_in_not_suspended(tenant_id=app.tenant_id, app_id=app.id)
         if not user_id:
             user = self._end_users.get_or_create_end_user(app.tenant_id, app.id, None)
         else:

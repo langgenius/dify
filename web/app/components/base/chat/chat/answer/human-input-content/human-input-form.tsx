@@ -1,12 +1,12 @@
 import type { HumanInputFieldValue } from './field-renderer'
 import type { HumanInputFormProps } from './type'
-import type { UserAction } from '@/app/components/workflow/nodes/human-input/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ENABLE_HITL_IM } from '@/config'
 import { HumanInputSubmissionPreparationError } from '@/service/human-input-submission'
 import ContentItem from './content-item'
+import { HumanInputFormUploadContext } from './upload-context'
 import {
   getButtonStyle,
   getProcessedHumanInputFormInputs,
@@ -77,7 +77,7 @@ const HumanInputFormContent = ({ formData, disabled = false, onSubmit }: HumanIn
         </div>
       )}
       <div className="flex flex-wrap gap-1 py-1">
-        {formData.actions.map((action: UserAction) => (
+        {formData.actions.map((action) => (
           <Button
             key={action.id}
             disabled={isActionDisabled}
@@ -101,7 +101,11 @@ const HumanInputForm = (props: HumanInputFormProps) => {
       </p>
     )
   }
-  return <HumanInputFormContent {...props} />
+  return (
+    <HumanInputFormUploadContext formData={props.formData}>
+      <HumanInputFormContent {...props} />
+    </HumanInputFormUploadContext>
+  )
 }
 
 export default memo(HumanInputForm)

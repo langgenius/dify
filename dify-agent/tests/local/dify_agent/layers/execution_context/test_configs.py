@@ -16,12 +16,19 @@ def test_execution_context_package_exports_client_safe_config_symbols_only() -> 
     assert not hasattr(execution_context_exports, "DifyExecutionContextLayer")
 
 
-def test_execution_context_accepts_real_invoke_from_user_from_and_agent_mode() -> None:
-    config = DifyExecutionContextLayerConfig(
-        tenant_id="tenant-1", user_id="user-1", user_from="end-user", invoke_from="web-app", agent_mode="agent_app"
+@pytest.mark.parametrize("source", ["web-app", "service-api", "mcp"])
+def test_execution_context_accepts_real_invoke_from_user_from_and_agent_mode(source: str) -> None:
+    config = DifyExecutionContextLayerConfig.model_validate(
+        {
+            "tenant_id": "tenant-1",
+            "user_id": "user-1",
+            "user_from": "end-user",
+            "invoke_from": source,
+            "agent_mode": "agent_app",
+        }
     )
     assert config.user_from == "end-user"
-    assert config.invoke_from == "web-app"
+    assert config.invoke_from == source
     assert config.agent_mode == "agent_app"
 
 

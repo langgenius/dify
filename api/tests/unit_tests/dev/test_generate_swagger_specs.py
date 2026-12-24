@@ -298,6 +298,12 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
             "name": "X-Inner-Api-Key",
             "description": "INNER_API_KEY for enterprise callers; INNER_API_KEY_FOR_PLUGIN for plugin/agent callers.",
         },
+        "AppDeployBearer": {
+            "type": "apiKey",
+            "in": "header",
+            "name": "Authorization",
+            "description": "Bearer <AppDeploy RAT>",
+        },
     }
     assert "Bearer" not in inner_payload["components"]["securitySchemes"]
     assert "/enterprise/apps/{app_id}/dsl" in inner_payload["paths"]
@@ -306,6 +312,14 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
         param["name"] == "X-Knowledge-FS-Signature" and param["in"] == "header" and param["required"]
         for param in binding["parameters"]
     )
+    credential = inner_payload["components"]["schemas"]["InnerRuntimeCredentialResponse"]
+    identity = credential["properties"]["identity_mode"]
+    assert identity["anyOf"] == [{"$ref": "#/components/schemas/IdentityMode"}, {"type": "null"}]
+    identity_mode_schema = inner_payload["components"]["schemas"]["IdentityMode"]
+    assert identity_mode_schema["type"] == "string"
+    assert identity_mode_schema["enum"] == ["idp_token", "off"]
+    assert "identity_mode" not in credential["required"]
+    assert "identity_mode" not in credential["properties"]["values"].get("properties", {})
 
 
 def test_generate_specs_match_live_openapi_payloads(generated_specs: list[Path], tmp_path: Path) -> None:
@@ -954,9 +968,7 @@ def test_service_api_knowledge_availability_responses(generated_specs: list[Path
         (method, path)
         for path, path_item in payload["paths"].items()
         for method, operation in path_item.items()
-        if isinstance(operation, dict)
-        and "503" in operation.get("responses", {})
-        and not path.startswith("/knowledge-fs/")
+        if path.startswith("/datasets/") and isinstance(operation, dict) and "503" in operation.get("responses", {})
     }
     vector_space_operations = {
         ("post", "/datasets/{dataset_id}/document/create-by-file"),

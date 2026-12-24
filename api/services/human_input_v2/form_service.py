@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import NamedTuple, assert_never
+from typing import assert_never
 
 from pydantic import EmailStr, NaiveDatetime, SecretStr, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,7 +22,7 @@ from configs import dify_config
 from core.db.session_factory import session_factory as default_session_factory
 from core.helper import encrypter
 from core.human_input_v2.entities import DebugChannel
-from core.human_input_v2.shared.values import AccountId, ContactId, NormalizedEmail, TenantId
+from core.human_input_v2.shared.values import AccountId, ContactId, FormOwnerRef, NormalizedEmail, RunGateway, TenantId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, TimeoutUnit
 from core.workflow.nodes.human_input_v2.entities import (
@@ -49,6 +49,7 @@ from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.human_input_v2.contact import Contact as ResolvedContact
 from repositories.human_input_v2.contact import ContactQuery, ContactType
 from repositories.human_input_v2.delivery_repository import (
+    Delivery,
     DeliveryCreateParams,
     InitiatorSnapshot,
     SubmissionAuthType,
@@ -224,6 +225,8 @@ class FormExecutionContext:
     # Present only for an actual debugger invocation; node configuration alone
     # must not establish a debugging identity or redirect production recipients.
     debugging_account_id: AccountId | None
+    run_gateway: RunGateway = RunGateway.DIFY
+    owner_ref: FormOwnerRef | None = None
 
 
 class HumanInputFormService:
@@ -250,14 +253,13 @@ class HumanInputFormService:
         node_data: HumanInputNodeData,
         variable_pool: ReadOnlyVariablePool,
     ) -> PreparedForm | CreatedForm:
-        """Commit Form and Recipients together; reentry never creates deliveries.
+        """Commit Form and Recipients together; reentry only reads.
 
         Execution startup and the Graph Engine establish execution eligibility
         and guarantee exclusive execution for each node execution. This operation
         trusts the bound execution context and only creates or restores the form.
         """
-        protected_token = None
-        expected_hash = None
+        delivery = None
         created = None
         with self._session_factory() as session, session.begin():
             repository = SQLAlchemyFormRepository(session, self._context.tenant_id, self._context.app_id)
@@ -267,10 +269,6 @@ class HumanInputFormService:
                     delivery = SQLAlchemyDeliveryRepository(session).get_initiator_delivery(
                         tenant_id=self._context.tenant_id, form_id=existing.id
                     )
-                    if delivery is not None:
-                        assert isinstance(delivery.target_snapshot, InitiatorSnapshot)
-                        protected_token = delivery.target_snapshot.protected_form_token
-                        expected_hash = delivery.token_hash
             else:
                 now = naive_utc_now()
                 duration = (
@@ -286,36 +284,38 @@ class HumanInputFormService:
                 )
                 if debug_channels == ():
                     raise HumanInputDeliveryError("Debug Mode requires at least one test channel")
-                form = repository.create_form(
+                form, was_created = repository.create_form_if_absent(
                     FormCreateParams(
                         workflow_run_id=self._context.workflow_run_id,
                         node_execution_id=node_execution_id,
                         resolved_form=compile_resolved_form(node_data, variable_pool),
                         expiration_time=now + duration,
                         global_timeout_deadline=self._context.global_timeout_deadline,
+                        created_at=now,
+                        run_gateway=self._context.run_gateway,
+                        owner_ref=self._context.owner_ref,
                     )
                 )
-                resolved_recipients = self._resolve_recipients(
-                    session=session, node_data=node_data, variable_pool=variable_pool
-                )
-                if not resolved_recipients:
-                    raise HumanInputDeliveryError("No one can approve this step.")
-                recipients = SQLAlchemyRecipientRepository(session, self._context.tenant_id, form.id).create_recipients(
-                    resolved_recipients
-                )
-                created = CreatedForm(form, recipients, template, debug_channels)
+                if not was_created:
+                    existing = form
+                    if existing.status == HumanInputFormStatus.WAITING:
+                        delivery = SQLAlchemyDeliveryRepository(session).get_initiator_delivery(
+                            tenant_id=self._context.tenant_id, form_id=existing.id
+                        )
+                else:
+                    resolved_recipients = self._resolve_recipients(
+                        session=session, node_data=node_data, variable_pool=variable_pool
+                    )
+                    if not resolved_recipients:
+                        raise HumanInputDeliveryError("No one can approve this step.")
+                    recipient_repo = SQLAlchemyRecipientRepository(session, self._context.tenant_id, form.id)
+                    recipients = recipient_repo.create_recipients(resolved_recipients)
+                    created = CreatedForm(form, recipients, template, debug_channels)
         if created is not None:
             return created
         assert existing is not None
         # Tenant-key loading may perform I/O; it must not prolong the DB transaction.
-        token = None
-        if protected_token is not None:
-            plaintext = encrypter.decrypt_token(str(self._context.tenant_id), protected_token)
-            assert expected_hash is not None
-            if not hmac.compare_digest(hashlib.sha256(plaintext.encode()).hexdigest(), expected_hash):
-                raise ValueError("Recovered initiator token does not match its delivery")
-            token = SecretStr(plaintext)
-        return PreparedForm(existing, token)
+        return recover_initiator_prepared_form(form=existing, delivery=delivery)
 
     @staticmethod
     def _resolve_message_template(
@@ -446,6 +446,13 @@ def handle_form_timeouts(
     forms and evaluate deadlines using the current database time.
     Lock individual forms only when applying their state transitions.
     """
+    with session_factory() as session:
+        gateway = SQLAlchemyFormRepository(session, tenant_id, app_id).get_run_gateway(workflow_run_id)
+    if gateway == "enterprise":
+        _handle_enterprise_timeouts(
+            session_factory=session_factory, tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id
+        )
+        return
     resume = False
     with session_factory() as session, session.begin():
         workflow_run_repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
@@ -471,6 +478,34 @@ def handle_form_timeouts(
             resume = _handle_node_timeouts(repository, run, node_timeouts)
     if resume:
         _enqueue_resume(workflow_run_id)
+
+
+def _handle_enterprise_timeouts(
+    *, session_factory: sessionmaker[Session], tenant_id: TenantId, app_id: str, workflow_run_id: str
+) -> None:
+    """Settle due forms locally, then prompt Enterprise to reconcile once."""
+    from services.human_input_v2.run_gateway import build_run_gateway
+
+    changed = None
+    with session_factory() as session, session.begin():
+        repository = SQLAlchemyFormRepository(session, tenant_id, app_id)
+        batch = repository.list_waiting_forms_for_run(workflow_run_id)
+        globally_expired = any(form.global_timeout_deadline <= batch.now for form in batch.forms)
+        for form in batch.forms:
+            if globally_expired:
+                settled = repository.cancel_form(form.id)
+                if settled is not None and settled.status == HumanInputFormStatus.EXPIRED:
+                    changed = settled
+            elif form.expiration_time <= batch.now:
+                settled = repository.timeout_form(form.id)
+                if settled is not None and settled.status == HumanInputFormStatus.TIMEOUT:
+                    changed = settled
+    if changed is not None:
+        gateway = build_run_gateway(changed, session_factory)
+        if globally_expired:
+            gateway.stop(changed, "Human input global timeout")
+        else:
+            gateway.request_resume(changed)
 
 
 def _handle_global_expiration(
@@ -507,9 +542,31 @@ def _enqueue_resume(workflow_run_id: str) -> None:
     resume_app_execution.apply_async(kwargs={"payload": {"workflow_run_id": workflow_run_id}})
 
 
-class _InitiatorFormToken(NamedTuple):
-    ciphertext: str
-    token_hash: str
+def recover_delivery_token(tenant_id: TenantId, ciphertext: str, token_hash: str) -> SecretStr:
+    """Decrypt an authorized grant outside the read transaction; reject a mismatched delivery hash."""
+    plaintext = encrypter.decrypt_token(str(tenant_id), ciphertext)
+    if not hmac.compare_digest(hashlib.sha256(plaintext.encode()).hexdigest(), token_hash):
+        raise ValueError("Recovered token does not match its delivery")
+    return SecretStr(plaintext)
+
+
+def recover_initiator_prepared_form(*, form: Form, delivery: Delivery | None) -> PreparedForm:
+    """Recover a waiting form's unique initiator grant after closing the authorized read.
+
+    Terminal forms and notification deliveries never yield tokens. Reject mismatched owners or hashes.
+    """
+    if (
+        form.status == HumanInputFormStatus.WAITING
+        and delivery is not None
+        and isinstance(delivery.target_snapshot, InitiatorSnapshot)
+    ):
+        if delivery.tenant_id != form.tenant_id or delivery.form_id != form.id:
+            raise ValueError("Initiator delivery does not belong to this form")
+        token = recover_delivery_token(
+            form.tenant_id, delivery.target_snapshot.protected_form_token, delivery.token_hash
+        )
+        return PreparedForm(form, token)
+    return PreparedForm(form, None)
 
 
 def load_prepared_forms(
@@ -525,7 +582,6 @@ def load_prepared_forms(
     """
     if not form_ids:
         return {}
-    initiator_tokens_by_form_id: dict[str, _InitiatorFormToken] = {}
     with session_factory() as session:
         run = session.get(WorkflowRun, workflow_run_id)
         if run is None:
@@ -533,26 +589,8 @@ def load_prepared_forms(
         tenant_id = TenantId(run.tenant_id)
         repository = SQLAlchemyFormRepository(session, tenant_id, run.app_id)
         forms = repository.get_forms_by_ids(workflow_run_id=run.id, form_ids=form_ids)
-        for form in forms:
-            if form.status != HumanInputFormStatus.WAITING:
-                continue
-            delivery = SQLAlchemyDeliveryRepository(session).get_initiator_delivery(
-                tenant_id=tenant_id, form_id=form.id
-            )
-            if delivery is not None:
-                assert isinstance(delivery.target_snapshot, InitiatorSnapshot)
-                initiator_tokens_by_form_id[form.id] = _InitiatorFormToken(
-                    ciphertext=delivery.target_snapshot.protected_form_token,
-                    token_hash=delivery.token_hash,
-                )
-    prepared: dict[str, PreparedForm] = {}
-    for form in forms:
-        token = None
-        initiator_token = initiator_tokens_by_form_id.get(form.id)
-        if initiator_token is not None:
-            plaintext = encrypter.decrypt_token(str(form.tenant_id), initiator_token.ciphertext)
-            if not hmac.compare_digest(hashlib.sha256(plaintext.encode()).hexdigest(), initiator_token.token_hash):
-                raise ValueError("Recovered initiator token does not match its delivery")
-            token = SecretStr(plaintext)
-        prepared[form.id] = PreparedForm(form, token)
-    return prepared
+        deliveries = SQLAlchemyDeliveryRepository(session).list_initiator_deliveries(
+            tenant_id=tenant_id,
+            form_ids=[form.id for form in forms if form.status == HumanInputFormStatus.WAITING],
+        )
+    return {form.id: recover_initiator_prepared_form(form=form, delivery=deliveries.get(form.id)) for form in forms}

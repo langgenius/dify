@@ -9,6 +9,7 @@ from graphon.entities.graph_config import NodeConfigDict
 from graphon.file import File
 from models.enums import AppTriggerStatus
 from services.async_workflow_service import TriggerWorkflowDispatcher
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
 from services.errors.app import QuotaExceededError
 from services.quota_service import QuotaCharge
 from services.trigger.workflow_dispatch_service import TriggerEndUserProvisioner
@@ -113,6 +114,8 @@ class WebhookService:
             if context.status == AppTriggerStatus.RATE_LIMITED:
                 raise QuotaExceededError(feature=QuotaType.TRIGGER.value, tenant_id=context.tenant_id, required=1)
             raise WebhookNotFoundError(f"Webhook trigger is disabled for webhook {webhook_id}")
+        if not debug:
+            ensure_built_in_not_suspended(tenant_id=context.tenant_id, app_id=context.app_id)
         return context
 
     def resolve_actor(self, *, context: WebhookContext) -> TriggerActor:

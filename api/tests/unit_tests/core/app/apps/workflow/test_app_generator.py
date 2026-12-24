@@ -785,7 +785,7 @@ class TestWorkflowAppGeneratorCases:
 
     @staticmethod
     @pytest.mark.parametrize("resuming", [False, True])
-    @pytest.mark.parametrize("invoke_from", [InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API])
+    @pytest.mark.parametrize("invoke_from", [InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API, InvokeFrom.MCP])
     def test_execution_grants_default_files_to_worker_and_response(
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
@@ -1205,6 +1205,7 @@ class TestAppGeneratorExtraCases:
 
     @pytest.mark.parametrize("resuming", ["fresh", "new-snapshot", "legacy-snapshot"])
     @pytest.mark.parametrize("is_account", [True, False], ids=["account", "end-user"])
+    @pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
     def test_service_api_preserves_caller_identity_and_file_access(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -1212,6 +1213,7 @@ class TestAppGeneratorExtraCases:
         sqlite_session_factory: sessionmaker[Session],
         resuming: str,
         is_account: bool,
+        source: InvokeFrom,
     ) -> None:
         app_model, workflow, end_user = _persist_generator_rows(sqlite_generator_session)
         account = make_account(account_id="scheduled-account")
@@ -1219,6 +1221,7 @@ class TestAppGeneratorExtraCases:
         expected_user_from = UserFrom.ACCOUNT if is_account and resuming != "legacy-snapshot" else UserFrom.END_USER
         expected_system_user_id = account.id if is_account else end_user.session_id
         entity = _generate_entity(app_model, workflow, end_user, stream=False)
+        entity.invoke_from = source
         entity.user_id = user.id
         entity.user_from = expected_user_from
         runtime_state = None
@@ -1247,6 +1250,7 @@ class TestAppGeneratorExtraCases:
             prepared = runner.prepare()
             assert prepared is not None
             context = resolve_dify_run_context(prepared.entry.graph_engine.graph.root_node.run_context)
+            assert context.invoke_from == source
             system_user_id = get_system_text(
                 prepared.entry.graph_engine.runtime_state.variable_pool, SystemVariableKey.USER_ID
             )
@@ -1296,7 +1300,7 @@ class TestAppGeneratorExtraCases:
                         tenant_id=tenant_id,
                         user_id=user_id,
                         user_from=user_from,
-                        invoke_from=InvokeFrom.SERVICE_API,
+                        invoke_from=source,
                         file_mapping=mapping,
                     )
 
@@ -1320,7 +1324,7 @@ class TestAppGeneratorExtraCases:
                 user=user,
                 execution_identity=WorkflowExecutionIdentity(user_id=user.id, user_from=expected_user_from),
                 args={"inputs": {}},
-                invoke_from=InvokeFrom.SERVICE_API,
+                invoke_from=source,
                 streaming=False,
                 call_depth=0,
             )
@@ -1731,8 +1735,12 @@ class TestAppGeneratorExtraCases:
             assert execute.call_args.kwargs["root_node_id"] == (root_node_id or "first-trigger")
 
         @pytest.mark.parametrize("root_node_id", [None, "start"])
+        @pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
         def test_generate_prepares_start_inputs(
-            self, generation: tuple[WorkflowAppGenerator, App, Workflow, EndUser, Mock], root_node_id: str | None
+            self,
+            generation: tuple[WorkflowAppGenerator, App, Workflow, EndUser, Mock],
+            root_node_id: str | None,
+            source: InvokeFrom,
         ) -> None:
             generator, app, workflow, user, execute = generation
             workflow.graph = json.dumps(
@@ -1765,7 +1773,7 @@ class TestAppGeneratorExtraCases:
                 user=user,
                 execution_identity=WorkflowExecutionIdentity(user_id=user.id, user_from=UserFrom.END_USER),
                 args={"inputs": {"question": "hello", "unknown": "filtered"}},
-                invoke_from=InvokeFrom.SERVICE_API,
+                invoke_from=source,
                 streaming=False,
                 call_depth=0,
                 root_node_id=root_node_id,
@@ -1782,7 +1790,21 @@ class TestAppGeneratorExtraCases:
                     user=user,
                     execution_identity=WorkflowExecutionIdentity(user_id=user.id, user_from=UserFrom.END_USER),
                     args={"inputs": {}},
-                    invoke_from=InvokeFrom.SERVICE_API,
+                    invoke_from=source,
+                    streaming=False,
+                    call_depth=0,
+                    root_node_id=root_node_id,
+                )
+            execute.assert_not_called()
+
+            with pytest.raises(ValueError, match="question"):
+                generator.generate(
+                    app_model=app,
+                    workflow=workflow,
+                    user=user,
+                    execution_identity=WorkflowExecutionIdentity(user_id=user.id, user_from=UserFrom.END_USER),
+                    args={"inputs": {"question": 123}},
+                    invoke_from=source,
                     streaming=False,
                     call_depth=0,
                     root_node_id=root_node_id,

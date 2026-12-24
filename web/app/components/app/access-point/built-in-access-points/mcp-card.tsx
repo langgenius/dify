@@ -33,6 +33,7 @@ type MCPAccessPointCardProps = {
   canManageAccessPoint: boolean
   highlighted?: boolean
   availability: AccessPointAvailability
+  paused?: boolean
   workflow: PublishedWorkflow
 }
 
@@ -41,6 +42,7 @@ export function MCPAccessPointCard({
   canManageAccessPoint,
   highlighted,
   availability,
+  paused = false,
   workflow,
 }: MCPAccessPointCardProps) {
   const { t } = useTranslation(['appOverview', 'common', 'deployments', 'tools'])
@@ -163,7 +165,9 @@ export function MCPAccessPointCard({
     : unavailable
       ? 'unavailable'
       : activated
-        ? 'inService'
+        ? paused
+          ? 'paused'
+          : 'inService'
         : 'disabled'
   const statusLabel = useAccessPointStatusLabel(status)
 

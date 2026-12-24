@@ -31,6 +31,7 @@ from services.end_user_connection_execution_adapters import (
     prepare_installed_connection_execution,
     prepare_web_connection_execution,
 )
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
 from services.errors.app import (
     PinnedWorkflowVersionNotAllowedError,
     QuotaExceededError,
@@ -56,7 +57,18 @@ _MANUAL_WORKFLOW_INVOKE_SOURCES = frozenset(
     {
         InvokeFrom.OPENAPI,
         InvokeFrom.SERVICE_API,
+        InvokeFrom.MCP,
         InvokeFrom.WEB_APP,
+    }
+)
+_BUILT_IN_SUSPENSION_INVOKE_SOURCES = frozenset(
+    {
+        InvokeFrom.SERVICE_API,
+        InvokeFrom.MCP,
+        InvokeFrom.OPENAPI,
+        InvokeFrom.WEB_APP,
+        InvokeFrom.EXPLORE,
+        InvokeFrom.TRIGGER,
     }
 )
 
@@ -162,6 +174,9 @@ class AppGenerateService:
         :return:
         :raises PinnedWorkflowVersionNotAllowedError: a version is requested on the Sandbox plan; no quota is used
         """
+        if invoke_from in _BUILT_IN_SUSPENSION_INVOKE_SOURCES:
+            ensure_built_in_not_suspended(tenant_id=app_model.tenant_id, app_id=app_model.id)
+
         if self._pinned_workflow_id(app_model, args, invoke_from):
             self._require_pinned_version_allowed(app_model.tenant_id)
         used_at = naive_utc_now()
@@ -729,7 +744,7 @@ class AppGenerateService:
             if not workflow:
                 raise WorkflowNotPublishedError()
 
-        if invoke_from == InvokeFrom.SERVICE_API:
+        if invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP}:
             require_service_api_end_user_workflow_access(workflow.graph_dict)
 
         return workflow

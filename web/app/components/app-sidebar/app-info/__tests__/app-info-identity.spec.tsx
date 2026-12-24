@@ -58,7 +58,7 @@ describe('AppInfoView identity in the app detail sidebar', () => {
     seed()
     const view = renderWithConsoleQuery(<AppDetailSection />, {
       queryClient,
-      systemFeatures: { rbac_enabled: false, enable_app_deploy: false },
+      systemFeatures: { rbac_enabled: false },
       features: {},
     })
 
@@ -94,7 +94,7 @@ describe('AppInfoView identity in the app detail sidebar', () => {
     )
     renderWithConsoleQuery(<AppDetailSection />, {
       queryClient,
-      systemFeatures: { rbac_enabled: false, enable_app_deploy: false },
+      systemFeatures: { rbac_enabled: false },
       features: {},
     })
 

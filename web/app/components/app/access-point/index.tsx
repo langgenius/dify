@@ -69,6 +69,12 @@ function AccessPointContent({
       : BUILT_IN_ENVIRONMENT_ID
   const selectedHighlightedAccessPoint =
     environment === selectedEnvironment ? highlightedAccessPoint : null
+  const selectedEnvironmentName =
+    selectedEnvironment === BUILT_IN_ENVIRONMENT_ID
+      ? showEnvironmentTabs
+        ? t(($) => $['nodes.common.memories.builtIn'], { ns: 'workflow' })
+        : undefined
+      : environments.find((candidate) => candidate.id === selectedEnvironment)?.display_name
 
   const accessPoints = (
     <ScrollArea className="min-h-0 flex-1 overflow-hidden">
@@ -89,12 +95,16 @@ function AccessPointContent({
               canDeploy={canDeploy}
               canManageAccessPoint={canManageAccessPoint}
               canReleaseAndVersion={canReleaseAndVersion}
+              environmentName={selectedEnvironmentName}
               highlightedAccessPoint={selectedHighlightedAccessPoint}
+              showEnvironmentTabs={showEnvironmentTabs}
             />
           ) : (
             <DeployedEnvironmentAccessPoints
               appId={appId}
               environmentId={selectedEnvironment}
+              environmentName={selectedEnvironmentName}
+              canDeploy={canDeploy}
               canManageAccessPoint={canManageAccessPoint}
               highlightedAccessPoint={selectedHighlightedAccessPoint}
             />

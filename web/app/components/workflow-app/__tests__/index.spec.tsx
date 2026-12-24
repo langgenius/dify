@@ -81,6 +81,7 @@ const render = (
         provider_name: '',
         title: trigger.node_id,
         trigger_type: 'schedule',
+        webhook_url: '',
         ...trigger,
       })),
     },

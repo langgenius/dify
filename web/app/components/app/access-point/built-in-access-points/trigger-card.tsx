@@ -3,72 +3,34 @@ import type {
   WorkflowTriggerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
-import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { Switch, SwitchSkeleton } from '@langgenius/dify-ui/switch'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AccessPointCard, AccessPointEmptyContent } from '@/app/components/base/access-point/card'
-import { TextLink } from '@/app/components/base/text-link'
-import BlockIcon from '@/app/components/workflow/block-icon'
+import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
-import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
-import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
-import { canFindTool } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
+import { TriggerAccessPointList, TriggerAccessPointRow } from '../shared/trigger-access-point-list'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
-
-function TriggerIcon({
-  trigger,
-  triggerPlugins,
-}: {
-  trigger: WorkflowTriggerResponse
-  triggerPlugins: TriggerWithProvider[]
-}) {
-  const blockType =
-    trigger.trigger_type === 'trigger-schedule'
-      ? BlockEnum.TriggerSchedule
-      : trigger.trigger_type === 'trigger-plugin'
-        ? BlockEnum.TriggerPlugin
-        : BlockEnum.TriggerWebhook
-  const pluginTrigger =
-    trigger.trigger_type === 'trigger-plugin' && trigger.provider_name
-      ? triggerPlugins.find(
-          (candidate) =>
-            canFindTool(candidate.id, trigger.provider_name) ||
-            candidate.id.includes(trigger.provider_name) ||
-            candidate.name === trigger.provider_name,
-        )
-      : undefined
-
-  return (
-    <span>
-      <BlockIcon
-        type={blockType}
-        size="md"
-        toolIcon={pluginTrigger?.icon}
-        toolIconDark={pluginTrigger?.icon_dark}
-      />
-    </span>
-  )
-}
 
 function TriggerAccessPointItem({
   appId,
   canManageAccessPoint,
+  environmentName,
+  paused = false,
   trigger,
   triggerPlugins,
 }: {
   appId: string
   canManageAccessPoint: boolean
+  environmentName?: string
+  paused?: boolean
   trigger: WorkflowTriggerResponse
   triggerPlugins: TriggerWithProvider[]
 }) {
-  const { t } = useTranslation(['agentV2', 'appOverview', 'common'])
+  const { t } = useTranslation(['common'])
   const updateTriggerMutation = useMutation(
     consoleQuery.apps.byAppId.triggerEnable.post.mutationOptions({
       meta: { errorToast: false },
@@ -88,17 +50,7 @@ function TriggerAccessPointItem({
     updateTriggerMutation.isPending && pendingEnabled !== undefined
       ? pendingEnabled
       : trigger.status === 'enabled'
-  const statusLabel = enabled
-    ? t(($) => $['agentDetail.access.status.inService'], {
-        ns: 'agentV2',
-      })
-    : t(($) => $['overview.status.disable'], {
-        ns: 'appOverview',
-      })
-
   const handleEnabledChange = (nextEnabled: boolean) => {
-    if (!canManageAccessPoint) return
-
     updateTriggerMutation.mutate({
       params: {
         app_id: appId,
@@ -111,29 +63,18 @@ function TriggerAccessPointItem({
   }
 
   return (
-    <div className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-state-base-hover">
-      <TriggerIcon trigger={trigger} triggerPlugins={triggerPlugins} />
-      <span className="w-28 shrink-0 truncate system-sm-medium text-text-secondary">
-        {trigger.title}
-      </span>
-      <span className="min-w-0 flex-1 truncate system-xs-regular text-text-tertiary">
-        {trigger.provider_name}
-      </span>
-      <span
-        className={`flex shrink-0 items-center gap-1 system-xs-semibold-uppercase ${
-          enabled ? 'text-text-secondary' : 'text-text-tertiary'
-        }`}
-      >
-        <StatusDot size="sm" status={enabled ? 'success' : 'disabled'} />
-        {statusLabel}
-      </span>
-      <Switch
-        checked={enabled}
-        disabled={!canManageAccessPoint}
-        aria-label={trigger.title}
-        onCheckedChange={handleEnabledChange}
-      />
-    </div>
+    <TriggerAccessPointRow
+      title={trigger.title}
+      triggerType={trigger.trigger_type}
+      providerName={trigger.provider_name ?? undefined}
+      webhookUrl={trigger.webhook_url || undefined}
+      environmentName={environmentName}
+      enabled={enabled}
+      paused={paused}
+      canManageAccessPoint={canManageAccessPoint}
+      triggerPlugins={triggerPlugins}
+      onEnabledChange={handleEnabledChange}
+    />
   )
 }
 
@@ -141,17 +82,20 @@ type TriggerAccessPointCardProps = {
   appInfo: AppDetailWithSite
   availability: 'available' | 'loading' | 'unavailable'
   canManageAccessPoint: boolean
+  environmentName?: string
   highlighted?: boolean
+  paused?: boolean
 }
 
 export function TriggerAccessPointCard({
   appInfo,
   availability,
   canManageAccessPoint,
+  environmentName,
   highlighted,
+  paused = false,
 }: TriggerAccessPointCardProps) {
   const { t } = useTranslation(['appOverview', 'deployments', 'navigation'])
-  const docLink = useDocLink()
   const { data: response, isLoading } = useQuery(
     consoleQuery.apps.byAppId.triggers.get.queryOptions({
       input: { params: { app_id: appInfo.id } },
@@ -163,9 +107,10 @@ export function TriggerAccessPointCard({
   const triggers = useMemo(() => response?.data ?? [], [response?.data])
   const loading = availability === 'loading' || isLoading
   const active = availability === 'available' && !loading
-  const status = loading ? 'loading' : active ? 'inService' : 'unavailable'
-  const statusLabel = useAccessPointStatusLabel(status)
   const enabledCount = triggers.filter((trigger) => trigger.status === 'enabled').length
+  const showPaused = active && paused && enabledCount > 0
+  const status = loading ? 'loading' : !active ? 'unavailable' : showPaused ? 'paused' : 'inService'
+  const statusLabel = useAccessPointStatusLabel(status)
 
   useEffect(() => {
     if (!triggers.length) return
@@ -191,66 +136,26 @@ export function TriggerAccessPointCard({
       status={status}
       statusLabel={statusLabel}
       highlighted={highlighted}
-      showStatus={!active}
+      showStatus={!active || showPaused}
     >
-      {loading && (
-        <div className="flex flex-col px-4 py-3">
-          <div className="flex h-6 items-center">
-            <SkeletonText className="w-24 system-xs-medium-uppercase" />
-          </div>
-          <div className="mt-1 flex flex-col gap-1">
-            {Array.from({ length: 2 }, (_, index) => (
-              <div key={index} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5">
-                <Skeleton className="size-6 rounded-lg" />
-                <div className="w-28 shrink-0">
-                  <SkeletonText className="w-20 system-sm-medium" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <SkeletonText className="w-16 system-xs-regular" />
-                </div>
-                <SkeletonText className="w-16 shrink-0 system-xs-semibold-uppercase" />
-                <SwitchSkeleton />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      {!loading && (!active || triggers.length === 0) && (
-        <AccessPointEmptyContent>
-          <span>
-            {t(($) => $['overview.triggerInfo.triggerStatusDescription'], {
-              ns: 'appOverview',
-            })}{' '}
-            <TextLink href={docLink('/use-dify/nodes/trigger/overview')} target="_blank">
-              {t(($) => $['overview.triggerInfo.learnAboutTriggers'], {
-                ns: 'appOverview',
-              })}
-            </TextLink>
-          </span>
-        </AccessPointEmptyContent>
-      )}
-      {active && triggers.length > 0 && (
-        <div className="flex flex-col px-4 py-3">
-          <div className="flex h-6 items-center system-xs-medium-uppercase text-text-secondary">
-            {t(($) => $['studio.accessPoint.triggerEnabledCount'], {
-              ns: 'deployments',
-              enabled: enabledCount,
-              total: triggers.length,
-            })}
-          </div>
-          <div className="mt-1 flex flex-col gap-1">
-            {triggers.map((trigger) => (
-              <TriggerAccessPointItem
-                key={trigger.id}
-                appId={appInfo.id}
-                canManageAccessPoint={canManageAccessPoint}
-                trigger={trigger}
-                triggerPlugins={triggerPlugins}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      <TriggerAccessPointList
+        loading={loading}
+        active={active}
+        enabledCount={enabledCount}
+        total={triggers.length}
+      >
+        {triggers.map((trigger) => (
+          <TriggerAccessPointItem
+            key={trigger.id}
+            appId={appInfo.id}
+            canManageAccessPoint={canManageAccessPoint}
+            environmentName={environmentName}
+            paused={paused}
+            trigger={trigger}
+            triggerPlugins={triggerPlugins}
+          />
+        ))}
+      </TriggerAccessPointList>
     </AccessPointCard>
   )
 }

@@ -76,6 +76,9 @@ export const consoleRoutes: ConsoleRoutes = {
     },
     appDeploy: {
       deploymentService: {
+        getBuiltInSuspension: 'GET /enterprise/app-deploy/apps/{app_id}/built-in/suspension',
+        resumeBuiltInApp: 'POST /enterprise/app-deploy/apps/{app_id}/built-in:resume',
+        suspendBuiltInApp: 'POST /enterprise/app-deploy/apps/{app_id}/built-in:suspend',
         listAppEnvironments: 'GET /enterprise/app-deploy/apps/{app_id}/environments',
         listEnvironmentDeployments:
           'GET /enterprise/app-deploy/apps/{app_id}/workflows/environment-deployments',
@@ -85,6 +88,10 @@ export const consoleRoutes: ConsoleRoutes = {
           'GET /enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment-options',
         deployWorkflow:
           'POST /enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:deploy',
+        resumeDeployment:
+          'POST /enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:resume',
+        suspendDeployment:
+          'POST /enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:suspend',
         undeployWorkflow:
           'POST /enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:undeploy',
         precheckWorkflowDeployment:
@@ -103,14 +110,26 @@ export const consoleRoutes: ConsoleRoutes = {
           'DELETE /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/api-keys/{api_key_id}',
         getEnvironmentMcpServer:
           'GET /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server',
+        createEnvironmentMcpServer:
+          'POST /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server',
+        updateEnvironmentMcpServer:
+          'PUT /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server',
+        refreshEnvironmentMcpServer:
+          'POST /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server/refresh',
         getEnvironmentSite:
           'GET /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/site',
         updateEnvironmentSite:
           'PATCH /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/site',
         resetEnvironmentSiteAccessToken:
           'POST /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/site/access-token-reset',
+        listTriggerLogs:
+          'GET /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs',
+        rerunTriggerLog:
+          'POST /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs/{log_id}/rerun',
         listEnvironmentTriggers:
           'GET /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/triggers',
+        updateEnvironmentTriggerNode:
+          'PATCH /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/triggers/{node_id}',
         updateEnvironmentWebAppAccessMode:
           'POST /enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/webapp/access-mode',
         getEnvironmentWebAppSubjects:

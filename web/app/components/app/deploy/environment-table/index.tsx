@@ -1,16 +1,24 @@
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { DeploymentDialogRequest, OpenDeploymentDialog } from '../types'
-import type { OpenUndeployDialog, UndeployHandler } from './types'
+import type {
+  OpenPauseDialog,
+  OpenUndeployDialog,
+  PauseDeploymentTarget,
+  UndeployHandler,
+} from './types'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { lazy, memo, Suspense, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
+import { consoleQuery } from '@/service/console'
+import { PauseConfirmDialogContent } from '../shared/pause-confirm-dialog'
 import {
   appEnvironmentDeploymentsAtom,
   appEnvironmentDeploymentsIsErrorAtom,
@@ -92,6 +100,39 @@ export const EnvironmentTable = memo(
     const { t: tCommon } = useTranslation(['common'])
     const { t: tWorkflow } = useTranslation(['workflowHistory'])
     const environmentsTitleRef = useRef<HTMLHeadingElement | null>(null)
+    const pauseSubmittingRef = useRef(false)
+    const { data: appDetail } = useSuspenseQuery(
+      consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
+    )
+    const [pauseSession, setPauseSession] = useState<{
+      open: boolean
+      target: PauseDeploymentTarget
+      appName: string
+      returnFocusElement: HTMLElement | null
+    }>()
+    const openPause = useCallback<OpenPauseDialog>(
+      (target, returnFocusElement) => {
+        setPauseSession({ open: true, target, appName: appDetail.name, returnFocusElement })
+      },
+      [appDetail.name],
+    )
+    const suspend = useMutation(
+      consoleQuery.enterprise.appDeploy.deploymentService.suspendDeployment.mutationOptions(),
+    )
+    const confirmPause = () => {
+      if (!pauseSession?.open || pauseSubmittingRef.current || suspend.isPending) return
+      pauseSubmittingRef.current = true
+      const { appId, environmentId, workflowId } = pauseSession.target
+      suspend.mutate(
+        { params: { app_id: appId, environment_id: environmentId, workflow_id: workflowId } },
+        {
+          onSuccess: () => setPauseSession((session) => session && { ...session, open: false }),
+          onSettled: () => {
+            pauseSubmittingRef.current = false
+          },
+        },
+      )
+    }
     const [deploymentSession, setDeploymentSession] = useState<{
       open: boolean
       request: DeploymentDialogRequest
@@ -219,6 +260,7 @@ export const EnvironmentTable = memo(
                       latestVersion={deployableLatestVersion}
                       row={row}
                       onOpenDeployment={openDeployment}
+                      onOpenPause={openPause}
                       onOpenUndeploy={openUndeploy}
                     />
                   ))}
@@ -252,6 +294,31 @@ export const EnvironmentTable = memo(
             </Suspense>
           )}
         </Dialog>
+        <AlertDialog
+          open={pauseSession?.open ?? false}
+          onOpenChange={(open, details) => {
+            if (open) return
+            if (pauseSubmittingRef.current) details.cancel()
+            else setPauseSession((session) => session && { ...session, open: false })
+          }}
+          onOpenChangeComplete={(open) => {
+            if (!open) setPauseSession((session) => (session?.open ? session : undefined))
+          }}
+        >
+          {pauseSession && (
+            <PauseConfirmDialogContent
+              appName={pauseSession.appName}
+              environmentName={pauseSession.target.environmentName}
+              finalFocus={() =>
+                pauseSession.returnFocusElement?.isConnected
+                  ? pauseSession.returnFocusElement
+                  : environmentsTitleRef.current
+              }
+              isPending={suspend.isPending}
+              onConfirm={confirmPause}
+            />
+          )}
+        </AlertDialog>
         <AlertDialog
           open={undeploySession?.open ?? false}
           onOpenChange={(open, eventDetails) => {

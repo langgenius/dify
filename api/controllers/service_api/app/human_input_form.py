@@ -8,11 +8,10 @@ paused human input forms in workflow/chatflow runs.
 import json
 import logging
 from collections.abc import Sequence
-from typing import Annotated, NoReturn, assert_never
+from typing import NoReturn
 
 from flask import Response, request
 from flask_restx import Api, Resource
-from pydantic import WithJsonSchema
 from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.common.human_input import HumanInputFormSubmitPayload, stringify_form_default_values
@@ -21,32 +20,24 @@ from controllers.console.wraps import model_validate
 from controllers.service_api import service_api_ns
 from controllers.service_api.schema import expect_with_user
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenError
+from controllers.web.human_input_form import HumanInputUploadTokenResponse
 from core.db.session_factory import session_factory
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
 from core.workflow.nodes.human_input.entities import (
-    FileInputConfig,
-    FileListInputConfig,
     FormInputConfig,
-    ParagraphInputConfig,
-    SelectInputConfig,
 )
-from factories.human_input_v2_form_presentation import build_service_api_form_presentation
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.human_input_v2 import (
-    HumanInputActionResponse,
-    HumanInputFileListResponse,
-    HumanInputFileResponse,
-    HumanInputParagraphResponse,
-    HumanInputResponse,
-    HumanInputSelectResponse,
-    HumanInputStringListSourceResponse,
-    HumanInputStringSourceResponse,
+    HumanInputFormDefinitionResponse,
+    build_service_api_form_definition,
 )
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
 from models.model import App, EndUser
-from repositories.human_input_v2.form_repository import Form as V2Form
+from services.human_input_file_upload_service import InvalidUploadTokenError
 from services.human_input_service import (
     Form,
     FormExpiredError,
@@ -55,6 +46,7 @@ from services.human_input_service import (
     InvalidFormDataError,
     ServiceAPIHumanInputService,
 )
+from services.human_input_v2.file_upload_service import build_file_upload_service
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
     HumanInputFormErrorCode,
@@ -63,17 +55,6 @@ from services.human_input_v2.submission_service import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-Int64 = Annotated[int, WithJsonSchema({"format": "int64", "type": "integer"})]
-
-
-class HumanInputFormDefinitionResponse(ResponseModel):
-    form_content: str
-    inputs: list[HumanInputResponse]
-    resolved_default_values: dict[str, str]
-    user_actions: list[HumanInputActionResponse]
-    expiration_time: Int64 | None = None
 
 
 class HumanInputFormSubmitResponse(ResponseModel):
@@ -85,6 +66,7 @@ register_response_schema_models(
     service_api_ns,
     HumanInputFormDefinitionResponse,
     HumanInputFormSubmitResponse,
+    HumanInputUploadTokenResponse,
 )
 
 
@@ -112,66 +94,6 @@ def _ensure_form_is_allowed_for_service_api(form: Form) -> None:
         raise NotFound("Form not found")
 
 
-def _form_input_response(form_input: FormInputConfig) -> HumanInputResponse:
-    """Project a trusted input into its response DTO, preserving every wire value."""
-    match form_input:
-        case ParagraphInputConfig():
-            source = form_input.default
-            return HumanInputParagraphResponse(
-                output_variable_name=form_input.output_variable_name,
-                type="paragraph",
-                default=(
-                    HumanInputStringSourceResponse(type=source.type, selector=list(source.selector), value=source.value)
-                    if source is not None
-                    else None
-                ),
-            )
-        case SelectInputConfig():
-            source = form_input.option_source
-            return HumanInputSelectResponse(
-                output_variable_name=form_input.output_variable_name,
-                type="select",
-                option_source=HumanInputStringListSourceResponse(
-                    type=source.type, selector=list(source.selector), value=list(source.value)
-                ),
-            )
-        case FileInputConfig():
-            return HumanInputFileResponse(
-                output_variable_name=form_input.output_variable_name,
-                type="file",
-                allowed_file_types=list(form_input.allowed_file_types),
-                allowed_file_extensions=list(form_input.allowed_file_extensions),
-                allowed_file_upload_methods=list(form_input.allowed_file_upload_methods),
-            )
-        case FileListInputConfig():
-            return HumanInputFileListResponse(
-                output_variable_name=form_input.output_variable_name,
-                type="file-list",
-                allowed_file_types=list(form_input.allowed_file_types),
-                allowed_file_extensions=list(form_input.allowed_file_extensions),
-                allowed_file_upload_methods=list(form_input.allowed_file_upload_methods),
-                number_limits=form_input.number_limits,
-            )
-        case _:
-            assert_never(form_input)
-
-
-def _jsonify_v2_form_definition(form: V2Form) -> Response:
-    """Serialize an authorized form using explicitly constructed response DTOs."""
-    presentation = build_service_api_form_presentation(form.resolved_form)
-    response = HumanInputFormDefinitionResponse(
-        form_content=presentation.form_content,
-        inputs=[_form_input_response(form_input) for form_input in presentation.inputs],
-        resolved_default_values=presentation.resolved_default_values,
-        user_actions=[
-            HumanInputActionResponse(id=action.id, title=action.title, button_style=action.button_style)
-            for action in presentation.user_actions
-        ],
-        expiration_time=to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
-    )
-    return Response(response.model_dump_json(), mimetype="application/json")
-
-
 def _raise_form_error(error: HumanInputFormError) -> NoReturn:
     # Keep the existing Service API errors instead of leaking Web App v2's
     # 409/410 statuses or its transport-specific error codes.
@@ -189,6 +111,34 @@ def _raise_form_error(error: HumanInputFormError) -> NoReturn:
             raise InvalidFormDataError(description) from error
         case HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE:
             raise BadRequest("The workflow is not paused with an active checkpoint.") from error
+
+
+@service_api_ns.route("/form/human_input/<string:form_token>/upload-token")
+class WorkflowHumanInputUploadTokenApi(Resource):
+    @error_responses(FormExpiredError, FormSubmittedError, InvalidUploadTokenForbiddenError)
+    @service_api_ns.response(200, "Upload grant issued", service_api_ns.models[HumanInputUploadTokenResponse.__name__])
+    @validate_app_token
+    def post(self, app_model: App, form_token: str):
+        """Require the read/submit app key; issue the grant for the actual storage version and original owner."""
+        service = ServiceAPIHumanInputService(session_factory.get_session_maker())
+        form = service.get_form_by_token(form_token)
+        try:
+            if form is None:
+                grant = build_file_upload_service().issue_service_api_upload_token(
+                    actor=ServiceAPIFormActor(TenantId(app_model.tenant_id), app_model.id), form_token=form_token
+                )
+            else:
+                _ensure_form_belongs_to_app(form, app_model)
+                _ensure_form_is_allowed_for_service_api(form)
+                service.ensure_form_active(form)
+                grant = application_services().human_input_file_uploads.issue_upload_token(form_token)
+        except HumanInputFormError as error:
+            _raise_form_error(error)
+        except InvalidUploadTokenError as error:
+            raise InvalidUploadTokenForbiddenError() from error
+        return HumanInputUploadTokenResponse(
+            upload_token=grant.upload_token, expires_at=to_timestamp(grant.expires_at)
+        ).model_dump(mode="json")
 
 
 @service_api_ns.route("/form/human_input/<string:form_token>")
@@ -250,7 +200,7 @@ class WorkflowHumanInputFormApi(Resource):
                 )
             except HumanInputFormError as error:
                 _raise_form_error(error)
-            return _jsonify_v2_form_definition(v2_form)
+            return Response(build_service_api_form_definition(v2_form).model_dump_json(), mimetype="application/json")
 
         _ensure_form_belongs_to_app(form, app_model)
         _ensure_form_is_allowed_for_service_api(form)

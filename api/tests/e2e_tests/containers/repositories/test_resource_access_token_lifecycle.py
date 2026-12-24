@@ -61,7 +61,8 @@ def lifecycle_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("track_id", sa.String(32), nullable=False, unique=True),
         sa.Column("token", sa.String(255), nullable=False, unique=True),
-        sa.Column("created_by", StringUUID, nullable=False),
+        sa.Column("created_by", StringUUID, nullable=True),
+        sa.Column("managed_by", sa.String(16), nullable=True, server_default=sa.text("'user'")),
         sa.Column("last_used_at", sa.DateTime),
         sa.Column("created_at", sa.DateTime, nullable=False),
     )

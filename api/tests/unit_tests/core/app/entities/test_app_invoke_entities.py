@@ -23,6 +23,7 @@ from core.app.layers.pause_state_persist_layer import (
     _WorkflowGenerateEntityWrapper,
 )
 from core.credit_usage import CreditUsageAppType
+from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode
 
 
@@ -220,6 +221,18 @@ def test_workflow_resumption_context_roundtrip(case: ResumptionContextCase) -> N
     assert entity.trace_scope is None
 
 
+def test_mcp_source_survives_entity_serialization() -> None:
+    entity = _create_workflow_generate_entity(_trace_scope())
+    entity.invoke_from = InvokeFrom.MCP
+    entity.user_from = UserFrom.END_USER
+    restored = WorkflowAppGenerateEntity.model_validate_json(entity.model_dump_json())
+    assert restored.invoke_from is InvokeFrom.MCP
+    assert restored.user_from is UserFrom.END_USER
+    assert ModelInvokeFrom(restored.invoke_from.value).to_source() == "mcp"
+    assert restored.invoke_from.to_source() == "mcp"
+    assert restored.invoke_from != InvokeFrom.SERVICE_API
+
+
 def test_runs_as_account_only_for_console_contexts() -> None:
     # Console contexts (studio debugger / explore) run as the signed-in Account.
     assert InvokeFrom.DEBUGGER.runs_as_account() is True
@@ -228,6 +241,7 @@ def test_runs_as_account_only_for_console_contexts() -> None:
     for invoke_from in (
         InvokeFrom.WEB_APP,
         InvokeFrom.SERVICE_API,
+        InvokeFrom.MCP,
         InvokeFrom.OPENAPI,
         InvokeFrom.TRIGGER,
         InvokeFrom.PUBLISHED_PIPELINE,

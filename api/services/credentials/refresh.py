@@ -1,7 +1,14 @@
 """Coordination contracts for refreshing one persisted provider credential."""
 
 from contextlib import AbstractContextManager
-from typing import Literal, Protocol
+from enum import StrEnum
+from typing import Protocol
+
+
+class CredentialRefreshType(StrEnum):
+    TOOL = "tool"
+    DATASOURCE = "datasource"
+    MCP = "mcp"
 
 
 def credential_needs_refresh(expires_at: int, *, now: float) -> bool:
@@ -23,7 +30,7 @@ class CredentialRefreshLease(Protocol):
 
 class CredentialRefreshLock(Protocol):
     def acquire(
-        self, *, credential_type: Literal["tool", "datasource"], workspace_id: str, credential_id: str
+        self, *, credential_type: CredentialRefreshType, workspace_id: str, credential_id: str
     ) -> AbstractContextManager[CredentialRefreshLease]:
         """Serialize refreshes across workers, with bounded waiting and a renewed lease.
 

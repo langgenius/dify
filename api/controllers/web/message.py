@@ -13,6 +13,8 @@ from controllers.common.schema import query_params_from_model, register_response
 from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.error import (
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionUnavailableError,
     AppMoreLikeThisDisabledError,
     AppSuggestedQuestionsAfterAnswerDisabledError,
     AppUnavailableError,
@@ -37,6 +39,12 @@ from models.model import App, AppMode, EndUser
 from services.agent.errors import AgentVersionNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageEndUser
+from services.errors.app import (
+    AppDeploymentSuspendedError as AppDeploymentSuspendedServiceError,
+)
+from services.errors.app import (
+    AppDeploymentSuspensionCheckError as AppDeploymentSuspensionCheckServiceError,
+)
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
@@ -175,6 +183,8 @@ class MessageFeedbackApi(WebApiResource):
 @web_ns.route("/messages/<uuid:message_id>/more-like-this")
 class MessageMoreLikeThisApi(WebApiResource):
     @error_responses(
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         AppMoreLikeThisDisabledError,
         AppUnavailableError,
         CompletionRequestError,
@@ -223,6 +233,10 @@ class MessageMoreLikeThisApi(WebApiResource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except (AppDefinitionUnavailableError, MoreLikeThisConfigNotFoundError, AppModelConfigBrokenError) as error:
             raise AppUnavailableError() from error
         except MessageActorNotFoundError as error:

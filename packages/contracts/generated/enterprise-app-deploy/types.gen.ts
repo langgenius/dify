@@ -37,6 +37,7 @@ export const AppRunnerLogSource = {
   APP_RUNNER_LOG_SOURCE_DEBUGGER: 'APP_RUNNER_LOG_SOURCE_DEBUGGER',
   APP_RUNNER_LOG_SOURCE_VALIDATION: 'APP_RUNNER_LOG_SOURCE_VALIDATION',
   APP_RUNNER_LOG_SOURCE_OPENAPI: 'APP_RUNNER_LOG_SOURCE_OPENAPI',
+  APP_RUNNER_LOG_SOURCE_MCP: 'APP_RUNNER_LOG_SOURCE_MCP',
 } as const
 
 export type AppRunnerLogSource = (typeof AppRunnerLogSource)[keyof typeof AppRunnerLogSource]
@@ -53,14 +54,63 @@ export const PluginCategory = {
   PLUGIN_CATEGORY_UNSPECIFIED: 'PLUGIN_CATEGORY_UNSPECIFIED',
   PLUGIN_CATEGORY_MODEL: 'PLUGIN_CATEGORY_MODEL',
   PLUGIN_CATEGORY_TOOL: 'PLUGIN_CATEGORY_TOOL',
+  PLUGIN_CATEGORY_MCP: 'PLUGIN_CATEGORY_MCP',
+  PLUGIN_CATEGORY_API: 'PLUGIN_CATEGORY_API',
 } as const
 
 export type PluginCategory = (typeof PluginCategory)[keyof typeof PluginCategory]
+
+export const AppType = {
+  APP_TYPE_UNSPECIFIED: 'APP_TYPE_UNSPECIFIED',
+  APP_TYPE_CHAT: 'APP_TYPE_CHAT',
+  APP_TYPE_AGENT_CHAT: 'APP_TYPE_AGENT_CHAT',
+  APP_TYPE_COMPLETION: 'APP_TYPE_COMPLETION',
+  APP_TYPE_ADVANCED_CHAT: 'APP_TYPE_ADVANCED_CHAT',
+  APP_TYPE_WORKFLOW: 'APP_TYPE_WORKFLOW',
+  APP_TYPE_AGENT: 'APP_TYPE_AGENT',
+} as const
+
+export type AppType = (typeof AppType)[keyof typeof AppType]
+
+export const AppDeploymentStatus = {
+  APP_DEPLOYMENT_STATUS_UNSPECIFIED: 'APP_DEPLOYMENT_STATUS_UNSPECIFIED',
+  APP_DEPLOYMENT_STATUS_RUNNING: 'APP_DEPLOYMENT_STATUS_RUNNING',
+  APP_DEPLOYMENT_STATUS_DEPLOYING: 'APP_DEPLOYMENT_STATUS_DEPLOYING',
+  APP_DEPLOYMENT_STATUS_UNDEPLOYING: 'APP_DEPLOYMENT_STATUS_UNDEPLOYING',
+  APP_DEPLOYMENT_STATUS_FAILED: 'APP_DEPLOYMENT_STATUS_FAILED',
+  APP_DEPLOYMENT_STATUS_ABNORMAL: 'APP_DEPLOYMENT_STATUS_ABNORMAL',
+  APP_DEPLOYMENT_STATUS_PAUSED: 'APP_DEPLOYMENT_STATUS_PAUSED',
+} as const
+
+export type AppDeploymentStatus = (typeof AppDeploymentStatus)[keyof typeof AppDeploymentStatus]
+
+export const DashboardAppTriggerType = {
+  DASHBOARD_APP_TRIGGER_TYPE_UNSPECIFIED: 'DASHBOARD_APP_TRIGGER_TYPE_UNSPECIFIED',
+  DASHBOARD_APP_TRIGGER_TYPE_WEBHOOK: 'DASHBOARD_APP_TRIGGER_TYPE_WEBHOOK',
+  DASHBOARD_APP_TRIGGER_TYPE_SCHEDULE: 'DASHBOARD_APP_TRIGGER_TYPE_SCHEDULE',
+  DASHBOARD_APP_TRIGGER_TYPE_PLUGIN: 'DASHBOARD_APP_TRIGGER_TYPE_PLUGIN',
+} as const
+
+export type DashboardAppTriggerType =
+  (typeof DashboardAppTriggerType)[keyof typeof DashboardAppTriggerType]
+
+export const DashboardAppTriggerStatus = {
+  DASHBOARD_APP_TRIGGER_STATUS_UNSPECIFIED: 'DASHBOARD_APP_TRIGGER_STATUS_UNSPECIFIED',
+  DASHBOARD_APP_TRIGGER_STATUS_ENABLED: 'DASHBOARD_APP_TRIGGER_STATUS_ENABLED',
+  DASHBOARD_APP_TRIGGER_STATUS_DISABLED: 'DASHBOARD_APP_TRIGGER_STATUS_DISABLED',
+  DASHBOARD_APP_TRIGGER_STATUS_UNAUTHORIZED: 'DASHBOARD_APP_TRIGGER_STATUS_UNAUTHORIZED',
+  DASHBOARD_APP_TRIGGER_STATUS_RATE_LIMITED: 'DASHBOARD_APP_TRIGGER_STATUS_RATE_LIMITED',
+} as const
+
+export type DashboardAppTriggerStatus =
+  (typeof DashboardAppTriggerStatus)[keyof typeof DashboardAppTriggerStatus]
 
 export const DeploymentOperationType = {
   DEPLOYMENT_OPERATION_TYPE_UNSPECIFIED: 'DEPLOYMENT_OPERATION_TYPE_UNSPECIFIED',
   DEPLOYMENT_OPERATION_TYPE_DEPLOY: 'DEPLOYMENT_OPERATION_TYPE_DEPLOY',
   DEPLOYMENT_OPERATION_TYPE_UNDEPLOY: 'DEPLOYMENT_OPERATION_TYPE_UNDEPLOY',
+  DEPLOYMENT_OPERATION_TYPE_SUSPEND: 'DEPLOYMENT_OPERATION_TYPE_SUSPEND',
+  DEPLOYMENT_OPERATION_TYPE_RESUME: 'DEPLOYMENT_OPERATION_TYPE_RESUME',
 } as const
 
 export type DeploymentOperationType =
@@ -116,6 +166,12 @@ export const DeploymentOperationFailureCode = {
     'DEPLOYMENT_OPERATION_FAILURE_CODE_ENVIRONMENT_CPU_POOL_EXHAUSTED',
   DEPLOYMENT_OPERATION_FAILURE_CODE_APP_RUNNER_ENV_CPU_LIMIT_EXCEEDED:
     'DEPLOYMENT_OPERATION_FAILURE_CODE_APP_RUNNER_ENV_CPU_LIMIT_EXCEEDED',
+  DEPLOYMENT_OPERATION_FAILURE_CODE_NOTHING_TO_SUSPEND:
+    'DEPLOYMENT_OPERATION_FAILURE_CODE_NOTHING_TO_SUSPEND',
+  DEPLOYMENT_OPERATION_FAILURE_CODE_DEPLOYMENT_SUSPENDED:
+    'DEPLOYMENT_OPERATION_FAILURE_CODE_DEPLOYMENT_SUSPENDED',
+  DEPLOYMENT_OPERATION_FAILURE_CODE_DEPLOYMENT_NOT_SUSPENDED:
+    'DEPLOYMENT_OPERATION_FAILURE_CODE_DEPLOYMENT_NOT_SUSPENDED',
 } as const
 
 export type DeploymentOperationFailureCode =
@@ -195,6 +251,14 @@ export type AppEnvironment = {
   description: string
   status: EnvironmentStatus
   in_use: boolean
+  suspended_at?: number
+  suspended_by?: Operator
+}
+
+export type AppIcon = {
+  type?: string
+  value?: string
+  background?: string
 }
 
 export type AppRunnerLog = {
@@ -211,6 +275,8 @@ export type AppRunnerLog = {
   version?: WorkflowVersion
   traceId?: string
   error?: string
+  failure_stage?: string
+  failure_cause?: string
 }
 
 export type BatchGetSourceVersionDeploymentsRequest = {
@@ -220,6 +286,12 @@ export type BatchGetSourceVersionDeploymentsRequest = {
 
 export type BatchGetSourceVersionDeploymentsResponse = {
   items?: Array<SourceVersionDeployment>
+}
+
+export type BuiltInSuspension = {
+  suspended: boolean
+  suspended_at?: number
+  suspended_by?: Operator
 }
 
 export type CheckAppDeletableRequest = {
@@ -241,13 +313,9 @@ export type CheckSourceVersionDeletableResponse = {
   reason?: string
 }
 
-export type CreateDockerComposeBundleRequest = {
-  environmentId?: string
-  dockerNetwork: string
-}
-
-export type CreateDockerComposeBundleResponse = {
-  bundle: DockerComposeBundle
+export type CompleteAppDeletionRequest = {
+  tenantId?: string
+  appId?: string
 }
 
 export type CreateEnvironmentRequest = {
@@ -261,6 +329,15 @@ export type CreateEnvironmentRequest = {
 
 export type CreateEnvironmentResponse = {
   environment: Environment
+}
+
+export type CreateRunnerRegistrationRequest = {
+  environmentId?: string
+  rotateJoinToken?: boolean
+}
+
+export type CreateRunnerRegistrationResponse = {
+  registration: RunnerRegistration
 }
 
 export type CredentialCandidate = {
@@ -285,6 +362,158 @@ export type CredentialSlot = {
   icon?: string
   icon_dark?: string
   workflow_as_tool_dependency?: WorkflowAsToolDependency
+}
+
+export type DashboardApp = {
+  appId: string
+  name: string
+  type: AppType
+  icon: AppIcon
+  workspace: NamedRef
+  creator?: SimpleAccount
+  createdAt: string
+  environments: Array<DashboardAppEnvironment>
+  invocations?: DashboardAppInvocations
+}
+
+export type DashboardAppAccess = {
+  webApp: DashboardAppChannel
+  serviceApi: DashboardAppChannel
+  mcp: DashboardAppMcpChannel
+  trigger: DashboardAppTriggerChannel
+}
+
+export type DashboardAppChannel = {
+  enabled: boolean
+  endpoint: string
+}
+
+export type DashboardAppDeployment = {
+  environment?: NamedRef
+  builtIn: boolean
+  status: AppDeploymentStatus
+  version?: WorkflowVersion
+  versionsBehind?: number
+  deployedAt?: string
+  access: DashboardAppAccess
+  suspendedAt?: string
+  suspendedBy?: Operator
+  deploymentId?: string
+}
+
+export type DashboardAppEnvironment = {
+  environment?: NamedRef
+  builtIn: boolean
+  status: AppDeploymentStatus
+}
+
+export type DashboardAppEnvironmentActivity = {
+  environmentId?: string
+  builtIn: boolean
+  invocationCount: string
+  errorCount: string
+  lastInvokedAt?: string
+}
+
+export type DashboardAppEnvironmentInvocations = {
+  environment?: NamedRef
+  builtIn: boolean
+  count: string
+}
+
+export type DashboardAppInvocations = {
+  total: string
+  environments: Array<DashboardAppEnvironmentInvocations>
+}
+
+export type DashboardAppMcpChannel = {
+  enabled: boolean
+  maskedEndpoint: string
+}
+
+export type DashboardAppTrigger = {
+  type: DashboardAppTriggerType
+  title: string
+  providerName?: string
+  status: DashboardAppTriggerStatus
+}
+
+export type DashboardAppTriggerChannel = {
+  enabled: boolean
+  triggers: Array<DashboardAppTrigger>
+}
+
+export type DashboardBuiltInSuspension = {
+  suspended: boolean
+  suspendedAt?: string
+  suspendedBy?: Operator
+}
+
+export type DashboardEnvironmentTrigger = {
+  nodeId?: string
+  triggerType?: string
+  status?: string
+  maskedWebhookUrl?: string
+  nextRunAt?: string
+  nativeEnabled?: boolean
+  title?: string
+  providerName?: string
+}
+
+export type DashboardEnvironmentTriggerNodeUpdate = {
+  status?: string
+}
+
+export type DashboardListEnvironmentTriggersResponse = {
+  data: Array<DashboardEnvironmentTrigger>
+}
+
+export type DashboardListTriggerLogsResponse = {
+  data?: Array<DashboardTriggerLogEntry>
+  nextCursor?: string
+  hasMore?: boolean
+}
+
+export type DashboardRerunTriggerLogRequest = {
+  appId: string
+  environmentId: string
+  logId: string
+}
+
+export type DashboardRerunTriggerLogResponse = {
+  eventId?: string
+}
+
+export type DashboardResumeBuiltInAppResponse = {
+  suspension: DashboardBuiltInSuspension
+}
+
+export type DashboardSuspendBuiltInAppResponse = {
+  suspension: DashboardBuiltInSuspension
+}
+
+export type DashboardTriggerLogEntry = {
+  id?: string
+  nodeId?: string
+  triggerType?: string
+  status?: string
+  failureReason?: string
+  workflowRunId?: string
+  createdAt?: string
+  run?: DashboardTriggerRunResult
+  rerunOf?: string
+  createdBy?: string
+}
+
+export type DashboardTriggerRunResult = {
+  status?: string
+  duration?: number
+  tokens?: string
+  error?: string
+}
+
+export type DashboardUpdateEnvironmentTriggerNodeResponse = {
+  [key: string]: unknown
 }
 
 export type DeleteEnvironmentApiKeyResponse = {
@@ -337,11 +566,12 @@ export type DeploymentOperationReceipt = {
   status: DeploymentOperationStatus
 }
 
-export type DockerComposeBundle = {
-  filename: string
-  archive: string
-  composeYaml: string
-  configYaml: string
+export type DispatchPluginTriggerRequest = {
+  tenantId?: string
+  subscriptionId?: string
+  providerId?: string
+  events?: Array<string>
+  requestId?: string
 }
 
 export type Environment = {
@@ -374,6 +604,8 @@ export type EnvironmentApiUpdate = {
 export type EnvironmentAccess = {
   enable_site: boolean
   enable_api: boolean
+  enable_mcp: boolean
+  enable_trigger: boolean
 }
 
 export type EnvironmentActivity = {
@@ -405,6 +637,8 @@ export type EnvironmentDeployedApp = {
   occupiesPool?: boolean
   recentInvocationCount?: string
   versionsBehind?: number
+  suspendedAt?: string
+  suspendedBy?: Operator
 }
 
 export type EnvironmentDeployedAppAttempt = {
@@ -440,10 +674,34 @@ export type EnvironmentDeploymentState = {
   deployed_at?: number
   deployed_by?: Operator
   latest_operation?: EnvironmentDeploymentOperation
+  suspended_at?: number
+  suspended_by?: Operator
 }
 
 export type EnvironmentMcpServer = {
-  [key: string]: unknown
+  server_code?: string
+  url?: string
+  enabled?: boolean
+  description?: string
+  parameters?: {
+    [key: string]: string
+  }
+  inputs?: Array<EnvironmentMcpServerInput>
+  trigger_workflow?: boolean
+}
+
+export type EnvironmentMcpServerInput = {
+  variable?: string
+  type?: string
+  required?: boolean
+}
+
+export type EnvironmentMcpServerUpdate = {
+  enabled?: boolean
+  description?: string
+  parameters?: {
+    [key: string]: string
+  }
 }
 
 export type EnvironmentPoolComposition = {
@@ -474,7 +732,18 @@ export type EnvironmentSiteUpdate = {
 }
 
 export type EnvironmentTrigger = {
-  [key: string]: unknown
+  node_id?: string
+  trigger_type?: string
+  status?: string
+  webhook_url?: string
+  next_run_at?: string
+  native_enabled?: boolean
+  title?: string
+  provider_name?: string
+}
+
+export type EnvironmentTriggerNodeUpdate = {
+  status?: string
 }
 
 export type EnvironmentVariableGroup = {
@@ -562,6 +831,7 @@ export type Error = {
     | 'APPDEPLOY_APP_RUNNER_INVALID_JOIN_TOKEN'
     | 'APPDEPLOY_APP_RUNNER_INVALID_CONTROL_TOKEN'
     | 'APPDEPLOY_WEB_APP_ACCESS_DENIED'
+    | 'APPDEPLOY_RUN_TOKEN_INVALID'
     | 'APPDEPLOY_ENVIRONMENT_NOT_FOUND'
     | 'APPDEPLOY_DEPLOYMENT_NOT_FOUND'
     | 'APPDEPLOY_REVISION_NOT_FOUND'
@@ -618,9 +888,10 @@ export type Error = {
     | 'APPDEPLOY_ENVIRONMENT_CPU_POOL_EXHAUSTED'
     | 'APPDEPLOY_RESOURCE_NOT_APPLICABLE_FOR_MODE'
     | 'APPDEPLOY_ENVIRONMENT_CPU_POOL_BELOW_ALLOCATED'
-    | 'APPDEPLOY_CHAT_CONTEXT_TOO_LARGE'
-    | 'APPDEPLOY_REVISION_RETIRED'
     | 'APPDEPLOY_CREDENTIAL_DENIED_BY_POLICY'
+    | 'APPDEPLOY_NOTHING_TO_SUSPEND'
+    | 'APPDEPLOY_DEPLOYMENT_SUSPENDED'
+    | 'APPDEPLOY_DEPLOYMENT_NOT_SUSPENDED'
     | 'APPDEPLOY_FILE_GRANT_UNAVAILABLE'
     | 'APPDEPLOY_APP_RUNNER_CONTROL_NOT_CONFIGURED'
     | 'APPDEPLOY_RUNTIME_ASSIGNMENT_FAILED'
@@ -645,10 +916,29 @@ export type Error = {
   detailCode?: string
 }
 
+export type GetAppActivityResponse = {
+  since: string
+  environments: Array<DashboardAppEnvironmentActivity>
+}
+
+export type GetAppResponse = {
+  app: DashboardApp
+  deployments: Array<DashboardAppDeployment>
+}
+
 export type GetAppRunnerLogSummaryResponse = {
   totalCount: string
   failedCount: string
   lookbackStart: string
+}
+
+export type GetBuiltInSuspensionInnerResponse = {
+  suspended?: boolean
+  suspendedAt?: string
+}
+
+export type GetBuiltInSuspensionResponse = {
+  suspension: BuiltInSuspension
 }
 
 export type GetEnvironmentActivityResponse = {
@@ -661,6 +951,7 @@ export type GetEnvironmentCapabilitiesResponse = {
     'ENVIRONMENT_MODE_UNSPECIFIED' | 'ENVIRONMENT_MODE_SHARED' | 'ENVIRONMENT_MODE_ISOLATED'
   >
   namespaceRequired: boolean
+  readonly workersPerCore?: number
 }
 
 export type GetEnvironmentDeploymentResponse = {
@@ -674,6 +965,14 @@ export type GetEnvironmentResponse = {
 
 export type GetEnvironmentWebAppSubjectsResponse = {
   subjects: Array<EnvironmentWebAppSubject>
+}
+
+export type GetMcpServerRouteResponse = {
+  route?: ResolveApiTokenRouteResponse
+  appMode?: string
+  endUserId?: string
+  toolName?: string
+  codeVersion?: string
 }
 
 export type GetWebAppAccessModeResponse = {
@@ -692,10 +991,12 @@ export type GetWebAppPermissionResponse = {
 export type GetWorkflowDeploymentOptionsResponse = {
   environment_variable_groups: Array<EnvironmentVariableGroup>
   credential_slots: Array<CredentialSlot>
+  trigger_subscription_slots: Array<TriggerSubscriptionSlot>
 }
 
 export type ListAppEnvironmentsResponse = {
   data: Array<AppEnvironment>
+  built_in_suspension?: BuiltInSuspension
 }
 
 export type ListAppRunnerLogAppsResponse = {
@@ -707,6 +1008,12 @@ export type ListAppRunnerLogsResponse = {
   data: Array<AppRunnerLog>
   nextPageToken?: string
   previousPageToken?: string
+}
+
+export type ListAppsResponse = {
+  data: Array<DashboardApp>
+  pagination: Pagination
+  invocationsUnavailable: boolean
 }
 
 export type ListDeploymentOperationsResponse = {
@@ -742,16 +1049,21 @@ export type ListOperationAppsResponse = {
   pagination: Pagination
 }
 
+export type ListTriggerLogsResponse = {
+  data?: Array<TriggerLogEntry>
+  next_cursor?: string
+  has_more?: boolean
+}
+
 export type MintServiceApiFileGrantRequest = {
-  tenantId?: string
-  appId?: string
-  environmentId?: string
-  user?: string
+  token?: string
 }
 
 export type MintServiceApiFileGrantResponse = {
   grant?: string
   expiresAt?: string
+  decision?: string
+  suspended?: boolean
 }
 
 export type NamedRef = {
@@ -769,6 +1081,33 @@ export type Operator = {
   type: OperatorType
   id: string
   display_name: string
+}
+
+export type PluginTriggerResultsRequest = {
+  tenantId?: string
+  triggerId?: string
+  revisionId?: string
+  eventKey?: string
+  variables?: {
+    [key: string]: unknown
+  }
+  error?: string
+  cancelled?: boolean
+  admission_epoch?: string
+}
+
+export type PluginTriggerTarget = {
+  trigger_id?: string
+  revision_id?: string
+  event_key?: string
+  node?: {
+    [key: string]: unknown
+  }
+  admission_epoch?: string
+}
+
+export type PluginTriggerTargetsResponse = {
+  data?: Array<PluginTriggerTarget>
 }
 
 export type PrecheckWorkflowDeploymentResponse = {
@@ -794,6 +1133,16 @@ export type RenameWebAppConversationRequest = {
   autoGenerate?: boolean
 }
 
+export type RerunTriggerLogRequest = {
+  app_id?: string
+  environment_id?: string
+  log_id?: string
+}
+
+export type RerunTriggerLogResponse = {
+  event_id?: string
+}
+
 export type ResolveApiTokenRouteRequest = {
   token?: string
 }
@@ -809,8 +1158,9 @@ export type ResolveApiTokenRouteResponse = {
   servingRevisionId?: string
   targetKind?: RouteTargetKind
   directUpstream?: string
-  assignmentGeneration?: string
   decision?: string
+  suspended?: boolean
+  admissionEpoch?: string
 }
 
 export type ResolveWebAppRouteRequest = {
@@ -830,12 +1180,25 @@ export type ResolveWebAppRouteResponse = {
   servingRevisionId?: string
   targetKind?: RouteTargetKind
   directUpstream?: string
-  assignmentGeneration?: string
   userId?: string
   userFrom?: string
   userAuthType?: string
   fileGrant?: string
   fileGrantExpiresAt?: string
+  suspended?: boolean
+  admissionEpoch?: string
+}
+
+export type ResumeBuiltInAppResponse = {
+  suspension: BuiltInSuspension
+}
+
+export type ResumeDeploymentResponse = {
+  operation?: DeploymentOperationReceipt
+}
+
+export type ResumeEnvironmentAppResponse = {
+  operationId?: string
 }
 
 export type RetryEnvironmentBootstrapRequest = {
@@ -850,6 +1213,16 @@ export type RunnerMemory = {
   maxMib?: string
   readonly effectiveMaxMib?: string
   readonly minMib?: string
+}
+
+export type RunnerRegistration = {
+  runnerId: string
+  joinToken: string
+  controlEndpoint: string
+  configYaml: string
+  envVars?: {
+    [key: string]: string
+  }
 }
 
 export type RunnerSizing = {
@@ -873,6 +1246,18 @@ export type SourceVersionDeploymentEnvironment = {
   name?: string
 }
 
+export type SuspendBuiltInAppResponse = {
+  suspension: BuiltInSuspension
+}
+
+export type SuspendDeploymentResponse = {
+  operation?: DeploymentOperationReceipt
+}
+
+export type SuspendEnvironmentAppResponse = {
+  operationId?: string
+}
+
 export type TestConnectionRequest = {
   environmentId?: string
 }
@@ -880,6 +1265,46 @@ export type TestConnectionRequest = {
 export type TestConnectionResponse = {
   reachable?: boolean
   message?: string
+}
+
+export type TriggerLogEntry = {
+  id?: string
+  node_id?: string
+  trigger_type?: string
+  status?: string
+  failure_reason?: string
+  workflow_run_id?: string
+  created_at?: string
+  run?: TriggerRunResult
+  rerun_of?: string
+  created_by?: string
+}
+
+export type TriggerRunResult = {
+  status?: string
+  duration?: number
+  tokens?: string
+  error?: string
+}
+
+export type TriggerSubscriptionCandidate = {
+  subscription_id: string
+  display_name: string
+}
+
+export type TriggerSubscriptionSelectionInput = {
+  node_id: string
+  subscription_id: string
+}
+
+export type TriggerSubscriptionSlot = {
+  node_id: string
+  provider_id: string
+  provider_name: string
+  event_name: string
+  title: string
+  candidates: Array<TriggerSubscriptionCandidate>
+  last_deployed_subscription_id?: string
 }
 
 export type UndeployEnvironmentAppResponse = {
@@ -932,6 +1357,10 @@ export type UpdateEnvironmentResponse = {
   environment: Environment
 }
 
+export type UpdateEnvironmentTriggerNodeResponse = {
+  [key: string]: unknown
+}
+
 export type UpdateServiceApiConversationVariableRequest = {
   conversationId: string
   variableId: string
@@ -951,6 +1380,7 @@ export type WorkflowAsToolSource = {
 export type WorkflowDeploymentInput = {
   environment_variable_groups: Array<WorkflowEnvironmentVariableInputGroup>
   credentials?: Array<CredentialSelectionInput>
+  trigger_subscriptions?: Array<TriggerSubscriptionSelectionInput>
 }
 
 export type WorkflowEnvironmentVariableInputGroup = {
@@ -992,6 +1422,10 @@ export type Pagination = {
 
 export type CreateEnvironmentResponseWritable = {
   environment: EnvironmentWritable
+}
+
+export type DashboardUpdateEnvironmentTriggerNodeResponseWritable = {
+  [key: string]: unknown
 }
 
 export type DeleteEnvironmentApiKeyResponseWritable = {
@@ -1036,14 +1470,16 @@ export type EnvironmentDeployedAppWritable = {
   occupiesPool?: boolean
   recentInvocationCount?: string
   versionsBehind?: number
+  suspendedAt?: string
+  suspendedBy?: Operator
 }
 
-export type EnvironmentMcpServerWritable = {
-  [key: string]: unknown
-}
-
-export type EnvironmentTriggerWritable = {
-  [key: string]: unknown
+export type GetEnvironmentCapabilitiesResponseWritable = {
+  backend: EnvironmentBackend
+  supportedModes: Array<
+    'ENVIRONMENT_MODE_UNSPECIFIED' | 'ENVIRONMENT_MODE_SHARED' | 'ENVIRONMENT_MODE_ISOLATED'
+  >
+  namespaceRequired: boolean
 }
 
 export type GetEnvironmentResponseWritable = {
@@ -1086,6 +1522,58 @@ export type UpdateEnvironmentDeployedAppResourcesResponseWritable = {
 export type UpdateEnvironmentResponseWritable = {
   environment: EnvironmentWritable
 }
+
+export type UpdateEnvironmentTriggerNodeResponseWritable = {
+  [key: string]: unknown
+}
+
+export type ConsoleDeploymentServiceGetBuiltInSuspensionData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/built-in/suspension'
+}
+
+export type ConsoleDeploymentServiceGetBuiltInSuspensionResponses = {
+  200: GetBuiltInSuspensionResponse
+}
+
+export type ConsoleDeploymentServiceGetBuiltInSuspensionResponse =
+  ConsoleDeploymentServiceGetBuiltInSuspensionResponses[keyof ConsoleDeploymentServiceGetBuiltInSuspensionResponses]
+
+export type ConsoleDeploymentServiceResumeBuiltInAppData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/built-in:resume'
+}
+
+export type ConsoleDeploymentServiceResumeBuiltInAppResponses = {
+  200: ResumeBuiltInAppResponse
+}
+
+export type ConsoleDeploymentServiceResumeBuiltInAppResponse =
+  ConsoleDeploymentServiceResumeBuiltInAppResponses[keyof ConsoleDeploymentServiceResumeBuiltInAppResponses]
+
+export type ConsoleDeploymentServiceSuspendBuiltInAppData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/built-in:suspend'
+}
+
+export type ConsoleDeploymentServiceSuspendBuiltInAppResponses = {
+  200: SuspendBuiltInAppResponse
+}
+
+export type ConsoleDeploymentServiceSuspendBuiltInAppResponse =
+  ConsoleDeploymentServiceSuspendBuiltInAppResponses[keyof ConsoleDeploymentServiceSuspendBuiltInAppResponses]
 
 export type ConsoleDeploymentServiceListAppEnvironmentsData = {
   body?: never
@@ -1206,6 +1694,57 @@ export type ConsoleAccessServiceGetEnvironmentMcpServerResponses = {
 export type ConsoleAccessServiceGetEnvironmentMcpServerResponse =
   ConsoleAccessServiceGetEnvironmentMcpServerResponses[keyof ConsoleAccessServiceGetEnvironmentMcpServerResponses]
 
+export type ConsoleAccessServiceCreateEnvironmentMcpServerData = {
+  body?: never
+  path: {
+    app_id: string
+    environment_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server'
+}
+
+export type ConsoleAccessServiceCreateEnvironmentMcpServerResponses = {
+  200: EnvironmentMcpServer
+}
+
+export type ConsoleAccessServiceCreateEnvironmentMcpServerResponse =
+  ConsoleAccessServiceCreateEnvironmentMcpServerResponses[keyof ConsoleAccessServiceCreateEnvironmentMcpServerResponses]
+
+export type ConsoleAccessServiceUpdateEnvironmentMcpServerData = {
+  body: EnvironmentMcpServerUpdate
+  path: {
+    app_id: string
+    environment_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server'
+}
+
+export type ConsoleAccessServiceUpdateEnvironmentMcpServerResponses = {
+  200: EnvironmentMcpServer
+}
+
+export type ConsoleAccessServiceUpdateEnvironmentMcpServerResponse =
+  ConsoleAccessServiceUpdateEnvironmentMcpServerResponses[keyof ConsoleAccessServiceUpdateEnvironmentMcpServerResponses]
+
+export type ConsoleAccessServiceRefreshEnvironmentMcpServerData = {
+  body?: never
+  path: {
+    app_id: string
+    environment_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server/refresh'
+}
+
+export type ConsoleAccessServiceRefreshEnvironmentMcpServerResponses = {
+  200: EnvironmentMcpServer
+}
+
+export type ConsoleAccessServiceRefreshEnvironmentMcpServerResponse =
+  ConsoleAccessServiceRefreshEnvironmentMcpServerResponses[keyof ConsoleAccessServiceRefreshEnvironmentMcpServerResponses]
+
 export type ConsoleAccessServiceGetEnvironmentSiteData = {
   body?: never
   path: {
@@ -1257,6 +1796,49 @@ export type ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses = {
 export type ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse =
   ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses[keyof ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses]
 
+export type ConsoleAccessServiceListTriggerLogsData = {
+  body?: never
+  path: {
+    app_id: string
+    environment_id: string
+  }
+  query?: {
+    limit?: number
+    cursor?: string
+    node_id?: string
+    trigger_type?: string
+    status?: string
+    from?: string
+    until?: string
+  }
+  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs'
+}
+
+export type ConsoleAccessServiceListTriggerLogsResponses = {
+  200: ListTriggerLogsResponse
+}
+
+export type ConsoleAccessServiceListTriggerLogsResponse =
+  ConsoleAccessServiceListTriggerLogsResponses[keyof ConsoleAccessServiceListTriggerLogsResponses]
+
+export type ConsoleAccessServiceRerunTriggerLogData = {
+  body: RerunTriggerLogRequest
+  path: {
+    app_id: string
+    environment_id: string
+    log_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs/{log_id}/rerun'
+}
+
+export type ConsoleAccessServiceRerunTriggerLogResponses = {
+  200: RerunTriggerLogResponse
+}
+
+export type ConsoleAccessServiceRerunTriggerLogResponse =
+  ConsoleAccessServiceRerunTriggerLogResponses[keyof ConsoleAccessServiceRerunTriggerLogResponses]
+
 export type ConsoleAccessServiceListEnvironmentTriggersData = {
   body?: never
   path: {
@@ -1273,6 +1855,24 @@ export type ConsoleAccessServiceListEnvironmentTriggersResponses = {
 
 export type ConsoleAccessServiceListEnvironmentTriggersResponse =
   ConsoleAccessServiceListEnvironmentTriggersResponses[keyof ConsoleAccessServiceListEnvironmentTriggersResponses]
+
+export type ConsoleAccessServiceUpdateEnvironmentTriggerNodeData = {
+  body: EnvironmentTriggerNodeUpdate
+  path: {
+    app_id: string
+    environment_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/triggers/{node_id}'
+}
+
+export type ConsoleAccessServiceUpdateEnvironmentTriggerNodeResponses = {
+  200: UpdateEnvironmentTriggerNodeResponse
+}
+
+export type ConsoleAccessServiceUpdateEnvironmentTriggerNodeResponse =
+  ConsoleAccessServiceUpdateEnvironmentTriggerNodeResponses[keyof ConsoleAccessServiceUpdateEnvironmentTriggerNodeResponses]
 
 export type ConsoleAccessServiceUpdateEnvironmentWebAppAccessModeData = {
   body: EnvironmentWebAppAccessModeUpdate
@@ -1376,6 +1976,42 @@ export type ConsoleDeploymentServiceDeployWorkflowResponses = {
 
 export type ConsoleDeploymentServiceDeployWorkflowResponse =
   ConsoleDeploymentServiceDeployWorkflowResponses[keyof ConsoleDeploymentServiceDeployWorkflowResponses]
+
+export type ConsoleDeploymentServiceResumeDeploymentData = {
+  body?: never
+  path: {
+    app_id: string
+    workflow_id: string
+    environment_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:resume'
+}
+
+export type ConsoleDeploymentServiceResumeDeploymentResponses = {
+  200: ResumeDeploymentResponse
+}
+
+export type ConsoleDeploymentServiceResumeDeploymentResponse =
+  ConsoleDeploymentServiceResumeDeploymentResponses[keyof ConsoleDeploymentServiceResumeDeploymentResponses]
+
+export type ConsoleDeploymentServiceSuspendDeploymentData = {
+  body?: never
+  path: {
+    app_id: string
+    workflow_id: string
+    environment_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:suspend'
+}
+
+export type ConsoleDeploymentServiceSuspendDeploymentResponses = {
+  200: SuspendDeploymentResponse
+}
+
+export type ConsoleDeploymentServiceSuspendDeploymentResponse =
+  ConsoleDeploymentServiceSuspendDeploymentResponses[keyof ConsoleDeploymentServiceSuspendDeploymentResponses]
 
 export type ConsoleDeploymentServiceUndeployWorkflowData = {
   body?: never

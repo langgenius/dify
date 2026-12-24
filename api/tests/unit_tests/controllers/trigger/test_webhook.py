@@ -28,6 +28,12 @@ from models.model import AppMode, EndUser
 from models.tools import ToolFile
 from models.trigger import AppTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.workflow import Workflow
+from services.errors.app import (
+    APP_DEPLOYMENT_SUSPENDED_MESSAGE,
+    APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE,
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionCheckError,
+)
 from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_app, make_workflow
@@ -501,6 +507,44 @@ def test_corrupt_stored_workflow_returns_500_instead_of_client_validation_error(
     response = Context().run(harness.client.post, webhook.url, json={})
     assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert response.get_json() == {"error": "Internal server error", "message": "An internal error has occurred."}
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code", "message"),
+    [
+        (
+            AppDeploymentSuspendedError("sensitive internal suspension detail"),
+            HTTPStatus.FORBIDDEN,
+            "deployment_suspended",
+            APP_DEPLOYMENT_SUSPENDED_MESSAGE,
+        ),
+        (
+            AppDeploymentSuspensionCheckError("sensitive internal check detail"),
+            HTTPStatus.SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE,
+        ),
+    ],
+)
+def test_suspension_errors_return_fixed_public_messages(
+    harness: _Harness,
+    webhook: _Webhook,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    status: HTTPStatus,
+    code: str,
+    message: str,
+) -> None:
+    def _raise(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr("controllers.trigger.webhook._prepare_webhook_execution", _raise)
+
+    response = Context().run(harness.client.post, webhook.url, json={})
+
+    assert response.status_code == status
+    assert response.get_json() == {"code": code, "message": message, "status": status}
+    assert "sensitive" not in response.get_data(as_text=True)
 
 
 @pytest.mark.parametrize("content_type", ["multipart/form-data", "application/octet-stream"])

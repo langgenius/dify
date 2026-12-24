@@ -60,6 +60,7 @@ from graphon.runtime.container_state import (
 from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variables.segments import ArrayFileSegment
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
 
 from .workflow_tool_container_types import WorkflowToolContainerPayload
 
@@ -350,6 +351,7 @@ class WorkflowToolContainerHandler:
         source = self._sources.get(payload.source_workflow_id)
         if source is None or source.app_id != payload.source_app_id:
             raise ValueError("Workflow Tool source was not found")
+        ensure_built_in_not_suspended(tenant_id=run_context.tenant_id, app_id=source.app_id)
         graph_config = source.graph_config
         root_node_id = get_default_root_node_id(graph_config)
 
@@ -480,7 +482,7 @@ class WorkflowToolContainerHandler:
             mappings=payload.system_files,
             tenant_id=run_context.tenant_id,
             config=FileUploadConfigManager.convert(source.features_dict, is_vision=False),
-            strict_type_validation=run_context.invoke_from == InvokeFrom.SERVICE_API,
+            strict_type_validation=run_context.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP},
             access_controller=_file_access_controller,
         )
         variable_pool.add(system_variable_selector(SystemVariableKey.APP_ID), source.app_id)
@@ -502,7 +504,7 @@ class WorkflowToolContainerHandler:
             user_inputs=payload.inputs,
             variables=root_data.variables,
             tenant_id=run_context.tenant_id,
-            strict_type_validation=run_context.invoke_from == InvokeFrom.SERVICE_API,
+            strict_type_validation=run_context.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP},
         )
         add_node_inputs_to_pool(
             variable_pool,

@@ -7,6 +7,12 @@ export function seedAccessPointQueries(
   environments: string[],
 ) {
   const params = { app_id: appId }
+  queryClient.setQueryData(
+    consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryKey({
+      input: { params },
+    }),
+    { data: [] },
+  )
   queryClient.setQueryData(consoleQuery.apps.byAppId.server.get.queryKey({ input: { params } }), {
     id: '',
     server_code: '',
@@ -40,6 +46,18 @@ export function seedAccessPointQueries(
         input,
       }),
       { subjects: [] },
+    )
+    queryClient.setQueryData(
+      consoleQuery.enterprise.appDeploy.accessService.getEnvironmentMcpServer.queryKey({ input }),
+      {
+        enabled: true,
+        server_code: 'mcp-code',
+        url: `https://${environmentId}.api.example.com/environment/mcp/mcp-code/mcp`,
+      },
+    )
+    queryClient.setQueryData(
+      consoleQuery.enterprise.appDeploy.accessService.listEnvironmentTriggers.queryKey({ input }),
+      { data: [] },
     )
     queryClient.setQueryData(
       consoleQuery.enterprise.appDeploy.accessService.getEnvironmentSite.queryKey({ input }),

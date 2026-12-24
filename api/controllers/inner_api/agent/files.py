@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from http import HTTPStatus
-from typing import Literal
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -19,8 +18,9 @@ from controllers.inner_api.agent.errors import (
     InvalidAgentRequestError,
 )
 from controllers.inner_api.wraps import agent_inner_api_only
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.plugin.entities.request import RequestDownloadFileMapping, RequestRequestUploadFile
-from core.tools.signature import bind_file_uri
+from core.tools.signature import PluginUploadUserKind, bind_file_uri
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
@@ -34,7 +34,7 @@ from services.errors.agent_inner import (
 class AgentFileUploadRequestPayload(RequestRequestUploadFile):
     tenant_id: str
     user_id: str
-    user_from: Literal["account", "end-user"] | None = None
+    user_from: UserFrom | None = None
     max_size: int = Field(ge=0, description="Maximum upload size in bytes")
 
     model_config = ConfigDict(extra="forbid")
@@ -43,17 +43,8 @@ class AgentFileUploadRequestPayload(RequestRequestUploadFile):
 class AgentFileDownloadRequestPayload(BaseModel):
     tenant_id: str
     user_id: str
-    user_from: Literal["account", "end-user"]
-    invoke_from: Literal[
-        "service-api",
-        "openapi",
-        "web-app",
-        "trigger",
-        "explore",
-        "debugger",
-        "published",
-        "validation",
-    ]
+    user_from: UserFrom
+    invoke_from: InvokeFrom
     file: RequestDownloadFileMapping
     for_frontend: bool = True
 
@@ -105,7 +96,7 @@ class AgentFileUploadRequestApi(Resource):
                 tenant_id=payload.tenant_id,
                 user_id=payload.user_id,
                 conversation_id=payload.conversation_id,
-                user_from=payload.user_from,
+                user_from=PluginUploadUserKind(payload.user_from.value) if payload.user_from is not None else None,
                 max_size=payload.max_size,
             )
         except AgentFileTenantNotFoundError as exc:

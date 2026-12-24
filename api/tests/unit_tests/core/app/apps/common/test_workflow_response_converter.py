@@ -604,6 +604,7 @@ class TestWorkflowResponseConverterTruncation:
         ("invoke_from", "truncates"),
         [
             (InvokeFrom.SERVICE_API, False),
+            (InvokeFrom.MCP, False),
             (InvokeFrom.WEB_APP, True),
             (InvokeFrom.DEBUGGER, True),
             (InvokeFrom.EXPLORE, True),
@@ -911,6 +912,7 @@ def _build_paused_human_input_response(
     [
         (InvokeFrom.WEB_APP, "web-app-token"),
         (InvokeFrom.SERVICE_API, "web-app-token"),
+        (InvokeFrom.MCP, "web-app-token"),
         (InvokeFrom.OPENAPI, "web-app-token"),
         (InvokeFrom.DEBUGGER, "backstage-token"),
         (InvokeFrom.EXPLORE, "backstage-token"),
@@ -943,6 +945,7 @@ def test_pause_response_selects_token_for_invocation_surface(
     [
         (InvokeFrom.WEB_APP, RecipientType.BACKSTAGE),
         (InvokeFrom.SERVICE_API, RecipientType.BACKSTAGE),
+        (InvokeFrom.MCP, RecipientType.BACKSTAGE),
         (InvokeFrom.OPENAPI, RecipientType.BACKSTAGE),
         (InvokeFrom.DEBUGGER, RecipientType.STANDALONE_WEB_APP),
         (InvokeFrom.EXPLORE, RecipientType.STANDALONE_WEB_APP),
@@ -1000,8 +1003,9 @@ class TestWorkflowPauseEventsCases:
         assert graph_reason.node_id == source_node_id
 
     @staticmethod
-    def test_queue_workflow_paused_event_to_stream_responses(sqlite_pause_session: Session):
-        converter = _workflow_pause_events_build_converter()
+    @pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
+    def test_queue_workflow_paused_event_to_stream_responses(sqlite_pause_session: Session, source: InvokeFrom):
+        converter = _workflow_pause_events_build_converter(invoke_from=source)
         converter.workflow_start_to_stream_response(
             task_id="task",
             workflow_run_id="run-id",

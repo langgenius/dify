@@ -191,6 +191,7 @@ it.each(['disabled', 'unauthorized'])(
           status,
           icon: '',
           provider_name: '',
+          webhook_url: '',
         },
       ],
     })
@@ -255,6 +256,7 @@ it('refreshes the shared trigger query after an Owner changes a published trigge
         status: 'enabled',
         icon: '',
         provider_name: '',
+        webhook_url: '',
       },
     ],
   })
