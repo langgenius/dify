@@ -16,6 +16,14 @@ const weather = createToolProviderFixture({
   is_team_authorization: false,
 })
 
+const calendar = createToolProviderFixture({
+  ...weather,
+  id: 'mcp-calendar',
+  name: 'Calendar MCP',
+  label: { en_US: 'Calendar MCP' },
+  server_identifier: 'calendar',
+})
+
 let serverProviders: (typeof weather)[] = []
 
 const fake = setupFakeApi({
@@ -125,4 +133,41 @@ it('keeps the edited server in the dialog while it closes and brings the detail 
   for (const frame of exit) expect(frame).toContain('tools.mcp.modal.editTitle')
   await expect.element(detail).toBeVisible()
   expect(current().toolProvider.mcp.auth.post).not.toHaveBeenCalled()
+})
+
+it('edits the second server when it is opened while the dialog of the first one closes', async () => {
+  await renderList([weather, calendar])
+  // Called on the element, so the held exit transition cannot get in the way of the pointer.
+  const click = (element: Element) => (element as HTMLElement).click()
+  const openEdit = async (name: RegExp) => {
+    const card = page.getByRole('button', { name }).element().parentElement!
+    const more = { name: 'common.operation.more', includeHidden: true }
+    click(page.elementLocator(card).getByRole('button', more).element())
+    const edit = page.getByRole('menuitem', { name: 'tools.mcp.operation.edit' })
+    await expect.element(edit).toBeInTheDocument()
+    click(edit.element())
+  }
+  await expect.element(page.getByRole('button', { name: /Weather MCP/ })).toBeVisible()
+  await openEdit(/Weather MCP/)
+  const dialog = page.getByRole('dialog', { name: 'tools.mcp.modal.editTitle' })
+  const name = dialog.getByRole('textbox', { name: 'tools.mcp.modal.name' })
+  await expect.element(name).toHaveValue('Weather MCP')
+  await expect.poll(() => dialog.element().getAnimations().length).toBe(0)
+
+  const closing = dialog.element()
+  // Holds the exit transition so the first dialog is still on screen.
+  closing.addEventListener('transitionrun', (event) => {
+    if (event.target !== closing) return
+    for (const animation of closing.getAnimations()) animation.pause()
+  })
+  await dialog.getByRole('button', { name: 'tools.mcp.modal.cancel' }).click()
+  await expect.element(page.elementLocator(closing)).toHaveAttribute('data-closed')
+  await openEdit(/Calendar MCP/)
+
+  await expect.element(name).toHaveValue('Calendar MCP')
+  await dialog.getByRole('button', { name: 'tools.mcp.modal.save' }).click()
+  await expect.poll(() => current().toolProvider.mcp.put.mock.calls.length).toBe(1)
+  expect(current().toolProvider.mcp.put).toHaveBeenCalledWith({
+    body: expect.objectContaining({ provider_id: 'mcp-calendar', name: 'Calendar MCP' }),
+  })
 })

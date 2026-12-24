@@ -254,6 +254,7 @@ export function MCPList({ layout }: MCPListProps) {
           >
             {editing && (
               <MCPDialogContent
+                key={editing.provider.id}
                 data={editing.provider}
                 isSaving={update.isPending}
                 onSave={(info) =>
