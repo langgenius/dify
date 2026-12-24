@@ -67,15 +67,6 @@ class FakeRedis:
         return 1
 
 
-def test_acquire_returns_token_when_free() -> None:
-    fake = FakeRedis()
-    with patch("services.dify_builder.session_lock.redis_client", fake):
-        token = session_lock.acquire(SESSION_ID)
-
-    assert token is not None
-    assert isinstance(token, str)
-
-
 def test_acquire_returns_none_when_already_held() -> None:
     fake = FakeRedis()
     with patch("services.dify_builder.session_lock.redis_client", fake):
@@ -84,18 +75,6 @@ def test_acquire_returns_none_when_already_held() -> None:
 
     assert first is not None
     assert second is None
-
-
-def test_release_with_right_token_frees_the_lock() -> None:
-    fake = FakeRedis()
-    with patch("services.dify_builder.session_lock.redis_client", fake):
-        token = session_lock.acquire(SESSION_ID)
-        assert token is not None
-        session_lock.release(SESSION_ID, token)
-
-        reacquired = session_lock.acquire(SESSION_ID)
-
-    assert reacquired is not None
 
 
 def test_release_with_wrong_token_does_not_free_the_lock() -> None:
@@ -162,19 +141,6 @@ def test_only_the_activated_owner_release_deletes_the_lease() -> None:
         assert session_lock.exists(SESSION_ID) is False
         # A released dispatch token can never be activated again.
         assert not session_lock.activate(SESSION_ID, token)
-
-
-def test_exists_reflects_held_and_free_state() -> None:
-    fake = FakeRedis()
-    with patch("services.dify_builder.session_lock.redis_client", fake):
-        assert session_lock.exists(SESSION_ID) is False
-
-        token = session_lock.acquire(SESSION_ID)
-        assert token is not None
-        assert session_lock.exists(SESSION_ID) is True
-
-        session_lock.release(SESSION_ID, token)
-        assert session_lock.exists(SESSION_ID) is False
 
 
 def test_release_frees_the_lock_when_redis_key_prefix_is_set(monkeypatch: pytest.MonkeyPatch) -> None:

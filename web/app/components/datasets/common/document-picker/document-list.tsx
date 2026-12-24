@@ -1,4 +1,3 @@
-'use client'
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { MenuItem, MenuLinkItem, MenuList } from '@langgenius/dify-ui/menu'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'

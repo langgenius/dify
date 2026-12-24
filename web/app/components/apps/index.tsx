@@ -1,11 +1,10 @@
-'use client'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { TemplateCreatePayload } from '@/features/app-creation/template-create-dialog'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { noop, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
-import { useCallback, useRef, useState } from 'react'
+import { parseAsString, useQueryState } from 'nuqs'
+import { useState } from 'react'
 import TryApp from '@/app/components/explore/try-app'
 import { EducationExpireNotice } from '@/app/education/expire-notice'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -13,7 +12,7 @@ import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
 import { TemplateCreateDialog } from '@/features/app-creation/template-create-dialog'
 import { useAppImport } from '@/features/app-creation/use-app-import'
 import { DSLImportMode } from '@/models/app'
-import { useRouter, useSearchParams } from '@/next/navigation'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { hasPermission } from '@/utils/permission'
@@ -26,12 +25,9 @@ const ImportFromMarketplaceTemplateModal = dynamic(
 
 const AppsContent = () => {
   const queryClient = useQueryClient()
-  const searchParams = useSearchParams()
-  const { replace } = useRouter()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
-  const templateId = searchParams.get('template-id')
-  const templateDismissedRef = useRef(false)
+  const [templateId, setTemplateId] = useQueryState('template-id', parseAsString)
 
   const [createHandle] = useState(() => createDialogHandle<TemplateCreatePayload>())
   const [previewHandle] = useState(() => createDialogHandle<RecommendedAppResponse>())
@@ -52,20 +48,16 @@ const AppsContent = () => {
     if (canCreateApp) createHandle.openWithPayload({ app })
   }
 
-  const isTemplateModalOpen = Boolean(canCreateApp && templateId && !templateDismissedRef.current)
+  const isTemplateModalOpen = Boolean(canCreateApp && templateId)
   const [retainedTemplateId, setRetainedTemplateId] = useState<string | null>(() =>
     isTemplateModalOpen ? templateId : null,
   )
   if (isTemplateModalOpen && templateId && templateId !== retainedTemplateId)
     setRetainedTemplateId(templateId)
 
-  const handleCloseTemplateModal = useCallback(() => {
-    templateDismissedRef.current = true
-    const params = new URLSearchParams(searchParams.toString())
-    params.delete('template-id')
-    const query = params.toString()
-    replace(query ? `?${query}` : window.location.pathname, { scroll: false })
-  }, [searchParams, replace])
+  const handleCloseTemplateModal = () => {
+    void setTemplateId(null)
+  }
 
   const appImport = useAppImport({ listMode: 'all' })
 

@@ -1,11 +1,14 @@
 """Draft-variable routes of apps, snippets and pipelines through real admission, composition and SQLite."""
 
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from http import HTTPStatus
+from typing import override
 from uuid import uuid4
 
 import pytest
+from Crypto.PublicKey import RSA
 from flask import Blueprint, Flask
 from flask.testing import FlaskClient
 from flask_restx import Resource
@@ -19,14 +22,18 @@ from controllers.console.app import workflow_draft_variable
 from controllers.console.datasets.rag_pipeline import rag_pipeline_draft_variable
 from controllers.console.snippets import snippet_workflow_draft_variable
 from controllers.console.wraps import _is_setup_completed
+from core.helper import encrypter
 from enums import DeploymentEdition, WorkflowKind
 from extensions.ext_application_services import build_application_services
+from extensions.ext_key_provider import key_provider_manager
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from extensions.ext_redis import RedisClientWrapper
 from factories import variable_factory
 from graphon.variables.segments import IntegerSegment, Segment, StringSegment
+from libs import gmpy2_pkcs10aep_cipher
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
+from libs.key_providers.rsa_key_provider import RSAKeyProvider
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
 from models import Account, DifySetup, Tenant, TenantAccountJoin
@@ -521,8 +528,6 @@ def test_environment_variables_come_from_the_draft_definition(harness: _Harness,
 
 @_each_owner
 def test_secret_environment_variables_are_masked_on_read(harness: _Harness, owner: _Owner) -> None:
-    from core.helper import encrypter
-
     owner_id = harness.create_owner(owner)
     workflow_row = make_workflow(
         tenant_id=harness.tenant_id,
@@ -734,3 +739,227 @@ def _environment_as_stored(harness: _Harness, app_id: str) -> list[str]:
     with harness.session_factory() as session:
         draft = session.scalars(select(Workflow).where(Workflow.app_id == app_id)).one()
         return [variable.name for variable in draft.environment_variables]
+
+
+class _InMemoryRSAKeyProvider(RSAKeyProvider):
+    """RSA key provider that decrypts with an in-memory private key instead of reading storage."""
+
+    def __init__(self, private_key: RSA.RsaKey) -> None:
+        self._private_key = private_key
+
+    @override
+    def get_decrypt_decoding(self, tenant_id: str) -> tuple[RSA.RsaKey, object]:
+        del tenant_id
+        return self._private_key, gmpy2_pkcs10aep_cipher.new(self._private_key)
+
+    @override
+    def decrypt(self, tenant_id: str, encrypted_text: bytes) -> str:
+        return self.decrypt_with_decoding(encrypted_text, self.get_decrypt_decoding(tenant_id))
+
+
+def _configure_secret_key_provider(harness: _Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    private_key = RSA.generate(2048)
+    with harness.session_factory.begin() as session:
+        tenant = session.get(Tenant, harness.tenant_id)
+        assert tenant is not None
+        tenant.encrypt_public_key = private_key.publickey().export_key().decode()
+    monkeypatch.setattr(key_provider_manager, "_provider", _InMemoryRSAKeyProvider(private_key))
+
+
+def _stored_environment_json(harness: _Harness, app_id: str) -> dict[str, dict[str, object]]:
+    with harness.session_factory() as session:
+        draft = session.scalars(select(Workflow).where(Workflow.app_id == app_id)).one()
+        return json.loads(draft._environment_variables)
+
+
+def _decrypted_environment(harness: _Harness, app_id: str) -> list[tuple[str, str, object]]:
+    with harness.session_factory() as session:
+        draft = session.scalars(select(Workflow).where(Workflow.app_id == app_id)).one()
+        return [(variable.name, variable.description, variable.value) for variable in draft.environment_variables]
+
+
+def test_secret_environment_variable_survives_full_replace_round_trip(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_secret_key_provider(harness, monkeypatch)
+    app_id = harness.create_owner(_APP)
+    harness.create_draft(_APP, app_id)
+    secret_id, region_id = str(uuid4()), str(uuid4())
+
+    seed = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={
+            "environment_variables": [
+                {
+                    "id": secret_id,
+                    "name": "api_key",
+                    "description": "v1",
+                    "value_type": "secret",
+                    "value": "sk-original-secret",
+                },
+                _definition("region", "eu", variable_id=region_id),
+            ]
+        },
+    )
+    assert seed.status_code == HTTPStatus.OK
+    original_ciphertext = _stored_environment_json(harness, app_id)["api_key"]["value"]
+
+    fetched = harness.request("GET", _APP, app_id, "environment-variables").get_json()["items"]
+    assert [(item["name"], item["value_type"], item["value"]) for item in fetched] == [
+        ("api_key", "secret", encrypter.full_mask_token()),
+        ("region", "string", "eu"),
+    ]
+
+    roundtrip = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={
+            "environment_variables": [
+                {**fetched[0], "name": "openai_api_key", "description": "v2"},
+                fetched[1],
+                _definition("stage", "prod"),
+            ]
+        },
+    )
+    assert roundtrip.status_code == HTTPStatus.OK
+    assert _stored_environment_json(harness, app_id)["openai_api_key"]["value"] == original_ciphertext
+    assert _decrypted_environment(harness, app_id) == [
+        ("openai_api_key", "v2", "sk-original-secret"),
+        ("region", "", "eu"),
+        ("stage", "", "prod"),
+    ]
+
+    rotated = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={
+            "environment_variables": [
+                {
+                    "id": secret_id,
+                    "name": "openai_api_key",
+                    "description": "v3",
+                    "value_type": "secret",
+                    "value": "sk-rotated-secret",
+                },
+                fetched[1],
+            ]
+        },
+    )
+    assert rotated.status_code == HTTPStatus.OK
+    assert _decrypted_environment(harness, app_id) == [
+        ("openai_api_key", "v3", "sk-rotated-secret"),
+        ("region", "", "eu"),
+    ]
+
+
+def test_secret_environment_variable_survives_patch_round_trip(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_secret_key_provider(harness, monkeypatch)
+    app_id = harness.create_owner(_APP)
+    harness.create_draft(_APP, app_id)
+    secret_a, secret_b, region_id = str(uuid4()), str(uuid4()), str(uuid4())
+
+    seed = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={
+            "environment_variables": [
+                {"id": secret_a, "name": "api_key", "description": "v1", "value_type": "secret", "value": "secret-a"},
+                {
+                    "id": secret_b,
+                    "name": "webhook_secret",
+                    "description": "v1",
+                    "value_type": "secret",
+                    "value": "secret-b",
+                },
+                _definition("region", "eu", variable_id=region_id),
+            ]
+        },
+    )
+    assert seed.status_code == HTTPStatus.OK
+    cipher_a = _stored_environment_json(harness, app_id)["api_key"]["value"]
+    cipher_b = _stored_environment_json(harness, app_id)["webhook_secret"]["value"]
+
+    fetched = harness.request("GET", _APP, app_id, "environment-variables").get_json()["items"]
+    assert fetched[0]["value"] == encrypter.full_mask_token()
+
+    patched = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={
+            "environment_variables": [
+                {**fetched[0], "description": "v2"},
+                _definition("stage", "prod"),
+            ],
+            "patch": True,
+        },
+    )
+    assert patched.status_code == HTTPStatus.OK
+    stored = _stored_environment_json(harness, app_id)
+    assert stored["api_key"]["value"] == cipher_a
+    assert stored["webhook_secret"]["value"] == cipher_b
+    assert _decrypted_environment(harness, app_id) == [
+        ("api_key", "v2", "secret-a"),
+        ("webhook_secret", "v1", "secret-b"),
+        ("region", "", "eu"),
+        ("stage", "", "prod"),
+    ]
+
+    rotated = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={
+            "environment_variables": [
+                {"id": secret_a, "name": "api_key", "value_type": "secret", "value": "secret-a-new"}
+            ],
+            "patch": True,
+        },
+    )
+    assert rotated.status_code == HTTPStatus.OK
+    assert _decrypted_environment(harness, app_id) == [
+        ("api_key", "", "secret-a-new"),
+        ("webhook_secret", "v1", "secret-b"),
+        ("region", "", "eu"),
+        ("stage", "", "prod"),
+    ]
+
+
+def test_non_secret_environment_variable_keeps_literal_mask_value(harness: _Harness) -> None:
+    app_id = harness.create_owner(_APP)
+    harness.create_draft(_APP, app_id)
+    mask = encrypter.full_mask_token()
+    stars_id = str(uuid4())
+
+    replaced = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={"environment_variables": [_definition("stars", mask, variable_id=stars_id)]},
+    )
+    assert replaced.status_code == HTTPStatus.OK
+    assert _environment(harness, app_id) == [("stars", mask)]
+
+    patched = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={"environment_variables": [_definition("more_stars", mask)], "patch": True},
+    )
+    assert patched.status_code == HTTPStatus.OK
+    assert _environment(harness, app_id) == [("stars", mask), ("more_stars", mask)]

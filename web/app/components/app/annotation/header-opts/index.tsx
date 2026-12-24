@@ -1,4 +1,3 @@
-'use client'
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import {

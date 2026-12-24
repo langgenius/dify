@@ -11,6 +11,7 @@ import {
 } from '@dify/contracts/api/console/datasets/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
@@ -108,10 +109,12 @@ const render = (ui: ReactElement) => {
           : undefined,
       }}
     >
-      <EventEmitterContextProvider>
-        {ui}
-        <AppToaster timeout={0} />
-      </EventEmitterContextProvider>
+      <NuqsTestingAdapter searchParams={mocks.state.searchParams}>
+        <EventEmitterContextProvider>
+          {ui}
+          <AppToaster timeout={0} />
+        </EventEmitterContextProvider>
+      </NuqsTestingAdapter>
     </ContextSelectorProvider>,
     { queryClient, workspacePermissionKeys: [] },
   )
@@ -304,7 +307,7 @@ describe('DocumentDetail', () => {
       ).not.toBeInTheDocument()
     })
 
-    it('opens metadata in a drawer on mobile instead of beside the chunks', async () => {
+    it('opens metadata in a named sheet on mobile instead of beside the chunks', async () => {
       const user = userEvent.setup()
       setViewportWidth(390)
       try {
@@ -314,11 +317,15 @@ describe('DocumentDetail', () => {
         ).not.toBeInTheDocument()
 
         await user.click(screen.getByRole('button', { name: /metadata\.title/ }))
+        const dialog = await screen.findByRole('dialog', {
+          name: 'datasetDocuments.metadata.title',
+        })
         expect(
-          within(await screen.findByRole('dialog')).getByText(
-            'dataset.metadata.documentMetadata.documentInformation',
-          ),
+          within(dialog).getByText('dataset.metadata.documentMetadata.documentInformation'),
         ).toBeVisible()
+
+        await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       } finally {
         resetViewportWidth()
       }
@@ -380,12 +387,12 @@ describe('DocumentDetail', () => {
       expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents')
     })
 
-    it('should preserve query params when navigating back', async () => {
+    it('returns to the list with its filters but without the state of a dialog opened here', async () => {
       const user = userEvent.setup()
-      mocks.state.searchParams = 'page=2&status=active'
+      mocks.state.searchParams = 'page=2&status=error&settings=members'
       render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
       await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
-      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents?page=2&status=active')
+      expect(mocks.push).toHaveBeenCalledWith('/datasets/ds-1/documents?page=2&status=error')
     })
   })
 

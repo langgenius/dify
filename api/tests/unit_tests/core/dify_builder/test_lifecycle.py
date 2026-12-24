@@ -1,52 +1,40 @@
 """Session history, checkpoint restoration and pause/resume through the workflow handlers."""
 
-from core.dify_builder.models import Actor, Graph
+from datetime import datetime
+
+from core.dify_builder.contract import RunStatus
+from core.dify_builder.models import (
+    Action,
+    Actor,
+    Checkpoint,
+    ConversationItem,
+    DifyBuilderContext,
+    EntryMode,
+    Graph,
+    Session,
+    Snapshot,
+    Turn,
+)
+from core.dify_builder.state import PcState
+from services.dify_builder.application.handlers_build import handle_review
+from services.dify_builder.application.handlers_edit import handle_apply_changes
+from services.dify_builder.application.handlers_fix import handle_await_decision, perform_revert
+from services.dify_builder.application.runner import Env
+from services.dify_builder.service import _run_status
+from tests.helpers.builder_placeholder_agent import PlaceholderAgent
+from tests.unit_tests.core.dify_builder.fakes import (
+    FakeBuildDifyPort,
+    FakeDifyPort,
+    FakeEditDifyPort,
+    InMemoryRepository,
+)
 
 
 def _actor() -> Actor:
     return Actor(account_id="a", tenant_id="t")
 
 
-def test_in_memory_invalidate_flips_assistant_turns_from_seq() -> None:
-    from core.dify_builder.models import ConversationItem, DifyBuilderContext, EntryMode, Session
-    from core.dify_builder.state import PcState
-    from tests.unit_tests.core.dify_builder.fakes import InMemoryRepository
-
-    repo = InMemoryRepository()
-    s = Session(
-        app_id="app",
-        tenant_id="t",
-        owner_account_id="a",
-        entry_mode=EntryMode.BUILD,
-        current_state=PcState.BUILD_REVIEW,
-    )
-    items = [
-        ConversationItem(seq=0, kind="assistant_turn", payload={"turn_id": "t0"}),
-        ConversationItem(seq=1, kind="decision", payload={"text": "x"}),
-        ConversationItem(seq=2, kind="assistant_turn", payload={"turn_id": "t2"}),
-        ConversationItem(seq=3, kind="assistant_turn", payload={"turn_id": "t3"}),
-    ]
-    repo.create_session(s, DifyBuilderContext(), items)
-
-    repo.invalidate_conversation_items(s.id, from_seq=2)
-
-    by_seq = {i.seq: i for i in repo.list_conversation(s.id)}
-    assert "card_state" not in by_seq[0].payload  # before boundary: untouched
-    assert by_seq[1].payload.get("card_state") is None  # non-assistant_turn: untouched
-    assert by_seq[2].payload["card_state"] == "invalidated"  # >= boundary, assistant_turn
-    assert by_seq[3].payload["card_state"] == "invalidated"
-
-
 def test_fix_await_decision_undo_restores_draft_and_invalidates() -> None:
-    from datetime import datetime
-
-    from core.dify_builder.models import Action, ConversationItem, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
-    from services.dify_builder.application.handlers_fix import handle_await_decision
-    from services.dify_builder.application.runner import Env
-    from tests.helpers.builder_placeholder_agent import PlaceholderAgent
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository
-
     repo = InMemoryRepository()
     dify = FakeDifyPort()
     events: list[dict[str, object]] = []
@@ -54,7 +42,6 @@ def test_fix_await_decision_undo_restores_draft_and_invalidates() -> None:
 
     # seed a session at await_decision with a minted checkpoint (pre-fix snapshot)
     # and an approval assistant_turn at seq 1 (checkpoint_seq boundary = 1).
-    from core.dify_builder.models import Checkpoint, Snapshot
 
     s = Session(
         app_id="app",
@@ -92,15 +79,6 @@ def test_fix_await_decision_undo_restores_draft_and_invalidates() -> None:
 
 
 def test_perform_revert_without_checkpoint_is_graceful_noop() -> None:
-    from datetime import datetime
-
-    from core.dify_builder.models import DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
-    from services.dify_builder.application.handlers_fix import perform_revert
-    from services.dify_builder.application.runner import Env
-    from tests.helpers.builder_placeholder_agent import PlaceholderAgent
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository
-
     dify = FakeDifyPort()
     dify.graph = {"nodes": [{"id": "keep"}]}
     events: list[dict[str, object]] = []
@@ -127,24 +105,6 @@ def test_perform_revert_without_checkpoint_is_graceful_noop() -> None:
 
 
 def test_build_review_undo_restores_pre_build_graph() -> None:
-    from datetime import datetime
-
-    from core.dify_builder.models import (
-        Action,
-        Checkpoint,
-        ConversationItem,
-        DifyBuilderContext,
-        EntryMode,
-        Session,
-        Snapshot,
-        Turn,
-    )
-    from core.dify_builder.state import PcState
-    from services.dify_builder.application.handlers_build import handle_review
-    from services.dify_builder.application.runner import Env
-    from tests.helpers.builder_placeholder_agent import PlaceholderAgent
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, InMemoryRepository
-
     repo = InMemoryRepository()
     dify = FakeBuildDifyPort()
     events: list[dict[str, object]] = []
@@ -180,24 +140,6 @@ def test_build_review_undo_restores_pre_build_graph() -> None:
 
 
 def test_edit_apply_changes_undo_restores_pre_edit_graph() -> None:
-    from datetime import datetime
-
-    from core.dify_builder.models import (
-        Action,
-        Checkpoint,
-        ConversationItem,
-        DifyBuilderContext,
-        EntryMode,
-        Session,
-        Snapshot,
-        Turn,
-    )
-    from core.dify_builder.state import PcState
-    from services.dify_builder.application.handlers_edit import handle_apply_changes
-    from services.dify_builder.application.runner import Env
-    from tests.helpers.builder_placeholder_agent import PlaceholderAgent
-    from tests.unit_tests.core.dify_builder.fakes import FakeEditDifyPort, InMemoryRepository
-
     repo = InMemoryRepository()
     dify = FakeEditDifyPort()
     events: list[dict[str, object]] = []
@@ -230,44 +172,7 @@ def test_edit_apply_changes_undo_restores_pre_edit_graph() -> None:
     assert by_seq[0].payload["card_state"] == "invalidated"
 
 
-def test_runner_stop_sets_paused_same_state_and_bumps_version() -> None:
-    from datetime import datetime
-
-    from core.dify_builder.models import Action, ConversationItem, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
-    from services.dify_builder.application.runner import Env, Runner
-    from tests.helpers.builder_placeholder_agent import PlaceholderAgent
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository
-
-    repo = InMemoryRepository()
-    env = Env(dify=FakeDifyPort(), agent=PlaceholderAgent(), repo=repo, now=lambda: datetime.min)
-    s = Session(
-        app_id="app",
-        tenant_id="t",
-        owner_account_id="a",
-        entry_mode=EntryMode.BUILD,
-        current_state=PcState.BUILD_REVIEW,
-    )
-    repo.create_session(s, DifyBuilderContext(), [ConversationItem(kind="user", seq=0)])
-    runner = Runner(env, {})  # empty registry: stop must not need a handler
-
-    out = runner.advance(s.id, Turn(action=Action(kind="stop", base_version=1), actor=_actor()))
-    assert out.current_state == PcState.BUILD_REVIEW  # unchanged
-    assert out.version == 2  # committed
-    _s, fc = repo.get_session(s.id)
-    assert fc.paused is True
-
-    out = runner.advance(s.id, Turn(action=Action(kind="resume", base_version=2), actor=_actor()))
-    assert out.current_state == PcState.BUILD_REVIEW
-    _s, fc = repo.get_session(s.id)
-    assert fc.paused is False
-
-
 def test_run_status_paused_when_flag_set() -> None:
-    from core.dify_builder.contract import RunStatus
-    from core.dify_builder.state import PcState
-    from services.dify_builder.service import _run_status
-
     assert _run_status(PcState.BUILD_REVIEW, paused=True) == RunStatus.PAUSED
     assert _run_status(PcState.BUILD_REVIEW, paused=False) == RunStatus.WAITING_CONFIRMATION
     # paused never overrides terminal/failed

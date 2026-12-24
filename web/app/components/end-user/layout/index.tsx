@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAIN_CONTENT_ID, SkipLink } from '@/app/components/main-nav/skip-link'

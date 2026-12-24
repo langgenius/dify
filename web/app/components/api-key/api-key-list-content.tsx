@@ -1,4 +1,3 @@
-'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { ComponentProps, ReactNode, RefObject } from 'react'
 import type { ApiKeyDeleteTarget } from './api-key-table'
@@ -18,15 +17,16 @@ import { useTranslation } from 'react-i18next'
 import { ApiKeyTable } from './api-key-table'
 import { maskApiKey } from './mask-api-key'
 
-type ApiKeyListContentProps = ComponentProps<typeof ApiKeyTable> & {
-  children: ReactNode
-  isDeleting: boolean
-  isFetching: boolean
-  isError: boolean
-  onRetry: () => void
-  onDelete: (keyId: string, onSuccess: () => void) => void
-  finalFocus: RefObject<HTMLButtonElement | null>
-}
+type ApiKeyListContentProps = Required<Pick<ComponentProps<typeof ApiKeyTable>, 'apiKeys'>> &
+  ComponentProps<typeof ApiKeyTable> & {
+    children: ReactNode
+    isDeleting: boolean
+    isFetching: boolean
+    isError: boolean
+    onRetry: () => void
+    onDelete: (keyId: string, onSuccess: () => void) => void
+    finalFocus: RefObject<HTMLButtonElement | null>
+  }
 
 export function ApiKeyListContent({
   apiKeys,
@@ -84,7 +84,6 @@ export function ApiKeyListContent({
               allowCopy={allowCopy}
             />
             <AlertDialogContent
-              backdropProps={{ forceRender: true }}
               finalFocus={() => (deleteSucceededRef.current ? finalFocus.current : true)}
             >
               <AlertDialogHeader>

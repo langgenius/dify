@@ -16,7 +16,7 @@ import {
   usePauseIndexing,
   useResumeIndexing,
 } from './hooks/use-embedding-status'
-import EmbeddingSkeleton from './skeleton'
+import { EmbeddingSkeleton } from './skeleton'
 
 type EmbeddingDetailProps = {
   datasetId?: string
@@ -126,7 +126,7 @@ const EmbeddingDetail = ({
           retrievalMethod={retrievalMethod}
         />
       </div>
-      <EmbeddingSkeleton />
+      {!isPaused && !isError && <EmbeddingSkeleton />}
     </>
   )
 }

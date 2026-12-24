@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import {
   AlertDialog,
@@ -9,6 +7,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
@@ -27,8 +26,59 @@ import { isDirectory } from './files/file-format'
 import { SkillFileTree } from './files/tree'
 import { findFileByPath, getFirstTextFile } from './files/tree-model'
 import { createSkillDraftMutationCoordinator } from './mutations'
-import { SkillDetailSkeleton } from './skeleton'
+import { SkillBuilderSkeleton, SkillEditorSkeleton } from './skeleton'
 import { SkillVersionPanel } from './versions/panel'
+
+type SaveConflictPayload = {
+  onConfirm: () => void | Promise<void>
+}
+
+function SaveConflictDialogContent({
+  onConfirm,
+  onConfirmed,
+}: {
+  onConfirm: () => void | Promise<void>
+  onConfirmed: () => void
+}) {
+  const { t } = useTranslation(['skill'])
+  const [reloading, setReloading] = useState(false)
+
+  const handleReload = async () => {
+    if (reloading) return
+
+    setReloading(true)
+    try {
+      await onConfirm()
+      onConfirmed()
+    } finally {
+      setReloading(false)
+    }
+  }
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {t(($) => $['skillManagement.detail.saveConflictConfirmTitle'])}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {t(($) => $['skillManagement.detail.saveConflictConfirmDescription'])}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogConfirmButton
+          loading={reloading}
+          tone="default"
+          onClick={() => {
+            void handleReload()
+          }}
+        >
+          {t(($) => $['skillManagement.detail.saveConflictReload'])}
+        </AlertDialogConfirmButton>
+      </AlertDialogFooter>
+    </>
+  )
+}
 
 export function SkillDetailPage({ skillId }: { skillId: string }) {
   const { t } = useTranslation(['skill'])
@@ -41,10 +91,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>()
   const [draftDetailOverride, setDraftDetailOverride] = useState<SkillDetailResponse>()
   const [hasLocalUnpublishedChanges, setHasLocalUnpublishedChanges] = useState(false)
-  const [saveConflictConfirm, setSaveConflictConfirm] = useState<
-    (() => void | Promise<void>) | null
-  >(null)
-  const [saveConflictReloading, setSaveConflictReloading] = useState(false)
+  const [saveConflictHandle] = useState(() => createAlertDialogHandle<SaveConflictPayload>())
   const [publishedOverride, setPublishedOverride] = useState<{
     id: string
     publishedAt: number
@@ -260,9 +307,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     setPreviewFilePath(undefined)
   }
 
-  if (detailQuery.isPending) return <SkillDetailSkeleton />
-
-  if (detailQuery.isError || !detail) {
+  if (detailQuery.isError) {
     return (
       <div className="flex h-0 min-w-0 grow items-center justify-center bg-background-body p-6">
         <div className="flex flex-col items-center gap-3">
@@ -294,77 +339,73 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           selectedPath={activeSelectedPath}
           skillId={skillId}
         />
-        <SkillFileEditor
-          canPublish={canPublish}
-          key={skillId}
-          detail={detail}
-          file={selectedFile}
-          draftMutationCoordinator={draftMutationCoordinator}
-          hasLocalUnpublishedChanges={hasLocalUnpublishedChanges}
-          onCloseFile={handleCloseFile}
-          onDraftDetailChange={handleDraftDetailChange}
-          onSaveConflictConfirm={(onConfirm) => {
-            setSaveConflictConfirm(() => onConfirm)
-          }}
-          onLocalUnpublishedChangesChange={setHasLocalUnpublishedChanges}
-          onPromoteFile={handlePromoteFile}
-          onOpenBuilder={
-            canEdit && rightPanelMode === 'hidden' ? () => setRightPanelMode('builder') : undefined
-          }
-          onOpenVersions={handleOpenVersions}
-          onPublish={handlePublish}
-          onVersionRestored={handleVersionRestored}
-          onExitVersion={handleExitVersion}
-          onSelectFile={handleOpenFile}
-          openFiles={openFiles}
-          previewFilePath={previewFilePath}
-          publishing={publishMutation.isPending}
-          readonly={!!activeVersionId || !canEdit}
-          selectedPath={activeSelectedPath}
-          selectedVersion={selectedVersion}
-          selectedVersionId={activeVersionId}
-          skillId={skillId}
-        />
-        <AlertDialog open={!!saveConflictConfirm}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t(($) => $['skillManagement.detail.saveConflictConfirmTitle'])}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {t(($) => $['skillManagement.detail.saveConflictConfirmDescription'])}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogConfirmButton
-                loading={saveConflictReloading}
-                tone="default"
-                onClick={async () => {
-                  if (!saveConflictConfirm) return
-
-                  setSaveConflictReloading(true)
-                  try {
-                    await saveConflictConfirm()
-                    setSaveConflictConfirm(null)
-                  } finally {
-                    setSaveConflictReloading(false)
-                  }
-                }}
-              >
-                {t(($) => $['skillManagement.detail.saveConflictReload'])}
-              </AlertDialogConfirmButton>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-        {canEdit && rightPanelMode === 'builder' && (
-          <SkillBuilderPanel
+        {detail ? (
+          <SkillFileEditor
+            canPublish={canPublish}
+            key={skillId}
             detail={detail}
-            selectedFile={selectedFile}
-            skillId={skillId}
+            file={selectedFile}
+            draftMutationCoordinator={draftMutationCoordinator}
+            hasLocalUnpublishedChanges={hasLocalUnpublishedChanges}
+            onCloseFile={handleCloseFile}
             onDraftDetailChange={handleDraftDetailChange}
-            onClose={() => setRightPanelMode('hidden')}
+            onSaveConflictConfirm={(onConfirm) => {
+              saveConflictHandle.openWithPayload({ onConfirm })
+            }}
+            onLocalUnpublishedChangesChange={setHasLocalUnpublishedChanges}
+            onPromoteFile={handlePromoteFile}
+            onOpenBuilder={
+              canEdit && rightPanelMode === 'hidden'
+                ? () => setRightPanelMode('builder')
+                : undefined
+            }
+            onOpenVersions={handleOpenVersions}
+            onPublish={handlePublish}
+            onVersionRestored={handleVersionRestored}
+            onExitVersion={handleExitVersion}
+            onSelectFile={handleOpenFile}
+            openFiles={openFiles}
+            previewFilePath={previewFilePath}
+            publishing={publishMutation.isPending}
+            readonly={!!activeVersionId || !canEdit}
+            selectedPath={activeSelectedPath}
+            selectedVersion={selectedVersion}
+            selectedVersionId={activeVersionId}
+            skillId={skillId}
           />
+        ) : (
+          <SkillEditorSkeleton canEdit={canEdit} />
         )}
+        <AlertDialog
+          handle={saveConflictHandle}
+          onOpenChange={(open, details) => {
+            if (!open && details.reason !== 'imperative-action') details.cancel()
+          }}
+        >
+          {({ payload }) => (
+            <AlertDialogContent>
+              {payload && (
+                <SaveConflictDialogContent
+                  onConfirm={payload.onConfirm}
+                  onConfirmed={() => saveConflictHandle.close()}
+                />
+              )}
+            </AlertDialogContent>
+          )}
+        </AlertDialog>
+        {canEdit &&
+          rightPanelMode === 'builder' &&
+          (detail ? (
+            <SkillBuilderPanel
+              detail={detail}
+              selectedFile={selectedFile}
+              skillId={skillId}
+              onDraftDetailChange={handleDraftDetailChange}
+              onClose={() => setRightPanelMode('hidden')}
+            />
+          ) : (
+            <SkillBuilderSkeleton />
+          ))}
         {rightPanelMode === 'versions' && (
           <SkillVersionPanel
             skillId={skillId}

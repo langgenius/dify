@@ -420,7 +420,7 @@ def test_field_validation_failure_does_not_write_success_audit(context: Context)
 
 @pytest.mark.parametrize(
     ("language_code", "subject"),
-    [("en-US", "Verify your approval form submission"), ("ja-JP", "承認フォームのメール確認コード")],
+    [("en-US", "Verify your form submission"), ("ja-JP", "フォーム送信のメール確認コード")],
 )
 def test_deployment_mail_content_and_provider_failure_redaction(
     context: Context,

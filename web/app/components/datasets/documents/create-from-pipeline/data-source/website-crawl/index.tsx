@@ -1,4 +1,3 @@
-'use client'
 import type { DatasourceNodeRunPayload } from '@dify/contracts/api/console/rag/types.gen'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { CrawlResultItem } from '@/models/datasets'
@@ -203,7 +202,14 @@ const WebsiteCrawl = ({
       </div>
       {!isInit && (
         <div className="relative flex flex-col">
-          {isRunning && <Crawling crawledNum={crawledNum} totalNum={totalNum} />}
+          {isRunning && (
+            <Crawling
+              className="mt-2"
+              crawledNum={crawledNum}
+              totalNum={totalNum}
+              isMultipleChoice={supportBatchUpload}
+            />
+          )}
           {showError && (
             <ErrorMessage
               className="mt-2"

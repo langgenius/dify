@@ -9,7 +9,7 @@ import {
 } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
-import { useExpandModelProviderList } from '../../atoms'
+import { useSetModelProviderListExpanded } from '../../atoms'
 import ProviderAddedCard from '../index'
 
 const provider = createProviderSummaryFixture({
@@ -17,9 +17,9 @@ const provider = createProviderSummaryFixture({
   icon_small: { en_US: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>' },
 })
 function ExpandModels() {
-  const expand = useExpandModelProviderList()
+  const setExpanded = useSetModelProviderListExpanded(provider.provider)
   return (
-    <button type="button" onClick={() => expand(provider.provider)}>
+    <button type="button" onClick={() => setExpanded(true)}>
       Show OpenAI models
     </button>
   )

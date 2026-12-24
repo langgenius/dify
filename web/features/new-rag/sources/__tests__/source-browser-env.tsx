@@ -45,7 +45,7 @@ export async function renderSources(
   const withProviders = (content: ReactElement) => (
     <NavigationProvider>
       <QueryClientTestProvider queryClient={queryClient}>
-        <NuqsTestingAdapter hasMemory searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
+        <NuqsTestingAdapter hasMemory searchParams={query} onUrlUpdate={onUrlUpdate}>
           <KnowledgeSpaceTestProvider
             space={createKnowledgeSpaceFixture({
               permission_keys: permissionState.knowledgeSpacePermissionKeys,

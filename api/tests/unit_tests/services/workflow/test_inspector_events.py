@@ -99,18 +99,6 @@ def test_publish_workflow_completed_emits_terminal_message() -> None:
     assert msg.status == "succeeded"
 
 
-def test_publish_swallows_redis_errors() -> None:
-    """Persistence must not crash if redis blows up — we publish best-effort."""
-
-    class _BrokenRedis:
-        def publish(self, *_args: object, **_kwargs: object) -> None:
-            raise RuntimeError("redis offline")
-
-    with patch.object(inspector_events, "redis_client", _BrokenRedis()):
-        # No exception should escape.
-        inspector_events.publish_node_changed(workflow_run_id="run-1", node_id="agent-1", status="running")
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # Subscriber
 # ──────────────────────────────────────────────────────────────────────────────

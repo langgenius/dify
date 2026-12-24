@@ -1,16 +1,18 @@
-'use client'
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
+import { useSearchParams } from '@/next/navigation'
 import MailAndCodeAuth from './_components/mail-and-code-auth'
 import MailAndPasswordAuth from './_components/mail-and-password-auth'
 import SSOAuth from './_components/sso-auth'
 
 const NormalForm = () => {
   const { t } = useTranslation(['login'])
+  const searchParams = useSearchParams()
+  const [email, setEmail] = useState(() => decodeURIComponent(searchParams.get('email') || ''))
 
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isNonCloudEdition =
@@ -134,9 +136,13 @@ const NormalForm = () => {
           {hasEmailLogin && (
             <>
               {authType === 'code' ? (
-                <MailAndCodeAuth />
+                <MailAndCodeAuth email={email} onEmailChange={setEmail} />
               ) : (
-                <MailAndPasswordAuth isEmailSetup={systemFeatures.is_email_setup} />
+                <MailAndPasswordAuth
+                  email={email}
+                  onEmailChange={setEmail}
+                  isEmailSetup={systemFeatures.is_email_setup}
+                />
               )}
               {systemFeatures.enable_email_code_login &&
                 systemFeatures.enable_email_password_login && (

@@ -7,8 +7,7 @@ import NavLink from '..'
 
 const render = (ui: Parameters<typeof renderComponent>[0]) =>
   renderComponent(ui, {
-    wrapper: createTestNavigation({ url: '/app/123/overview', segments: ['overview'] })
-      .NavigationProvider,
+    wrapper: createTestNavigation({ url: '/app/123/overview' }).NavigationProvider,
   })
 
 function ButtonOwner() {

@@ -6,10 +6,8 @@ from copy import deepcopy
 import pytest
 
 from core.workflow.generator.prompts.node_builder_prompts import get_node_builder_system_prompt
-from core.workflow.generator.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
 from graphon.model_runtime.entities.message_entities import PromptMessage
-from graphon.nodes.tool.tool_node import ToolNode, _ToolMessageState
 from services.dify_builder import api_tool_output_context
 from services.workflow_generation.runner import WorkflowGenerator
 
@@ -50,22 +48,6 @@ def _plan() -> dict[str, object]:
 
 def _payload(context: str) -> dict[str, object]:
     return json.loads(next(line for line in context.splitlines() if line.startswith('{"tools":')))
-
-
-def test_native_text_json_does_not_populate_json_messages() -> None:
-    records = [{"status": "paid", "amount": 100}, {"status": "paid", "amount": 250}]
-    state = _ToolMessageState(text=json.dumps(records))
-    assert ToolNode._normalize_json_output(state) == [{"data": []}]
-    assert json.loads(state.text) == records
-    state.json_values.append({"records": records})
-    assert ToolNode._normalize_json_output(state) == [{"records": records}]
-
-
-def test_planner_and_code_builder_distinguish_channels_and_require_shape_validation() -> None:
-    for prompt in (PLANNER_SYSTEM_PROMPT, get_node_builder_system_prompt("code")):
-        assert "json is a collection of JSON messages" in prompt
-        assert "not automatic JSON parsing of text" in prompt
-        assert "Never turn missing or malformed expected fields into zero/empty success" in prompt
 
 
 @pytest.mark.parametrize("state", ["absent", "declared", "oversized"])

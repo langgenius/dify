@@ -1,4 +1,3 @@
-'use client'
 import type { WorkflowGeneratorIntent, WorkflowGeneratorMode } from './types'
 import { create } from 'zustand'
 

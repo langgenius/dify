@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { InputVar as WorkflowInputVar } from '@/app/components/workflow/types'
 import type { InputVar } from '@/models/pipeline'
@@ -19,6 +17,7 @@ import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-wor
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
 import { getPreviewPanelMaxWidth } from '@/app/components/workflow/panel/panel-width'
+import { EmptyTracing } from '@/app/components/workflow/run/empty-tracing'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import ResultText from '@/app/components/workflow/run/result-text'
 import TracingPanel from '@/app/components/workflow/run/tracing-panel'
@@ -335,7 +334,7 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
             />
             {!workflowRunningData?.tracing?.length && (
               <div className="flex h-full items-center justify-center bg-background-section-burn!">
-                <LoadingPlaceholder />
+                <EmptyTracing status={workflowRunningData?.result?.status} />
               </div>
             )}
           </TabsPanel>

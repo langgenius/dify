@@ -1,8 +1,6 @@
-'use client'
-
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { CommonNodeType } from '../types'
-import type { ToolIconSources } from './use-tool-icon'
+import type { ToolIconSources } from '../utils/tool-icon-sources'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useNodes } from 'reactflow'

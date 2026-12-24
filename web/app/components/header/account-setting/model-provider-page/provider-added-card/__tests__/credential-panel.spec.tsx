@@ -63,19 +63,6 @@ vi.mock('../use-trial-credits', () => ({
   useTrialCredits: () => mockTrialCredits,
 }))
 
-// Credential editing is covered in the auth flow; retain the real dropdown and priority controls.
-vi.mock('../../model-auth/hooks/use-auth', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model-auth/hooks/use-auth')>()),
-  useAuth: () => ({
-    openConfirmDelete: vi.fn(),
-    closeConfirmDelete: vi.fn(),
-    doingAction: false,
-    handleConfirmDelete: vi.fn(),
-    deleteCredentialId: null,
-    handleOpenModal: vi.fn(),
-  }),
-}))
-
 const createProvider = (overrides: Partial<ModelProvider> = {}): ModelProvider =>
   ({
     provider: 'langgenius/openai/openai',

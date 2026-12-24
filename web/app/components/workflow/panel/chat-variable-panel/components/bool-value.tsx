@@ -1,4 +1,3 @@
-'use client'
 import { memo, useCallback } from 'react'
 import OptionCard from '../../../nodes/_base/components/option-card'
 

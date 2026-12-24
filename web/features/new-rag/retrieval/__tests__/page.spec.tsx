@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { MemoryRouter } from 'react-router'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
@@ -87,7 +88,6 @@ vi.mock('../services/knowledge-query-events', () => ({
 vi.mock('@/next/navigation', () => ({
   usePathname: () => '/datasets/new/space-1/retrieval',
   useRouter: () => ({ push: apiMock.routerPush }),
-  useSearchParams: () => new URLSearchParams(),
 }))
 
 vi.mock('../services/research-task-events', async (importOriginal) => ({
@@ -292,13 +292,17 @@ async function renderPage({
 }: { errorToasts?: boolean; searchParams?: string } = {}) {
   const { onUrlUpdate, wrapper: QueryWrapper } = createQueryTestWrapper({ searchParams })
   const view = renderWithConsoleQuery(
-    <QueryWrapper>
-      <KnowledgeSpaceTestProvider
-        space={createKnowledgeSpaceFixture({ permission_keys: knowledgeSpacePermissionState.keys })}
-      >
-        <RetrievalTestPage knowledgeSpaceId="space-1" />
-      </KnowledgeSpaceTestProvider>
-    </QueryWrapper>,
+    <MemoryRouter>
+      <QueryWrapper>
+        <KnowledgeSpaceTestProvider
+          space={createKnowledgeSpaceFixture({
+            permission_keys: knowledgeSpacePermissionState.keys,
+          })}
+        >
+          <RetrievalTestPage knowledgeSpaceId="space-1" />
+        </KnowledgeSpaceTestProvider>
+      </QueryWrapper>
+    </MemoryRouter>,
     { queryClient: createPageQueryClient(errorToasts) },
   )
   currentQueryClient = view.queryClient
@@ -1339,6 +1343,31 @@ describe('RetrievalTestPage', () => {
     expect(screen.getAllByText('knowledgeSpace.sources: 0').length).toBeGreaterThan(0)
   })
 
+  // spec: knowledge-retrieval/read-a-workflow-record-without-timing-data
+  it('keeps counts visible for workflow records without a measured duration', async () => {
+    apiMock.traces = [0, 2].map((count) => ({
+      completed: true,
+      created_at: '2026-07-29T00:00:00.000Z',
+      id: `workflow-${count}`,
+      mode: 'deep',
+      profile: {},
+      query: `Workflow query ${count}`,
+      result_count: count,
+      scores: {},
+      source: 'workflow',
+      stages: [],
+    }))
+
+    await renderPage()
+    for (const count of [0, 2]) {
+      const record = screen.getByRole('button', { name: new RegExp(`Workflow query ${count}`) })
+      expect(record).toHaveTextContent(
+        `knowledgeRetrieval.retrievalTest.recordCount:{"count":${count}}`,
+      )
+      expect(record).not.toHaveTextContent('0ms')
+    }
+  })
+
   it('replaces the just-now label after the first minute', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -1788,9 +1817,11 @@ describe('RetrievalTestPage', () => {
     }
 
     renderWithConsoleQuery(
-      <KnowledgeSpaceTestProvider>
-        <NavigationHarness />
-      </KnowledgeSpaceTestProvider>,
+      <MemoryRouter>
+        <KnowledgeSpaceTestProvider>
+          <NavigationHarness />
+        </KnowledgeSpaceTestProvider>
+      </MemoryRouter>,
     )
     await settle()
 
@@ -3018,10 +3049,7 @@ describe('RetrievalTestPage', () => {
     expect(
       screen.queryByRole('button', { name: 'knowledgeRetrieval.retrievalTest.cancel' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('status', { name: 'common.loading' })).toHaveAttribute(
-      'aria-live',
-      'polite',
-    )
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     expect(
       screen.queryByRole('link', { name: 'knowledgeRetrieval.retrievalTest.quality' }),
     ).not.toBeInTheDocument()

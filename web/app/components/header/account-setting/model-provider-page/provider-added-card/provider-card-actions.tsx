@@ -357,7 +357,7 @@ function ProviderCardActions(props: Props) {
           else setShowDeleteConfirm(open)
         }}
       >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t(($) => $['action.delete'], { ns: 'plugin' })}</AlertDialogTitle>
             <AlertDialogDescription>

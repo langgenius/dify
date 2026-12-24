@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { DebugWithMultipleModelContextType } from './context'
 import { ContextSelectorProvider } from '@/context/selector-provider'

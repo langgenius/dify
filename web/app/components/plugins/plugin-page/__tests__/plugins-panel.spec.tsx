@@ -43,14 +43,15 @@ vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list',
 
 // Detail editors and marketplace catalogs are independently tested feature boundaries.
 vi.mock('@/app/components/tools/provider/detail', () => ({
-  default: ({ collection, onHide }: { collection: Collection; onHide: () => void }) => (
-    <section aria-label="Builtin tool details">
-      <span>{collection.id}</span>
-      <button type="button" onClick={onHide}>
-        Close builtin details
-      </button>
-    </section>
-  ),
+  default: ({ collection, onHide }: { collection?: Collection; onHide: () => void }) =>
+    collection ? (
+      <section aria-label="Builtin tool details">
+        <span>{collection.id}</span>
+        <button type="button" onClick={onHide}>
+          Close builtin details
+        </button>
+      </section>
+    ) : null,
 }))
 vi.mock('@/app/components/plugins/plugin-detail-panel', () => ({
   default: ({
@@ -163,9 +164,6 @@ function Harness({
         setFilters,
         selectedItem,
         setSelectedItem,
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
       }}
     >
       {children}
@@ -227,7 +225,7 @@ describe('Plugin list panel', () => {
     }>()
     requests.list.mockReturnValue(request.promise)
     const rendered = renderPanel()
-    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
     expect(screen.queryByText('plugin.list.noInstalled')).not.toBeInTheDocument()
     await act(async () => request.resolve({ plugins: [], total: 0 }))
     await rendered
@@ -244,8 +242,8 @@ describe('Plugin list panel', () => {
     })
     expect(pluginButton('Trigger Plugin')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tool Plugin' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
-    expect(pluginButton('common.tag.tags')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'common.tag.tags' })).toBeInTheDocument()
     expect(pluginButton('Update settings')).toBeInTheDocument()
     expect(requests.list).toHaveBeenCalledWith({
       params: { category: PluginCategoryEnum.trigger },
@@ -265,8 +263,8 @@ describe('Plugin list panel', () => {
       createBuiltinTool('rag-builtin', 'Rag Builtin', ['rag']),
     ]
     await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
-    await user.click(pluginButton('common.tag.tags'))
-    await user.click(await screen.findByRole('checkbox', { name: 'pluginTags.tags.search' }))
+    await user.click(screen.getByRole('combobox', { name: 'common.tag.tags' }))
+    await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
     await user.keyboard('{Escape}')
     await act(async () => vi.advanceTimersByTimeAsync(600))
     expect(await screen.findByRole('button', { name: 'Search Plugin' })).toBeVisible()
@@ -330,8 +328,10 @@ describe('Plugin list panel', () => {
       expect(
         screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
       ).toHaveAttribute('href', `#plugin-category-marketplace-${category}`)
-      expect(screen.queryByRole('button', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
-      expect(!!screen.queryByRole('button', { name: 'common.tag.tags' })).toBe(supportsTags)
+      expect(
+        screen.queryByRole('combobox', { name: 'plugin.allCategories' }),
+      ).not.toBeInTheDocument()
+      expect(!!screen.queryByRole('combobox', { name: 'common.tag.tags' })).toBe(supportsTags)
       expect(document.querySelector(getStepByStepTourTargetSelector(target))).toContainElement(
         screen.getByText(`plugin.list.${empty}`),
       )
@@ -390,6 +390,49 @@ describe('Plugin list panel', () => {
     expect(screen.getByRole('button', { name: /Beta Builtin/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Alpha Builtin/ })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Tool marketplace' })).toHaveTextContent('beta')
+  })
+
+  it('keeps the previous results and the marketplace on screen while a search loads', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const search = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
+    plugins = [createPlugin('alpha-plugin', 'Alpha Plugin')]
+    await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
+    const marketplace = screen.getByRole('region', { name: 'Tool marketplace' })
+    requests.list.mockReturnValueOnce(search.promise)
+
+    await user.type(screen.getByRole('searchbox', { name: 'plugin.search' }), 'beta')
+    await act(async () => vi.advanceTimersByTimeAsync(600))
+    expect(requests.list).toHaveBeenCalledTimes(2)
+    expect(pluginButton('Alpha Plugin')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
+    expect(marketplace).toBeInTheDocument()
+    expect(marketplace).toHaveTextContent('beta')
+
+    await act(async () => search.resolve({ plugins: [createPlugin('beta-plugin', 'Beta Plugin')] }))
+    expect(await screen.findByRole('button', { name: 'Beta Plugin' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Alpha Plugin' })).not.toBeInTheDocument()
+    expect(marketplace).toBeInTheDocument()
+  })
+
+  it('waits for the full list after an empty search instead of reporting nothing installed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const fullList = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
+    await renderPanel(
+      { fixedCategory: PluginCategoryEnum.trigger },
+      { ...initialFilters, searchQuery: 'missing' },
+    )
+    requests.list.mockReturnValueOnce(fullList.promise)
+
+    await user.clear(screen.getByRole('searchbox', { name: 'plugin.search' }))
+    await act(async () => vi.advanceTimersByTimeAsync(600))
+    expect(requests.list).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
+    expect(screen.queryByText('plugin.list.noTriggerFound')).not.toBeInTheDocument()
+
+    await act(async () => fullList.resolve({ plugins: [] }))
+    expect(await screen.findByText('plugin.list.noTriggerFound')).toBeInTheDocument()
   })
 
   it('offers manual pagination on the standalone plugin page and appends the returned cards', async () => {

@@ -1,11 +1,13 @@
+import type { ReactElement } from 'react'
 import { QueryClient, QueryClientProvider, queryOptions, useQuery } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { StrictMode } from 'react'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
+import { MemoryRouter } from 'react-router'
 import enCommon from '@/i18n/locales/en-US/common.json'
 import enShare from '@/i18n/locales/en-US/share.json'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import AppAccessBoundary from '../boundary'
 import { captureAppAccessScope, handleAppAccessError } from '../state'
 
@@ -22,6 +24,8 @@ vi.mock('@/next/navigation', () => ({
 }))
 
 const i18n = createInstance()
+
+const render = (ui: ReactElement) => renderWithoutRouter(ui, { wrapper: MemoryRouter })
 
 function AppBootstrap({ request }: { request: () => Promise<never> }) {
   useQuery(queryOptions({ queryKey: ['app-bootstrap'], queryFn: request }))

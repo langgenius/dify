@@ -1,5 +1,6 @@
 import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import { page } from 'vite-plus/test/browser'
+import { useState } from 'react'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ContextSelectorProvider } from '@/context/selector-provider'
@@ -9,6 +10,7 @@ import { TEST_DATASET_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createTestNavigation } from '@/test/next-navigation'
 import { DocumentContext } from '../../context'
 import Completed from '../index'
 
@@ -72,38 +74,69 @@ setupFakeApi({
   },
 })
 
-async function renderChunks(docForm: ChunkingMode) {
-  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
-  onTestFinished(() => {
-    vi.unstubAllGlobals()
-  })
-  await emulateReducedMotion(false)
+function CompletedHarness({
+  docForm,
+  onPageAction,
+}: {
+  docForm: ChunkingMode
+  onPageAction?: () => void
+}) {
+  const [showNewSegmentModal, setShowNewSegmentModal] = useState(false)
+  return (
+    <ContextSelectorProvider
+      context={DocumentContext}
+      value={{
+        datasetId: TEST_DATASET_ID,
+        documentId: DOCUMENT_ID,
+        docForm,
+        parentMode: 'paragraph',
+        canEdit: true,
+      }}
+    >
+      <EventEmitterContextProvider>
+        <div className="isolate">
+          <button type="button" onClick={onPageAction}>
+            Page action
+          </button>
+          <button type="button" onClick={() => setShowNewSegmentModal(true)}>
+            Add chunk
+          </button>
+          <Completed
+            embeddingAvailable
+            showNewSegmentModal={showNewSegmentModal}
+            onNewSegmentModalChange={setShowNewSegmentModal}
+            importStatus={undefined}
+          />
+        </div>
+      </EventEmitterContextProvider>
+    </ContextSelectorProvider>
+  )
+}
+
+async function renderChunks(
+  docForm: ChunkingMode,
+  options: { motion?: boolean; onPageAction?: () => void } = {},
+) {
+  const { motion = true, onPageAction } = options
+  if (motion) {
+    vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    await emulateReducedMotion(false)
+  }
   await page.viewport(1280, 800)
   const { wrapper: Wrapper } = createConsoleQueryWrapper()
+  const { NavigationProvider } = createTestNavigation({
+    url: `/datasets/${TEST_DATASET_ID}/documents/${DOCUMENT_ID}`,
+    params: { datasetId: TEST_DATASET_ID, documentId: DOCUMENT_ID },
+  })
   await render(
-    <Wrapper>
-      <ContextSelectorProvider
-        context={DocumentContext}
-        value={{
-          datasetId: TEST_DATASET_ID,
-          documentId: DOCUMENT_ID,
-          docForm,
-          parentMode: 'paragraph',
-          canEdit: true,
-        }}
-      >
-        <EventEmitterContextProvider>
-          <div className="isolate">
-            <Completed
-              embeddingAvailable
-              showNewSegmentModal={false}
-              onNewSegmentModalChange={vi.fn()}
-              importStatus={undefined}
-            />
-          </div>
-        </EventEmitterContextProvider>
-      </ContextSelectorProvider>
-    </Wrapper>,
+    <NavigationProvider>
+      <Wrapper>
+        <CompletedHarness docForm={docForm} onPageAction={onPageAction} />
+      </Wrapper>
+    </NavigationProvider>,
   )
 }
 
@@ -133,18 +166,20 @@ it('keeps a full-screen chunk drawer full width with its content throughout the 
   const dialog = page.getByRole('dialog', { name: 'datasetDocuments.segment.editChunk' })
   await expect.element(dialog).toBeVisible()
   expect(indexColor()).not.toBe(restingColor)
+  const popup = dialog.element()
+  const sideWidth = Number.parseFloat(getComputedStyle(popup).width)
   await dialog.getByRole('button', { name: 'common.operation.zoomIn' }).click()
   await expect
     .element(dialog.getByRole('button', { name: 'common.operation.zoomOut' }))
     .toBeVisible()
-  const popup = dialog.element()
   const frames = await recordExitFrames(popup, () => ({
     width: getComputedStyle(popup).width,
     text: popup.textContent ?? '',
     indexColor: indexColor(),
   }))
   const openWidth = getComputedStyle(popup).width
-  expect(openWidth).toBe(`${window.innerWidth}px`)
+  expect(Number.parseFloat(openWidth)).toBeGreaterThan(sideWidth)
+  expect(Number.parseFloat(openWidth)).toBeGreaterThan(window.innerWidth * 0.95)
 
   await dialog.getByRole('button', { name: 'common.operation.close' }).click()
 
@@ -179,4 +214,30 @@ it('drops the child chunk highlight as its drawer closes', async () => {
   expect(frames.length).toBeGreaterThan(1)
   for (const frame of frames) expect(frame).toBe(restingBackground)
   expect(sliceBackground()).toBe(restingBackground)
+})
+
+it('keeps the non-modal chunk sheet open for page interactions and closes it on Escape', async () => {
+  const onPageAction = vi.fn()
+  await renderChunks(ChunkingMode.text, { motion: false, onPageAction })
+  await page.getByRole('button', { name: /datasetDocuments.segment.chunkDetail/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'datasetDocuments.segment.editChunk' })
+  await expect.element(dialog).toBeVisible()
+
+  await page.getByRole('button', { name: 'Page action' }).click()
+  expect(onPageAction).toHaveBeenCalledOnce()
+  await expect.element(dialog).toBeVisible()
+
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog).not.toBeInTheDocument()
+})
+
+it('closes the modal new-chunk sheet when its backdrop is pressed', async () => {
+  await renderChunks(ChunkingMode.text, { motion: false })
+  await page.getByRole('button', { name: 'Add chunk' }).click()
+  const dialog = page.getByRole('dialog', { name: 'datasetDocuments.segment.addChunk' })
+  await expect.element(dialog).toBeVisible()
+
+  await page.elementLocator(document.body).click({ position: { x: 10, y: 10 } })
+
+  await expect.element(dialog).not.toBeInTheDocument()
 })

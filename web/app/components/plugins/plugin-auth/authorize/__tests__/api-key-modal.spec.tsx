@@ -16,6 +16,7 @@ const schemas: FormSchema[] = [
 // Credential routing has separate hook tests; this suite owns form validation and submitted values.
 vi.mock('../../hooks/use-credential', () => ({
   useAddPluginCredentialHook: () => ({ mutateAsync: commands.add }),
+  useDeletePluginCredentialHook: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdatePluginCredentialHook: () => ({ mutateAsync: commands.update }),
   useGetPluginCredentialSchemaHook: () => ({ data: schemas, isLoading: false }),
 }))
@@ -102,7 +103,7 @@ it('prevents duplicate submission and dismissal while creation is pending, then 
 
   request.resolve({ credentialId: 'new-api-key' })
   await waitFor(() => expect(onCreated).toHaveBeenCalledExactlyOnceWith('new-api-key'))
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
   expect(onClose).toHaveBeenCalledOnce()
 })
 

@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     "./base.json": "./base.json",
-    "./nextjs.json": "./nextjs.json",
     "./node.json": "./node.json",
     "./react.json": "./react.json"
   }
