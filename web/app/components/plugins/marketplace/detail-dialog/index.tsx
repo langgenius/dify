@@ -36,19 +36,27 @@ function PluginDetail({ isInstalled, plugin }: PluginDetailProps) {
   const locale = useLocale()
   const { canInstallPlugin } = useOptionalPluginInstallPermission()
   const theme = useResolvedTheme()
-  const { data: installations, failureReason } = useQuery(
+  const {
+    data: installations,
+    failureReason,
+    isFetchedAfterMount,
+  } = useQuery(
     installedPluginsByIdsQueryOptions({
       pluginIds: [plugin.plugin_id],
       enabled: isInstalled === undefined,
     }),
   )
+  const isLookedUp = isFetchedAfterMount || failureReason !== null
+  const currentlyInstalled =
+    isInstalled ??
+    (isLookedUp
+      ? Boolean(installations?.plugins.some(({ plugin_id }) => plugin_id === plugin.plugin_id))
+      : undefined)
   // Kept from the moment it is known: a later change, such as installing from this dialog, must not
   // reload the document that reports the result.
   const [isInstalledAtOpen, setIsInstalledAtOpen] = useState(isInstalled)
-  if (isInstalledAtOpen === undefined && (installations || failureReason))
-    setIsInstalledAtOpen(
-      Boolean(installations?.plugins.some(({ plugin_id }) => plugin_id === plugin.plugin_id)),
-    )
+  if (isInstalledAtOpen === undefined && currentlyInstalled !== undefined)
+    setIsInstalledAtOpen(currentlyInstalled)
   const { install } = useSilentMarketplaceInstall()
   const timeoutIdsRef = useRefWithInit(() => new Set<number>())
 

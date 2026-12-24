@@ -9,12 +9,14 @@ import { ThemeProvider } from '@/features/theme/provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import { stubIframeContentWindow } from '@/test/iframe'
 import { PluginDetailDialogContent } from '../index'
 
 const mocks = vi.hoisted(() => ({
   install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
+  installations:
+    vi.fn<typeof consoleClient.workspaces.current.plugin.list.installations.ids.post>(),
 }))
 
 // Preserve query construction while keeping the external iframe document local.
@@ -37,7 +39,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
+      'workspaces.current.plugin.list.installations.ids.post': mocks.installations,
       'workspaces.current.plugin.install.marketplace.post': mocks.install,
     }),
   }
@@ -55,6 +57,7 @@ describe('PluginDetailDialogContent', () => {
   beforeEach(() => {
     stubIframeContentWindow()
     mocks.install.mockReset().mockResolvedValue({ all_installed: true, task_id: '' })
+    mocks.installations.mockReset().mockResolvedValue({ plugins: [] })
   })
 
   afterEach(() => {
@@ -88,6 +91,60 @@ describe('PluginDetailDialogContent', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
     expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
+  })
+
+  const getInstalledFlag = (frame: HTMLElement) =>
+    new URL(frame.getAttribute('src')!).searchParams.get('installed')
+
+  it('looks the plugin up again on each open instead of trusting an earlier answer', async () => {
+    const dialog = (open: boolean) => (
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open={open}>
+          <PluginDetailDialogContent plugin={plugin} />
+        </Dialog>
+      </ThemeProvider>
+    )
+    const { rerender } = render(dialog(true))
+    expect(getInstalledFlag(await screen.findByTitle(/^Plugin A/))).toBe('false')
+
+    rerender(dialog(false))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    mocks.installations.mockResolvedValue({
+      plugins: [createPluginEntity({ plugin_id: plugin.plugin_id })],
+    })
+    rerender(dialog(true))
+
+    expect(getInstalledFlag(await screen.findByTitle(/^Plugin A/))).toBe('true')
+  })
+
+  it('shows the plugin as not installed when the lookup fails', async () => {
+    mocks.installations.mockRejectedValue(new Error('Lookup failed'))
+    render(
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open>
+          <PluginDetailDialogContent plugin={plugin} />
+        </Dialog>
+      </ThemeProvider>,
+    )
+
+    expect(getInstalledFlag(await screen.findByTitle(/^Plugin A/))).toBe('false')
+  })
+
+  it('keeps the open document when the plugin becomes installed', () => {
+    const dialog = (isInstalled: boolean) => (
+      <ThemeProvider defaultPreference="dark">
+        <Dialog open>
+          <PluginDetailDialogContent isInstalled={isInstalled} plugin={plugin} />
+        </Dialog>
+      </ThemeProvider>
+    )
+    const { rerender } = render(dialog(false))
+    const frame = screen.getByTitle(/^Plugin A/)
+
+    rerender(dialog(true))
+
+    expect(screen.getByTitle(/^Plugin A/)).toBe(frame)
+    expect(getInstalledFlag(frame)).toBe('false')
   })
 
   it('installs from the embedded detail frame without opening a confirmation dialog', async () => {

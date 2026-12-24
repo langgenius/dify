@@ -29,6 +29,7 @@ export function TemplateDetailDialogContent({
   return (
     <MarketplaceDetailDialogSurface>
       <MarketplaceDetailFrame
+        key={template.id}
         src={marketplaceLinks.template(template, {
           language: locale,
           source: globalThis.location?.origin,

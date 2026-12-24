@@ -213,6 +213,42 @@ it('runs the Cloud header, installed card, close/reopen focus, and search result
   )
 })
 
+it('opens an installed plugin as installed before the installed list has loaded', async () => {
+  const answers: (() => void)[] = []
+  const installed = createPluginEntity({ plugin_id: 'dify/deep_research' })
+  onTestFinished(
+    installFakeApi({
+      console: {
+        workspaces: {
+          current: {
+            plugin: {
+              list: {
+                installations: {
+                  ids: {
+                    post: () =>
+                      new Promise((resolve) => {
+                        answers.push(() => resolve({ plugins: [installed] }))
+                      }),
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+  )
+  const { screen } = await renderProfile()
+  await screen.getByRole('button', { name: 'Deep Research' }).click()
+  await expect.element(screen.getByRole('dialog', { name: /Deep Research/ })).toBeVisible()
+
+  answers.forEach((answer) => answer())
+
+  await expect
+    .element(screen.getByTitle(/^Deep Research/))
+    .toHaveAttribute('src', expect.stringContaining('installed=true'))
+})
+
 it('imports a template only after the real embedded dialog sends its install message', async () => {
   const { screen } = await renderProfile()
   await screen.getByRole('button', { name: 'Research Template' }).click()

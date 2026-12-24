@@ -117,8 +117,8 @@ export default function DifyCreatorProfile({ loadedProfile, locale }: DifyCreato
             <PluginDetailDialogContent
               // A search can also find plugins of other creators, which are not in this list.
               isInstalled={
-                pluginIds.includes(plugin.plugin_id)
-                  ? Boolean(installedInfo?.[plugin.plugin_id])
+                installedInfo && pluginIds.includes(plugin.plugin_id)
+                  ? plugin.plugin_id in installedInfo
                   : undefined
               }
               plugin={plugin}
