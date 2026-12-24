@@ -179,17 +179,23 @@ it('asks before discarding a draft and starts the next session from the saved ro
 it('names a needed permission without moving the list, and grants it on request', async () => {
   const { screen } = await renderPage()
   const sheet = await openRole(screen, 'Support')
-  await sheet.getByRole('button', { name: /^permission.group.app/ }).click()
+  const area = sheet.getByRole('button', { name: /^permission.group.app/ })
+  await area.click()
   const edit = sheet.getByRole('checkbox', permission('app.acl.edit'))
-  const remove = sheet.getByRole('checkbox', permission('app.acl.delete'))
-  await expect.element(remove).toBeVisible()
+  await expect.element(edit).toBeVisible()
   const distance = () =>
-    remove.element().getBoundingClientRect().top - edit.element().getBoundingClientRect().top
+    edit.element().getBoundingClientRect().top - area.element().getBoundingClientRect().top
   const before = distance()
   await edit.click()
   const grant = sheet.getByRole('button', { name: 'permission.checklist.grantRequired' })
   await expect.element(grant).toBeVisible()
   expect(distance()).toBe(before)
+
+  const search = sheet.getByRole('searchbox', { name: 'permission.permissionList.search' })
+  await search.fill('app.acl.delete')
+  await expect.element(edit).not.toBeInTheDocument()
+  await expect.element(grant).toBeVisible()
+  await search.clear()
 
   await grant.click()
   await expect.element(sheet.getByRole('checkbox', permission('app.acl.preview'))).toBeChecked()
@@ -238,7 +244,11 @@ it('closes a system role once its copy is in the list', async () => {
   data.members = []
   const { screen } = await renderPage()
   const sheet = await openRole(screen, 'Editor')
+  const refresh = hold(roles().get)
   await sheet.getByRole('button', { name: 'permission.common.duplicateAction' }).click()
+  await refresh.arrived
+  await expect.element(sheet).toBeVisible()
+  refresh.release()
   await expect.element(sheet).not.toBeInTheDocument()
   await expect
     .element(screen.getByRole('button', { name: 'Editor copy', exact: true }))
@@ -425,6 +435,28 @@ it('toggles a group at once and keeps what a default permission set grants', asy
       }),
     }),
   )
+})
+
+it('leaves the role that is shown by then open when a duplicate is ready', async () => {
+  await page.viewport(1440, 900)
+  onTestFinished(() => page.viewport(414, 896))
+  data.members = []
+  data.roles.splice(1, 0, { ...data.roles[0]!, id: customRole.tenant_id!, name: 'Viewer' })
+  const pending = hold(roles().byRoleId.copy.post)
+  const { screen } = await renderPage()
+  const editor = await openRole(screen, 'Editor')
+  await editor.getByRole('button', { name: 'permission.common.duplicateAction' }).click()
+  await pending.arrived
+  await screen
+    .getByRole('button', { name: 'Viewer', exact: true })
+    .click({ position: { x: 300, y: 12 } })
+  const viewer = screen.getByRole('dialog', { name: 'Viewer' })
+  await expect.element(viewer).toBeVisible()
+  pending.release()
+  await expect
+    .element(screen.getByRole('button', { name: 'Editor copy', exact: true }))
+    .toBeVisible()
+  await expect.element(viewer).toBeVisible()
 })
 
 it('keeps the list usable beside a system role and hands over to the editor', async () => {

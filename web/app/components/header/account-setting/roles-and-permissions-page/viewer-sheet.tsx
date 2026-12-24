@@ -12,9 +12,9 @@ import {
   SheetHeaderCloseButton,
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
-import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useIsMutating } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useViewerCoversList } from './use-viewer-covers-list'
 
 /**
  * The sheet a list shows its read-only items in. There is no draft to protect, so the list stays
@@ -27,7 +27,7 @@ export function ViewerSheet<Payload>({
   handle: SheetHandle<Payload>
   children: (payload: Payload) => ReactNode
 }) {
-  const coversList = useMediaQuery('(width < 80rem)', {})
+  const coversList = useViewerCoversList()
 
   return (
     <Sheet<Payload> handle={handle} modal={coversList} disablePointerDismissal={!coversList}>

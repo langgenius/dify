@@ -25,6 +25,7 @@ import {
   permissionSetListOptions,
 } from './queries'
 import { LoadError } from './settings-boundary'
+import { useViewerCoversList } from './use-viewer-covers-list'
 import { ViewerSheet } from './viewer-sheet'
 
 export function PermissionSetsPanel() {
@@ -35,13 +36,19 @@ export function PermissionSetsPanel() {
   const client = useQueryClient()
   const [deleteHandle] = useState(() => createAlertDialogHandle<AccessPolicy>())
   const api = consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId
-  const duplication = useMutation(
-    // A narrow window shows the copy only once the sheet is gone.
-    api.copy.post.mutationOptions({ onSuccess: () => viewerHandle.close() }),
-  )
+  const duplication = useMutation(api.copy.post.mutationOptions())
+  const viewerCoversList = useViewerCoversList()
   const duplicateSet = (policy: AccessPolicy) => {
     if (client.isMutating(permissionSetDuplicationFilter(policy.id))) return
-    duplication.mutate({ params: { policy_id: policy.id }, query: { language } })
+    duplication.mutate(
+      { params: { policy_id: policy.id }, query: { language } },
+      {
+        // The copy is in the list by then, which a narrow window shows only without the sheet.
+        onSuccess: () => {
+          if (viewerCoversList) viewerHandle.close()
+        },
+      },
+    )
   }
   const deletion = useMutation(api.delete.mutationOptions({ meta: { errorToast: false } }))
   const lists = useQueries({

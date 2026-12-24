@@ -2,7 +2,6 @@ import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import { ROLE_TABLE_COLUMNS, RoleTable } from './role-table'
 
-// Every workspace comes with these many roles.
 export function RoleTableSkeleton() {
   const { t } = useTranslation(['permission'])
 
@@ -18,6 +17,7 @@ export function RoleTableSkeleton() {
             {t(($) => $['role.groups.builtin'])}
           </th>
         </tr>
+        {/* Every workspace comes with five roles. */}
         {Array.from({ length: 5 }, (_, index) => (
           <tr key={index} className="border-b border-divider-subtle">
             <td className="py-3 ps-3 pe-4">

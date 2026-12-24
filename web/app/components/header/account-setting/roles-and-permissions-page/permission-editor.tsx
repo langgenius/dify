@@ -154,6 +154,8 @@ function PermissionArea({
       .map(({ key, name }) => getPermissionName(t, key, name)),
   )
 
+  const needsPreview = held.some(({ key }) => levelIndex(key) >= 0)
+
   return (
     <Collapsible open={isExpanded || matches !== undefined} onOpenChange={setIsExpanded}>
       <CollapsibleTrigger
@@ -187,7 +189,7 @@ function PermissionArea({
           isFiltered={matches !== undefined}
           resourceType={resourceType}
           levels={levels}
-          requiredKey={resourceType && `${resourceType}.acl.preview`}
+          requiredKey={needsPreview ? `${resourceType}.acl.preview` : undefined}
           className="border-t border-divider-subtle bg-background-section px-2 py-3 sm:ps-9"
           {...selection}
         />

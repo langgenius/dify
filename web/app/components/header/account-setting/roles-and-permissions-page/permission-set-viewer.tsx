@@ -26,7 +26,7 @@ export function PermissionSetViewer({
       duplicationFilter={permissionSetDuplicationFilter(policy.id)}
       onDuplicate={onDuplicate}
     >
-      <SettingsBoundary fallback={<LoadingPlaceholder className="py-10" />}>
+      <SettingsBoundary key={resourceType} fallback={<LoadingPlaceholder className="py-10" />}>
         <SetPermissions resourceType={resourceType} keys={new Set(policy.permission_keys)} />
       </SettingsBoundary>
     </ViewerContent>
