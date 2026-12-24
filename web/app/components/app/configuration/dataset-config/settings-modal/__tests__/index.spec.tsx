@@ -359,6 +359,29 @@ describe('SettingsModal', () => {
       },
     )
 
+    it('keeps partial members when saving with the permission field hidden', async () => {
+      const user = userEvent.setup()
+      await renderSettingsModal(
+        createDataset({
+          permission: PermissionLevel.partialMembers,
+          partial_member_list: createMemberList(),
+        }),
+        { deployment_edition: 'CLOUD', rbac_enabled: true },
+      )
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+      await waitFor(() => expect(mockUpdateDatasetSetting).toHaveBeenCalled())
+      expect(mockUpdateDatasetSetting).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            permission: PermissionLevel.partialMembers,
+            partial_member_list: [{ user_id: 'member-2', role: 'editor' }],
+          }),
+        }),
+      )
+    })
+
     it('saves toggled partial members without adding the current user to the member list', async () => {
       const user = userEvent.setup()
       await renderSettingsModal(

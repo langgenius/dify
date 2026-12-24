@@ -36,12 +36,6 @@ const mockDeleteDataset = vi.fn()
 const mockUpdateDataset = vi.fn()
 let mockIsRbacEnabled = true
 let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
-const mockConsoleState = vi.hoisted(() => ({
-  current: {
-    userProfile: { id: 'user-1' },
-    workspacePermissionKeys: [] as string[],
-  },
-}))
 
 const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   const queryClient = createConsoleQueryClient()
@@ -59,6 +53,8 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
     </ContextSelectorProvider>,
     {
       queryClient,
+      accountProfile: { id: 'user-1' },
+      workspacePermissionKeys: [],
       systemFeatures: {
         rbac_enabled: mockIsRbacEnabled,
         deployment_edition: mockDeploymentEdition,
@@ -127,11 +123,6 @@ const createDataset = (overrides: Partial<DatasetDetailWithPartialMembersRespons
     ],
     ...overrides,
   })
-
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => mockConsoleState.current)
-})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

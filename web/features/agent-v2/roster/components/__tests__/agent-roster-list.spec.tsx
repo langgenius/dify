@@ -17,7 +17,9 @@ const { duplicateAgentMutationFn } = vi.hoisted(() => ({
   duplicateAgentMutationFn: vi.fn(),
 }))
 const workspacePermissions = vi.hoisted(() => ({ canCreate: true }))
-vi.mock('@/features/agent-v2/permissions', () => ({
+vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/agent-v2/permissions')>()),
+
   useCanCreateAgents: () => workspacePermissions.canCreate,
 }))
 

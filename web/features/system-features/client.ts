@@ -13,10 +13,8 @@ type ResourceAccessConfigFeatures = Pick<
 
 // Temporarily hide resource access configuration UI and Permission Sets on Cloud while
 // workspace RBAC rolls out; resource access enforcement remains active on the backend.
-export const resourceAccessConfigAvailable = (
-  systemFeatures?: ResourceAccessConfigFeatures | null,
-) => Boolean(systemFeatures?.rbac_enabled) && systemFeatures?.deployment_edition !== 'CLOUD'
+export const resourceAccessConfigAvailable = (systemFeatures: ResourceAccessConfigFeatures) =>
+  systemFeatures.rbac_enabled && systemFeatures.deployment_edition !== 'CLOUD'
 
-export const datasetPermissionFieldVisible = (
-  systemFeatures?: ResourceAccessConfigFeatures | null,
-) => !systemFeatures?.rbac_enabled || resourceAccessConfigAvailable(systemFeatures)
+export const datasetPermissionFieldVisible = (systemFeatures: ResourceAccessConfigFeatures) =>
+  !systemFeatures.rbac_enabled || resourceAccessConfigAvailable(systemFeatures)

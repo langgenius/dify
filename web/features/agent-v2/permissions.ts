@@ -13,17 +13,19 @@ export function useCanImportAgents() {
   return useAtomValue(canImportAgentsAtom)
 }
 
-export function useAgentPermissions(agentId: string | undefined) {
+export function useAgentACLCapabilities(permissionKeys: readonly string[] | undefined) {
   const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
+  return getAgentACLCapabilities(permissionKeys, { resourceAccessConfigAvailable })
+}
+
+export function useAgentPermissions(agentId: string | undefined) {
   const agentQuery = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: agentId ? { params: { agent_id: agentId } } : skipToken,
     }),
   )
 
-  const capabilities = getAgentACLCapabilities(agentQuery.data?.permission_keys, {
-    resourceAccessConfigAvailable,
-  })
+  const capabilities = useAgentACLCapabilities(agentQuery.data?.permission_keys)
   return {
     agentQuery,
     ...capabilities,

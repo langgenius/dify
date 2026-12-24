@@ -1,9 +1,8 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { agentComposerAppFeaturesAtom } from '@/features/agent-v2/agent-composer/store-modules/app-features'
-import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { consoleQuery } from '@/service/console'
 
 export function useAgentConfigureData(agentId: string, requestedVersionId: string | null) {
@@ -25,10 +24,7 @@ export function useAgentConfigureData(agentId: string, requestedVersionId: strin
       },
     }),
   )
-  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
-  const capabilities = getAgentACLCapabilities(agentQuery.data?.permission_keys, {
-    resourceAccessConfigAvailable,
-  })
+  const capabilities = useAgentACLCapabilities(agentQuery.data?.permission_keys)
   const selectedVersionId = capabilities.canReleaseAndVersion ? requestedVersionId : null
   const publishedVersionId = composerQuery.data?.active_config_snapshot?.id
   const shouldLoadPublishedVersion =

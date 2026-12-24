@@ -9,18 +9,15 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
-import { useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
 import { DuplicateAgentDialogContent } from '@/features/agent-v2/roster/components/duplicate-agent-dialog'
 import { EditAgentDialogContent } from '@/features/agent-v2/roster/components/edit-agent-dialog'
-import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
@@ -46,10 +43,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
   const duplicatePreparingRef = useRef(false)
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const navigate = useNavigate()
-  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
-  const capabilities = getAgentACLCapabilities(agent.permission_keys, {
-    resourceAccessConfigAvailable,
-  })
+  const capabilities = useAgentACLCapabilities(agent.permission_keys)
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const handleExport = () => {
     if (!agent.app_id) {

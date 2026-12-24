@@ -23,12 +23,6 @@ let mockRelatedApps: RelatedAppListResponse | undefined
 let mockIsRbacEnabled = true
 let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 let mockEvaluationEnabled = true
-const mockConsoleState = vi.hoisted(() => ({
-  current: {
-    userProfile: { id: 'user-1' },
-    workspacePermissionKeys: [] as string[],
-  },
-}))
 
 const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   const queryClient = createConsoleQueryClient()
@@ -40,6 +34,8 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   )
   return renderWithConsoleQuery(ui, {
     queryClient,
+    accountProfile: { id: 'user-1' },
+    workspacePermissionKeys: [],
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
       deployment_edition: mockDeploymentEdition,
@@ -47,11 +43,6 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
     features: { evaluation_enabled: mockEvaluationEnabled },
   })
 }
-
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => mockConsoleState.current)
-})
 
 vi.mock('../dataset-info', () => ({
   default: () => <div>dataset info</div>,

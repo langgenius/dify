@@ -1,6 +1,8 @@
-import { screen, waitFor } from '@testing-library/react'
+import type { QueryClient } from '@tanstack/react-query'
+import { act, screen, waitFor } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlStateWithoutRouter,
@@ -32,8 +34,18 @@ const renderWithConsoleQuery = createNuqsTestRenderer(
 
 let dataset: ReturnType<typeof createDatasetFixture> | undefined
 const { loadDataset } = vi.hoisted(() => ({ loadDataset: vi.fn() }))
-const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
-  const queryClient = createConsoleQueryClient()
+const render = (
+  ui: Parameters<typeof renderWithConsoleQuery>[0],
+  {
+    queryClient = createConsoleQueryClient(),
+    accountProfile = { id: 'user-1' },
+    workspacePermissionKeys = [],
+  }: {
+    queryClient?: QueryClient
+    accountProfile?: { id: string } | null
+    workspacePermissionKeys?: string[]
+  } = {},
+) => {
   queryClient.setQueryData(
     consoleQuery.workspaces.current.defaultModel.get.queryKey({
       input: { query: { model_type: 'text-embedding' } },
@@ -52,6 +64,8 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
   return renderWithConsoleQuery(ui, {
     queryClient,
+    accountProfile,
+    workspacePermissionKeys,
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
       deployment_edition: mockDeploymentEdition,
@@ -91,14 +105,6 @@ vi.mock('@/context/workspace-state', async () => {
 
   return createWorkspaceStateModuleMock(() => ({}))
 })
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-
-  return createPermissionStateModuleMock(() => ({
-    workspacePermissionKeys: [],
-  }))
-})
-
 describe('DatasetDetailLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -401,6 +407,37 @@ describe('DatasetDetailLayout', () => {
 
       // Assert
       expect(screen.getByText('Access config content')).toBeInTheDocument()
+      expect(navigation.router.replace).not.toHaveBeenCalled()
+    })
+
+    it('should wait for the account profile before redirecting a dataset maintainer', async () => {
+      vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+      navigation.navigate('/datasets/dataset-1/access-config')
+      dataset = createDatasetFixture({
+        id: 'dataset-1',
+        maintainer: 'user-1',
+        permission_keys: [],
+      })
+      const queryClient = createConsoleQueryClient()
+
+      render(
+        <DatasetDetailLayout datasetId="dataset-1">
+          <div>Access config content</div>
+        </DatasetDetailLayout>,
+        {
+          queryClient,
+          accountProfile: null,
+          workspacePermissionKeys: ['dataset.create_and_management'],
+        },
+      )
+      expect(navigation.router.replace).not.toHaveBeenCalled()
+      expect(screen.queryByText('Access config content')).not.toBeInTheDocument()
+
+      act(() => {
+        seedAccountProfileQuery(queryClient, { id: 'user-1' })
+      })
+
+      expect(await screen.findByText('Access config content')).toBeInTheDocument()
       expect(navigation.router.replace).not.toHaveBeenCalled()
     })
 

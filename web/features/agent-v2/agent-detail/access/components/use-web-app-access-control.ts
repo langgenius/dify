@@ -1,12 +1,10 @@
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
 import type { SelectorParam } from 'i18next'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { hasWhitelistSubjects } from '@/app/components/app/app-access-control/whitelist-subjects'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { AccessMode, isAccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import { useWebAppAccessPermission } from '../../web-app-access'
@@ -36,10 +34,7 @@ export function useWebAppAccessControl(
     ...systemFeaturesQueryOptions(),
     select: (systemFeatures) => systemFeatures.webapp_auth.enabled,
   })
-  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
-  const { canManageAccessPoint: canManage } = getAgentACLCapabilities(agent?.permission_keys, {
-    resourceAccessConfigAvailable,
-  })
+  const { canManageAccessPoint: canManage } = useAgentACLCapabilities(agent?.permission_keys)
   const hasAccessControl = Boolean(webAppAuthEnabled && appId && accessMode)
   const accessPermission = useWebAppAccessPermission(agent)
   const { data: hasAccessSubjects } = useQuery(
