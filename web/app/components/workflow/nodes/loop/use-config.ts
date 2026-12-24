@@ -17,6 +17,7 @@ import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
+import { withVariableTypes } from '../../utils/condition'
 import { toNodeOutputVars } from '../_base/components/variable/utils'
 import useNodeCrud from '../_base/hooks/use-node-crud'
 import {
@@ -94,7 +95,7 @@ const useConfig = (id: string, payload: LoopNodeType) => {
     allPluginInfoList,
   )
 
-  const { getIsVarFileAttribute } = useIsVarFileAttribute({
+  const { getIsVarFileAttribute, getVariableType } = useIsVarFileAttribute({
     nodeId: id,
   })
 
@@ -196,7 +197,10 @@ const useConfig = (id: string, payload: LoopNodeType) => {
 
   return {
     readOnly,
-    inputs,
+    inputs: {
+      ...inputs,
+      break_conditions: withVariableTypes(inputs.break_conditions ?? [], getVariableType),
+    },
     filterInputVar,
     childrenNodeVars,
     loopChildrenNodes,

@@ -22,20 +22,21 @@ const useIsVarFileAttribute = ({ nodeId, isInIteration, isInLoop }: Params) => {
     return getBeforeNodesInSameBranch(nodeId)
   }, [getBeforeNodesInSameBranch, nodeId])
   const { getCurrentVariableType } = useWorkflowVariables()
-  const getIsVarFileAttribute = (variable: ValueSelector) => {
-    if (variable.length !== 3) return false
-    const parentVariable = variable.slice(0, 2)
-    const varType = getCurrentVariableType({
+  const getVariableType = (valueSelector: ValueSelector) =>
+    getCurrentVariableType({
       parentNode: isInIteration ? iterationNode : loopNode,
-      valueSelector: parentVariable,
+      valueSelector,
       availableNodes,
       isChatflow,
       isConstant: false,
     })
-    return varType === VarType.file
+  const getIsVarFileAttribute = (variable: ValueSelector) => {
+    if (variable.length !== 3) return false
+    return getVariableType(variable.slice(0, 2)) === VarType.file
   }
   return {
     getIsVarFileAttribute,
+    getVariableType,
   }
 }
 

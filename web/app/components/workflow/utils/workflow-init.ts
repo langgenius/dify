@@ -34,6 +34,7 @@ import { branchNameCorrect } from '../nodes/if-else/utils'
 import { CUSTOM_ITERATION_START_NODE } from '../nodes/iteration-start/constants'
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { BlockEnum, ErrorHandleMode, InputVarType } from '../types'
+import { fillConditions, fillItemIds } from './condition'
 import { getIterationStartNode, getLoopStartNode } from './node-start'
 
 const FORM_INPUT_TYPES = new Set<unknown>([
@@ -48,13 +49,6 @@ const fillFormInput = (input: FormInputConfig) =>
   FORM_INPUT_TYPES.has(input.type)
     ? { ...input, ...normalizeHumanInputFormInput(input) }
     : (input as unknown as FormInputItem)
-
-const fillNestedConditions = (
-  conditions?: { sub_variable_condition?: { conditions?: unknown[] } }[],
-) =>
-  conditions?.forEach(({ sub_variable_condition: nested }) => {
-    if (nested) nested.conditions ??= []
-  })
 
 const normalizeModelProvider = (provider: unknown) =>
   typeof provider === 'string' ? correctModelProvider(provider) : ''
@@ -280,7 +274,7 @@ export const initialNodes = (originNodes: Node[], originEdges: Edge[]) => {
           },
         ]
       }
-      nodeData.cases.forEach((item) => fillNestedConditions(item.conditions))
+      nodeData.cases.forEach((item) => fillConditions(item.conditions))
       nodeData._targetBranches = branchNameCorrect([
         ...nodeData.cases.map((item) => ({ id: item.case_id, name: '' })),
         { id: 'false', name: '' },
@@ -349,7 +343,8 @@ export const initialNodes = (originNodes: Node[], originEdges: Edge[]) => {
     // TODO: loop error handle mode
     if (node.data.type === BlockEnum.Loop) {
       const loopNodeData = node.data as LoopNodeType
-      fillNestedConditions(loopNodeData.break_conditions)
+      fillConditions(loopNodeData.break_conditions)
+      fillItemIds(loopNodeData.loop_variables, 'variable')
       loopNodeData._children = iterationOrLoopNodeMap[node.id] || []
       loopNodeData.error_handle_mode = loopNodeData.error_handle_mode || ErrorHandleMode.Terminated
     }
