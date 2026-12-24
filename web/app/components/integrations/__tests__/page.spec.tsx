@@ -46,10 +46,12 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.workspaces.current.plugin.debuggingKey.get
     >(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: api.push }),
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -168,7 +170,6 @@ beforeEach(() => {
   }))
   api.saveAutoUpgrade.mockReset().mockResolvedValue({ success: true })
   api.debug.mockReset().mockResolvedValue({ key: 'test-debug-key', host: 'localhost', port: 5003 })
-  vi.spyOn(window, 'open').mockImplementation(() => null)
   document.title = ''
 })
 afterEach(() => {
@@ -184,6 +185,7 @@ function renderPage({
   restrictLocalPackages = false,
   localPackageEnabled = true,
   fileScanEnabled = false,
+  marketplaceEnabled = true,
   ui,
 }: {
   props?: ComponentProps<typeof IntegrationsPage>
@@ -193,6 +195,7 @@ function renderPage({
   restrictLocalPackages?: boolean
   localPackageEnabled?: boolean
   fileScanEnabled?: boolean
+  marketplaceEnabled?: boolean
   ui?: ReactElement
 } = {}) {
   const { wrapper: QueryProvider, queryClient } = createConsoleQueryWrapper({
@@ -204,7 +207,7 @@ function renderPage({
     },
     systemFeatures: {
       rbac_enabled: rbacEnabled,
-      enable_marketplace: true,
+      enable_marketplace: marketplaceEnabled,
       plugin_installation_permission: { restrict_to_marketplace_only: restrictLocalPackages },
     },
   })
@@ -223,6 +226,12 @@ function renderPage({
     queryClient,
     rerender: (content: ReactElement) => view.rerender(renderOwner(content)),
   }
+}
+function expectMarketplaceLink(link: HTMLElement, path: string) {
+  const url = new URL(link.getAttribute('href')!, window.location.origin)
+  expect(url.pathname).toBe(path)
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
 }
 function SettingsIntegrations() {
   const [section, setSection] =
@@ -280,8 +289,7 @@ it('hides the malware scanners section and falls back to models when the feature
   expect(screen.queryByText('fileScan.scanner.empty')).not.toBeInTheDocument()
 })
 
-it('closes compact navigation after changing the settings section', async () => {
-  const user = userEvent.setup()
+const mockCompactViewport = () => {
   const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(
     (query) =>
       ({
@@ -294,27 +302,74 @@ it('closes compact navigation after changing the settings section', async () => 
       }) as unknown as MediaQueryList,
   )
   onTestFinished(() => matchMedia.mockRestore())
+}
+
+it('shows tools directly in compact navigation and closes on selecting any or the active section', async () => {
+  const user = userEvent.setup()
+  mockCompactViewport()
   renderPage({ ui: <SettingsIntegrations /> })
+
   await user.click(
     screen.getByRole('button', {
-      name: 'navigation.mainNav.integrations: navigation.settings.provider',
+      name: 'navigation.mainNav.integrations / navigation.settings.provider',
     }),
   )
   const drawer = await screen.findByRole('dialog', { name: 'navigation.mainNav.integrations' })
-  await user.click(within(drawer).getByRole('button', { name: 'navigation.settings.dataSource' }))
+  const toolsGroup = within(drawer).getByRole('group', { name: 'navigation.menus.tools' })
+  expect(
+    within(toolsGroup).getByRole('button', { name: 'navigation.toolsPage.toolPlugin' }),
+  ).toBeInTheDocument()
+  expect(within(toolsGroup).getByRole('button', { name: 'MCP' })).toBeInTheDocument()
+  expect(
+    within(toolsGroup).getByRole('button', { name: 'navigation.common.workflowAsTool' }),
+  ).toBeInTheDocument()
+  expect(
+    within(toolsGroup).getByRole('button', { name: 'navigation.settings.swaggerAPIAsTool' }),
+  ).toBeInTheDocument()
+
+  await user.click(within(toolsGroup).getByRole('button', { name: 'MCP' }))
   await waitFor(() =>
     expect(
       screen.queryByRole('dialog', { name: 'navigation.mainNav.integrations' }),
     ).not.toBeInTheDocument(),
   )
-  expect(
-    screen.getByRole('heading', { name: 'navigation.settings.dataSource' }),
-  ).toBeInTheDocument()
-  expect(
-    screen.getByRole('button', {
-      name: 'navigation.mainNav.integrations: navigation.settings.dataSource',
-    }),
-  ).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'MCP' })).toBeInTheDocument()
+
+  const updatedBreadcrumb = screen.getByRole('button', {
+    name: 'navigation.mainNav.integrations / MCP',
+  })
+  await user.click(updatedBreadcrumb)
+  const reopenedDrawer = await screen.findByRole('dialog', {
+    name: 'navigation.mainNav.integrations',
+  })
+  await user.click(within(reopenedDrawer).getByRole('button', { name: 'MCP' }))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'navigation.mainNav.integrations' }),
+    ).not.toBeInTheDocument(),
+  )
+})
+
+it('mounts compact install, debug, and permission actions in the mobile bar without duplicates', async () => {
+  const user = userEvent.setup()
+  mockCompactViewport()
+  renderPage({ props: { section: 'trigger' }, rbacEnabled: false })
+
+  const installButtons = await screen.findAllByRole('button', { name: 'plugin.installAction' })
+  expect(installButtons).toHaveLength(1)
+  const debugButtons = await screen.findAllByRole('button', { name: 'plugin.debugInfo.title' })
+  expect(debugButtons).toHaveLength(1)
+  expect(screen.getAllByRole('button', { name: 'plugin.privilege.permissions' })).toHaveLength(1)
+
+  await user.click(debugButtons[0]!)
+  const debugDialog = screen.getByRole('dialog', { name: 'plugin.debugInfo.title' })
+  expect(within(debugDialog).getByText('localhost:5003')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'plugin.privilege.permissions' }))
+  expect(screen.getByRole('dialog', { name: 'plugin.privilege.permissions' })).toBeInTheDocument()
+
+  await user.click(installButtons[0]!)
+  expect(screen.getByRole('menuitem', { name: 'plugin.source.marketplace' })).toBeInTheDocument()
 })
 
 it('preserves the host title in settings and updates it for route navigation', () => {
@@ -406,29 +461,27 @@ it.each([
 it.each([
   ['provider', '/plugins/model'],
   ['data-source', '/plugins/datasource'],
-] as const)('opens the %s marketplace from its actual section action', async (section, path) => {
-  const user = userEvent.setup()
+] as const)('links the %s section to its marketplace category', async (section, path) => {
   renderPage({ props: { section } })
-  const action = 'plugin.marketplace.difyMarketplace'
-  await user.click(await screen.findByRole('button', { name: action }))
-  expect(window.open).toHaveBeenCalledWith(
-    expect.stringContaining(`${path}?source=`),
-    '_blank',
-    'noopener,noreferrer',
-  )
+  const link = await screen.findByRole('link', {
+    name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+  })
+  expectMarketplaceLink(link, path)
 })
 
-it('opens the category marketplace path from the install menu', async () => {
-  const user = userEvent.setup()
-  renderPage({ props: { section: 'trigger' } })
-  await user.click(await screen.findByRole('button', { name: 'plugin.installAction' }))
-  await user.click(screen.getByRole('menuitem', { name: 'plugin.source.marketplace' }))
-  expect(window.open).toHaveBeenCalledExactlyOnceWith(
-    expect.stringContaining('/plugins/trigger?source='),
-    '_blank',
-    'noopener,noreferrer',
-  )
-})
+it.each([
+  ['provider', '/plugins/model'],
+  ['mcp', '/plugins/tool'],
+  ['trigger', '/plugins/trigger'],
+] as const)(
+  'links the install menu to the marketplace category of the %s section',
+  async (section, path) => {
+    const user = userEvent.setup()
+    renderPage({ props: { section } })
+    await user.click(await screen.findByRole('button', { name: 'plugin.installAction' }))
+    expectMarketplaceLink(screen.getByRole('menuitem', { name: 'plugin.source.marketplace' }), path)
+  },
+)
 
 it('saves category-specific automatic update settings from the toolbar', async () => {
   const user = userEvent.setup()
@@ -454,6 +507,16 @@ it('saves category-specific automatic update settings from the toolbar', async (
   )
 })
 
+it('omits Marketplace from the install menu when the deployment disables it', async () => {
+  const user = userEvent.setup()
+  renderPage({ props: { section: 'data-source' }, marketplaceEnabled: false })
+  await user.click(await screen.findByRole('button', { name: 'plugin.installAction' }))
+  expect(screen.getByRole('menuitem', { name: 'plugin.source.local' })).toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'plugin.source.marketplace' }),
+  ).not.toBeInTheDocument()
+})
+
 it('shows a real remote debug connection from the sidebar', async () => {
   const user = userEvent.setup()
   renderPage({ props: { section: 'data-source' } })
@@ -471,9 +534,6 @@ it('hides install, debug, and settings actions for a reader without requesting d
   renderPage({ props: { section: 'trigger' }, workspacePermissionKeys: [] })
   await screen.findByText('plugin.list.noTriggerFound')
   expect(screen.queryByRole('button', { name: 'plugin.installAction' })).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('button', { name: 'plugin.source.marketplace' }),
-  ).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'plugin.debugInfo.title' })).not.toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: /plugin.autoUpdate.autoUpdate/ }),

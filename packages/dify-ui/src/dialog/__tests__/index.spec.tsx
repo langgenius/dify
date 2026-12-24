@@ -3,6 +3,7 @@ import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
+import { Drawer, DrawerPopup, DrawerPortal, DrawerTitle, DrawerViewport } from '../../drawer'
 import { IconButton } from '../../icon-button'
 import {
   createDialogHandle,
@@ -55,37 +56,6 @@ describe('Dialog wrapper', () => {
         .toHaveAccessibleDescription('Dialog Description')
     })
 
-    it('should apply backdrop props to a nested dialog backdrop', async () => {
-      const screen = await render(
-        <Dialog open>
-          <DialogContent data-testid="parent-dialog">
-            <DialogTitle>Parent dialog</DialogTitle>
-            <Dialog open>
-              <DialogContent
-                backdropProps={{
-                  className: 'bg-transparent',
-                  forceRender: true,
-                  id: 'nested-dialog-backdrop',
-                }}
-              >
-                <DialogTitle>Nested dialog</DialogTitle>
-              </DialogContent>
-            </Dialog>
-          </DialogContent>
-        </Dialog>,
-      )
-
-      const backdrop = document.querySelector('#nested-dialog-backdrop')
-      expect(backdrop).toBeInstanceOf(HTMLElement)
-      expect(getComputedStyle(backdrop as HTMLElement).backgroundColor).toBe('rgba(0, 0, 0, 0)')
-      await expect
-        .element(screen.getByTestId('parent-dialog'))
-        .toHaveAttribute('data-nested-dialog-open')
-      await expect
-        .element(screen.getByRole('dialog', { name: 'Nested dialog' }))
-        .not.toHaveAttribute('id', 'nested-dialog-backdrop')
-    })
-
     it('should render the backdrop of a dialog opened from a non-modal dialog', async () => {
       const screen = await render(
         <Dialog open modal={false}>
@@ -131,19 +101,78 @@ describe('Dialog wrapper', () => {
       expect(document.querySelector('[data-testid="nested-backdrop"]')).toBeNull()
     })
 
-    it('should render no backdrop and no stacking for a non-modal DialogContent', async () => {
+    it.each([false, 'trap-focus'] as const)(
+      'should throw when DialogContent is rendered inside a Dialog with modal=%s',
+      async (modal) => {
+        await expect(
+          render(
+            <Dialog open modal={modal}>
+              <DialogContent>
+                <DialogTitle>Non-modal content</DialogTitle>
+              </DialogContent>
+            </Dialog>,
+          ),
+        ).rejects.toThrow('DialogContent requires a modal Dialog.')
+      },
+    )
+
+    it('should render the backdrop of a dialog opened from a non-modal drawer', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Inspector</DrawerTitle>
+                <Dialog open>
+                  <DialogContent>
+                    <DialogTitle>Confirm changes</DialogTitle>
+                  </DialogContent>
+                </Dialog>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
+      // The drawer's viewport is presentational too, so count painted backdrops only.
+      await expect
+        .poll(
+          () =>
+            document.querySelectorAll('[role="presentation"][data-open].bg-background-overlay')
+              .length,
+        )
+        .toBe(1)
+    })
+
+    it('should render a single backdrop when a modal dialog nests another modal dialog inside a non-modal parent', async () => {
       const screen = await render(
         <Dialog open modal={false}>
-          <DialogContent backdropProps={{ id: 'content-backdrop' }}>
-            <DialogTitle>Non-modal content</DialogTitle>
-          </DialogContent>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <Dialog open>
+                <DialogContent data-testid="middle-dialog">
+                  <DialogTitle>Settings</DialogTitle>
+                  <Dialog open>
+                    <DialogContent>
+                      <DialogTitle>Confirm reset</DialogTitle>
+                    </DialogContent>
+                  </Dialog>
+                </DialogContent>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
         </Dialog>,
       )
 
-      const dialog = screen.getByRole('dialog', { name: 'Non-modal content' })
-      await expect.element(dialog).toBeVisible()
-      expect(document.querySelector('#content-backdrop')).toBeNull()
-      expect(dialog.element().getAttribute('class')).not.toContain('nested-dialogs')
+      await expect.element(screen.getByRole('dialog', { name: 'Confirm reset' })).toBeVisible()
+      await expect
+        .element(screen.getByTestId('middle-dialog'))
+        .toHaveAttribute('data-nested-dialog-open')
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
     })
 
     it('should render the backdrop of a dialog opened from a trap-focus dialog', async () => {
@@ -153,7 +182,7 @@ describe('Dialog wrapper', () => {
             <DialogPopup>
               <DialogTitle>Inspector</DialogTitle>
               <Dialog open>
-                <DialogContent backdropProps={{ id: 'nested-backdrop' }}>
+                <DialogContent>
                   <DialogTitle>Confirm changes</DialogTitle>
                 </DialogContent>
               </Dialog>
@@ -163,7 +192,78 @@ describe('Dialog wrapper', () => {
       )
 
       await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
-      await expect.poll(() => document.querySelector('#nested-backdrop')).not.toBeNull()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
+    })
+
+    it('should render the backdrop of a dialog opened from a modal DialogPopup', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Settings</DialogTitle>
+              <Dialog open>
+                <DialogContent>
+                  <DialogTitle>Edit member</DialogTitle>
+                </DialogContent>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Edit member' })).toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
+    })
+
+    it('should render the backdrop of a dialog opened from a modal DialogPopup inside DialogContent', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>Settings</DialogTitle>
+            <Dialog open>
+              <DialogPortal>
+                <DialogPopup>
+                  <DialogTitle>Preview</DialogTitle>
+                  <Dialog open>
+                    <DialogContent>
+                      <DialogTitle>Discard changes</DialogTitle>
+                    </DialogContent>
+                  </Dialog>
+                </DialogPopup>
+              </DialogPortal>
+            </Dialog>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Discard changes' })).toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(2)
+    })
+
+    it('should render the backdrop of a dialog opened inside the root of a closed dialog', async () => {
+      const screen = await render(
+        <Dialog>
+          <DialogContent>
+            <DialogTitle>Member details</DialogTitle>
+          </DialogContent>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Remove member</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Remove member' })).toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
     })
 
     it('should let an explicit forceRender of false keep the nested backdrop hidden', async () => {
@@ -173,9 +273,12 @@ describe('Dialog wrapper', () => {
             <DialogPopup>
               <DialogTitle>Inspector</DialogTitle>
               <Dialog open>
-                <DialogContent backdropProps={{ id: 'nested-backdrop', forceRender: false }}>
-                  <DialogTitle>Confirm changes</DialogTitle>
-                </DialogContent>
+                <DialogPortal>
+                  <DialogBackdrop id="nested-backdrop" forceRender={false} />
+                  <DialogPopup>
+                    <DialogTitle>Confirm changes</DialogTitle>
+                  </DialogPopup>
+                </DialogPortal>
               </Dialog>
             </DialogPopup>
           </DialogPortal>
@@ -304,6 +407,121 @@ describe('Dialog wrapper', () => {
       )
 
       await expect.element(screen.getByRole('button', { name: 'Close dialog' })).toBeDisabled()
+    })
+  })
+
+  describe('Header', () => {
+    it('should reserve enough height for the header close button when the title is visually hidden', async () => {
+      const onBodyClick = vi.fn()
+      const screen = await render(
+        <Dialog defaultOpen>
+          <DialogContent>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle className="sr-only">About Dify</DialogTitle>
+              <DialogHeaderCloseButton aria-label="Close dialog" />
+            </DialogHeader>
+            <DialogBody data-testid="dialog-body">
+              <button type="button" onClick={onBodyClick} className="h-12 w-full">
+                Top body action
+              </button>
+            </DialogBody>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'About Dify' })).toBeVisible()
+
+      const headerRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+      const closeButton = screen.getByRole('button', { name: 'Close dialog' })
+      const closeRect = closeButton.element().getBoundingClientRect()
+      const bodyRect = screen.getByTestId('dialog-body').element().getBoundingClientRect()
+
+      expect(headerRect.height).toBeGreaterThanOrEqual(52)
+      expect(headerRect.height).toBeGreaterThanOrEqual(closeRect.bottom - headerRect.top)
+      expect(closeRect.bottom).toBeLessThanOrEqual(headerRect.bottom)
+      expect(headerRect.bottom).toBeLessThanOrEqual(bodyRect.top)
+
+      await closeButton.click({ position: { x: 16, y: 28 } })
+      await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+      expect(onBodyClick).not.toHaveBeenCalled()
+    })
+
+    it('should keep visible single-line title height unchanged with a close button', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogContent>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle>Rename app</DialogTitle>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Rename app' })).toBeVisible()
+      const withoutCloseRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+
+      await screen.rerender(
+        <Dialog open>
+          <DialogContent>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle>Rename app</DialogTitle>
+              <DialogHeaderCloseButton aria-label="Close dialog" />
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      const withCloseRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+      const closeRect = screen
+        .getByRole('button', { name: 'Close dialog' })
+        .element()
+        .getBoundingClientRect()
+
+      expect(withCloseRect.height).toBe(withoutCloseRect.height)
+      expect(withCloseRect.height).toBeGreaterThan(52)
+      expect(closeRect.bottom).toBeLessThanOrEqual(withCloseRect.bottom)
+    })
+
+    it('should not reserve close-button height when the header has a visually hidden title and no close button', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogContent>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle className="sr-only">About Dify</DialogTitle>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'About Dify' })).toBeVisible()
+
+      const headerRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+      expect(headerRect.height).toBe(36)
+    })
+
+    it('should position the close button relative to DialogHeader rather than DialogContent', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogContent>
+            <div className="h-10 shrink-0">Banner</div>
+            <DialogHeader data-testid="dialog-header">
+              <DialogTitle>Settings</DialogTitle>
+              <DialogHeaderCloseButton aria-label="Close dialog" />
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+
+      const headerRect = screen.getByTestId('dialog-header').element().getBoundingClientRect()
+      const closeRect = screen
+        .getByRole('button', { name: 'Close dialog' })
+        .element()
+        .getBoundingClientRect()
+
+      expect(closeRect.top).toBeGreaterThanOrEqual(headerRect.top)
+      expect(closeRect.bottom).toBeLessThanOrEqual(headerRect.bottom)
     })
   })
 

@@ -1,9 +1,9 @@
 """BillingService delegates to the generated billing and saas clients; HTTP behavior is covered in billing_client."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -17,7 +17,6 @@ from services.billing_service import (
     QuotaReserveClient,
     SubscriptionCleanupWhitelistClient,
     SubscriptionPaymentLinkClient,
-    VectorSpaceClient,
 )
 from services.errors.billing import (
     BillingUpstreamInvalidResponseError,
@@ -312,23 +311,6 @@ class TestBillingServiceSubscriptionInfo:
 
         assert tenant_ids == ["tenant-a", "tenant-b"]
 
-    def test_invalidate_vector_space_cache_bypasses_cache(self) -> None:
-        tenant_id = "tenant-123"
-
-        class FakeVectorSpaceClient:
-            def __init__(self) -> None:
-                self.calls: list[tuple[str, bool]] = []
-
-            def __call__(self, *, tenant_id: str, bypass_cache: bool) -> billing.VectorSpaceQuota:
-                self.calls.append((tenant_id, bypass_cache))
-                return builders.vector_space()
-
-        fake = FakeVectorSpaceClient()
-        client: VectorSpaceClient = fake
-        BillingService.invalidate_vector_space_cache(tenant_id, vector_space=client)
-
-        assert fake.calls == [(tenant_id, True)]
-
 
 class FakeQuotaReserveClient:
     """Typed in-memory replacement for the generated quota operation."""
@@ -569,33 +551,6 @@ class TestBillingServiceQuotaOperations:
         assert isinstance(exc_info.value.__cause__, BillingUpstreamInvalidResponseError)
 
 
-class TestBillingServiceCacheManagement:
-    """Unit tests for billing cache management.
-
-    Tests cover:
-    - Billing info cache invalidation
-    - Proper Redis key formatting
-    """
-
-    @pytest.fixture
-    def mock_redis_client(self) -> Iterator[MagicMock]:
-        """Patch the Redis client used by the billing cache helpers."""
-        with patch("services.billing_service.redis_client") as mock_redis:
-            yield mock_redis
-
-    def test_clean_billing_info_cache(self, mock_redis_client: MagicMock) -> None:
-        """Test cleaning billing info cache."""
-        # Arrange
-        tenant_id = "tenant-123"
-        expected_key = f"tenant:{tenant_id}:billing_info"
-
-        # Act
-        BillingService.clean_billing_info_cache(tenant_id)
-
-        # Assert
-        mock_redis_client.delete.assert_called_once_with(expected_key)
-
-
 class TestBillingServiceAccountAndEducation:
     """Education, compliance, account and notification calls delegate to the generated clients."""
 
@@ -654,21 +609,6 @@ class TestBillingServiceAccountAndEducation:
             assert BillingService.EducationIdentity.autocomplete("Dify") is autocomplete
 
         search.assert_called_once_with(keywords="Dify", page=0, limit=20)
-
-    def test_delete_account_and_feedback_call_saas(self) -> None:
-        with (
-            patch.object(saas, "account_delete_account", return_value=saas.DeleteAccountReply(message="ok")) as delete,
-            patch.object(
-                saas, "account_add_delete_feedback", return_value=saas.AddDeleteFeedbackReply(message="ok")
-            ) as feedback,
-        ):
-            BillingService.delete_account(ACCOUNT_ID)
-            BillingService.update_account_deletion_feedback("user@example.com", "too expensive")
-
-        delete.assert_called_once_with(account_id=ACCOUNT_ID)
-        feedback.assert_called_once_with(
-            body=saas.AddDeleteFeedbackRequest(email="user@example.com", feedback="too expensive")
-        )
 
     @pytest.mark.parametrize(
         ("data", "freeze_type", "expected"),

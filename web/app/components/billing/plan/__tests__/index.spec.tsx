@@ -5,6 +5,11 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { PlanComp } from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const getSubscription = vi.hoisted(() => vi.fn())
 
 vi.mock('@/service/console', async (importOriginal) => {

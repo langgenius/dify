@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { PluginDetail } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -361,11 +359,13 @@ const DetailHeader = ({
               onViewReadme={canViewReadme ? handleViewReadme : undefined}
               marketplacePlugin={{ org: author, name }}
               repo={meta?.repo}
+              triggerSize="lg"
               showCheckVersion={showCheckVersion}
               requiresUpgrade={requiresUpgrade}
               showRemove={canDeletePlugin}
             />
             <IconButton
+              size="lg"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
               onClick={onHide}
             >

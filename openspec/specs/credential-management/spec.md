@@ -125,6 +125,39 @@ The first saved model provider credential SHALL become active and switch the pro
 - **WHEN** an execution runs
 - **THEN** the credential marked default is selected, or the oldest stored credential if none is marked default
 
+### Requirement: Activate an assigned model credential through the Enterprise service
+
+An authenticated Enterprise service SHALL activate a saved model credential only within its workspace and provider or custom model. Provider activation SHALL prefer the custom configuration. Activation SHALL initialize missing configuration, invalidate affected caches, and return only the selected credential ID.
+
+#### Scenario: EE - Activate the first assigned provider credential
+
+- **GIVEN** a workspace has an assigned provider credential and no active configuration for that provider
+- **WHEN** the Enterprise service activates the assigned credential
+- **THEN** the provider uses that credential and the operation can be repeated for the same credential
+
+#### Scenario: EE - Activate the first assigned custom model credential
+
+- **GIVEN** a workspace has a saved credential for a custom model and no configured model record
+- **WHEN** the Enterprise service activates the assigned credential
+- **THEN** the model is configured with that credential and repeating the operation preserves the selection
+
+#### Scenario: EE - Reject activation using a credential from another workspace
+
+- **GIVEN** a credential is saved under a different workspace
+- **WHEN** the Enterprise service requests activation in the target workspace
+- **THEN** the activation fails and the target workspace's configuration remains unchanged
+
+### Requirement: Preserve the selection during concurrent first activation
+
+When another request initializes the target first, Enterprise activation SHALL accept an equivalent active selection or report a retryable conflict while preserving the existing selection.
+
+#### Scenario: EE - Concurrent first activation preserves the selected credential
+
+- **GIVEN** a provider or custom model has an assigned credential and no active configuration
+- **WHEN** another request commits a configuration while the Enterprise service is activating the assigned credential
+- **THEN** the target has one active configuration, and the Enterprise request succeeds if it already uses the requested credential with the required configuration
+- **AND** a competing selection is preserved and the Enterprise request receives a retryable conflict
+
 ### Requirement: Refresh and resolve credentials when used
 
 When invoked, expired or expiring OAuth tool and datasource credentials SHALL refresh automatically without losing concurrent updates. Existing datasource documents bound to an explicit credential SHALL fail if that credential is missing or unusable rather than falling back to a default. Trigger runs SHALL resolve the bound subscription's credentials regardless of list visibility.

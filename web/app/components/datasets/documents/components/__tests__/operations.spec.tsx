@@ -10,11 +10,14 @@ import { createDeferred } from '@/test/deferred'
 import Operations from '../operations'
 
 const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: mockPush,
+    }),
+  })
+})
 
 type DocumentsClient = typeof consoleClient.datasets.byDatasetId.documents
 

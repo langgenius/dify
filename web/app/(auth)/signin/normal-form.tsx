@@ -3,6 +3,7 @@ import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import Cookies from 'js-cookie'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { clearOAuthRegistrationGAGuard } from '@/app/components/base/amplitude/registration-session-state'
 import { flushEndUserRegistrationBeforeHandoff } from '@/app/components/base/amplitude/registration-tracking'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -10,14 +11,11 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import {
   OAUTH_NEW_USER_PARAM,
-  removeOAuthNewUserParam,
   reportOAuthRegistrationIfNewUser,
 } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
@@ -45,8 +43,8 @@ type EndUserHandoff = {
 
 function NormalForm() {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isEndUser = isEndUserSignIn(searchParams)
   const accountInput = getEndUserLoginContext(searchParams, systemFeatures.webapp_url)
@@ -86,6 +84,7 @@ function NormalForm() {
     systemFeatures.deployment_edition === 'COMMUNITY' ||
     systemFeatures.deployment_edition === 'ENTERPRISE'
   const [selectedAuthType, setSelectedAuthType] = useState<AuthType | null>(null)
+  const [email, setEmail] = useState(() => decodeURIComponent(searchParams.get('email') || ''))
 
   const {
     data: invitationCheckResp,
@@ -148,20 +147,23 @@ function NormalForm() {
       if (handoff.redirected) return
 
       let active = true
-      const redirect = () => {
+      const redirect = async () => {
         if (!active) return
         handoff.redirected = true
         if (oauthStatus !== null) {
           if (oauthStatus === 'true') Cookies.remove('utm_info')
           else clearOAuthRegistrationGAGuard()
-          removeOAuthNewUserParam()
+          const params = new URLSearchParams(searchParams)
+          params.delete(OAUTH_NEW_USER_PARAM)
+          // The document navigation below would otherwise start before this one commits.
+          await navigate({ search: params.toString() }, { replace: true, preventScrollReset: true })
         }
         if (!accountInput?.app_code && !accountInput?.code_challenge) startWebAppAccountSession()
-        replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, router.replace, basePath)
+        replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, navigate, basePath)
       }
 
       if (!handoff.registrationDelivery) {
-        redirect()
+        void redirect()
         return
       }
       void handoff.registrationDelivery.then(redirect)
@@ -171,12 +173,12 @@ function NormalForm() {
     }
     if (isInviteLink) {
       if (!isInvitationForCurrentAccount) return
-      router.replace(`/signin/invite-settings?${searchParams.toString()}`)
+      void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
       return
     }
     if (!isLoggedIn) return
 
-    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
   }, [
     accountSession.data,
     accountCallback,
@@ -186,7 +188,7 @@ function NormalForm() {
     isInvitationForCurrentAccount,
     isInviteLink,
     isLoggedIn,
-    router,
+    navigate,
     searchParams,
   ])
 
@@ -327,9 +329,11 @@ function NormalForm() {
         {hasEmailLogin && (
           <>
             {authType === 'code' ? (
-              <MailAndCodeAuth isInvite={isInviteLink} />
+              <MailAndCodeAuth email={email} onEmailChange={setEmail} isInvite={isInviteLink} />
             ) : (
               <MailAndPasswordAuth
+                email={email}
+                onEmailChange={setEmail}
                 isInvite={isInviteLink}
                 isEmailSetup={systemFeatures.is_email_setup}
               />
@@ -356,7 +360,7 @@ function NormalForm() {
         {!isEndUser && systemFeatures.is_allow_register && authType === 'password' && (
           <div className="mb-3 text-[13px] leading-4 font-medium text-text-secondary">
             <span>{t(($) => $['signup.noAccount'], { ns: 'login' })}</span>
-            <TextLink render={<Link href={signupHref} />}>
+            <TextLink render={<Link to={signupHref} />}>
               {t(($) => $['signup.signUp'], { ns: 'login' })}
             </TextLink>
           </div>
@@ -390,7 +394,7 @@ function NormalForm() {
                 className="system-xs-medium text-text-secondary hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
-                href="https://dify.ai/terms"
+                to="https://dify.ai/terms"
               >
                 {t(($) => $.tos, { ns: 'login' })}
               </Link>
@@ -399,7 +403,7 @@ function NormalForm() {
                 className="system-xs-medium text-text-secondary hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
-                href="https://dify.ai/privacy"
+                to="https://dify.ai/privacy"
               >
                 {t(($) => $.pp, { ns: 'login' })}
               </Link>
@@ -410,7 +414,7 @@ function NormalForm() {
                 &nbsp;
                 <Link
                   className="system-xs-medium text-text-secondary hover:underline"
-                  href="/install"
+                  to="/install"
                 >
                   {t(($) => $.setAdminAccount, { ns: 'login' })}
                 </Link>

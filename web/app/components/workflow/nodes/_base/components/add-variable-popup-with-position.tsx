@@ -10,7 +10,7 @@ import { memo, useCallback, useMemo, useState } from 'react'
 import { useStore as useReactFlowStore } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
-import { useWorkflow } from '../../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../../hooks/use-workflow-variables'
 import { useStore } from '../../../store/workflow'
 import { useVariableAssigner } from '../../variable-assigner/hooks'
@@ -29,7 +29,7 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
   const { handleNodeDataUpdate } = useNodeDataUpdate()
   const { handleAddVariableInAddVariablePopupWithPosition } = useVariableAssigner()
   const isChatflow = useAtomValue(isChatflowAtom)
-  const { getBeforeNodesInSameBranch } = useWorkflow()
+  const { getBeforeNodesInSameBranch } = useWorkflowGraph()
   const { getNodeAvailableVars } = useWorkflowVariables()
 
   if (showAssignVariablePopup && showAssignVariablePopup !== retainedPopup) {

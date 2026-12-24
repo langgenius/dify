@@ -184,7 +184,7 @@ const OAuthClientSettings = ({
       disablePointerDismissal
       onOpenChange={handleOpenChange}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(($) => $['auth.oauthClientSettings'], { ns: 'plugin' })}</DialogTitle>
           <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />

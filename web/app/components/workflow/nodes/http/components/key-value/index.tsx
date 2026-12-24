@@ -1,4 +1,3 @@
-'use client'
 import type { KeyValue } from '../../types'
 import { memo } from 'react'
 import KeyValueEdit from './key-value-edit'

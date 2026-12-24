@@ -1,5 +1,7 @@
+import { zProviderResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createConsoleQueryClient } from '@/test/console/query-data'
 import {
   createCredentialProvider,
   credential,
@@ -7,6 +9,7 @@ import {
   renderCredentialComponent,
 } from '../../__tests__/credential-test-env'
 import { ConfigurationMethodEnum, CustomConfigurationStatusEnum } from '../../declarations'
+import { modelProviderDetailsQueryOptions } from '../../utils'
 import AddCustomModel from '../add-custom-model'
 
 const requests = vi.hoisted(() => ({ activate: vi.fn() }))
@@ -28,31 +31,26 @@ vi.mock('@/service/console', async (importOriginal) => {
 beforeEach(() => requests.activate.mockResolvedValue({ result: 'success' }))
 function renderAdd({
   models = [],
-  allowCustomToken = true,
   permissions,
-}: { models?: (typeof customModel)[]; allowCustomToken?: boolean; permissions?: string[] } = {}) {
-  return renderCredentialComponent(
-    <AddCustomModel
-      provider={createCredentialProvider({
-        allow_custom_token: allowCustomToken,
-        configurate_methods: [ConfigurationMethodEnum.customizableModel],
-        custom_configuration: {
-          status: CustomConfigurationStatusEnum.active,
-          can_added_models: models,
-        },
-      })}
-      configurationMethod={ConfigurationMethodEnum.customizableModel}
-    />,
-    permissions ? { workspacePermissionKeys: permissions } : {},
-  )
+}: { models?: (typeof customModel)[]; permissions?: string[] } = {}) {
+  const provider = createCredentialProvider({
+    configurate_methods: [ConfigurationMethodEnum.customizableModel],
+    custom_configuration: {
+      status: CustomConfigurationStatusEnum.active,
+      can_added_models: models,
+    },
+  })
+  const queryClient = createConsoleQueryClient()
+  queryClient.setQueryData(modelProviderDetailsQueryOptions().queryKey, {
+    data: [zProviderResponse.parse({ ...provider, tenant_id: 'tenant-1' })],
+  })
+  return renderCredentialComponent(<AddCustomModel providerName={provider.provider} />, {
+    queryClient,
+    ...(permissions && { workspacePermissionKeys: permissions }),
+  })
 }
 const open = async (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(
-    screen
-      .getAllByRole('button', { name: /modelProvider.addModel/ })
-      .find((button) => button.getAttribute('aria-haspopup') === 'dialog') ??
-      screen.getByRole('button', { name: /modelProvider.addModel/ }),
-  )
+  user.click(screen.getByRole('button', { name: /modelProvider.addModel/ }))
 it('opens the custom-model form directly when no existing models are available', async () => {
   const user = userEvent.setup()
   renderAdd()
@@ -98,12 +96,13 @@ it('opens a blank form from Add New Model in the model list', async () => {
   expect(await screen.findByRole('textbox', { name: /Model/ })).toHaveValue('')
   expect(screen.getByLabelText(/API key/)).toHaveValue('')
 })
-it('explains why new models cannot be added when custom credentials are disallowed', async () => {
+it('explains why users who cannot create credentials cannot add a new model', async () => {
   const user = userEvent.setup()
-  renderAdd({ allowCustomToken: false })
+  renderAdd({ permissions: ['credential.use'] })
   const trigger = screen.getByRole('button', { name: /modelProvider.addModel/ })
+  expect(trigger).toHaveAttribute('aria-disabled', 'true')
   await user.hover(trigger)
   expect(await screen.findByText('plugin.auth.credentialUnavailable')).toBeInTheDocument()
   await user.click(trigger)
-  expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

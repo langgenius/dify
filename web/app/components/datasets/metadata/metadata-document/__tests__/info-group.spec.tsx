@@ -8,7 +8,12 @@ import { DataType } from '../../types'
 import InfoGroup from '../info-group'
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push }),
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')

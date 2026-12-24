@@ -20,10 +20,13 @@ vi.mock('@/service/share', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/share')>()),
   sendCompletionMessage: sendCompletion,
 }))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'app-123' }),
-  usePathname: () => '/completion/app-123',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: 'app-123' }),
+    pathname: () => '/completion/app-123',
+  })
+})
 
 const promptConfig: PromptConfig = {
   prompt_template: 'template',

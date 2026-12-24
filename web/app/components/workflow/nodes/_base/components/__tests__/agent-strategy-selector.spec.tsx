@@ -10,6 +10,11 @@ import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
 import { createProvider, createStrategy } from '../../../agent/__tests__/strategy-fixture'
 import { AgentStrategySelector } from '../agent-strategy-selector'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const MARKETPLACE_SEARCH_DEBOUNCE_MS = 500
 
 const { request, marketplace, marketplaceLookup, install, manifest } = vi.hoisted(() => ({

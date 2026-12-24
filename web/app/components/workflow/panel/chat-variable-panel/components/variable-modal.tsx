@@ -6,7 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 import { useVariableModalState } from './use-variable-modal-state'
@@ -31,7 +31,7 @@ type ModalPropsType = {
 
 const ChatVariableModal = ({ chatVar, onClose, onSave }: ModalPropsType) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow'])
-  const workflowStore = useWorkflowStore()
+  const conversationVariables = useStore((s) => s.conversationVariables)
   const notify = useCallback(({ children, message, type = 'info' }: ToastPayload) => {
     toast[type](message, children ? { description: children } : undefined)
   }, [])
@@ -56,7 +56,7 @@ const ChatVariableModal = ({ chatVar, onClose, onSave }: ModalPropsType) => {
     value,
   } = useVariableModalState({
     chatVar,
-    conversationVariables: workflowStore.getState().conversationVariables,
+    conversationVariables,
     notify,
     onClose,
     onSave,

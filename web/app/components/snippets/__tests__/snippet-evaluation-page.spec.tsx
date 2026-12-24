@@ -1,14 +1,20 @@
 import type { Snippet } from '@/types/snippet'
 import { screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import ErrorBoundary from '@/app/components/base/error-boundary'
+import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import SnippetEvaluationPage from '../snippet-evaluation-page'
 
 const mockReplace = vi.fn()
 const mockGetSnippet = vi.fn()
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ replace: mockReplace }),
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -80,5 +86,38 @@ describe('SnippetEvaluationPage', () => {
 
     expect(await screen.findByTestId('evaluation')).toHaveTextContent('snippet-1')
     expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  it('returns to the list when the snippet does not exist', async () => {
+    mockGetSnippet.mockRejectedValue(
+      createHttpError(new Response(null, { status: 404 }), { message: 'Not found' }),
+    )
+    renderWithConsoleQuery(
+      <MemoryRouter initialEntries={['/snippets/snippet-1/evaluation']}>
+        <Routes>
+          <Route
+            path="/snippets/:snippetId/evaluation"
+            element={<SnippetEvaluationPage snippetId="snippet-1" />}
+          />
+          <Route path="/snippets" element={<p>Snippet list</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Snippet list')).toBeInTheDocument()
+  })
+
+  it('hands other failures to the page error boundary', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockGetSnippet.mockRejectedValue(
+      createHttpError(new Response(null, { status: 500 }), { message: 'Unavailable' }),
+    )
+    renderWithConsoleQuery(
+      <ErrorBoundary fallback={<p role="alert">Failed</p>}>
+        <SnippetEvaluationPage snippetId="snippet-1" />
+      </ErrorBoundary>,
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed')
   })
 })

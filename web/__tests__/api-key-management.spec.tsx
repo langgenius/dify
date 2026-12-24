@@ -11,6 +11,11 @@ import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/cons
 import { render } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 vi.mock('@/hooks/use-api-access-url', () => ({
   useDatasetApiAccessUrl: () => 'https://docs.dify.ai/api-reference/datasets',
 }))
@@ -113,6 +118,7 @@ async function renderDialog(
   await screen.findByRole('button', {
     name: /appApi.apiKeyModal.createNewSecretKey|common.operation.retry/,
   })
+  await waitFor(() => expect(screen.queryByRole('table', { busy: true })).not.toBeInTheDocument())
 }
 
 async function confirmKeyDeletion(accessibleName: string) {
@@ -243,22 +249,19 @@ describe('API key management', () => {
     await user.click(screen.getByText('appApi.apiKeyModal.createNewSecretKey'))
     await user.click(await screen.findByRole('radio', { name: /scopeSpecificDatasets/ }))
     expect(screen.getByRole('button', { name: 'common.operation.create' })).toBeDisabled()
-    await user.click(screen.getByRole('combobox', { name: 'appApi.apiKeyModal.addKnowledgeBase' }))
-    await user.type(
-      await screen.findByRole('combobox', { name: 'appApi.apiKeyModal.searchKnowledgeBases' }),
-      'engineering',
-    )
+    const pickerInput = screen.getByRole('combobox', {
+      name: 'appApi.apiKeyModal.selectedKnowledgeBases',
+    })
+    await user.click(pickerInput)
+    await user.type(pickerInput, 'engineering')
 
+    const engineeringOption = await screen.findByRole('option', { name: 'Engineering' })
     expect(screen.queryByRole('option', { name: 'Support' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('option', { name: 'Engineering' }))
-    expect(screen.getByRole('option', { name: 'Engineering' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    await user.click(engineeringOption)
+    expect(pickerInput).toHaveValue('')
     expect(
-      screen.getByRole('combobox', { name: 'appApi.apiKeyModal.searchKnowledgeBases' }),
-    ).toHaveValue('engineering')
-    await user.keyboard('{Escape}')
+      screen.getByRole('button', { name: 'common.operation.remove Engineering' }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
 
     await waitFor(() => {

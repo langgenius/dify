@@ -13,6 +13,7 @@ import workflow from '@/i18n/locales/en-US/workflow.json'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import BlockSelector from '..'
 import { CanvasNodesCatalogProbe } from '../../__tests__/canvas-nodes-catalog-probe'
@@ -108,12 +109,15 @@ async function renderEditor(sync?: HooksStoreShape['doSyncWorkflowDraft']) {
     keySeparator: false,
     resources: { 'en-US': { agentRoster, common, workflow, workflowHumanInput } },
   })
+  const { NavigationProvider } = createTestNavigation()
   return renderWorkflowBrowserComponent(
-    <div className="h-120">
-      <I18nextProvider i18n={i18n}>
-        <Editor />
-      </I18nextProvider>
-    </div>,
+    <NavigationProvider>
+      <div className="h-120">
+        <I18nextProvider i18n={i18n}>
+          <Editor />
+        </I18nextProvider>
+      </div>
+    </NavigationProvider>,
     {
       hooksStoreProps: sync ? { doSyncWorkflowDraft: sync } : undefined,
       resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat', collaborationEnabled: false },

@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DatasourceCredentialResponse,
   DatasourceProviderAuthResponse,
@@ -37,6 +35,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
+import { isUnansweredRequest } from '@/service/client-error'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -1036,6 +1035,7 @@ function ResourceConfiguration({
     setDriveBranches(next)
   }, [])
 
+  const previewSourceId = previewSource?.id
   const loadDriveChildren = useCallback(
     async (parent: FileResource) => {
       const cached = driveBranchesRef.current.get(parent.key)
@@ -1051,7 +1051,7 @@ function ResourceConfiguration({
           loading: true,
         })
         try {
-          if (!previewSource?.id) throw new Error('Source preview is not ready')
+          if (!previewSourceId) throw new Error('Source preview is not ready')
           const childrenByKey = new Map<string, FileResource>()
           const seenContinuationTokens = new Set<string>()
           let continuationToken: string | undefined
@@ -1064,7 +1064,7 @@ function ResourceConfiguration({
               await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.files.get({
                 params: {
                   control_space_id: knowledgeSpaceId,
-                  source_id: previewSource.id,
+                  source_id: previewSourceId,
                 },
                 query: {
                   maxKeys: RESOURCE_PAGE_SIZE,
@@ -1113,7 +1113,7 @@ function ResourceConfiguration({
         driveLoadPromisesRef.current.delete(parent.key)
       }
     },
-    [commitDriveBranch, knowledgeSpaceId, previewSource?.id],
+    [commitDriveBranch, knowledgeSpaceId, previewSourceId],
   )
 
   const loadDriveDescendantLeaves = useCallback(
@@ -1602,7 +1602,14 @@ function ResourceConfiguration({
         // Keep the last known source so the visible retry path remains available.
         reconcileFailure = { error }
       }
-      if (session.active) setSubmitError({ error: submissionError, reconcileFailure })
+      if (session.active) {
+        // A refused read explains more than a submission that got no answer.
+        setSubmitError(
+          reconcileFailure && isUnansweredRequest(submissionError)
+            ? reconcileFailure
+            : { error: submissionError, reconcileFailure },
+        )
+      }
     }
   }
 

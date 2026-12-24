@@ -23,7 +23,12 @@ const { mockGetForm, mockSubmitForm, mockUploadLocal, mockUploadRemote } = vi.ho
   mockUploadRemote: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({ token: 'token-123' }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: 'token-123' }),
+  })
+})
 vi.mock('@/service/webapp', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/webapp')>()
   const { createWebAppQuery } = await import('@/service/webapp/webapp-query')

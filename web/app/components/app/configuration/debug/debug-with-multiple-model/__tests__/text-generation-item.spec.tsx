@@ -63,10 +63,12 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('@/app/components/app/configuration/toast', () => ({
   toast: { error: requests.notifyError },
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-123' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-123' }),
+  })
+})
 
 const model: ModelAndParameter = {
   id: 'model-1',

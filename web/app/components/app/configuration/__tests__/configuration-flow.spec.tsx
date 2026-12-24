@@ -131,11 +131,13 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
   return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: api.marketplace })
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/configuration',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-1' }),
+    pathname: () => '/app/app-1/configuration',
+  })
+})
 
 const createApp = (overrides: Parameters<typeof createAppDetailFixture>[0] = {}) =>
   createAppDetailFixture({
@@ -383,7 +385,9 @@ it('selects another model and publishes only parameters supported by that model'
   await user.click(screen.getByRole('button', { name: /^GPT-4 CHAT$/ }))
   const chooser = await screen.findByRole('dialog', { name: 'plugin.detailPanel.configureModel' })
   await user.click(within(chooser).getByRole('button', { name: /^GPT-4.1/ }))
-  await screen.findByText(/modelProvider.modelProvider.parametersInvalidRemoved/)
+  await screen.findByText(
+    'modelProvider.modelProvider.parametersInvalidRemoved:{"parameters":"temperature"}',
+  )
   await publish(user)
   expect(api.publish.mock.lastCall![0]).toMatchObject({
     body: { model: { name: 'gpt-4.1' } },
@@ -610,7 +614,7 @@ it('preserves feature drafts across reopening and restores the last published fe
   expect(api.publish).toHaveBeenCalledTimes(1)
 })
 
-it('opens and closes the mobile debug drawer while preserving the configuration draft', async () => {
+it('opens and closes the mobile debug sheet while preserving the configuration draft', async () => {
   setViewportWidth(390)
   const { user } = setup()
   await waitForPage()
@@ -618,15 +622,29 @@ it('opens and closes the mobile debug drawer while preserving the configuration 
   const openDebug = () =>
     user.click(screen.getByRole('button', { name: 'appDebug.operation.debugConfig' }))
   await openDebug()
-  const drawer = await screen.findByRole('dialog', { name: 'appDebug.inputs.title' })
-  const composer = await within(drawer).findByRole('textbox')
+  const sheet = await screen.findByRole('dialog', { name: 'appDebug.inputs.title' })
+  const composer = await within(sheet).findByRole('textbox')
   await user.type(composer, 'Try this draft')
   expect(composer).toHaveValue('Try this draft')
-  await user.click(within(drawer).getByRole('button', { name: 'common.operation.close' }))
+  await user.click(within(sheet).getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(prompt()).toHaveTextContent('Mobile draft.')
   await openDebug()
   expect(await within(await screen.findByRole('dialog')).findByRole('textbox')).toBeInTheDocument()
+})
+
+it('closes the mobile debug sheet when resizing to desktop and keeps it closed on return to mobile', async () => {
+  const { user } = setup()
+  await waitForPage()
+  act(() => setViewportWidth(390))
+  await user.click(await screen.findByRole('button', { name: 'appDebug.operation.debugConfig' }))
+  expect(await screen.findByRole('dialog', { name: 'appDebug.inputs.title' })).toBeInTheDocument()
+  act(() => setViewportWidth(1024))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  act(() => setViewportWidth(390))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.click(await screen.findByRole('button', { name: 'appDebug.operation.debugConfig' }))
+  expect(await screen.findByRole('dialog', { name: 'appDebug.inputs.title' })).toBeInTheDocument()
 })
 
 async function setupLegacyAgent(agentV2: boolean) {

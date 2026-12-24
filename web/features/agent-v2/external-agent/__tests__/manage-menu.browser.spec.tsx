@@ -11,7 +11,7 @@ import {
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { ExternalAgentManageMenu } from '../manage-menu'
 import { toExternalAgentListItem } from '../model'
 

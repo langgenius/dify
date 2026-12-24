@@ -10,10 +10,13 @@ import { getWebAppAccessToken, setWebAppAccessToken } from '@/service/webapp-aut
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import AuthSessionBoundary from '../auth-session-boundary'
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/chat/app-code',
-  useSearchParams: () => new URLSearchParams(),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/chat/app-code',
+    searchParams: () => new URLSearchParams(),
+  })
+})
 
 const profileKey = ['webapp', 'active-account'] as const
 const connectionsKey = ['webapp', 'connections', 'configuration', 'app-code'] as const

@@ -15,10 +15,13 @@ const render = (ui: ReactNode) => rtlRender(ui, { wrapper: createConsoleQueryWra
 
 const mockFileUpload = vi.hoisted(() => vi.fn<typeof fileUpload>())
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/app/agent-app/configuration',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+    pathname: () => '/app/agent-app/configuration',
+  })
+})
 
 vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),

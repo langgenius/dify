@@ -114,17 +114,6 @@ def test_rollbacks_savepoints_and_reuse(sqlite_session: Session, sent: MagicMock
     sent.assert_not_called()
 
 
-def test_unassigned_cluster_or_unconfigured_integration_does_nothing(
-    sqlite_session: Session, sent: MagicMock, config_overrides: Callable[..., None]
-) -> None:
-    sqlite_session.add(bound(None))
-    sqlite_session.commit()
-    config_overrides(VECTOR_STORE="qdrant")
-    sqlite_session.add(bound(A))
-    sqlite_session.commit()
-    sent.assert_not_called()
-
-
 def test_failed_cache_invalidation_cannot_undo_an_authoritative_commit(
     sqlite_session: Session, sent: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:

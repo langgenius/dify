@@ -4,6 +4,11 @@ import { marketplaceLinks } from '@/features/marketplace/links'
 import FeaturedTools from '../featured-tools'
 import { createPlugin, createToolProvider } from './factories'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: true,

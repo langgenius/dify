@@ -11,7 +11,12 @@ import {
   HUMAN_INPUT_V2_MOCK_OTP,
 } from './fixtures/mock-transport'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({}) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+  })
+})
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: () => 'ja-JP',

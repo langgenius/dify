@@ -5,6 +5,11 @@ import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import { PluginCategoryEnum } from '../../../types'
 import Installed from '../installed'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 it('closes without a navigation link when installation matches the current category', async () => {
   const user = userEvent.setup()
   const onCancel = vi.fn()

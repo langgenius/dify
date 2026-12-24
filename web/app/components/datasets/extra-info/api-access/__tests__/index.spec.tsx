@@ -4,6 +4,11 @@ import { renderWithAccountProfile as render } from '@/test/console/account-profi
 import { DatasetACLPermission } from '@/utils/permission'
 import ApiAccess from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 let mockDatasetId = 'dataset-123'
 let mockMutateDatasetRes = vi.fn()
 let mockDatasetPermissionKeys: string[] = [DatasetACLPermission.Edit]

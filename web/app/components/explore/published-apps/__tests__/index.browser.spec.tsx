@@ -10,7 +10,7 @@ import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import PublishedApps from '..'
 
 const service = vi.hoisted(() => ({
@@ -277,7 +277,7 @@ it('hides list errors without showing a false empty state and remains usable thr
     },
   )
   const screen = await renderPublished('category=agent-chat')
-  const loading = screen.getByRole('list', { name: 'common.loading' })
+  const loading = screen.getByRole('status', { name: 'common.loading' })
   await expect.element(loading).toBeVisible()
   failedList.resolve()
   await expect.element(loading).not.toBeInTheDocument()

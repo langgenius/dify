@@ -3,6 +3,11 @@ import { DEFAULT_HOVER_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import MainNavLink from '../nav-link'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const fetchCurrentWorkspace = vi.hoisted(() => vi.fn(() => new Promise(() => {})))
 const fetchSkills = vi.hoisted(() => vi.fn().mockResolvedValue({ data: [], has_more: false }))
 
@@ -118,4 +123,23 @@ it('prefetches immediately on primary pointerDown and ignores modified clicks', 
 
   fireEvent.pointerDown(link, { button: 0 })
   expect(fetchSkills).toHaveBeenCalledTimes(1)
+})
+
+it('requests nothing for the open page, whatever its filters', () => {
+  renderWithConsoleQuery(
+    <MainNavLink
+      item={{
+        href: '/skills?keyword=sales',
+        label: 'Skills',
+        icon: 'i-ri-apps-line',
+        activeIcon: 'i-ri-apps-fill',
+        active: (pathname) => pathname === '/skills',
+      }}
+      pathname="/skills"
+    />,
+  )
+
+  fireEvent.pointerDown(screen.getByRole('link', { name: 'Skills' }), { button: 0 })
+
+  expect(fetchSkills).not.toHaveBeenCalled()
 })

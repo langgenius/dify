@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { renderWithAccountProfile } from '@/test/console/account-profile'
 import Meta from '../meta'
 
@@ -10,6 +10,8 @@ describe('run metadata', () => {
     expect(
       screen.queryByText('agentRoster.external.overview.testRun.tokens:{"value":"42"}'),
     ).not.toBeInTheDocument()
+    const tokensRow = screen.getByText('runLog.meta.tokens').closest('div')!
+    expect(within(tokensRow).getByRole('definition')).toHaveTextContent('-')
 
     rerender(<Meta status="succeeded" {...props} />)
 

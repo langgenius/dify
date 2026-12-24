@@ -16,10 +16,12 @@ import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
 import ConfigVar, { ADD_EXTERNAL_DATA_TOOL } from '../index'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+  })
+})
 
 const toastErrorSpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 const variable = (key: string, overrides: Partial<PromptVariable> = {}): PromptVariable => ({

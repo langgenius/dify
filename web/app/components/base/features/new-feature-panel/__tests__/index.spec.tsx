@@ -12,6 +12,8 @@ import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console
 import { FeaturesProvider } from '../../context'
 import NewFeaturePanel from '../index'
 
+const defaultModelGet = vi.hoisted(() => vi.fn())
+
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -19,14 +21,21 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'codeBasedExtension.get': async () => undefined,
+      'workspaces.current.defaultModel.get': async (input) => {
+        defaultModelGet(input)
+        return { data: null }
+      },
     }),
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/app/test-app-id/configuration',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn() }),
+    pathname: () => '/app/test-app-id/configuration',
+  })
+})
 
 const defaultFeatures: Features = {
   moreLikeThis: { enabled: false },
@@ -104,6 +113,20 @@ describe('NewFeaturePanel', () => {
       renderPanel({ show: false })
 
       expect(screen.queryByText(/common\.features/)).not.toBeInTheDocument()
+    })
+
+    it('does not fetch voice default models while closed', () => {
+      const queryClient = createConsoleQueryClient()
+      renderWithConsoleQuery(
+        <NuqsTestingAdapter>
+          <FeaturesProvider features={defaultFeatures}>
+            <NewFeaturePanel show={false} isChatMode disabled={false} onClose={vi.fn()} />
+          </FeaturesProvider>
+        </NuqsTestingAdapter>,
+        { queryClient },
+      )
+
+      expect(defaultModelGet).not.toHaveBeenCalled()
     })
   })
 

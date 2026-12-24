@@ -367,7 +367,7 @@ class Imports:
     warnings: list[DslImportWarning] = field(default_factory=list)
 
     def dsl(
-        self, context: RequestContext, params: AppImportParams, *, package: AppImportPackage | None = None
+        self, context: RequestContext, params: AppImportParams, *, package: AppImportPackage | None, **_options: object
     ) -> Import:
         assert context == self.context
         self.dsl_calls.append(params)
@@ -422,7 +422,7 @@ class TestRosterPackageRoutesCases:
         result = Imports(RequestContext("request", None, actor, tenant))
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", result.dsl)
+        monkeypatch.setattr(transfers, "_import", result.dsl)
         monkeypatch.setattr(transfers._agent_importer, "import_package", result.agent)
         monkeypatch.setattr("services.app.console_gateway.SystemFeatureService.is_webapp_auth_enabled", lambda: False)
         return result
@@ -509,7 +509,7 @@ class TestRosterPackageRoutesCases:
         config_overrides(DEPLOYMENT_EDITION="CLOUD")
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", AppTransferGateway.import_dsl.__get__(transfers))
+        monkeypatch.setattr(transfers, "_import", AppTransferGateway._import.__get__(transfers))
         features = FeatureModel(apps=LimitationModel(size=1, limit=1))
         monkeypatch.setattr("services.app_dsl_service.FeatureService.get_features", lambda *_a, **_k: features)
         _mock_download(monkeypatch, b"app: {mode: workflow}" if is_yaml else _roster_archive().getvalue())
@@ -857,7 +857,7 @@ class TestRosterPackageRoutesCases:
         config_overrides(RBAC_ENABLED=not quota, DEPLOYMENT_EDITION="CLOUD" if quota else "COMMUNITY")
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", AppTransferGateway.import_dsl.__get__(transfers))
+        monkeypatch.setattr(transfers, "_import", AppTransferGateway._import.__get__(transfers))
         monkeypatch.setattr(
             "services.app.console_gateway.rbac_service.RBACService.CheckAccess.check", lambda *_a, **_k: False
         )

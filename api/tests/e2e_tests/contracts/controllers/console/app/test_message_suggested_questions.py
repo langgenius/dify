@@ -205,6 +205,7 @@ def harness(
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
+        rbac_resources=rbac_domain.rbac.queries,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
             provider=deployment_provider_configs(RecordingEgress([], grpc_target=None)),

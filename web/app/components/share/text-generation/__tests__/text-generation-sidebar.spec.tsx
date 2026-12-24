@@ -41,11 +41,14 @@ vi.mock('@/app/components/share/connections/webapp-connection-setup', () => ({
   ),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/',
-  useParams: () => ({}),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn() }),
+    pathname: () => '/',
+    params: () => ({}),
+  })
+})
 
 const promptConfig: PromptConfig = {
   prompt_template: 'template',

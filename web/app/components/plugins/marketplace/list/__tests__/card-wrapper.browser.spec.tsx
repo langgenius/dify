@@ -1,7 +1,6 @@
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import {
   createPluginInstallPermissionStore,
   PluginInstallPermissionContext,
@@ -11,7 +10,9 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { render } from '@/test/render-with-router'
 import CardWrapper from '../card-wrapper'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 // boundary: the remote iframe document stays local; dialog rendering and message handling remain real.
 vi.mock('@/features/marketplace/links', async (importOriginal) => {
@@ -85,7 +86,9 @@ describe('CardWrapper', () => {
         <ThemeProvider defaultPreference="dark">
           <PluginInstallPermissionContext value={store}>
             <div style={{ width: 320 }}>
-              <CardWrapper plugin={plugin} {...props} />
+              <PluginListDialogs>
+                <CardWrapper plugin={plugin} {...props} />
+              </PluginListDialogs>
             </div>
           </PluginInstallPermissionContext>
         </ThemeProvider>
@@ -111,6 +114,14 @@ describe('CardWrapper', () => {
       .toHaveFocus()
   })
 
+  it('opens details when the user clicks the plugin icon', async () => {
+    const screen = await renderCardWrapper({ showInstallButton: true })
+    const card = screen.getByRole('button', { name: 'Plugin A', exact: true })
+    const { x, y } = card.element().getBoundingClientRect()
+    await page.elementLocator(document.body).click({ position: { x: x + 36, y: y + 36 } })
+    await expect.element(screen.getByRole('dialog', { name: detailTitle })).toBeVisible()
+  })
+
   it('keeps direct installation separate from details and closes the real installer', async () => {
     const screen = await renderCardWrapper({ showInstallButton: true })
     await screen
@@ -130,6 +141,7 @@ describe('CardWrapper', () => {
       .not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Plugin A' }))
     await expect.element(screen.getByRole('dialog', { name: detailTitle })).toBeVisible()
+    await expect.element(screen.getByTitle(detailTitle)).toBeInTheDocument()
     const src = screen.getByTitle(detailTitle).element().getAttribute('src')!
     expect(new URL(src).searchParams.get('canInstall')).toBe('false')
   })

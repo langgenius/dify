@@ -1,5 +1,3 @@
-'use client'
-
 import { atom } from 'jotai'
 import { atomWithResolvedSuspenseQuery } from '@/utils/query-atoms'
 import { systemFeaturesQueryOptions } from './client'

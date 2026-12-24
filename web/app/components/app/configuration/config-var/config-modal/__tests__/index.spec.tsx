@@ -15,11 +15,13 @@ import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-confi
 import { TransferMethod } from '@/types/app'
 import ConfigModal from '../index'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  usePathname: () => '/app/app-1/configuration',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-1' }),
+    pathname: () => '/app/app-1/configuration',
+  })
+})
 
 vi.mock('@monaco-editor/react', async () => ({
   ...(await vi.importActual<typeof import('@monaco-editor/react')>('@monaco-editor/react')),

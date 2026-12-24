@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsResearchTaskResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { RetrievalTestMode } from './model'
 import type { KnowledgeQueryEvent } from './services/knowledge-query-events'
@@ -78,7 +76,7 @@ function responseErrorMessage(body: string) {
 
 async function queryFailure(error: unknown) {
   let status: number | undefined
-  let message = error instanceof Error ? error.message : ''
+  let message = getErrorMessage(error) ?? ''
   if (error instanceof Response) {
     status = error.status
     try {

@@ -16,6 +16,7 @@ const schemas: FormSchema[] = [
 // Credential routing has separate hook tests; this suite owns form validation and submitted values.
 vi.mock('../../hooks/use-credential', () => ({
   useAddPluginCredentialHook: () => ({ mutateAsync: commands.add }),
+  useDeletePluginCredentialHook: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdatePluginCredentialHook: () => ({ mutateAsync: commands.update }),
   useGetPluginCredentialSchemaHook: () => ({ data: schemas, isLoading: false }),
 }))

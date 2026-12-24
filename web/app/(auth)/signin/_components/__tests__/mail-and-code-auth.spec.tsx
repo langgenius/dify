@@ -1,6 +1,7 @@
 import type { TurnstileApi, TurnstileRenderOptions } from '../turnstile'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -18,12 +19,17 @@ const mocks = vi.hoisted(() => ({
 
 let turnstileOptions: TurnstileRenderOptions | undefined
 
+function MailAndCodeAuthHost() {
+  const [email, setEmail] = useState('')
+  return <MailAndCodeAuth email={email} onEmailChange={setEmail} isInvite={false} />
+}
+
 const renderMailAndCodeAuth = (deploymentEdition: 'CLOUD' | 'COMMUNITY' = 'CLOUD') =>
-  renderWithConsoleQuery(<MailAndCodeAuth isInvite={false} />, {
+  renderWithConsoleQuery(<MailAndCodeAuthHost />, {
     systemFeatures: { deployment_edition: deploymentEdition },
   })
 
-vi.mock('@/next/script', async () => {
+vi.mock('@/app/components/base/script', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react')
 
   function ScriptMock({ onReady }: { onReady?: () => void }) {
@@ -34,14 +40,17 @@ vi.mock('@/next/script', async () => {
   }
 
   return {
-    default: ScriptMock,
+    Script: ScriptMock,
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => mocks.searchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: mocks.push }),
+    searchParams: () => mocks.searchParams,
+  })
+})
 
 vi.mock('@/config', async () => {
   const actual = await vi.importActual<typeof import('@/config')>('@/config')

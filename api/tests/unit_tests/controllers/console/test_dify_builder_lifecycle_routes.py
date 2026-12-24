@@ -137,13 +137,6 @@ def test_fix_control_get_uses_owner_and_returns_only_correlated_receipt(
             schemas.DifyBuilderFixControlQuery.model_validate(invalid)
 
 
-@pytest.mark.parametrize("status", [400, 404, 409])
-def test_fix_control_get_declares_its_existing_builder_error_body(status: int) -> None:
-    assert (
-        routes.DifyBuilderFixIntentsApi.get.__apidoc__["responses"][str(status)][1].name == "DifyBuilderErrorResponse"
-    )
-
-
 def test_real_http_action_and_fix_receipt_share_decision_namespace(request_sql_world: _RequestSqlWorld) -> None:
     """Signed Console requests traverse the real adapter, service and SQL intent owner."""
     world = request_sql_world

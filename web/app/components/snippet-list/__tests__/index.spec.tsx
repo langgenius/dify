@@ -46,10 +46,13 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 let workspacePermissionKeys = ['snippets.create_and_modify']
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(''),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn() }),
+    searchParams: () => new URLSearchParams(''),
+  })
+})
 
 let intersectionCallback: IntersectionObserverCallback | undefined
 const mockObserve = vi.fn()
@@ -126,7 +129,13 @@ const renderList = ({
     onUrlUpdate,
     rerenderList: () => rendered.rerender(createList()),
     showDetail: () =>
-      rendered.rerender(createRoute('/snippets/snippet-1/orchestrate', '', <SnippetDetailTop />)),
+      rendered.rerender(
+        createRoute(
+          '/snippets/snippet-1/orchestrate',
+          '',
+          <SnippetDetailTop expand onToggle={vi.fn()} />,
+        ),
+      ),
     showList: (href: string) =>
       rendered.rerender(createRoute('/snippets', href.split('?')[1] ?? '', <SnippetList />)),
   }

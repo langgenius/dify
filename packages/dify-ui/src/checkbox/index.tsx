@@ -1,10 +1,11 @@
 'use client'
 
-import type * as React from 'react'
+import type { SkeletonProps } from '../skeleton'
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox'
 import { cn } from '../cn'
 import { checkedControlFocusClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
+import { Skeleton } from '../skeleton'
 
 const checkboxRootClassName = cn(
   'inline-flex size-4 shrink-0 touch-manipulation items-center justify-center rounded-sm shadow-xs shadow-shadow-shadow-3',
@@ -26,8 +27,6 @@ const checkboxRootClassName = cn(
 
 const checkboxIndicatorClassName =
   'flex size-3 items-center justify-center text-current data-unchecked:hidden'
-
-const checkboxSkeletonClassName = 'size-4 shrink-0 rounded-sm bg-text-quaternary opacity-20'
 
 type CheckboxProps = Omit<BaseCheckbox.Root.Props, 'children'>
 type CheckboxChangeEventReason = BaseCheckbox.Root.ChangeEventReason
@@ -64,14 +63,14 @@ function Checkbox({ className, ...props }: CheckboxProps) {
   )
 }
 
-type CheckboxSkeletonProps = React.ComponentProps<'div'>
+type CheckboxSkeletonProps = SkeletonProps
 
 /**
- * A loading placeholder in the shape of a checkbox.
- * Renders a `<div>` element.
+ * A loading placeholder in the shape of a checkbox, hidden from assistive technology.
+ * Renders a `<span>` element.
  */
 function CheckboxSkeleton({ className, ...props }: CheckboxSkeletonProps) {
-  return <div className={cn(checkboxSkeletonClassName, className)} {...props} />
+  return <Skeleton {...props} className={cn('size-4 rounded-sm', className)} />
 }
 
 export { Checkbox, CheckboxSkeleton }

@@ -17,7 +17,12 @@ const { getDocument, title, push, back, renderStepTwo } = vi.hoisted(() => ({
   back: vi.fn(),
   renderStepTwo: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push, back }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push, back }),
+  })
+})
 vi.mock('@/hooks/use-document-title', () => ({ default: title }))
 vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
   useDefaultModel: () => ({ data: { model: 'text-embedding-ada-002' } }),

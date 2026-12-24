@@ -14,7 +14,7 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
-from services.app_dsl_service import Import
+from services.app_dsl_service import AppDslService, Import
 from services.data_migration import import_service
 from services.data_migration.entities import (
     ConflictStrategy,
@@ -28,7 +28,9 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.import_service import ImportRequest, ImportTargetResolver, MigrationImportService
+from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.dsl_entities import ImportStatus
+from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -395,6 +397,34 @@ def test_workflow_app_import_closes_read_transaction_before_dsl_overwrite(
     )
 
     assert imported_app_id == "imported-app-id"
+
+
+@pytest.mark.parametrize("created", [False, True])
+def test_only_a_newly_created_workflow_app_is_made_private(
+    monkeypatch: pytest.MonkeyPatch, database: Database, created: bool
+) -> None:
+    result = Import(id="import-id", status=ImportStatus.COMPLETED, app_id="imported-app-id", app_created=created)
+    access_updates: list[tuple[str, str]] = []
+    monkeypatch.setattr(AppDslService, "import_app", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        EnterpriseService.WebAppAuth,
+        "update_app_access_mode",
+        lambda app_id, access_mode: access_updates.append((app_id, access_mode)),
+    )
+    _, account = _persist_tenant_account(database.session)
+
+    MigrationImportService()._import_workflow_app(
+        account=account,
+        workflow_data={"name": "main_chatflow"},
+        dsl_content="app:\n  mode: workflow\n",
+        app_id=None,
+        existing_app=None,
+        options=ImportOptions(),
+        session=database.session,
+    )
+
+    assert access_updates == ([("imported-app-id", "private")] if created else [])
 
 
 def test_rewrite_workflow_dsl_replaces_tool_provider_ids() -> None:

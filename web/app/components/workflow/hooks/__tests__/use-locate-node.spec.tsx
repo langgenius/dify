@@ -13,7 +13,12 @@ const { searchParams, success, error } = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ useSearchParams: () => searchParams }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    searchParams: () => searchParams,
+  })
+})
 vi.mock('@/app/notifications', () => ({ toast: { success, error } }))
 
 function renderLocate(nodes: Node[]) {

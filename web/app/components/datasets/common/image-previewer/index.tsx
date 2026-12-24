@@ -246,7 +246,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
           size="xl"
           aria-label={t(($) => $['pagination.previous'], { ns: 'common' })}
           onClick={prevImage}
-          className="absolute inset-s-8 top-1/2 z-10 -translate-y-1/2 rounded-full"
+          className="absolute inset-s-8 top-1/2 -translate-y-1/2 rounded-full"
           disabled={currentIndex === 0}
         >
           <span aria-hidden className="i-ri-arrow-left-line size-5" />
@@ -256,7 +256,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
           size="xl"
           aria-label={t(($) => $['pagination.next'], { ns: 'common' })}
           onClick={nextImage}
-          className="absolute inset-e-8 top-1/2 z-10 -translate-y-1/2 rounded-full"
+          className="absolute inset-e-8 top-1/2 -translate-y-1/2 rounded-full"
           disabled={currentIndex === images.length - 1}
         >
           <span aria-hidden className="i-ri-arrow-right-line size-5" />

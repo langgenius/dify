@@ -14,7 +14,10 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSetAtom } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
-import { LEARN_DIFY_HIDDEN_STORAGE_KEY } from '@/app/components/explore/learn-dify/storage'
+import {
+  LEARN_DIFY_COUNT_STORAGE_KEY,
+  LEARN_DIFY_HIDDEN_STORAGE_KEY,
+} from '@/app/components/explore/learn-dify/storage'
 import {
   resetStepByStepTourSessionAtom,
   stepByStepTourSessionAtom,
@@ -95,10 +98,12 @@ const toastMocks = vi.hoisted(() => ({
 
 vi.mock('@/app/notifications', () => ({ toast: toastMocks }))
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push }),
+  })
+})
 
 vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
@@ -391,7 +396,8 @@ describe('HomeContent', () => {
       expect(screen.queryByRole('link', { name: 'Explore Banner' })).not.toBeInTheDocument()
     })
 
-    it('should not render learn dify content while learn dify items are loading', () => {
+    it('should keep the place of learn dify while its items are loading', () => {
+      localStorage.setItem(LEARN_DIFY_COUNT_STORAGE_KEY, '4')
       mockExploreData = {
         categories: ['Writing'],
         allList: [createApp()],
@@ -401,10 +407,10 @@ describe('HomeContent', () => {
 
       renderHomeContent()
 
-      expect(
-        screen.queryByRole('heading', { name: 'explore.learnDify.title' }),
-      ).not.toBeInTheDocument()
-      expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'explore.learnDify.title' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      )
     })
 
     it('should not show the learn dify placeholder when the section is hidden', () => {

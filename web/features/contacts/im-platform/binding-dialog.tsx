@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChannelSummary } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ContactImIntegrationView, ContactImProviderDefinition } from './types'
 import {
@@ -478,7 +476,7 @@ export function ContactImBindingContent({
         </Form>
       )}
       <AlertDialog open={replacementConfirmationOpen} onOpenChange={setReplacementConfirmationOpen}>
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(($) => $['imPlatform.bindingDialog.replaceTenantTitle'], {

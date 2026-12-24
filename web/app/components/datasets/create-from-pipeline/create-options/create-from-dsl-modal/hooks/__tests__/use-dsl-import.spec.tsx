@@ -7,11 +7,14 @@ import { createDeferred } from '@/test/deferred'
 import { CreateFromDSLModalTab, useDSLImport } from '../use-dsl-import'
 
 const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: mockPush,
+    }),
+  })
+})
 
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
@@ -551,7 +554,10 @@ describe('useDSLImport', () => {
   })
 
   describe('onDSLConfirm', () => {
-    it('opens a confirmed import even if the draft reload fails', async () => {
+    it.each([
+      ['draft reload', getDraft],
+      ['plugin check', mockHandleCheckPluginDependencies],
+    ])('opens a confirmed import even if the %s fails', async (_case, failing) => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
 
       // First, trigger pending status to get importId
@@ -567,14 +573,13 @@ describe('useDSLImport', () => {
         pipeline_id: 'pipeline-456',
         dataset_id: 'dataset-789',
       })
-      getDraft.mockRejectedValueOnce(
+      mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
+      failing.mockRejectedValueOnce(
         createHttpError(
           { status: 500, statusText: '', headers: new Headers() },
-          { message: 'Draft unavailable' },
+          { message: 'Service unavailable' },
         ),
       )
-
-      mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
 
       const onSuccess = vi.fn()
 
@@ -612,7 +617,7 @@ describe('useDSLImport', () => {
         expect(getDraft).toHaveBeenCalledExactlyOnceWith({
           params: { pipeline_id: 'pipeline-456' },
         })
-        expect(toastMocks.api.error).toHaveBeenCalledExactlyOnceWith('Draft unavailable')
+        expect(toastMocks.api.error).toHaveBeenCalledExactlyOnceWith('Service unavailable')
         expect(onSuccess).toHaveBeenCalledOnce()
         expect(mockHandleCheckPluginDependencies).toHaveBeenCalledExactlyOnceWith(
           'pipeline-456',

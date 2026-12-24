@@ -1,9 +1,7 @@
-'use client'
-
 import type { ConsumerConnectionProviderResponse } from '@dify/contracts/api/web/types.gen'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useGetLanguage } from '@/context/i18n'
-import Link from '@/next/link'
 import { getConnectionProviderLabel } from './model'
 import ProviderIcon from './provider-icon'
 
@@ -29,7 +27,7 @@ export default function Connections({ providers }: Props) {
         {providers.map((provider) => (
           <li key={provider.provider}>
             <Link
-              href={`/connections/${encodeURIComponent(provider.provider)}`}
+              to={`/connections/${encodeURIComponent(provider.provider)}`}
               className="flex min-w-0 items-center gap-6 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-4 shadow-xs hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             >
               <div className="flex min-w-0 flex-1 items-center gap-4">

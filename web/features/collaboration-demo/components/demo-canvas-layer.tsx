@@ -1,5 +1,3 @@
-'use client'
-
 import type { DemoUserId } from '../demo-users'
 import type { CursorAnchor } from '../playback-script'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
