@@ -1,12 +1,14 @@
 import { atom } from 'jotai'
-import { atomWithQuery } from 'jotai-tanstack-query'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import {
+  workspacePermissionKeysAtom,
+  workspacePermissionKeysLoadErrorAtom,
+  workspacePermissionKeysLoadingAtom,
+} from '@/context/permission-state'
 import {
   isCurrentWorkspaceDatasetOperatorAtom,
   isCurrentWorkspaceManagerAtom,
 } from '@/context/workspace-state'
 import { deploymentEditionAtom, rbacEnabledAtom } from '@/features/system-features/state'
-import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 
 const BillingPermission = {
@@ -14,11 +16,6 @@ const BillingPermission = {
   Manage: 'billing.manage',
   SubscriptionManage: 'billing.subscription.manage',
 } as const
-
-const billingPermissionsQueryAtom = atomWithQuery((get) => ({
-  ...consoleQuery.workspaces.current.rbac.myPermissions.get.queryOptions(),
-  enabled: get(rbacEnabledAtom),
-}))
 
 export const canViewBillingAtom = atom((get) => {
   if (get(deploymentEditionAtom) !== 'CLOUD') return false
@@ -41,12 +38,10 @@ export const canManageBillingPortalAtom = atom((get) =>
 
 export const billingPermissionsLoadingAtom = atom((get) => {
   if (!get(rbacEnabledAtom)) return false
-  const query = get(billingPermissionsQueryAtom)
-  return query.isPending || (query.data === undefined && query.isFetching)
+  return get(workspacePermissionKeysLoadingAtom)
 })
 
 export const billingPermissionsErrorAtom = atom((get) => {
   if (!get(rbacEnabledAtom)) return null
-  const query = get(billingPermissionsQueryAtom)
-  return query.data === undefined ? query.error : null
+  return get(workspacePermissionKeysLoadErrorAtom)
 })

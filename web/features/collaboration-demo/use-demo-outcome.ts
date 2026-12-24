@@ -1,17 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import {
-  currentWorkspaceLoadingAtom,
-  isCurrentWorkspaceManagerAtom,
-} from '@/context/workspace-state'
+  billingPermissionsLoadingAtom,
+  canChangePlanAtom,
+} from '@/app/components/billing/permissions'
+import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
 import { getDemoEndState } from './end-state'
 
 export function useDemoOutcome() {
-  const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canManageBilling = useAtomValue(canChangePlanAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
+  const billingPermissionsLoading = useAtomValue(billingPermissionsLoadingAtom)
   const features = useQuery(consoleQuery.features.get.queryOptions())
-  if (workspaceLoading) return { kind: 'loading' } as const
+  if (workspaceLoading || billingPermissionsLoading) return { kind: 'loading' } as const
   return getDemoEndState({
     features: features.data
       ? {
