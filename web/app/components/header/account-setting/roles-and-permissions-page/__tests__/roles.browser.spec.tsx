@@ -176,17 +176,73 @@ it('asks before discarding a draft and starts the next session from the saved ro
   expect(roles().byRoleId.put).not.toHaveBeenCalled()
 })
 
-it('offers the permission that another one needs', async () => {
+it('names a needed permission without moving the list, and grants it on request', async () => {
+  const { screen } = await renderPage()
+  const sheet = await openRole(screen, 'Support')
+  await sheet.getByRole('button', { name: /^permission.group.app/ }).click()
+  const edit = sheet.getByRole('checkbox', permission('app.acl.edit'))
+  const remove = sheet.getByRole('checkbox', permission('app.acl.delete'))
+  await expect.element(remove).toBeVisible()
+  const distance = () =>
+    remove.element().getBoundingClientRect().top - edit.element().getBoundingClientRect().top
+  const before = distance()
+  await edit.click()
+  const grant = sheet.getByRole('button', { name: 'permission.checklist.grantRequired' })
+  await expect.element(grant).toBeVisible()
+  expect(distance()).toBe(before)
+
+  await grant.click()
+  await expect.element(sheet.getByRole('checkbox', permission('app.acl.preview'))).toBeChecked()
+  await expect.element(grant).not.toBeInTheDocument()
+  expect(document.activeElement?.contains(edit.element())).toBe(true)
+  expect(document.activeElement?.getAttribute('role')).not.toBe('dialog')
+})
+
+it('leaves granting role management to its own checkbox', async () => {
   const { screen } = await renderPage()
   const sheet = await openRole(screen, 'Support')
   await sheet.getByRole('button', { name: /^permission.group.workspace/ }).click()
-  await sheet.getByRole('button', { name: 'permission.checklist.grantRequired' }).click()
   await expect
-    .element(sheet.getByRole('checkbox', permission('workspace.role.manage')))
-    .toBeChecked()
+    .element(sheet.getByText(/permission.checklist.requires:.*workspace.role.manage/))
+    .toBeVisible()
   await expect
     .element(sheet.getByRole('button', { name: 'permission.checklist.grantRequired' }))
     .not.toBeInTheDocument()
+})
+
+it('does not save the draft when Enter is pressed on a checkbox', async () => {
+  const { screen } = await renderPage()
+  const sheet = await openRole(screen, 'Support')
+  await sheet.getByRole('button', { name: /^permission.group.app/ }).click()
+  await sheet.getByRole('checkbox', permission('app.acl.edit')).click()
+  await userEvent.keyboard('{Enter}')
+  await sheet.getByRole('button', { name: /^permission.group.dataset/ }).click()
+  await sheet.getByRole('button', { name: /^permission.group.agent/ }).click()
+  await expect.element(sheet).toBeVisible()
+  expect(roles().byRoleId.put).not.toHaveBeenCalled()
+})
+
+it('keeps open areas while the members are looked at', async () => {
+  const { screen } = await renderPage()
+  const sheet = await openRole(screen, 'Support')
+  await sheet.getByRole('button', { name: /^permission.group.workspace/ }).click()
+  await sheet.getByRole('tab', { name: /permission.role.columns.members/ }).click()
+  await expect.element(sheet.getByText('alice@example.com')).toBeVisible()
+  await sheet.getByRole('tab', { name: 'permission.permissionSet.permissions' }).click()
+  await expect
+    .element(sheet.getByRole('checkbox', permission('workspace.member.manage')))
+    .toBeVisible()
+})
+
+it('closes a system role once its copy is in the list', async () => {
+  data.members = []
+  const { screen } = await renderPage()
+  const sheet = await openRole(screen, 'Editor')
+  await sheet.getByRole('button', { name: 'permission.common.duplicateAction' }).click()
+  await expect.element(sheet).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('button', { name: 'Editor copy', exact: true }))
+    .toBeVisible()
 })
 
 it('keeps IP policy grants that Enterprise does not show when saving a role', async () => {
@@ -391,57 +447,4 @@ it('keeps the list usable beside a system role and hands over to the editor', as
   await expect.element(editor).toBeVisible()
   await expect.element(screen.getByRole('dialog', { name: 'Viewer' })).not.toBeInTheDocument()
   await expect.poll(() => editor.element().contains(document.activeElement)).toBe(true)
-})
-
-it('shows access for a role that can only create apps', async () => {
-  data.roles = [{ ...customRole, permission_keys: ['app.create_and_management'] }]
-  const { screen } = await renderPage()
-  await expect
-    .element(
-      screen
-        .getByRole('row', { name: /^Support/ })
-        .getByRole('cell')
-        .nth(0),
-    )
-    .toHaveTextContent('permission.level.custom+1')
-})
-
-it.each([
-  {
-    title: 'names the two most sensitive areas and counts the rest',
-    keys: [
-      'customization.manage',
-      'billing.subscription.manage',
-      'workspace.member.manage',
-      'workspace.role.manage',
-      'ip_policy.view',
-    ],
-    text: 'navigation.settings.memberspermission.role.tab+2',
-  },
-  {
-    title: 'names another area when it is the only one',
-    keys: ['customization.manage'],
-    text: 'permissionKeys.customization.manage:{"defaultValue":"customization.manage"}',
-  },
-  {
-    title: 'says when a role manages nothing',
-    keys: ['ip_policy.view'],
-    text: 'permission.role.managesNothing—',
-  },
-  {
-    title: 'leaves out permissions that Enterprise hides',
-    keys: ['ip_policy.manage'],
-    text: 'permission.role.managesNothing—',
-  },
-])('$title', async ({ keys, text }) => {
-  data.roles = [{ ...customRole, permission_keys: keys }]
-  const { screen } = await renderPage({ systemFeatures: { deployment_edition: 'ENTERPRISE' } })
-  await expect
-    .element(
-      screen
-        .getByRole('row', { name: /^Support/ })
-        .getByRole('cell')
-        .nth(3),
-    )
-    .toHaveTextContent(text)
 })

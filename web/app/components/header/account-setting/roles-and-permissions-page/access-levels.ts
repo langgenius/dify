@@ -10,7 +10,7 @@ export const RESOURCE_TYPES = [
 ] as const satisfies readonly RbacResourceType[]
 
 export const ACCESS_LEVELS = ['view', 'edit', 'full'] as const
-export type AccessLevel = (typeof ACCESS_LEVELS)[number]
+type AccessLevel = (typeof ACCESS_LEVELS)[number]
 
 export type AccessLevelDefinition = {
   level: AccessLevel
@@ -67,17 +67,24 @@ export function getAccessLevels(
   })
 }
 
+/**
+ * Permissions such as creating apps belong to the area but to no level. They only count for a role
+ * that reaches none, which would otherwise look as if it had no access.
+ */
 export function getResourceAccess(
   levels: readonly AccessLevelDefinition[],
-  keys: ReadonlySet<string>,
+  areaKeys: readonly string[],
+  heldKeys: ReadonlySet<string>,
 ): ResourceAccess {
   const current = levels
-    .filter((definition) => [...definition.keys].every((key) => keys.has(key)))
+    .filter((definition) => [...definition.keys].every((key) => heldKeys.has(key)))
     .at(-1)
-  const resourceKeys = levels.at(-1)?.keys ?? []
+  if (!current) return { level: null, extraKeys: areaKeys.filter((key) => heldKeys.has(key)) }
   return {
-    level: current?.level ?? null,
-    extraKeys: [...resourceKeys].filter((key) => keys.has(key) && !current?.keys.has(key)),
+    level: current.level,
+    extraKeys: [...(levels.at(-1)?.keys ?? [])].filter(
+      (key) => heldKeys.has(key) && !current.keys.has(key),
+    ),
   }
 }
 

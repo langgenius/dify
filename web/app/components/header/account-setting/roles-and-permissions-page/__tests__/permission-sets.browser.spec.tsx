@@ -1,4 +1,5 @@
 import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
+import { userEvent } from 'vite-plus/test/browser'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { ACCOUNT_SETTING_TAB } from '../../constants'
 import { createWorkspaceData, permissionSet, renderPage, workspaceApi } from './page-fixture'
@@ -242,4 +243,32 @@ it('duplicates two permission sets at once but not the same one twice', async ()
   await expect
     .element(screen.getByRole('button', { name: 'app editing copy', exact: true }))
     .toBeVisible()
+})
+
+it('asks before discarding a permission set draft', async () => {
+  const screen = await renderSets()
+  await screen.getByRole('button', { name: 'Testers', exact: true }).click()
+  const sheet = screen.getByRole('dialog', { name: 'Testers' })
+  await sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.edit/ }).click()
+  await userEvent.keyboard('{Enter}')
+  await sheet.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await screen
+    .getByRole('alertdialog', { name: 'permission.discard.title' })
+    .getByRole('button', { name: 'permission.discard.confirm' })
+    .click()
+  await expect.element(sheet).not.toBeInTheDocument()
+  expect(accessPolicies().byPolicyId.put).not.toHaveBeenCalled()
+})
+
+it('names the listed roles that use a permission set by default', async () => {
+  data.sets.dataset[1]!.roles.push({
+    binding_id: 'unlisted',
+    role_id: 'unlisted',
+    role_name: 'Unlisted',
+  })
+  const screen = await renderSets()
+  const row = screen.getByRole('listitem').filter({ hasText: 'dataset editing' })
+  await expect
+    .element(row)
+    .toMatchTextContent('permission.permissionSet.defaultFor:{"roles":"Editor"}')
 })

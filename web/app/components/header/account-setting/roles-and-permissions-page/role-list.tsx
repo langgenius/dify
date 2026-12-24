@@ -1,14 +1,12 @@
 import type { RbacResourceType, RbacRole } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SheetHandle } from '@langgenius/dify-ui/sheet'
-import type { RefObject } from 'react'
 import type { RoleEditorTarget } from './role-editor'
-import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -21,7 +19,6 @@ import {
   getResourceAccess,
   RESOURCE_TYPES,
 } from './access-levels'
-import { DeleteRoleDialog } from './delete-role-dialog'
 import { ItemMenu } from './item-menu'
 import { getPermissionName } from './permission-text'
 import {
@@ -36,58 +33,54 @@ import { ROLE_TABLE_COLUMNS, RoleTable } from './role-table'
 export function RoleList({
   editorHandle,
   viewerHandle,
-  addRoleRef,
   onDuplicate,
+  onDelete,
 }: {
   editorHandle: SheetHandle<RoleEditorTarget>
   viewerHandle: SheetHandle<RbacRole>
-  addRoleRef: RefObject<HTMLButtonElement | null>
   onDuplicate: (role: RbacRole) => void
+  onDelete: (role: RbacRole) => void
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data: roleList } = useSuspenseQuery(roleListOptions(language))
   const { data: members } = useQuery(memberListOptions(language))
-  const [deleteHandle] = useState(() => createAlertDialogHandle<RbacRole>())
   const roles = roleList.data ?? []
 
   return (
-    <>
-      <RoleTable>
-        {(['builtin', 'custom'] as const).map((group) => {
-          const groupRoles = roles.filter(
-            (role) => (role.is_builtin ?? false) === (group === 'builtin'),
+    <RoleTable>
+      {(['builtin', 'custom'] as const).map((group) => {
+        const groupRoles = roles.filter(
+          (role) => (role.is_builtin ?? false) === (group === 'builtin'),
+        )
+        return (
+          groupRoles.length > 0 && (
+            <tbody key={group}>
+              <tr>
+                <th
+                  scope="rowgroup"
+                  colSpan={ROLE_TABLE_COLUMNS}
+                  className="ps-3 pt-5 pb-1 text-start system-xs-semibold text-text-tertiary"
+                >
+                  {t(($) => $[`role.groups.${group}`])}
+                </th>
+              </tr>
+              {groupRoles.map((role) => (
+                <RoleRow
+                  key={role.id}
+                  role={role}
+                  memberCount={members && getRoleMembers(members, role.id).length}
+                  editorHandle={editorHandle}
+                  viewerHandle={viewerHandle}
+                  onDuplicate={() => onDuplicate(role)}
+                  onDelete={() => onDelete(role)}
+                />
+              ))}
+            </tbody>
           )
-          return (
-            groupRoles.length > 0 && (
-              <tbody key={group}>
-                <tr>
-                  <th
-                    scope="rowgroup"
-                    colSpan={ROLE_TABLE_COLUMNS}
-                    className="ps-3 pt-5 pb-1 text-start system-xs-semibold text-text-tertiary"
-                  >
-                    {t(($) => $[`role.groups.${group}`])}
-                  </th>
-                </tr>
-                {groupRoles.map((role) => (
-                  <RoleRow
-                    key={role.id}
-                    role={role}
-                    memberCount={members && getRoleMembers(members, role.id).length}
-                    editorHandle={editorHandle}
-                    viewerHandle={viewerHandle}
-                    onDuplicate={() => onDuplicate(role)}
-                    onDelete={() => deleteHandle.openWithPayload(role)}
-                  />
-                ))}
-              </tbody>
-            )
-          )
-        })}
-      </RoleTable>
-      <DeleteRoleDialog handle={deleteHandle} fallbackFocusRef={addRoleRef} />
-    </>
+        )
+      })}
+    </RoleTable>
   )
 }
 
@@ -136,6 +129,7 @@ function RoleRow({
           {role.name}
         </span>
         <p className="mt-0.5 line-clamp-2 system-xs-regular text-text-tertiary">
+          {role.is_builtin && role.role_tag === 'owner' && `${t(($) => $['role.ownerOnly'])} `}
           {role.description || t(($) => $['role.noDescription'])}
         </p>
       </th>
@@ -189,14 +183,14 @@ function RoleResourceAccess({
     ...(role.permission_keys ?? []),
     ...getDefaultSetPermissions(role.id, matrix).keys(),
   ])
-  const access = getResourceAccess(getAccessLevels(resourceType, matrix), heldKeys)
-  // Permissions such as creating apps belong to no level, but a role with only those has access.
-  const areaKeys = catalog.groups
-    ?.find(({ group_key }) => group_key === resourceType)
-    ?.permissions?.flatMap(({ key }) => (heldKeys.has(key) ? [key] : []))
+  const areaKeys =
+    catalog.groups
+      ?.find(({ group_key }) => group_key === resourceType)
+      ?.permissions?.map(({ key }) => key) ?? []
+
   return (
     <AccessLevelLabel
-      access={access.level ? access : { level: null, extraKeys: areaKeys ?? [] }}
+      access={getResourceAccess(getAccessLevels(resourceType, matrix), areaKeys, heldKeys)}
       resourceType={resourceType}
       className="flex"
     />

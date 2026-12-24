@@ -18,7 +18,13 @@ import { consoleQuery } from '@/service/console'
 import { getRoleMembers, memberListOptions } from './queries'
 
 /** Asks whether the copy of a role keeps its members. */
-export function DuplicateRoleDialog({ handle }: { handle: AlertDialogHandle<RbacRole> }) {
+export function DuplicateRoleDialog({
+  handle,
+  onDuplicated,
+}: {
+  handle: AlertDialogHandle<RbacRole>
+  onDuplicated: () => void
+}) {
   const { t } = useTranslation(['common', 'permission'])
   const { data: members } = useQuery(
     memberListOptions(getAccessControlTemplateLanguage(useLocale())),
@@ -30,7 +36,12 @@ export function DuplicateRoleDialog({ handle }: { handle: AlertDialogHandle<Rbac
   const duplicate = (role: RbacRole, copyMembers: boolean) =>
     duplication.mutate(
       { params: { role_id: role.id }, body: { copy_member: copyMembers } },
-      { onSuccess: () => handle.close() },
+      {
+        onSuccess: () => {
+          handle.close()
+          onDuplicated()
+        },
+      },
     )
 
   return (

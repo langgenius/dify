@@ -5,7 +5,7 @@ import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { getAccessLevels } from './access-levels'
 import { FillPermissionsMenu } from './fill-permissions-menu'
-import { PermissionSections } from './permission-editor'
+import { PermissionChecklist } from './permission-checklist'
 import { permissionSetCatalogOptions, permissionSetListOptions } from './queries'
 
 /** Edits or shows the permissions of a permission set. */
@@ -45,7 +45,7 @@ export function SetPermissions({
           />
         )}
       </div>
-      <PermissionSections
+      <PermissionChecklist
         permissions={permissions}
         grantableKeys={new Set(permissions.map(({ key }) => key))}
         resourceType={resourceType}
