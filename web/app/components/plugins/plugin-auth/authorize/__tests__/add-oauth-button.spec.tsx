@@ -3,7 +3,9 @@ import type { FormSchema } from '@/app/components/base/form/types'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { FormTypeEnum } from '@/app/components/base/form/types'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { AuthCategory } from '../../types'
 import AddOAuthButton from '../add-oauth-button'
 
@@ -13,6 +15,7 @@ const mockGetPluginOAuthUrl = vi
 const mockOpenOAuthPopup = vi.fn()
 const mockWriteText = vi.fn()
 const mockSaveClient = vi.fn()
+const mockClientSchema = vi.fn()
 
 vi.mock('@/hooks/use-i18n', () => ({
   useRenderI18nObject: () => (obj: Record<string, string> | string) =>
@@ -28,14 +31,7 @@ vi.mock('@/service/base', async (importOriginal) => ({
   request: async (url: string, _init: RequestInit, options: { request: Request }) => {
     const target = new URL(url)
     const path = target.pathname.replace('/console/api', '')
-    if (path.endsWith('/oauth/client-schema'))
-      return Response.json({
-        schema: [],
-        is_oauth_custom_client_enabled: false,
-        is_system_oauth_params_exists: true,
-        client_params: {},
-        redirect_uri: '',
-      })
+    if (path.endsWith('/oauth/client-schema')) return mockClientSchema()
     if (options.request.method === 'POST')
       return Response.json(await mockSaveClient(path, { body: await options.request.json() }))
     return Response.json(
@@ -66,6 +62,9 @@ describe('AddOAuthButton', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSaveClient.mockResolvedValue({ result: 'success' })
+    mockClientSchema
+      .mockReset()
+      .mockImplementation(() => Response.json({ ...configuredOAuthData, redirect_uri: '' }))
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: mockWriteText },
@@ -394,5 +393,51 @@ describe('AddOAuthButton', () => {
         },
       },
     )
+  })
+
+  it('does not call an unknown client unconfigured while it loads or after it failed', async () => {
+    const user = userEvent.setup()
+    const pending = createDeferred<Response>()
+    mockClientSchema.mockReturnValueOnce(pending.promise)
+    renderWithAccountProfile(<AddOAuthButton pluginPayload={basePayload} buttonText="Use OAuth" />)
+    await waitFor(() => expect(mockClientSchema).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+
+    pending.reject(new Error('Client schema failed'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    expect(
+      screen.queryByRole('button', { name: 'plugin.auth.common.configureClient' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(await screen.findByRole('button', { name: 'Use OAuth' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('discards a cancelled client draft before the settings open again', async () => {
+    const user = userEvent.setup()
+    renderWithAccountProfile(
+      <AddOAuthButton
+        pluginPayload={basePayload}
+        oAuthData={{
+          schema: [
+            {
+              name: 'client_id',
+              label: 'Client ID',
+              type: FormTypeEnum.textInput,
+              required: true,
+            },
+          ],
+        }}
+      />,
+    )
+    const configure = screen.getByRole('button', { name: 'plugin.auth.common.configureClient' })
+    await user.click(configure)
+    await user.type(await screen.findByRole('textbox', { name: /Client ID/ }), 'cancelled-id')
+    await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(configure)
+    expect(await screen.findByRole('textbox', { name: /Client ID/ })).toHaveValue('')
   })
 })

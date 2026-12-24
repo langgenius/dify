@@ -1,0 +1,187 @@
+import type { ReactNode } from 'react'
+import type { Credential } from '../../types'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { page, userEvent } from 'vite-plus/test/browser'
+import { render } from 'vitest-browser-react'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
+import Authorized from '../../authorized'
+import { AuthCategory, CredentialTypeEnum } from '../../types'
+import AddApiKeyButton from '../add-api-key-button'
+
+const pluginPayload = { category: AuthCategory.tool, provider: 'test-provider' }
+const credential = (id: string, name: string): Credential => ({
+  id,
+  name,
+  provider: 'test-provider',
+  credential_type: CredentialTypeEnum.API_KEY,
+  is_default: false,
+  credentials: { api_key: '[__HIDDEN__]' },
+})
+
+const fake = setupFakeApi({
+  console: {
+    workspaces: {
+      current: {
+        toolProvider: {
+          builtin: {
+            byProvider: {
+              add: { post: () => ({ result: 'success', id: 'created-key' }) },
+              update: { post: () => ({ result: 'success' }) },
+              credential: {
+                schema: {
+                  byCredentialType: {
+                    get: () => [
+                      {
+                        name: 'api_key',
+                        label: { en_US: 'API Key' },
+                        type: 'secret-input',
+                        required: true,
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+})
+const api = () => fake.console.workspaces.current.toolProvider.builtin.byProvider
+const dialog = () => page.getByRole('dialog', { name: 'plugin.auth.useApiAuth' })
+const save = () => dialog().getByRole('button', { name: 'common.operation.save' })
+const cancel = () => dialog().getByRole('button', { name: 'common.operation.cancel' })
+const nameInput = () => dialog().getByRole('textbox', { name: 'plugin.auth.authorizationName' })
+const secretInput = () => dialog().getByLabelText(/API Key/)
+const visibility = (name: RegExp) => dialog().getByRole('button', { name })
+
+async function setup(ui: ReactNode) {
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
+    workspacePermissionKeys: ['credential.use', 'credential.create', 'credential.manage'],
+  })
+  onTestFinished(() => queryClient.clear())
+  await render(<Providers>{ui}</Providers>)
+}
+
+const openAddDialog = () => page.getByRole('button', { name: 'Add key' }).click()
+
+it('opens another credential without the failed save of the previous one', async () => {
+  api().update.post.mockImplementationOnce(() => {
+    throw apiError({ status: 500, message: 'Update failed' })
+  })
+  await setup(
+    <Authorized
+      pluginPayload={pluginPayload}
+      credentials={[credential('first', 'First key'), credential('second', 'Second key')]}
+    />,
+  )
+  const openEditor = async (index: number) => {
+    await page.getByRole('button', { name: /plugin.auth.authorizations/ }).click()
+    await page.getByRole('button', { name: 'common.operation.edit' }).nth(index).click()
+  }
+  await openEditor(0)
+  await expect.element(nameInput()).toHaveValue('First key')
+  await save().click()
+  await expect.element(dialog().getByRole('alert')).toHaveTextContent('common.api.actionFailed')
+  await cancel().click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+
+  await openEditor(1)
+  await expect.element(nameInput()).toHaveValue('Second key')
+  await expect.element(dialog().getByRole('alert')).not.toBeInTheDocument()
+})
+
+it('starts a new API key with the default visibility after a cancelled one', async () => {
+  await setup(<AddApiKeyButton pluginPayload={pluginPayload} buttonText="Add key" />)
+  await openAddDialog()
+  await visibility(/permissionsAllMember/).click()
+  await page.getByRole('menuitemradio', { name: /permissionsOnlyMe/ }).click()
+  await expect.element(visibility(/permissionsOnlyMe/)).toBeVisible()
+  await cancel().click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+
+  await openAddDialog()
+  await expect.element(visibility(/permissionsAllMember/)).toBeVisible()
+})
+
+it('validates the key and creates the credential with the entered name and visibility', async () => {
+  const onUpdate = vi.fn()
+  await setup(
+    <AddApiKeyButton pluginPayload={pluginPayload} buttonText="Add key" onUpdate={onUpdate} />,
+  )
+  await openAddDialog()
+  await save().click()
+  expect(api().add.post).not.toHaveBeenCalled()
+  await secretInput().fill('sk-123')
+  await nameInput().fill('My key')
+  await visibility(/permissionsAllMember/).click()
+  await page.getByRole('menuitemradio', { name: /permissionsOnlyMe/ }).click()
+  await save().click()
+
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(api().add.post).toHaveBeenCalledExactlyOnceWith({
+    params: { provider: 'test-provider' },
+    body: {
+      credentials: { api_key: 'sk-123' },
+      name: 'My key',
+      type: 'api-key',
+      visibility: 'only_me',
+    },
+  })
+  expect(onUpdate).toHaveBeenCalledOnce()
+})
+
+it('stays open while the save is pending, then closes', async () => {
+  const pending = hold(api().add.post)
+  await setup(<AddApiKeyButton pluginPayload={pluginPayload} buttonText="Add key" />)
+  await openAddDialog()
+  await secretInput().fill('sk-123')
+  await save().click()
+  await pending.arrived
+  await expect.element(save()).toBeDisabled()
+  await expect.element(cancel()).toBeDisabled()
+  await userEvent.keyboard('{Escape}')
+  await dialog().getByRole('button', { name: 'common.operation.close' }).click()
+  await expect.element(dialog()).toBeVisible()
+
+  pending.release()
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(api().add.post).toHaveBeenCalledOnce()
+})
+
+it('offers a retry instead of Save when the form cannot be loaded', async () => {
+  api().credential.schema.byCredentialType.get.mockImplementationOnce(() => {
+    throw apiError({ status: 500, message: 'Schema failed' })
+  })
+  await setup(<AddApiKeyButton pluginPayload={pluginPayload} buttonText="Add key" />)
+  await openAddDialog()
+  await expect.element(dialog().getByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  await expect.element(save()).not.toBeInTheDocument()
+  await expect.element(cancel()).toBeEnabled()
+
+  await dialog().getByRole('button', { name: 'common.operation.retry' }).click()
+  await expect.element(secretInput()).toBeVisible()
+  await expect.element(save()).toBeEnabled()
+  await expect.element(dialog().getByRole('alert')).not.toBeInTheDocument()
+})
+
+it('keeps the popover that holds the button open while the form is edited', async () => {
+  await setup(
+    <Popover>
+      <PopoverTrigger render={<button type="button">Credentials</button>} />
+      <PopoverContent aria-label="Credentials">
+        <AddApiKeyButton pluginPayload={pluginPayload} buttonText="Add key" />
+      </PopoverContent>
+    </Popover>,
+  )
+  await page.getByRole('button', { name: 'Credentials' }).click()
+  await openAddDialog()
+  await secretInput().click()
+  await userEvent.keyboard('secret')
+  await expect.element(secretInput()).toHaveValue('secret')
+  await cancel().click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'Add key' })).toHaveFocus()
+})

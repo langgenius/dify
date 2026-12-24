@@ -2710,16 +2710,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-auth/authorize/api-key-modal.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/oauth-client-settings.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/plugins/plugin-auth/authorize/oauth-visibility-dialog.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2755,11 +2745,6 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
-  "web/app/components/plugins/plugin-auth/workspace-auth/use-workspace-connection-operations.ts": {
-    "typescript/no-floating-promises": {
       "count": 3
     }
   },
