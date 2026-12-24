@@ -46,13 +46,10 @@ export function PermissionSetEditor({
       namePlaceholder={t(($) => $['permissionSet.namePlaceholder'])}
       descriptionPlaceholder={t(($) => $['permissionSet.descriptionPlaceholder'])}
       impact={t(($) => $['changes.affectedResources'])}
-      findRequirement={(keys) =>
+      findRequirement={(keys, baselineKeys) =>
         findMissingRequirement(keys, {
-          savedKeys: policy?.permission_keys,
-          grantableKeys:
-            catalog?.groups?.flatMap(
-              ({ permissions }) => permissions?.map(({ key }) => key) ?? [],
-            ) ?? [],
+          baselineKeys,
+          groups: catalog?.groups,
         })
       }
       error={createSet.error ?? updateSet.error}
@@ -70,13 +67,13 @@ export function PermissionSetEditor({
           )
       }}
     >
-      {(keys, onKeysChange) => (
+      {(keys, onKeysChange, onFill) => (
         <SettingsBoundary fallback={<LoadingPlaceholder className="py-10" />}>
           <SetPermissions
             resourceType={resourceType}
-            isNew={!policy}
             keys={keys}
             onKeysChange={onKeysChange}
+            onFill={policy ? undefined : onFill}
           />
         </SettingsBoundary>
       )}

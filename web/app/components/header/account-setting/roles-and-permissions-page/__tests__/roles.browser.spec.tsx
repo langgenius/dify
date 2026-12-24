@@ -77,6 +77,8 @@ it('creates a role and keeps the draft when saving fails', async () => {
   pending.reject(apiError({ status: 409, message: 'Name taken' }))
   await expect.element(sheet.getByRole('alert')).toBeVisible()
   await expect.element(name).toHaveValue('  Reviewer  ')
+  await sheet.getByRole('checkbox', permission('app.acl.preview')).click()
+  await sheet.getByRole('button', { name: 'permission.checklist.grantRequired' }).click()
 
   await create.click()
   await expect.element(sheet).not.toBeInTheDocument()

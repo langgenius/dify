@@ -157,18 +157,16 @@ it('does not offer a workspace permission that a permission set cannot hold', as
     permissionSet('app', {
       index: 51,
       name: 'Exporters',
-      permission_keys: ['app.acl.log_and_annotation'],
+      permission_keys: [],
     }),
   )
   const screen = await renderSets()
   await screen.getByRole('button', { name: 'Exporters', exact: true }).click()
   const sheet = screen.getByRole('dialog', { name: 'Exporters' })
-  await expect
-    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.log_and_annotation/ }))
-    .toBeChecked()
-  await expect
-    .element(sheet.getByRole('button', { name: 'permission.checklist.grantRequired' }))
-    .not.toBeInTheDocument()
+  const logs = sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.log_and_annotation/ })
+  await logs.click()
+  await expect.element(logs).toBeChecked()
+  await expect.element(sheet.getByText(/checklist.requires/)).not.toBeInTheDocument()
 })
 
 it('keeps the other resource types when one fails to load', async () => {

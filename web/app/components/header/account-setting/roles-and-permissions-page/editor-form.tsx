@@ -49,13 +49,17 @@ export function EditorForm({
     /** Who or what the changed permissions affect. */
     impact?: string
     /** Finds a permission that the draft still needs. */
-    findRequirement: (keys: ReadonlySet<string>) => MissingRequirement | undefined
+    findRequirement: (
+      keys: ReadonlySet<string>,
+      baselineKeys: readonly string[],
+    ) => MissingRequirement | undefined
     error: unknown
     isSaving: boolean
     onSave: (body: Required<RoleUpsertRequest>) => void
     children: (
       keys: ReadonlySet<string>,
       onKeysChange: (keys: ReadonlySet<string>) => void,
+      onFill: (keys: readonly string[]) => void,
     ) => ReactNode
   }) {
   const { t } = useTranslation(['common'])
@@ -63,9 +67,11 @@ export function EditorForm({
   const savedKeys = saved?.permission_keys ?? NO_KEYS
   const [fields, setFields] = useState(savedFields)
   const [keys, setKeys] = useState<ReadonlySet<string>>(() => new Set(savedKeys))
+  // Gaps that were saved, or that came with the role or set to start from, are there on purpose.
+  const [baselineKeys, setBaselineKeys] = useState(savedKeys)
   const errorMessage = useRequestErrorMessage(error)
   const changes = getPermissionChanges(savedKeys, keys)
-  const requirement = findRequirement(keys)
+  const requirement = findRequirement(keys, baselineKeys)
   const isDirty =
     changes.length > 0 ||
     fields.name !== savedFields.name ||
@@ -96,29 +102,31 @@ export function EditorForm({
           onValueChange={setFields}
           {...nameFieldsProps}
         />
-        {children(keys, setKeys)}
+        {children(keys, setKeys, (filledKeys) => {
+          setKeys(new Set(filledKeys))
+          setBaselineKeys(filledKeys)
+        })}
       </SheetBody>
       <SheetFooter>
-        <div className="me-auto min-w-0">
+        <div className="min-w-32 flex-1">
           {errorMessage ? (
             <p role="alert" className="system-xs-regular text-text-destructive">
               {errorMessage}
             </p>
           ) : (
-            <>
-              {saved && changes.length > 0 && (
-                <PermissionChanges
-                  changes={changes}
-                  impact={impact}
-                  isSummary={requirement !== undefined}
-                />
-              )}
-              <RequirementHint
-                requirement={requirement}
-                onGrant={(key) => setKeys(new Set([...keys, key]))}
+            saved &&
+            changes.length > 0 && (
+              <PermissionChanges
+                changes={changes}
+                impact={impact}
+                isSummary={requirement !== undefined}
               />
-            </>
+            )
           )}
+          <RequirementHint
+            requirement={requirement}
+            onGrant={(key) => setKeys(new Set([...keys, key]))}
+          />
         </div>
         <SheetClose render={<Button />} disabled={isSaving}>
           {t(($) => $['operation.cancel'])}
