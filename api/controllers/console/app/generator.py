@@ -3,6 +3,7 @@ import logging
 from collections.abc import Generator, Sequence
 from typing import Annotated, Any, Literal
 
+from flask import has_request_context, request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 from sqlalchemy import select
@@ -41,14 +42,18 @@ from core.helper.code_executor.javascript.javascript_code_provider import Javasc
 from core.helper.code_executor.python3.python3_code_provider import Python3CodeProvider
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
 from core.llm_generator.llm_generator import LLMGenerator, WorkflowInstructionSuggestionsCall
+from core.logging.context import get_request_id, get_trace_id
 from core.workflow.generator.types import WorkflowGenerateErrorCode, WorkflowGraphMode
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import compact_generate_response, dump_response
-from libs.login import login_required
+from libs.login import current_account_with_tenant_optional, login_required
+from machinery.context import RequestContext
 from models import App, AppMode
+from services.knowledge.datasets.contracts import DatasetListFilter
 from services.workflow_generation.editor import DraftGraph
 from services.workflow_generation.fragment import (
     FragmentError,
@@ -721,8 +726,52 @@ class WorkflowFragmentApi(Resource):
         except InvokeError as ex:
             raise CompletionRequestError(ex.description) from ex
 
+        account_id = ""
+        request_id: str | None = None
+        trace_id: str | None = None
+        if has_request_context():
+            try:
+                signed_in, _ = current_account_with_tenant_optional()
+            except (AttributeError, RuntimeError):
+                signed_in = None
+            if signed_in is not None:
+                account_id = signed_in.id
+            request_id = get_request_id()
+            trace_id = get_trace_id() or request.headers.get("X-Trace-Id")
+
+        def search_knowledge_bases(query: str = "", offset: int = 0) -> dict[str, object]:
+            if not account_id:
+                return {"knowledge_bases": [], "total": 0, "next_offset": None}
+            limit = 20
+            page_num = max(0, offset) // limit + 1
+            context = RequestContext(
+                account_id=account_id,
+                active_workspace_id=tenant_id,
+                request_id=request_id,
+                trace_id=trace_id,
+            )
+            page = application_services().knowledge.datasets.list_accessible_datasets(
+                context,
+                DatasetListFilter(page=page_num, limit=limit, keyword=query.strip() or None),
+            )
+            items = [
+                {
+                    "id": str(row["id"]),
+                    "name": str(row["name"]),
+                    "description": str(row.get("description") or "")[:300],
+                    "indexing_technique": row.get("indexing_technique"),
+                    "document_count": int(row.get("document_count") or 0),
+                    "usable": row.get("embedding_available") is not False,
+                }
+                for row in page["data"]
+            ]
+            total = int(page["total"])
+            next_offset = page_num * limit if page_num * limit < total else None
+            return {"knowledge_bases": items, "total": total, "next_offset": next_offset}
+
         def generate() -> Generator[str]:
             try:
+                kb_kwargs = {"knowledge_base_search": search_knowledge_bases} if account_id else {}
                 for item in generate_fragment(
                     instance,
                     tenant_id,
@@ -735,6 +784,7 @@ class WorkflowFragmentApi(Resource):
                     apply_error=req_data.apply_error,
                     previous_turns=[turn.model_dump() for turn in req_data.previous_turns],
                     draft=req_data.draft,
+                    **kb_kwargs,
                 ):
                     if isinstance(item, tuple):
                         plan, complete = item

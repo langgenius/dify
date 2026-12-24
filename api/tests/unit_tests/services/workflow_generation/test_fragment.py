@@ -1034,9 +1034,9 @@ def test_private_secrets_stay_out_of_every_model_turn(large: bool) -> None:
             assert ("Public description" in request) == (not large)
             yield tool_chunk(
                 ("read_file", '{"path":"/canvas.json"}'),
-                ("inspect_node", '{"node_id":"trigger"}'),
-                ("inspect_node", '{"node_id":"http"}'),
-                ("inspect_node", '{"node_id":"search"}'),
+                ("inspect_node", '{"node_id":"trigger","include_config":true}'),
+                ("inspect_node", '{"node_id":"http","include_config":true}'),
+                ("inspect_node", '{"node_id":"search","include_config":true}'),
                 ("find_references", '{"node_id":"http"}'),
                 ("validate_workflow", "{}"),
             )
@@ -1654,3 +1654,413 @@ def test_add_variable_tool_streams_variables_and_rejects_secrets() -> None:
     added_convs = [v for plan, _ in frames if plan.changes for v in plan.changes.conversation_variables]
     assert [(v.name, v.value_type, v.value) for v in added_envs] == [("BASE_URL", "string", "https://a")]
     assert [(v.name, v.value_type, v.value) for v in added_convs] == [("locale", "string", "zh")]
+
+
+# spec: workflow-point-and-talk/discover-workspace-knowledge-bases-for-retrieval
+def test_search_knowledge_bases_and_require_dataset_ids() -> None:
+    """Knowledge-base discovery exposes non-sensitive metadata and completion requires dataset_ids."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": [{"variable": "q", "type": "string"}]}},
+                {"id": "e", "data": {"type": "end", "outputs": [{"variable": "out", "value_selector": ["s", "q"]}]}},
+            ],
+            "links": [{"source": "s", "target": "e"}],
+        }
+    )
+
+    def kb_search(query: str, offset: int) -> dict[str, object]:
+        assert query == "policy"
+        assert offset == 0
+        return {
+            "knowledge_bases": [{"id": "kb-1", "name": "Policy KB", "document_count": 12, "usable": True}],
+            "total": 1,
+            "next_offset": None,
+        }
+
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        replies = [
+            json.loads(m.content) for m in messages if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+        ]
+        if turns == 1:
+            yield tool_chunk(("search_knowledge_bases", '{"query":"policy"}'))
+        elif turns == 2:
+            assert replies[-1]["knowledge_bases"][0]["id"] == "kb-1"
+            yield tool_chunk(
+                (
+                    "apply_edits",
+                    json.dumps(
+                        {
+                            "operations": [
+                                {"kind": "unlink", "id": "s", "target": "e"},
+                                {
+                                    "kind": "node",
+                                    "id": "kb",
+                                    "node_type": "knowledge-retrieval",
+                                    "config": {
+                                        "query_variable_selector": ["s", "q"],
+                                        "retrieval_mode": "multiple",
+                                        "dataset_ids": [],
+                                    },
+                                },
+                                {"kind": "link", "id": "s", "target": "kb"},
+                                {"kind": "link", "id": "kb", "target": "e"},
+                            ]
+                        }
+                    ),
+                ),
+                ("final_result", "{}"),
+            )
+        else:
+            assert "dataset_ids" in replies[-1]["error"]
+            yield tool_chunk(
+                (
+                    "emit_operation",
+                    json.dumps(
+                        {
+                            "kind": "update",
+                            "id": "kb",
+                            "node_type": "knowledge-retrieval",
+                            "config": {"dataset_ids": ["kb-1"]},
+                        }
+                    ),
+                ),
+                ("final_result", "{}"),
+            )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(
+            ScriptedModel(invoke),
+            "tenant",
+            "Add Policy KB retrieval",
+            "{}",
+            draft=draft,
+            knowledge_base_search=kb_search,
+        )
+        if isinstance(event, tuple)
+    ]
+    assert frames[-1][1]
+    kb_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.kind == "knowledge-retrieval"]
+    assert kb_nodes[-1].data["dataset_ids"] == ["kb-1"]
+
+
+# spec: workflow-point-and-talk/inspect-redacted-node-configuration-before-editing
+def test_inspect_node_include_config_redacts_secrets_and_preserves_editable_fields() -> None:
+    """Redacted config inspection returns editable cases while stripping authorization, headers and secret inputs."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": [{"variable": "x", "type": "string"}]}},
+                {
+                    "id": "gate",
+                    "data": {
+                        "type": "if-else",
+                        "title": "Gate",
+                        "cases": [{"case_id": "yes", "logical_operator": "and", "conditions": []}],
+                    },
+                },
+                {
+                    "id": "http",
+                    "data": {
+                        "type": "http-request",
+                        "title": "ERP",
+                        "authorization": {"type": "api-key", "config": {"api_key": "CANARY_SECRET"}},
+                        "headers": "Authorization: Bearer CANARY_HEADER",
+                        "method": "post",
+                    },
+                },
+                {"id": "e", "data": {"type": "end", "outputs": [{"variable": "out", "value_selector": ["s", "x"]}]}},
+            ],
+            "links": [
+                {"source": "s", "target": "gate"},
+                {"source": "gate", "target": "http", "handle": "yes"},
+                {"source": "gate", "target": "e", "handle": "false"},
+                {"source": "http", "target": "e"},
+            ],
+        }
+    )
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        blob = "\n".join(m.model_dump_json() for m in messages)
+        assert "CANARY_SECRET" not in blob
+        assert "CANARY_HEADER" not in blob
+        if turns == 1:
+            yield tool_chunk(
+                ("inspect_node", '{"node_id":"gate","include_config":true}'),
+                ("inspect_node", '{"node_id":"http","include_config":true}'),
+            )
+        else:
+            replies = [
+                json.loads(m.content)
+                for m in messages
+                if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+            ]
+            assert replies[0]["config"]["cases"][0]["case_id"] == "yes"
+            assert replies[1]["config"]["method"] == "post"
+            assert "authorization" not in replies[1]["config"]
+            assert "headers" not in replies[1]["config"]
+            yield tool_chunk(("final_result", "{}"))
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(ScriptedModel(invoke), "tenant", "Inspect gate", "{}", draft=draft)
+        if isinstance(event, tuple)
+    ]
+    assert frames[-1][1]
+
+
+# spec: workflow-point-and-talk/validate-unconnected-branches-and-duplicate-end-outputs
+def test_completion_validates_unconnected_branches_and_duplicate_end_outputs() -> None:
+    """Completion catches missing classifier/human-input branch links and duplicate End output names."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": [{"variable": "q", "type": "string"}]}},
+                {
+                    "id": "e1",
+                    "data": {"type": "end", "outputs": [{"variable": "result", "value_selector": ["s", "q"]}]},
+                },
+            ],
+            "links": [{"source": "s", "target": "e1"}],
+        }
+    )
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        replies = [
+            json.loads(m.content) for m in messages if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+        ]
+        if turns == 1:
+            yield tool_chunk(
+                (
+                    "apply_edits",
+                    json.dumps(
+                        {
+                            "operations": [
+                                {"kind": "unlink", "id": "s", "target": "e1"},
+                                {
+                                    "kind": "node",
+                                    "id": "clf",
+                                    "node_type": "question-classifier",
+                                    "config": {
+                                        "query_variable_selector": ["s", "q"],
+                                        "classes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}],
+                                    },
+                                },
+                                {
+                                    "kind": "node",
+                                    "id": "hi",
+                                    "node_type": "human-input",
+                                    "config": {"user_actions": [{"id": "ok", "title": "OK"}]},
+                                },
+                                {
+                                    "kind": "end",
+                                    "id": "e2",
+                                    "inputs": [{"name": "result", "source": "s", "output": "q"}],
+                                },
+                                {"kind": "link", "id": "s", "target": "clf"},
+                                {"kind": "link", "id": "clf", "target": "hi", "handle": "a"},
+                                {"kind": "link", "id": "hi", "target": "e2", "handle": "ok"},
+                            ]
+                        }
+                    ),
+                ),
+                ("final_result", "{}"),
+            )
+        else:
+            err = replies[-1]["error"]
+            assert "branch 'b' has no outgoing connection" in err
+            assert "branch '__timeout' has no outgoing connection" in err
+            assert "duplicate End output variable 'result'" in err
+            yield tool_chunk(
+                ("emit_operation", '{"kind":"link","id":"clf","target":"e1","handle":"b"}'),
+                ("emit_operation", '{"kind":"link","id":"hi","target":"e1","handle":"__timeout"}'),
+                (
+                    "emit_operation",
+                    json.dumps(
+                        {
+                            "kind": "update",
+                            "id": "e2",
+                            "node_type": "end",
+                            "config": {"outputs": [{"variable": "other_result", "value_selector": ["s", "q"]}]},
+                        }
+                    ),
+                ),
+                ("final_result", "{}"),
+            )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(ScriptedModel(invoke), "tenant", "Route", "{}", draft=draft)
+        if isinstance(event, tuple)
+    ]
+    assert turns == 2
+    assert frames[-1][1]
+
+
+# spec: workflow-point-and-talk/inspect-available-variables-and-search-distant-nodes
+def test_search_nodes_and_list_available_variables_across_scopes() -> None:
+    """search_nodes locates distant nodes and list_available_variables reports scoped selectors with types."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": [{"variable": "q", "type": "string"}]}},
+                {
+                    "id": "audit",
+                    "data": {"type": "code", "title": "Audit Logger", "outputs": {"id": {"type": "string"}}},
+                },
+                {
+                    "id": "it",
+                    "data": {
+                        "type": "iteration",
+                        "title": "Map Items",
+                        "start_node_id": "it_start",
+                        "iterator_selector": ["s", "q"],
+                        "output_selector": ["s", "q"],
+                    },
+                },
+                {"id": "it_start", "parent": "it", "data": {"type": "iteration-start", "title": ""}},
+                {
+                    "id": "e",
+                    "data": {"type": "end", "outputs": [{"variable": "out", "value_selector": ["audit", "id"]}]},
+                },
+            ],
+            "links": [
+                {"source": "s", "target": "audit"},
+                {"source": "audit", "target": "e"},
+                {"source": "s", "target": "it"},
+            ],
+            "environment_variables": [{"id": "e1", "name": "ENV_TAG", "value_type": "string", "value": "prod"}],
+        }
+    )
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        if turns == 1:
+            yield tool_chunk(
+                ("search_nodes", '{"query":"Audit","node_type":"code"}'),
+                ("list_available_variables", '{"node_id":"e"}'),
+                ("list_available_variables", '{"parent":"it"}'),
+            )
+        else:
+            replies = [
+                json.loads(m.content)
+                for m in messages
+                if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+            ]
+            assert [n["id"] for n in replies[0]["nodes"]] == ["audit"]
+            e_vars = {(tuple(v["selector"]), v["type"]) for v in replies[1]["variables"]}
+            assert (("audit", "id"), "string") in e_vars
+            assert (("env", "ENV_TAG"), "string") in e_vars
+            it_vars = {(tuple(v["selector"]), v["type"]) for v in replies[2]["variables"]}
+            assert (("it", "item"), "any") in it_vars
+            assert (("it", "index"), "number") in it_vars
+            yield tool_chunk(("final_result", "{}"))
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(ScriptedModel(invoke), "tenant", "Find audit", "{}", draft=draft)
+        if isinstance(event, tuple)
+    ]
+    assert frames[-1][1]
+
+
+# spec: workflow-point-and-talk/bind-typed-tool-parameters-with-credential-awareness
+def test_bind_typed_tool_parameters_and_report_credential_requirement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tool discovery reports credential requirements and binds non-secret typed params while blocking secrets."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": [{"variable": "title", "type": "string"}]}},
+                {
+                    "id": "e",
+                    "data": {"type": "end", "outputs": [{"variable": "out", "value_selector": ["s", "title"]}]},
+                },
+            ],
+            "links": [{"source": "s", "target": "e"}],
+        }
+    )
+    monkeypatch.setattr(
+        fragment,
+        "build_tool_catalogue",
+        lambda *_args, **_kwargs: [
+            {
+                "provider_name": "vendor/jira/jira",
+                "provider_type": "builtin",
+                "tool_name": "create_issue",
+                "tool_label": "Create Issue",
+                "description": "Create Jira issue",
+                "plugin_id": "vendor/jira",
+                "needs_credentials": True,
+                "parameters": [
+                    {"name": "summary", "type": "string", "form": "llm", "required": True},
+                    {"name": "points", "type": "number", "form": "llm"},
+                    {"name": "urgent", "type": "boolean", "form": "llm"},
+                    {"name": "priority", "type": "select", "form": "form", "default": "Medium"},
+                    {"name": "token", "type": "secret-input", "form": "form"},
+                ],
+            }
+        ],
+    )
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        replies = [
+            json.loads(m.content) for m in messages if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+        ]
+        if turns == 1:
+            yield tool_chunk(("search_tools", '{"query":"jira"}'))
+        else:
+            assert "Credentials: required" in replies[0]["matches"][0]
+            yield tool_chunk(
+                (
+                    "apply_edits",
+                    json.dumps(
+                        {
+                            "operations": [
+                                {"kind": "unlink", "id": "s", "target": "e"},
+                                {
+                                    "kind": "tool",
+                                    "id": "jira",
+                                    "provider": "vendor/jira/jira",
+                                    "tool": "create_issue",
+                                    "inputs": [
+                                        {"name": "summary", "source": "s", "output": "title"},
+                                        {"name": "points", "value": "5"},
+                                        {"name": "urgent", "value": "true"},
+                                        {"name": "priority", "value": "High"},
+                                    ],
+                                },
+                                {"kind": "link", "id": "s", "target": "jira"},
+                                {"kind": "link", "id": "jira", "target": "e"},
+                            ]
+                        }
+                    ),
+                ),
+                ("final_result", "{}"),
+            )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(ScriptedModel(invoke), "tenant", "Add Jira", "{}", draft=draft)
+        if isinstance(event, tuple)
+    ]
+    assert frames[-1][1]
+    tool_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.kind == "tool"]
+    assert tool_nodes[-1].data["tool_parameters"]["points"] == {"type": "constant", "value": 5}
+    assert tool_nodes[-1].data["tool_parameters"]["urgent"] == {"type": "constant", "value": True}
+    assert tool_nodes[-1].data["tool_configurations"]["priority"] == {"type": "constant", "value": "High"}

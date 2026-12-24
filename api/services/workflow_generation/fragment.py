@@ -721,7 +721,7 @@ def _operation_tool() -> PromptMessageTool:
         "parent": "Container ID or alias for a child, or to place an isolated root target on an internal link.",
         "node_type": "Exact catalog type for node/update. Inspect describe_node_type when needed.",
         "config": "Native settings only. Objects merge, arrays replace. For collect_via see /workflow/loop.md.",
-        "inputs": 'Incoming bindings, e.g. [{"name":"result","source":"a","output":"text"}]. Tool: string form=llm.',
+        "inputs": 'Incoming bindings, e.g. [{"name":"result","source":"a","output":"text"}]. Tool: non-secret params.',
         "fields": "Start variables for input, code return fields, or scalar LLM structured outputs.",
         "prompt": "LLM instruction, optionally using {{input_name}} or {{#node.output#}}, or short fail message.",
         "code": "Python def main with named inputs returning a dict matching fields.",
@@ -751,6 +751,7 @@ def generate_fragment(
     apply_error: str = "",
     reasoning_effort: str = "low",
     draft: DraftGraph | None = None,
+    knowledge_base_search: Callable[[str, int], dict[str, object]] | None = None,
 ) -> Generator[tuple[ResolvedFragmentPlan, bool] | FragmentActivity]:
     """Stream validated edits and content-free activity for an admitted editor request.
 
@@ -793,6 +794,15 @@ def generate_fragment(
         choices.update((str(item["provider"]), str(item["name"])) for item in page)
         return {"models": page, "total": len(matches), "next_offset": start + 30 if start + 30 < len(matches) else None}
 
+    def search_knowledge_bases(query: str = "", offset: int = 0) -> dict[str, object]:
+        """Search accessible workspace knowledge bases by name or description. No document content or secrets."""
+        if knowledge_base_search is None:
+            return {"knowledge_bases": [], "total": 0, "next_offset": None}
+        try:
+            return knowledge_base_search(query[:100], max(0, offset))
+        except Exception:
+            return {"error": "Knowledge base search unavailable"}
+
     def search_marketplace(query: str) -> dict[str, object]:
         """Find missing tool integrations by public product name. No installation or credentials."""
         if not dify_config.MARKETPLACE_ENABLED or not re.fullmatch(r"[\w ./+-]{1,64}", query):
@@ -818,7 +828,11 @@ def generate_fragment(
                         "tools": [
                             {
                                 "name": tool.name,
-                                "inputs": [p.name for p in tool.parameters if p.form == "llm" and p.type == "string"],
+                                "inputs": [
+                                    {"name": p.name, "type": p.type}
+                                    for p in tool.parameters
+                                    if p.form == "llm" and p.type != "secret-input"
+                                ],
                             }
                             for tool in package.tools[:20]
                         ],
@@ -845,7 +859,15 @@ def generate_fragment(
             if confident or query.casefold() in entry["provider_name"].casefold():
                 matches.append((score, entry))
         matches.sort(key=operator.itemgetter(0), reverse=True)
-        return {"matches": [format_tool_builder_context(entry)[:3500] for _, entry in matches[:5]]}
+        formatted = []
+        for _, entry in matches[:5]:
+            cred_line = (
+                "Credentials: required (ensure provider is authorized in workspace)"
+                if entry.get("needs_credentials")
+                else "Credentials: none required"
+            )
+            formatted.append(f"{format_tool_builder_context(entry)}\n{cred_line}"[:3500])
+        return {"matches": formatted}
 
     def tool_settings(op: FragmentOperation) -> dict[str, object]:
         """Resolve a native tool from tenant discovery or an exact marketplace release, without execution."""
@@ -864,7 +886,7 @@ def generate_fragment(
             params = entry.get("parameters", [])
             plugin, identifier = entry["plugin_id"], entry.get("plugin_unique_identifier", "")
             kind, label = entry["provider_type"], entry["tool_label"]
-        values = {p["name"]: None for p in params if p.get("form") == "llm" and p.get("type") == "string"}
+        values = {p["name"]: None for p in params if p.get("form") == "llm" and p.get("type") != "secret-input"}
         settings = {
             p["name"]: {"type": "constant", "value": p["default"]}
             for p in params
@@ -926,10 +948,10 @@ def generate_fragment(
                 schema=lambda kind: _authoring_model(kind)[1],
             )
 
-        def inspect_node(node_id: str) -> dict[str, object]:
-            """Read a node by alias or ID and its current adjacent links, without literal draft settings."""
+        def inspect_node(node_id: str, include_config: bool = False) -> dict[str, object]:
+            """Read a node by alias or ID and its adjacent links. Set include_config=True for redacted settings."""
             if editor:
-                return editor.inspect(node_id)
+                return editor.inspect(node_id, include_config=include_config)
             if node_id not in nodes:
                 return {"error": "Node unavailable in snapshot"}
             adjacent = [link for link in links if node_id in (link["source"], link["target"])]
@@ -937,6 +959,52 @@ def generate_fragment(
             if snapshot.get("focused_id") == node_id:
                 details["settings"] = snapshot.get("focused_settings", {})
             return details
+
+        def search_nodes(query: str = "", node_type: str = "", offset: int = 0) -> dict[str, object]:
+            """Search nodes in the current draft by id, title, description or node_type without exposing secrets."""
+            if editor:
+                return editor.search_nodes(query, node_type, offset)
+            needle = query.strip().casefold()
+            kind_filter = node_type.strip().casefold()
+            matches = [
+                {
+                    "id": n["id"],
+                    "type": n.get("type", ""),
+                    "title": n.get("title", ""),
+                    "parent": n.get("parent", ""),
+                    "outputs": n.get("outputs", [])[:16],
+                }
+                for n in summaries
+                if "id" in n
+                and (not kind_filter or str(n.get("type", "")).casefold() == kind_filter)
+                and (not needle or needle in f"{n['id']} {n.get('title', '')} {n.get('type', '')}".casefold())
+            ]
+            start = max(0, offset)
+            page = matches[start : start + 20]
+            return {
+                "nodes": page,
+                "total": len(matches),
+                "next_offset": start + 20 if start + 20 < len(matches) else None,
+            }
+
+        def list_available_variables(node_id: str = "", parent: str = "") -> dict[str, object]:
+            """List variables and types legally readable at a target node or container scope."""
+            if editor:
+                return editor.available_variables(node_id, parent)
+            variables: list[dict[str, object]] = []
+            if is_chatflow:
+                variables.append({"selector": ["sys", "query"], "type": "string", "source_type": "sys"})
+            for n in summaries:
+                if "id" in n and (not parent or n.get("parent") in ("", parent)):
+                    for out in n.get("outputs", []):
+                        variables.append(
+                            {
+                                "selector": [n["id"], out],
+                                "type": "unknown",
+                                "source_type": n.get("type", ""),
+                            }
+                        )
+            return {"variables": variables[:64], "more": len(variables) > 64}
 
         def find_references(node_id: str, output: str = "") -> dict[str, object]:
             """Find current consumers of a node or output by alias or ID. Results are bounded."""
@@ -1008,9 +1076,12 @@ def generate_fragment(
             messages.append(UserPromptMessage(content=json.dumps({"apply_error": apply_error}, ensure_ascii=False)))
         functions: list[Callable[..., object]] = [
             inspect_node,
+            search_nodes,
+            list_available_variables,
             find_references,
             validate_workflow,
             list_models,
+            search_knowledge_bases,
             search_tools,
             search_marketplace,
             describe_node_type,

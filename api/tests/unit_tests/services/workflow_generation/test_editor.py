@@ -50,7 +50,7 @@ def editor() -> DraftEditor:
         (Op(kind="llm", id="a", prompt="{{unknown}}"), "declared input"),
         (Op(kind="llm", id="a", prompt="{{#unfinished"), "Malformed"),
         (Op(kind="llm", id="a", config={"model": "bad"}), "model selection"),
-        (Op(kind="tool", id="a", inputs=[FragmentInput(name="other", value="x")]), "declared string"),
+        (Op(kind="tool", id="a", inputs=[FragmentInput(name="other", value="x")]), "declared non-secret"),
         (Op(kind="update", id="s", node_type="start", config={"items": [{"secret": "x"}]}), "credentials"),
         (Op(kind="update", id="s", node_type="llm"), "type mismatch"),
         (Op(kind="bind_alias", id="a", target="missing"), "fresh"),

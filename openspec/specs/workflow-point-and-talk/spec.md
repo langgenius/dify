@@ -119,6 +119,34 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 - **AND** authoring guidance ranks installed workspace tools and official or partner marketplace integrations ahead of generic HTTP or code steps and requires clarifying missing integrations, credentials or resources rather than silently substituting workarounds
 - **AND** lookups reflect edits already applied to the generation's private draft, expose no additional literal settings, and cannot see concurrent edits by other authors
 
+#### Scenario: Discover workspace knowledge bases for retrieval
+
+- **WHEN** an author asks to retrieve from a workspace knowledge base
+- **THEN** the assistant can search accessible workspace knowledge bases by name or description without reading document contents or credentials
+- **AND** completion rejects a newly configured knowledge retrieval step that does not select at least one knowledge base
+
+#### Scenario: Inspect redacted node configuration before editing
+
+- **WHEN** an author asks to incrementally update an existing node's rules, prompt, schema or code
+- **THEN** the assistant can inspect a bounded, secret-redacted view of that node's editable settings so existing unrelated entries are preserved
+- **AND** platform-managed secrets, authorization headers, cookies and secret tool or trigger inputs remain excluded from the inspected configuration
+
+#### Scenario: Validate unconnected branches and duplicate end outputs
+
+- **WHEN** a generation creates or edits a branching step, a failure-branch strategy or multiple Workflow End steps
+- **THEN** completion reports any unconnected branch handle (including else, classifier classes, human-input timeout and failure branches) and any duplicate End output variable name so the assistant can repair the draft in the same generation
+
+#### Scenario: Inspect available variables and search distant nodes
+
+- **WHEN** an author edits a complex or large canvas exceeding the local snapshot
+- **THEN** the assistant can search nodes across the private draft by title, identifier or type and query which upstream, container-scoped, environment and conversation variables and types are legally readable at the target scope, without disclosing secret values
+
+#### Scenario: Bind typed tool parameters with credential awareness
+
+- **WHEN** an author adds a tool with non-string parameters or chooses among installed tools
+- **THEN** tool discovery reports whether each installed tool requires workspace credentials and exposes non-secret parameter types
+- **AND** the assistant can bind non-secret string, numeric, boolean, selection and variable-typed tool parameters while secret tool inputs remain blocked
+
 #### Scenario: Keep platform-managed secrets outside model context
 
 - **GIVEN** a workflow uses secret environment variables, HTTP authorization or plugin inputs marked as secret

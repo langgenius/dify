@@ -226,10 +226,129 @@ def outputs(node: DraftNode) -> dict[str, str]:
 def _handles(node: DraftNode) -> list[str]:
     """Compute branch identities after edits, retaining catalog handles for custom blocks."""
     if node.kind == "if-else":
-        return [str(c.get("case_id", "")) for c in node.data.get("cases") or []] + ["false"]
-    if node.kind == "question-classifier":
-        return [str(c.get("id", "")) for c in node.data.get("classes") or []]
-    return node.handles
+        handles = [str(c.get("case_id", "")) for c in node.data.get("cases") or []] + ["false"]
+    elif node.kind == "question-classifier":
+        handles = [str(c.get("id", "")) for c in node.data.get("classes") or []]
+    elif node.kind == "human-input":
+        actions = [str(a.get("id", "")) for a in node.data.get("user_actions") or [] if isinstance(a, dict)]
+        handles = [*actions, "__timeout"] if actions else list(node.handles)
+    else:
+        handles = list(node.handles)
+    if node.data.get("error_strategy") == "fail-branch" and "fail-branch" not in handles:
+        handles.append("fail-branch")
+    return handles
+
+
+_REDACTED_CONFIG_KEYS = frozenset(
+    {
+        "authorization",
+        "headers",
+        "cookies",
+        "api_key",
+        "credential_id",
+        "password",
+        "secret",
+        "token",
+        "plugin_unique_identifier",
+        "paramSchemas",
+        "parameters_schema",
+    }
+)
+
+
+def _secret_parameter_names(data: dict[str, Any]) -> set[str]:
+    """Collect parameter names declared as secret-input in tool or trigger schemas."""
+    names: set[str] = set()
+    for schema_key in ("paramSchemas", "parameters_schema"):
+        schema = data.get(schema_key)
+        if isinstance(schema, list):
+            for item in schema:
+                if isinstance(item, dict) and item.get("type") == "secret-input" and isinstance(item.get("name"), str):
+                    names.add(item["name"])
+    return names
+
+
+def _sanitize_value(value: Any, secret_names: set[str], *, depth: int = 0) -> Any:
+    """Return a bounded, secret-free copy of non-sensitive node settings."""
+    if depth > 8:
+        return "..."
+    if isinstance(value, str):
+        return value if len(value) <= 4000 else value[:4000] + "…"
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    if isinstance(value, list):
+        return [_sanitize_value(item, secret_names, depth=depth + 1) for item in value[:64]]
+    if isinstance(value, dict):
+        result: dict[str, Any] = {}
+        for k, v in value.items():
+            key = str(k)
+            if key in _REDACTED_CONFIG_KEYS or key in secret_names:
+                continue
+            if key == "model" and isinstance(v, dict):
+                result[key] = {
+                    mk: _sanitize_value(mv, secret_names, depth=depth + 1)
+                    for mk, mv in v.items()
+                    if mk in {"provider", "name", "mode", "completion_params"}
+                }
+                continue
+            result[key] = _sanitize_value(v, secret_names, depth=depth + 1)
+        return result
+    return None
+
+
+def sanitize_node_config(data: dict[str, Any]) -> dict[str, Any]:
+    """Extract a bounded, secret-free view of a node's editable configuration."""
+    secret_names = _secret_parameter_names(data)
+    sanitized = _sanitize_value(data, secret_names)
+    if not isinstance(sanitized, dict):
+        return {}
+    if len(json.dumps(sanitized, ensure_ascii=False)) <= 8000:
+        return sanitized
+    priority = (
+        "type",
+        "title",
+        "cases",
+        "classes",
+        "structured_output_enabled",
+        "structured_output",
+        "dataset_ids",
+        "query_variable_selector",
+        "variables",
+        "outputs",
+        "loop_variables",
+        "break_conditions",
+        "loop_count",
+        "iterator_selector",
+        "output_selector",
+        "items",
+        "user_actions",
+        "error_strategy",
+        "model",
+    )
+    compact = {k: sanitized[k] for k in priority if k in sanitized}
+    compact["_truncated"] = True
+    return compact
+
+
+def _coerce_tool_literal(ptype: str, raw: str) -> Any:
+    """Coerce a string tool input literal to its declared scalar parameter type."""
+    if ptype == "number":
+        text = raw.strip()
+        try:
+            num: int | float = int(text) if re.fullmatch(r"-?\d+", text) else float(text)
+        except ValueError as exc:
+            raise EditError(f"Expected a numeric tool value, got {raw[:32]!r}.") from exc
+        if not math.isfinite(num):
+            raise EditError("Tool numeric value must be finite.")
+        return num
+    if ptype == "boolean":
+        lowered = raw.strip().lower()
+        if lowered == "true":
+            return True
+        if lowered == "false":
+            return False
+        raise EditError(f"Expected a boolean tool value (true/false), got {raw[:32]!r}.")
+    return raw
 
 
 def _check_keys(value: Any) -> None:
@@ -296,16 +415,17 @@ class DraftEditor:
             raise EditError(f"Unknown node: {key[:128]}. Define it first.")
         return node
 
-    def inspect(self, key: str) -> dict[str, Any]:
-        """Return a bounded structural view. Never return draft settings to the model."""
+    def inspect(self, key: str, *, include_config: bool = False) -> dict[str, Any]:
+        """Return a bounded structural view, optionally with secret-redacted editable settings."""
         node = self.nodes.get(self.resolve(key))
         if not node:
             return {"error": "Node unavailable in draft"}
         adjacent = [e.model_dump() for e in self.links if node.id in (e.source, e.target)]
-        return {
+        result: dict[str, Any] = {
             "node": {
                 "id": node.id,
                 "type": node.kind,
+                "title": str(node.data.get("title") or ""),
                 "parent": node.parent,
                 "outputs": list(outputs(node))[:64],
                 "handles": _handles(node)[:64],
@@ -314,6 +434,135 @@ class DraftEditor:
             "links": adjacent[:32],
             "more": len(adjacent) > 32,
         }
+        if include_config:
+            result["config"] = sanitize_node_config(node.data)
+        return result
+
+    def search_nodes(self, query: str = "", node_type: str = "", offset: int = 0) -> dict[str, Any]:
+        """Search nodes in the current draft by id, title, description or type without exposing secrets."""
+        needle = query.strip().casefold()
+        kind_filter = node_type.strip().casefold()
+        matches = []
+        for node in self.nodes.values():
+            if kind_filter and node.kind.casefold() != kind_filter:
+                continue
+            title = str(node.data.get("title") or "")
+            desc = str(node.data.get("desc") or "")
+            haystack = f"{node.id} {title} {desc} {node.kind}".casefold()
+            if needle and needle not in haystack:
+                continue
+            matches.append(
+                {
+                    "id": node.id,
+                    "type": node.kind,
+                    "title": title,
+                    "parent": node.parent,
+                    "outputs": list(outputs(node))[:16],
+                    "handles": _handles(node)[:16],
+                }
+            )
+        start = max(0, offset)
+        page = matches[start : start + 20]
+        return {
+            "nodes": page,
+            "total": len(matches),
+            "next_offset": start + 20 if start + 20 < len(matches) else None,
+        }
+
+    def available_variables(self, node_id: str = "", parent: str = "") -> dict[str, Any]:
+        """List variables and their known types readable at a target node or container scope."""
+        incoming: dict[str, set[str]] = {k: set() for k in self.nodes}
+        for edge in self.links:
+            if edge.source in self.nodes and edge.target in self.nodes:
+                incoming[edge.target].add(edge.source)
+
+        def ancestors(key: str) -> set[str]:
+            seen: set[str] = set()
+            pending = list(incoming.get(key, ()))
+            while pending:
+                current = pending.pop()
+                if current not in seen:
+                    seen.add(current)
+                    pending.extend(incoming[current] - seen)
+            return seen
+
+        scope_parent = ""
+        if node_id:
+            target = self.nodes.get(self.resolve(node_id))
+            if not target:
+                return {"error": "Node unavailable in draft"}
+            scope_parent = target.parent
+            above = ancestors(target.id)
+            if scope_parent:
+                above |= ancestors(scope_parent)
+                above.add(scope_parent)
+        elif parent:
+            container = self.nodes.get(self.resolve(parent))
+            if not container or container.kind not in _CONTAINERS:
+                return {"error": "Container unavailable in draft"}
+            scope_parent = container.id
+            above = (
+                ancestors(container.id)
+                | {container.id}
+                | {n.id for n in self.nodes.values() if n.parent == container.id and n.kind not in _ENTRIES}
+            )
+        else:
+            above = {n.id for n in self.nodes.values() if not n.parent}
+
+        variables: list[dict[str, Any]] = []
+        if self.chat:
+            variables.append({"selector": ["sys", "query"], "type": "string", "source_type": "sys"})
+            for var in self.conversation_variables.values():
+                variables.append(
+                    {"selector": ["conversation", var.name], "type": var.value_type, "source_type": "conversation"}
+                )
+        for var in self.environment_variables.values():
+            variables.append({"selector": ["env", var.name], "type": var.value_type, "source_type": "env"})
+
+        if scope_parent and scope_parent in self.nodes:
+            container = self.nodes[scope_parent]
+            if container.kind == "iteration":
+                variables.extend(
+                    (
+                        {"selector": [container.id, "item"], "type": "any", "source_type": "iteration"},
+                        {"selector": [container.id, "index"], "type": "number", "source_type": "iteration"},
+                    )
+                )
+            elif container.kind == "loop":
+                for name, var_type in outputs(container).items():
+                    variables.append(
+                        {"selector": [container.id, name], "type": var_type or "unknown", "source_type": "loop"}
+                    )
+
+        for producer_id in sorted(above):
+            producer = self.nodes.get(producer_id)
+            if not producer or producer.id == scope_parent or producer.kind in _ENTRIES:
+                continue
+            for out_name, out_type in outputs(producer).items():
+                variables.append(
+                    {
+                        "selector": [producer.id, out_name],
+                        "type": out_type or "unknown",
+                        "source_type": producer.kind,
+                        "source_title": str(producer.data.get("title") or ""),
+                    }
+                )
+                if out_name == "structured_output" and producer.kind == "llm":
+                    props = (producer.data.get("structured_output") or {}).get("schema", {}).get("properties", {})
+                    if isinstance(props, dict):
+                        for field_name, field_schema in props.items():
+                            field_type = (
+                                field_schema.get("type", "unknown") if isinstance(field_schema, dict) else "unknown"
+                            )
+                            variables.append(
+                                {
+                                    "selector": [producer.id, "structured_output", str(field_name)],
+                                    "type": str(field_type),
+                                    "source_type": producer.kind,
+                                    "source_title": str(producer.data.get("title") or ""),
+                                }
+                            )
+        return {"variables": variables[:64], "more": len(variables) > 64}
 
     def find(self, key: str, output: str) -> dict[str, Any]:
         """List matching current consumers, including unresolved references to removed nodes."""
@@ -404,6 +653,7 @@ class DraftEditor:
     def _shorthand(self, op: FragmentOperation) -> dict[str, Any]:
         """Convert built-in editing calls to native node settings; never execute generated code."""
         values: dict[str, str] = {}
+        selectors: dict[str, list[str]] = {}
         variables = []
         for item in op.inputs:
             if not item.name or item.name in values or "{{" in item.value or (item.source and item.value):
@@ -413,6 +663,7 @@ class DraftEditor:
                 if len(path) > 8 or not all(re.fullmatch(r"[\w-]+", part) for part in path):
                     raise EditError("Use source=node and output=field or structured_output.field.")
                 variables.append({"variable": item.name, "value_selector": path})
+                selectors[item.name] = path
                 values[item.name] = "{{#" + ".".join(path) + "#}}"
             else:
                 values[item.name] = item.value
@@ -462,10 +713,36 @@ class DraftEditor:
         if op.kind == "tool":
             data = self.tool(op)
             params = data["tool_parameters"]
+            configs = data.setdefault("tool_configurations", {})
+            schemas = {
+                str(p["name"]): p
+                for p in data.get("paramSchemas") or []
+                if isinstance(p, dict) and isinstance(p.get("name"), str)
+            }
             for name, value in values.items():
-                if name not in params:
-                    raise EditError("Tool input must be a declared string parameter with form=llm.")
-                params[name] = {"type": "mixed", "value": value}
+                schema = schemas.get(name, {})
+                ptype = str(schema.get("type") or "string")
+                pform = str(schema.get("form") or ("llm" if name in params else ""))
+                if ptype == "secret-input":
+                    raise EditError("Cannot set secret tool parameters.")
+                if name in params:
+                    if name in selectors:
+                        if ptype in {"string", "select"}:
+                            params[name] = {"type": "mixed", "value": value}
+                        else:
+                            params[name] = {"type": "variable", "value": selectors[name]}
+                    elif ptype in {"number", "boolean"}:
+                        params[name] = {"type": "constant", "value": _coerce_tool_literal(ptype, value)}
+                    elif ptype == "select":
+                        params[name] = {"type": "constant", "value": value}
+                    else:
+                        params[name] = {"type": "mixed", "value": value}
+                elif pform == "form":
+                    if name in selectors:
+                        raise EditError(f"Tool configuration '{name}' requires a literal value.")
+                    configs[name] = {"type": "constant", "value": _coerce_tool_literal(ptype, value)}
+                else:
+                    raise EditError("Tool input must be a declared non-secret tool parameter.")
             data["tool_parameters"] = {k: v for k, v in params.items() if v is not None}
             return data
         if op.kind == "fail":
@@ -782,6 +1059,7 @@ class DraftEditor:
         for edge in self.links:
             if edge.source in outgoing:
                 outgoing[edge.source].append(edge)
+        seen_end_outputs: dict[str, str] = {}
         for key, node in self.nodes.items():
             above = ancestors(key)
             if key in above:
@@ -802,25 +1080,47 @@ class DraftEditor:
                     yield f"Invalid automatic entry for {key}."
                 elif not outgoing[entry.id]:
                     yield f"{key}: connect the automatic entry to the first child."
-            if node.kind in {"if-else", "question-classifier"}:
+            if node.kind in {"if-else", "question-classifier", "human-input"}:
                 handles = _handles(node)
-                if not handles or not all(handles) or len(handles) != len(set(handles)):
+                if node.kind in {"if-else", "question-classifier"} and (
+                    not handles or not all(handles) or len(handles) != len(set(handles))
+                ):
                     yield f"{key}: missing or duplicate branch handles."
-                for route in outgoing[key]:
-                    if route.target in self.failures:
-                        if not any(e.handle != route.handle and e.target not in self.failures for e in outgoing[key]):
-                            yield f"{key}: failure requires a separate success branch."
-                        if any(e.handle == route.handle and e.target != route.target for e in outgoing[key]):
-                            yield f"{key}: failure branch also reaches success."
-                        if any(
-                            e.target == other.target
-                            for prev in incoming[key]
-                            for e in outgoing[prev]
-                            for other in outgoing[key]
-                        ):
-                            yield f"{key}: connection bypasses the decision."
-            if node.kind == "end" and not node.data.get("outputs"):
-                yield f"{key}: bind at least one output."
+                connected_handles = {e.handle for e in outgoing[key]}
+                for handle in handles:
+                    if handle and handle not in connected_handles:
+                        yield f"{key}: branch '{handle}' has no outgoing connection."
+                if node.kind in {"if-else", "question-classifier"}:
+                    for route in outgoing[key]:
+                        if route.target in self.failures:
+                            if not any(
+                                e.handle != route.handle and e.target not in self.failures for e in outgoing[key]
+                            ):
+                                yield f"{key}: failure requires a separate success branch."
+                            if any(e.handle == route.handle and e.target != route.target for e in outgoing[key]):
+                                yield f"{key}: failure branch also reaches success."
+                            if any(
+                                e.target == other.target
+                                for prev in incoming[key]
+                                for e in outgoing[prev]
+                                for other in outgoing[key]
+                            ):
+                                yield f"{key}: connection bypasses the decision."
+            elif node.data.get("error_strategy") == "fail-branch":
+                if not any(e.handle == "fail-branch" for e in outgoing[key]):
+                    yield f"{key}: branch 'fail-branch' has no outgoing connection."
+            if node.kind == "knowledge-retrieval" and not node.data.get("dataset_ids"):
+                yield f"{key}: select at least one knowledge base in dataset_ids (use search_knowledge_bases)."
+            if node.kind == "end":
+                if not node.data.get("outputs"):
+                    yield f"{key}: bind at least one output."
+                for out in node.data.get("outputs") or []:
+                    var_name = str(out.get("variable") or "") if isinstance(out, dict) else ""
+                    if var_name:
+                        if var_name in seen_end_outputs:
+                            yield f"{key}: duplicate End output variable '{var_name}'."
+                        else:
+                            seen_end_outputs[var_name] = key
             if node.kind == "answer" and not node.data.get("answer"):
                 yield f"{key}: configure the reply."
             if node.kind == "iteration" and (
