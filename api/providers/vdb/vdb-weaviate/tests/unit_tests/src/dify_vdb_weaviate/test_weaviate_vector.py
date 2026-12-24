@@ -4,6 +4,7 @@ import json
 import threading
 import unittest
 from collections.abc import Generator
+from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any, Self, override
 from unittest.mock import MagicMock, patch
@@ -22,6 +23,7 @@ from dify_vdb_weaviate.weaviate_vector import (
 )
 from sqlalchemy.orm import Session
 from weaviate import WeaviateClient
+from weaviate.classes.config import Property
 from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, FilterReturn
 from weaviate.collections.classes.batch import DeleteManyReturn
@@ -159,6 +161,26 @@ class _MetadataCollection:
     """Store rows by object ID and apply the SDK's equality filters in memory."""
 
     rows: dict[str, dict[str, str]]
+    properties: list[Property] = dataclasses.field(default_factory=list)
+    vectors: dict[str, dict[str, list[float]] | None] = dataclasses.field(default_factory=dict)
+
+    @property
+    def config(self) -> Self:
+        return self
+
+    def get(self) -> Self:
+        return self
+
+    @property
+    def batch(self) -> Self:
+        return self
+
+    def dynamic(self) -> nullcontext[Self]:
+        return nullcontext(self)
+
+    def add_object(self, *, properties: dict[str, str], uuid: str, vector: dict[str, list[float]] | None) -> None:
+        self.rows[uuid] = properties
+        self.vectors[uuid] = vector
 
     @property
     def data(self) -> Self:
@@ -173,6 +195,7 @@ class _MetadataCollection:
         ]
         for row_id in matches:
             del self.rows[row_id]
+            self.vectors.pop(row_id, None)
         return DeleteManyReturn(failed=0, matches=len(matches), objects=None, successful=len(matches))
 
 
@@ -184,6 +207,9 @@ class _MetadataCollections:
 
     def exists(self, name: str) -> bool:
         return name in self.by_name
+
+    def create(self, *, name: str, properties: list[Property], vector_config: object) -> None:
+        self.by_name[name] = _MetadataCollection({}, properties)
 
     def use(self, name: str) -> _MetadataCollection:
         return self.by_name[name]
@@ -526,65 +552,30 @@ class TestWeaviateVector(unittest.TestCase):
 
         assert wv.get_collection_name(dataset) == f"{dify_config.VECTOR_INDEX_NAME_PREFIX}_ds_2_Node"
 
-    def test_create_calls_collection_setup_then_add_texts(self):
-        doc = Document(page_content="hello", metadata={})
-        wv, _ = self._create_weaviate_vector()
-        wv._create_collection = MagicMock()
-        wv.add_texts = MagicMock()
+    @pytest.mark.usefixtures("setup_mock_redis")
+    def test_create_stores_initial_document_and_embedding(self) -> None:
+        """The first batch must land in the new collection with its original ID and vector."""
+        wv, client = self._create_weaviate_vector()
+        collections = _MetadataCollections({})
+        client.collections = collections
+        doc_id = "123e4567-e89b-12d3-a456-426614174000"
+        doc = Document(page_content="hello", metadata={"doc_id": doc_id})
 
         wv.create([doc], [[0.1, 0.2]])
 
-        wv._create_collection.assert_called_once()
-        wv.add_texts.assert_called_once_with([doc], [[0.1, 0.2]])
+        collection = collections.use(self.collection_name)
+        assert collection.rows == {doc_id: {"text": "hello", "doc_id": doc_id}}
+        assert collection.vectors == {doc_id: {"default": [0.1, 0.2]}}
 
-    @patch("dify_vdb_weaviate.weaviate_vector.redis_client")
-    @patch("dify_vdb_weaviate.weaviate_vector.dify_config")
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
-    def test_create_collection_includes_doc_type_property(self, mock_weaviate_module, mock_dify_config, mock_redis):
-        """Test that _create_collection defines doc_type in the schema properties."""
-        # Mock Redis
-        mock_lock = MagicMock()
-        mock_lock.__enter__ = MagicMock()
-        mock_lock.__exit__ = MagicMock()
-        mock_redis.lock.return_value = mock_lock
-        mock_redis.get.return_value = None
-        mock_redis.set.return_value = None
+    def test_create_collection_includes_doc_type_property(self) -> None:
+        """New collections support document type metadata in their initial schema."""
+        wv, client = self._create_weaviate_vector()
+        collections = _MetadataCollections({})
+        client.collections = collections
 
-        # Mock dify_config
-        mock_dify_config.WEAVIATE_TOKENIZATION = None
+        wv._create_collection(_CollectionCache({}))
 
-        # Mock client
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = True
-        mock_weaviate_module.connect_to_custom.return_value = mock_client
-        mock_client.collections.exists.return_value = False
-
-        # Mock _ensure_properties to avoid side effects
-        mock_col = MagicMock()
-        mock_client.collections.use.return_value = mock_col
-        mock_cfg = MagicMock()
-        mock_cfg.properties = []
-        mock_col.config.get.return_value = mock_cfg
-
-        wv = WeaviateVector(
-            collection_name=self.collection_name,
-            config=self.config,
-            attributes=self.attributes,
-        )
-        wv._create_collection()
-
-        # Verify collections.create was called
-        mock_client.collections.create.assert_called_once()
-
-        # Extract properties from the create call
-        call_kwargs = mock_client.collections.create.call_args
-        properties = call_kwargs.kwargs.get("properties")
-
-        # Verify doc_type is among the defined properties
-        property_names = [p.name for p in properties]
-        assert "doc_type" in property_names, (
-            f"doc_type should be in collection schema properties, got: {property_names}"
-        )
+        assert "doc_type" in {prop.name for prop in collections.use(self.collection_name).properties}
 
     def test_create_collection_returns_early_when_cache_key_exists(self) -> None:
         WeaviateVector._init_client(self.config, _OfflineClient)
