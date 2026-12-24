@@ -6,6 +6,7 @@
 - [Example](#example)
 - [Branches](#branches)
 - [`placeholders.md`](placeholders.md): every `{{#…#}}` and `[§…§]` you can write in a text.
+- [`steps/examples.md`](steps/examples.md): short examples of the other common steps.
 - [`steps/fields.md`](steps/fields.md): the fields and outputs of a step type.
 - [`steps/logic.md`](steps/logic.md): which step does a job without code. Read it before you write a `code` step.
 - [`steps/start.md`](steps/start.md): input variables, files, a webhook or a schedule.

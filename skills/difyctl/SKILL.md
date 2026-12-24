@@ -19,7 +19,7 @@ Talk to the user in the language of their latest request, from the first reply t
 - [`references/workspace-skills.md`](references/workspace-skills.md): list, read, create, change, roll back or publish a workspace skill.
 - [`references/mcp.md`](references/mcp.md): work through the `dify_*` tools.
 
-Every page opens with such a list. Read only the pages your task needs.
+Every page opens with such a list. Open a page when you reach the work it is for, not before.
 
 ## Pick one way in
 
