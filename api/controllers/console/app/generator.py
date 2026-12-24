@@ -727,7 +727,7 @@ class WorkflowFragmentApi(Resource):
             raise CompletionRequestError(ex.description) from ex
 
         account_id = ""
-        request_id: str | None = None
+        request_id = ""
         trace_id: str | None = None
         if has_request_context():
             try:
