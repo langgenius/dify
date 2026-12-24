@@ -130,6 +130,22 @@ it('shows the next image fitted after the previous one was zoomed', async () => 
   await expect.element(button('operation.zoomOut')).toBeDisabled()
 })
 
+it('starts fitted again after the reader leaves a zoomed image and returns to it', async () => {
+  await open(svg(1600, 1000), svg(1600, 1000))
+  const fitted = rect()
+  await image().click()
+  await expect.element(button('operation.zoomOut')).toBeEnabled()
+  await button('lightbox.next').click()
+  await expect.element(page.getByRole('dialog', { name: 'image-1' })).toBeVisible()
+  await button('lightbox.previous').click()
+  await expect.element(page.getByRole('dialog', { name: 'image-0' })).toBeVisible()
+  await expect.element(image()).toBeVisible()
+  await expect.element(button('operation.zoomOut')).toBeDisabled()
+  expect(rect().width).toBeCloseTo(fitted.width)
+  await image().click()
+  await expect.poll(() => rect().width).toBeCloseTo(fitted.width * 2)
+})
+
 it('opens a long screenshot at its top, wide enough to read', async () => {
   await open(svg(800, 8000))
   await expect.poll(() => rect().width).toBeCloseTo(800)

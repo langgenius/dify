@@ -204,16 +204,23 @@ it.each(['network', 'http'])(
   },
 )
 
-it('copies an SVG as PNG pixels', async () => {
+it.each([
+  [
+    'without dimensions',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"><rect width="60" height="80" fill="#f00"/><rect x="60" width="60" height="80" fill="#00f"/></svg>',
+  ],
+  [
+    'with HTML in it, like an exported workflow',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><foreignObject width="120" height="80"><div xmlns="http://www.w3.org/1999/xhtml" style="height:80px;background:linear-gradient(90deg,#f00 50%,#00f 50%)"></div></foreignObject></svg>',
+  ],
+])('copies an SVG %s as sharp PNG pixels', async (_, markup) => {
   await page.viewport(640, 480)
-  await setup({
-    src: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="60" height="80" fill="#f00"/><rect x="60" width="60" height="80" fill="#00f"/></svg>')}`,
-  })
+  await setup({ src: `data:image/svg+xml,${encodeURIComponent(markup)}` })
   await button('copyImage').click()
   await expect.element(button('imageCopied')).toBeVisible()
   expect(await readImagePixels(copied!)).toEqual({
-    width: 120,
-    height: 80,
+    width: 1600,
+    height: 1067,
     left: [255, 0, 0, 255],
     right: [0, 0, 255, 255],
   })

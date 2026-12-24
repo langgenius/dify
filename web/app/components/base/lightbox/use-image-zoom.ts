@@ -34,9 +34,9 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
   const naturalRef = useRef<Size | null>(null)
   const scaleRef = useRef(1)
   const [zoom, setZoom] = useState({ imageKey, isZoomed: false, isMax: false })
-  // Another image mounts its own element, which starts fitted.
-  const isZoomed = zoom.imageKey === imageKey && zoom.isZoomed
-  const isMax = zoom.imageKey === imageKey && zoom.isMax
+  // Every image mounts its own element, which starts fitted, also when the reader returns to it.
+  if (zoom.imageKey !== imageKey) setZoom({ imageKey, isZoomed: false, isMax: false })
+  const { isZoomed, isMax } = zoom
 
   const measure = () => {
     const scroller = scrollerRef.current

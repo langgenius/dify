@@ -2,6 +2,19 @@ import { noop } from 'es-toolkit/function'
 import mime from 'mime'
 import { downloadBlob } from '@/utils/download'
 
+const SVG_COPY_SIZE = 1600
+
+function readAsDataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.addEventListener('loadend', () => {
+      if (typeof reader.result === 'string') resolve(reader.result)
+      else reject(new Error('Unable to read image'))
+    })
+    reader.readAsDataURL(blob)
+  })
+}
+
 async function fetchImage(src: string) {
   // oxlint-disable-next-line no-restricted-globals -- Read arbitrary image URL or data URI bytes into a Blob for the clipboard or a download.
   const response = await fetch(src)
@@ -13,27 +26,29 @@ async function fetchImageAsPng(src: string) {
   const blob = await fetchImage(src)
   if (blob.type === 'image/png') return blob
 
-  const url = URL.createObjectURL(blob)
-  try {
-    // `createImageBitmap` cannot decode SVG.
-    const image = new Image()
-    image.src = url
-    await image.decode()
-    const canvas = document.createElement('canvas')
-    canvas.width = image.naturalWidth
-    canvas.height = image.naturalHeight
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('Unable to convert image')
-    context.drawImage(image, 0, 0)
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((png) => {
-        if (png) resolve(png)
-        else reject(new Error('Unable to encode image'))
-      }, 'image/png')
-    })
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+  // Not `createImageBitmap`, which cannot decode SVG, nor an object URL, which taints the canvas for
+  // an SVG with HTML in it, such as an exported workflow.
+  const image = new Image()
+  image.src = await readAsDataUrl(blob)
+  await image.decode()
+  const { naturalWidth, naturalHeight } = image
+  // An SVG stays sharp at any size, and one without dimensions reports only a small default.
+  const scale =
+    blob.type === 'image/svg+xml'
+      ? Math.max(1, SVG_COPY_SIZE / Math.max(naturalWidth, naturalHeight))
+      : 1
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(naturalWidth * scale)
+  canvas.height = Math.round(naturalHeight * scale)
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Unable to convert image')
+  context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((png) => {
+      if (png) resolve(png)
+      else reject(new Error('Unable to encode image'))
+    }, 'image/png')
+  })
 }
 
 export async function copyImage(src: string) {

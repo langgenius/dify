@@ -37,7 +37,8 @@ export function LightboxViewer() {
   const label = name || t(($) => $['common.preview'], { ns: 'workflow' })
   // Without the source: a refetch that only signs the URL again keeps the element and its zoom.
   const imageKey = `${attempt}:${item?.value}`
-  const loadResult = settled?.imageKey === imageKey ? settled : null
+  if (settled && settled.imageKey !== imageKey) setSettled(null)
+  const loadResult = settled
   const result = item?.src ? loadResult : { size: null }
   const zoom = useImageZoom(popupRef, imageKey)
   const { scrollerRef, imageRef } = zoom
