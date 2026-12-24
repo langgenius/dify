@@ -1,8 +1,12 @@
 import type { RegistrationEntryMode } from './base/amplitude/registration-session-state'
 import Cookies from 'js-cookie'
-import { takeOAuthRegistration } from '@/app/oauth-registration-signal'
+import { isEndUserSignIn } from '@/app/(auth)/signin/_utils/end-user-login'
 import { sendGAEvent } from '@/utils/gtag'
-import { ATTRIBUTION_KEYS } from './base/amplitude/registration-session-state'
+import {
+  ATTRIBUTION_KEYS,
+  clearOAuthRegistrationSignal,
+  readOAuthRegistrationSignal,
+} from './base/amplitude/registration-session-state'
 import {
   normalizeRegistrationAttribution,
   rememberRegistrationSuccess,
@@ -51,12 +55,16 @@ const readOAuthRegistrationAttribution = ({
 }
 
 /**
- * Reports the account that the OAuth sign-in has just created, if it created one. Returns whether
- * the registration was stored for Amplitude, which waits for consent and an identity.
+ * Reports the account that an OAuth sign-in of this kind has just created, if it created one.
+ * Returns whether the registration was stored for Amplitude, which waits for consent and an
+ * identity.
  */
 export const reportOAuthRegistration = (entryMode: RegistrationEntryMode) => {
-  const searchParams = takeOAuthRegistration()
-  if (!searchParams) return false
+  const landingQuery = readOAuthRegistrationSignal()
+  if (landingQuery === null) return false
+  const searchParams = new URLSearchParams(landingQuery)
+  if (isEndUserSignIn(searchParams) !== (entryMode === 'end_user')) return false
+  clearOAuthRegistrationSignal()
 
   const utmInfo = readOAuthRegistrationAttribution({
     cookieValue: Cookies.get('utm_info'),

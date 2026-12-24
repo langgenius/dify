@@ -8,6 +8,7 @@ import {
 } from '@/app/components/base/amplitude/registration-session-state'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
+import { reportOAuthRegistration } from '@/app/components/oauth-registration-attribution'
 import { captureOAuthRegistrationSignal } from '@/app/oauth-registration-signal'
 
 const sendGAEvent = vi.hoisted(() => vi.fn())
@@ -183,8 +184,10 @@ it('does not report again when the reader moves on', async () => {
 
 it('still reports when the document reloads before the page is on screen', async () => {
   window.history.replaceState(null, '', '/apps?oauth_new_user=true&utm_source=blog')
-  captureOAuthRegistrationSignal()
-  expect(sendGAEvent).not.toHaveBeenCalled()
+  // A module instance of its own, like the document that goes away.
+  vi.resetModules()
+  const previousDocument = await import('@/app/oauth-registration-signal')
+  previousDocument.captureOAuthRegistrationSignal()
 
   await land(currentUrl())
 
@@ -192,5 +195,28 @@ it('still reports when the document reloads before the page is on screen', async
     method: 'oauth',
     entry_mode: 'console',
     utm_source: 'blog',
+  })
+})
+
+it('forgets an unreported account when a returning user signs in', async () => {
+  window.history.replaceState(null, '', '/device?oauth_new_user=true')
+  captureOAuthRegistrationSignal()
+
+  await land('/apps?oauth_new_user=false')
+
+  expect(sendGAEvent).not.toHaveBeenCalled()
+})
+
+it('leaves an account created by an end-user sign-in to that sign-in', async () => {
+  window.history.replaceState(null, '', '/signin?is_end_user=1&oauth_new_user=true')
+  captureOAuthRegistrationSignal()
+
+  await land('/apps')
+  expect(sendGAEvent).not.toHaveBeenCalled()
+
+  reportOAuthRegistration('end_user')
+  expect(sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success', {
+    method: 'oauth',
+    entry_mode: 'end_user',
   })
 })

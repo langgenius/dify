@@ -1,6 +1,5 @@
 import {
   clearOAuthRegistrationSignal,
-  readOAuthRegistrationSignal,
   storeOAuthRegistrationSignal,
 } from './components/base/amplitude/registration-session-state'
 
@@ -20,11 +19,4 @@ export function captureOAuthRegistrationSignal() {
   if (marker === 'true') storeOAuthRegistrationSignal(url.search)
   else clearOAuthRegistrationSignal()
   window.history.replaceState(window.history.state, '', url)
-}
-
-/** The query of the landing URL if an account was created. Returns it once. */
-export function takeOAuthRegistration() {
-  const landingQuery = readOAuthRegistrationSignal()
-  clearOAuthRegistrationSignal()
-  return landingQuery === null ? null : new URLSearchParams(landingQuery)
 }

@@ -1,4 +1,7 @@
-import { takeOAuthRegistration } from '../oauth-registration-signal'
+import {
+  clearOAuthRegistrationSignal,
+  readOAuthRegistrationSignal,
+} from '../components/base/amplitude/registration-session-state'
 import { createAppRouter } from '../router'
 
 const createBrowserRouter = vi.hoisted(() => vi.fn((): string => window.location.search))
@@ -10,10 +13,13 @@ vi.mock('react-router', async (importOriginal) => ({
 
 it('takes the new-account marker out of the landing URL before it creates the router', () => {
   window.history.replaceState(null, '', '/apps?oauth_new_user=true&tab=all')
-  onTestFinished(() => window.history.replaceState(null, '', '/'))
+  onTestFinished(() => {
+    clearOAuthRegistrationSignal()
+    window.history.replaceState(null, '', '/')
+  })
 
   createAppRouter()
 
   expect(createBrowserRouter).toHaveReturnedWith('?tab=all')
-  expect(takeOAuthRegistration()?.toString()).toBe('tab=all')
+  expect(readOAuthRegistrationSignal()).toBe('?tab=all')
 })
