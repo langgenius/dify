@@ -7,6 +7,10 @@ import userEvent from '@testing-library/user-event'
 import { useAtomValue } from 'jotai'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
 import { CollectionType } from '@/app/components/tools/types'
+import {
+  agentSoulConfigToFormState,
+  formStateToAgentSoulConfig,
+} from '@/features/agent-v2/agent-composer/conversions'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import {
@@ -364,13 +368,16 @@ const credentialInfo = (credentials: Credential[] = []) => ({
 type ComposerState = {
   dirty: boolean
   tools: AgentSoulConfigFormState['tools']
+  toolSettings: AgentSoulConfigFormState['toolSettings']
 }
 
 function ComposerStateSubscriber() {
   const draft = useAtomValue(agentComposerDraftAtom)
   const dirty = useAtomValue(isAgentComposerDirtyAtom)
   return (
-    <output aria-label="Composer state">{JSON.stringify({ dirty, tools: draft.tools })}</output>
+    <output aria-label="Composer state">
+      {JSON.stringify({ dirty, tools: draft.tools, toolSettings: draft.toolSettings })}
+    </output>
   )
 }
 
@@ -474,6 +481,56 @@ describe('AgentTools', () => {
   })
 
   describe('User Interactions', () => {
+    it('reactivates an existing disabled action instead of duplicating a provider-wide override', async () => {
+      const user = userEvent.setup()
+      toolProviderState.builtInTools = [duckDuckGoProvider]
+      const provider = {
+        provider_type: 'builtin',
+        provider_id: 'duckduckgo',
+        credential_type: 'unauthorized',
+      } as const
+      const draft = agentSoulConfigToFormState({
+        tools: {
+          dify_tools: [
+            provider,
+            {
+              ...provider,
+              tool_name: 'search',
+              enabled: false,
+              max_calls_per_run: 3,
+              runtime_parameters: { query: 'before' },
+            },
+          ],
+        },
+      })
+      renderAgentTools(draft)
+      await user.click(screen.getByRole('button', { name: 'DuckDuckGo' }))
+      expect(screen.getByText('tools.agentTool.disabled')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /agentTool.missing/ }))
+      const input = await screen.findByRole('textbox', { name: 'Search Query' })
+      expect(input).toHaveValue('before')
+      await user.clear(input)
+      await user.type(input, 'after')
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+      expect(screen.queryByText('tools.agentTool.disabled')).not.toBeInTheDocument()
+      const { tools, toolSettings } = readComposerState()
+      expect(tools[0]).toMatchObject({
+        actions: [
+          { id: 'duckduckgo:*', providerWide: true },
+          { id: 'duckduckgo:search', maxCallsPerRun: 3 },
+        ],
+      })
+      const saved = formStateToAgentSoulConfig({ formState: { ...draft, tools, toolSettings } })
+      const entries = saved.tools?.dify_tools
+      expect(entries).toHaveLength(2)
+      expect(entries?.[0]).not.toHaveProperty('tool_name')
+      expect(entries?.[1]).toMatchObject({
+        tool_name: 'search',
+        enabled: true,
+        runtime_parameters: { query: 'after' },
+      })
+    })
+
     it('should remove a provider action when the remove button is clicked', async () => {
       const user = userEvent.setup()
       renderAgentTools()
