@@ -16,6 +16,7 @@ import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useEdgesInteractions } from '../../hooks/use-edges-interactions'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
+import { withVariableTypes } from '../../utils/condition'
 import {
   addCase,
   addCondition,
@@ -57,7 +58,7 @@ const useConfig = (id: string, payload: IfElseNodeType) => {
 
   const filterNumberVar = useCallback((varPayload: Var) => filterNumberVars(varPayload), [])
 
-  const { getIsVarFileAttribute } = useIsVarFileAttribute({
+  const { getIsVarFileAttribute, getVariableType } = useIsVarFileAttribute({
     nodeId: id,
     isInIteration: payload.isInIteration,
     isInLoop: payload.isInLoop,
@@ -174,7 +175,13 @@ const useConfig = (id: string, payload: IfElseNodeType) => {
 
   return {
     readOnly,
-    inputs,
+    inputs: {
+      ...inputs,
+      cases: inputs.cases.map((item) => ({
+        ...item,
+        conditions: withVariableTypes(item.conditions, getVariableType),
+      })),
+    },
     filterVar,
     filterNumberVar,
     handleAddCase,

@@ -155,4 +155,25 @@ describe('if-else/use-config', () => {
       ],
     })
   })
+
+  it('shows the type of the variable a condition reads when none is stored', () => {
+    const payload = createPayload()
+    payload.cases[0]!.conditions = [
+      {
+        id: 'condition-1',
+        variable_selector: ['http', 'status_code'],
+        comparison_operator: ComparisonOperator.equal,
+        value: '200',
+      } as IfElseNodeType['cases'][number]['conditions'][number],
+    ]
+    const { result } = renderNodeConfig(useConfig, payload, {
+      nodes: [
+        createNode({ id: 'http', data: { type: BlockEnum.HttpRequest, title: 'HTTP' } }),
+        createNode({ id: 'node', data: payload }),
+      ],
+      edges: [createEdge({ id: 'edge', source: 'http', target: 'node' })],
+    })
+
+    expect(result.current.config.inputs.cases[0]!.conditions[0]!.varType).toBe(VarType.number)
+  })
 })

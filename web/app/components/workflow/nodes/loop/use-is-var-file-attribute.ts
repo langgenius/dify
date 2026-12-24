@@ -11,24 +11,27 @@ type Params = {
 }
 const useIsVarFileAttribute = ({ nodeId }: Params) => {
   const isChatflow = useAtomValue(isChatflowAtom)
-  const { getBeforeNodesInSameBranch } = useWorkflowGraph()
+  const { getBeforeNodesInSameBranch, getLoopNodeChildren, getNodeById } = useWorkflowGraph()
   const availableNodes = useMemo(() => {
-    return getBeforeNodesInSameBranch(nodeId)
-  }, [getBeforeNodesInSameBranch, nodeId])
+    const loop = getNodeById(nodeId)
+    const inside = loop ? [loop, ...getLoopNodeChildren(nodeId)] : []
+    return [...getBeforeNodesInSameBranch(nodeId), ...inside]
+  }, [getBeforeNodesInSameBranch, getLoopNodeChildren, getNodeById, nodeId])
   const { getCurrentVariableType } = useWorkflowVariables()
-  const getIsVarFileAttribute = (variable: ValueSelector) => {
-    if (variable.length !== 3) return false
-    const parentVariable = variable.slice(0, 2)
-    const varType = getCurrentVariableType({
-      valueSelector: parentVariable,
+  const getVariableType = (valueSelector: ValueSelector) =>
+    getCurrentVariableType({
+      valueSelector,
       availableNodes,
       isChatflow,
       isConstant: false,
     })
-    return varType === VarType.file
+  const getIsVarFileAttribute = (variable: ValueSelector) => {
+    if (variable.length !== 3) return false
+    return getVariableType(variable.slice(0, 2)) === VarType.file
   }
   return {
     getIsVarFileAttribute,
+    getVariableType,
   }
 }
 
