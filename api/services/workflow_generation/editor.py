@@ -209,7 +209,8 @@ def outputs(node: DraftNode) -> dict[str, str]:
     if node.kind == "code":
         return {k: v.get("type", "") for k, v in (data.get("outputs") or {}).items() if isinstance(v, dict)}
     if node.kind == "llm":
-        return {"text": "string", **({"structured_output": "object"} if data.get("structured_output_enabled") else {})}
+        has_structured = bool(data.get("structured_output_enabled") or data.get("structured_output_switch_on"))
+        return {"text": "string", **({"structured_output": "object"} if has_structured else {})}
     if node.kind == "tool":
         return {"text": "string", "json": "array[object]", "files": "array[file]"}
     if node.kind == "loop":
@@ -1123,6 +1124,22 @@ class DraftEditor:
                     return [owner, primary]
             return [owner, *rest]
 
+        for key in self.created | self.edited:
+            if key in self.nodes and self.nodes[key].kind == "llm":
+                llm_data = self.nodes[key].data
+                schema_props = (llm_data.get("structured_output") or {}).get("schema", {}).get("properties")
+                explicit_off = (
+                    llm_data.get("structured_output_switch_on") is False
+                    or llm_data.get("structured_output_enabled") is False
+                )
+                if llm_data.get("structured_output_switch_on") is True or (
+                    isinstance(schema_props, dict) and schema_props and not explicit_off
+                ):
+                    llm_data["structured_output_enabled"] = True
+                    llm_data["structured_output_switch_on"] = True
+                elif explicit_off:
+                    llm_data["structured_output_enabled"] = False
+                    llm_data["structured_output_switch_on"] = False
         for key in self.created | self.edited:
             if key in self.nodes:
                 node = self.nodes[key]

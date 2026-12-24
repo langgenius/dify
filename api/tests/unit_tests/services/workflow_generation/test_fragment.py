@@ -2221,3 +2221,81 @@ def test_builtin_node_primary_output_normalizes_text_to_output() -> None:
     assert frames[-1][1]
     end_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.kind == "end"]
     assert end_nodes[-1].data["outputs"][0]["value_selector"][1:] == ["output"]
+
+
+# spec: workflow-point-and-talk/edit-a-targeted-node-in-place
+def test_update_llm_syncs_structured_output_enabled_for_console_ui() -> None:
+    """Updating an LLM with structured_output_enabled or schema syncs structured_output_enabled=True for Console UI."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": [{"variable": "q", "type": "string"}]}},
+                {
+                    "id": "screen",
+                    "data": {
+                        "type": "llm",
+                        "title": "Screen",
+                        "model": {"provider": "plugin", "name": "demo", "mode": "chat", "completion_params": {}},
+                        "prompt_template": [{"role": "user", "text": "{{#s.q#}}"}],
+                        "context": {"enabled": False, "variable_selector": []},
+                    },
+                },
+                {
+                    "id": "e",
+                    "data": {"type": "end", "outputs": [{"variable": "out", "value_selector": ["screen", "text"]}]},
+                },
+            ],
+            "links": [{"source": "s", "target": "screen"}, {"source": "screen", "target": "e"}],
+        }
+    )
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield tool_chunk(
+            (
+                "apply_edits",
+                json.dumps(
+                    {
+                        "operations": [
+                            {
+                                "kind": "update",
+                                "id": "screen",
+                                "node_type": "llm",
+                                "config": {
+                                    "structured_output_enabled": True,
+                                    "structured_output": {
+                                        "schema": {
+                                            "type": "object",
+                                            "properties": {"risk_level": {"type": "string"}},
+                                            "required": ["risk_level"],
+                                        }
+                                    },
+                                },
+                            },
+                            {
+                                "kind": "update",
+                                "id": "e",
+                                "node_type": "end",
+                                "config": {
+                                    "outputs": [{"variable": "risk", "value_selector": ["screen", "risk_level"]}]
+                                },
+                            },
+                        ]
+                    }
+                ),
+            ),
+            ("final_result", "{}"),
+        )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(
+            ScriptedModel(invoke), "tenant", "Enable structured output risk_level", "{}", draft=draft
+        )
+        if isinstance(event, tuple)
+    ]
+    assert frames[-1][1]
+    llm_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.id == "screen"]
+    end_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.id == "e"]
+    assert llm_nodes[-1].data["structured_output_enabled"] is True
+    assert llm_nodes[-1].data["structured_output_switch_on"] is True
+    assert end_nodes[-1].data["outputs"][0]["value_selector"] == ["screen", "structured_output", "risk_level"]
