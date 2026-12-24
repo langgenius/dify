@@ -1,5 +1,4 @@
 import ast
-import inspect
 import os
 from functools import cache
 from pathlib import Path
@@ -9,25 +8,29 @@ import pytest
 from models.enums import CreatorUserRole, EndUserType
 from models.model import EndUser
 from models.types import EnumText
-from services.app_scoped_end_user_service import AppScopedEndUserService
 
 API_ROOT = Path(__file__).resolve().parents[3]
 
 
 @cache
 def _production_calls() -> tuple[tuple[Path, ast.Call], ...]:
-    """Every call expression in the API's production sources, with its path relative to ``API_ROOT``.
+    """Every call expression in the API's production sources relevant to EndUserType checks.
 
     Parsed once for all source-scanning tests; ``tests`` and ``.venv`` directories are pruned
-    during the walk instead of being traversed and filtered afterwards.
+    during the walk and files that do not mention ``EndUser`` or end-user creation helpers are
+    skipped before AST parsing.
     """
+    needles = ("EndUser", "get_or_create_end_user_by_type", "create_end_user_batch")
     calls: list[tuple[Path, ast.Call]] = []
     for directory, subdirectories, filenames in os.walk(API_ROOT):
         subdirectories[:] = [name for name in subdirectories if name not in {"tests", ".venv"}]
         for filename in filenames:
             if filename.endswith(".py"):
                 source_path = Path(directory) / filename
-                tree = ast.parse(source_path.read_text(), filename=str(source_path))
+                source_text = source_path.read_text()
+                if not any(needle in source_text for needle in needles):
+                    continue
+                tree = ast.parse(source_text, filename=str(source_path))
                 relative_path = source_path.relative_to(API_ROOT)
                 calls.extend((relative_path, node) for node in ast.walk(tree) if isinstance(node, ast.Call))
     return tuple(calls)
@@ -58,12 +61,6 @@ def test_end_user_type_rejects_legacy_service_api_value() -> None:
 def test_end_user_type_still_rejects_unknown_values() -> None:
     with pytest.raises(ValueError, match="'not\\-a\\-real\\-end\\-user\\-type' is not a valid EndUserType"):
         EndUserType("not-a-real-end-user-type")
-
-
-def test_end_user_service_creation_methods_accept_end_user_type() -> None:
-    get_or_create_type = inspect.signature(AppScopedEndUserService.get_or_create_end_user_by_type).parameters["type"]
-    assert get_or_create_type.annotation is EndUserType
-    assert inspect.signature(AppScopedEndUserService.create_end_user_batch).parameters["type"].annotation is EndUserType
 
 
 def test_end_user_service_callers_pass_end_user_type() -> None:

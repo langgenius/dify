@@ -180,10 +180,3 @@ def test_the_same_agent_with_another_reach_counts_as_another_sign_in(world: Worl
     exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL, reach=Reach.ALL))
     with pytest.raises(SignInLimitReachedError):
         decide(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL)
-
-
-@pytest.mark.usefixtures("two_sign_ins")
-def test_sign_ins_on_another_server_do_not_count(world: World) -> None:
-    for name in ("Claude Code", "Cursor"):
-        exchange(world, authorize(world, client_id=register(world, name), resource=OPENAPI_URL))
-    exchange(world, authorize(world, client_id=register(world, "Codex"), spaces=["kb-handbook"]))

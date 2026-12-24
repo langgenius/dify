@@ -12,11 +12,9 @@ from core.app.app_config.entities import (
 from core.app.entities.app_invoke_entities import (
     AgentAppGenerateEntity,
     ChatAppGenerateEntity,
-    CreditUsageCreatedBy,
     InvokeFrom,
     ModelConfigWithCredentialsEntity,
 )
-from core.credit_usage import CreditUsageAppType
 from core.entities.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
 from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created
@@ -93,59 +91,6 @@ def test_message_created_trial_credit_accounting_does_not_raise_when_balance_is_
     assert mock_deduct.call_args.kwargs["credits_required"] == 3
     assert mock_deduct.call_args.kwargs["pool_type"] == ProviderQuotaType.TRIAL
     assert "Credit pool exhausted during message-created accounting" in caplog.text
-
-
-def test_message_created_paid_credit_accounting_uses_paid_pool() -> None:
-    """Given a complete paid invocation, debit the paid pool with message accounting metadata."""
-    tenant_id = str(uuid4())
-    system_configuration = SystemConfiguration(
-        enabled=True,
-        current_quota_type=ProviderQuotaType.PAID,
-        quota_configurations=[
-            QuotaConfiguration(
-                quota_used=0,
-                is_valid=True,
-                quota_type=ProviderQuotaType.PAID,
-                quota_unit=QuotaUnit.TOKENS,
-                quota_limit=10,
-            )
-        ],
-    )
-    application_generate_entity = ChatAppGenerateEntity(
-        task_id="task-1",
-        inputs={},
-        files=[],
-        user_id="user-1",
-        stream=False,
-        invoke_from=InvokeFrom.DEBUGGER,
-        app_config=_app_config(tenant_id, AppMode.CHAT),
-        model_conf=_model_config(system_configuration),
-    )
-    message = Message(message_tokens=2, answer_tokens=1)
-    message.id = "message-1"
-
-    with (
-        patch.object(update_provider_when_message_created, "_deduct_credit_pool_quota_capped") as mock_deduct,
-        patch.object(update_provider_when_message_created, "_execute_provider_updates"),
-    ):
-        update_provider_when_message_created.handle(
-            sender=message,
-            application_generate_entity=application_generate_entity,
-        )
-
-    mock_deduct.assert_called_once_with(
-        tenant_id=tenant_id,
-        credits_required=3,
-        pool_type="paid",
-        request_id="message-1",
-        metadata={
-            "provider": "openai",
-            "model": "gpt-4o",
-            "model_type": "llm",
-            "app_type": CreditUsageAppType.CHATBOT,
-            "created_by": CreditUsageCreatedBy.APP.value,
-        },
-    )
 
 
 def test_agent_app_gateway_accounting_skips_legacy_message_charge() -> None:

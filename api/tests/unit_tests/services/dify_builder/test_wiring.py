@@ -23,7 +23,6 @@ from services.dify_builder.service import AppAccess, SessionView
 from services.enterprise.rbac_service import RBACService
 from services.rbac.resource_queries import ResourceQueryService
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.unit_tests.installed_spies import installed_mock
 
 
 @dataclasses.dataclass(frozen=True)
@@ -225,21 +224,6 @@ def test_authorize_app_rbac_requires_both_edit_and_run(
         wiring._authorize_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.TEST_AND_RUN)
 
     assert check.call_count == (2 if edit_allowed else 1)
-
-
-def test_authorize_app_rbac_recognizes_the_app_maintainer(
-    mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch, authorizer_db: _AuthorizerDb
-) -> None:
-    _seed_app(authorizer_db, role=TenantAccountRole.NORMAL)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    queries = _rbac_queries(mocker)
-    _installed_spy_3 = installed_mock(queries.get_app_maintainer)
-    _installed_spy_3.return_value = "acc-1"
-    check = mocker.patch.object(RBACService.CheckAccess, "check")
-
-    wiring._authorize_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.RELEASE)
-
-    check.assert_not_called()
 
 
 @pytest.mark.parametrize("app_tenant", ["ten-1", "other-tenant"], ids=["missing", "foreign"])

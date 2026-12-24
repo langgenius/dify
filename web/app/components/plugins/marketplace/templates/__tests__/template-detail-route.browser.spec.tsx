@@ -4,6 +4,7 @@ import { createBrowserRouter, RouterProvider, useLocation, useParams } from 'rea
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { RoutePage } from '@/app/router-helpers'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -201,4 +202,28 @@ it('closes the template at once on install, while the next page is still loading
   appsLoading.resolve(null)
   await expect.element(screen.getByRole('heading', { name: 'Apps' })).toBeVisible()
   expect(currentUrl()).toBe(`/apps?template-id=${id}`)
+})
+
+it('keeps showing the template until its closing animation has finished', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const { screen } = await openPage('/templates')
+  await screen.getByRole('button', { name: 'Open template' }).click()
+  const dialog = screen.getByRole('dialog', { name: /Campaign planner/ })
+  await expect.element(dialog).toBeVisible()
+  const popup = dialog.element()
+  await expect.poll(() => popup.getAnimations().length).toBe(0)
+  const titlesWhileClosing: (string | undefined)[] = []
+  popup.addEventListener('transitionstart', (event) => {
+    if (event.target === popup && popup.hasAttribute('data-ending-style'))
+      titlesWhileClosing.push(popup.querySelector('iframe')?.title)
+  })
+
+  await userEvent.keyboard('{Escape}')
+
+  await expect.poll(() => titlesWhileClosing[0]).toMatch(/Campaign planner/)
+  await expect.element(dialog).not.toBeInTheDocument()
 })

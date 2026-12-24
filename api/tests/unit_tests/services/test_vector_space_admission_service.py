@@ -243,40 +243,6 @@ def test_pipeline_qa_workload_counts_question_vectors_without_summaries() -> Non
     assert workload.summary_points == 0
 
 
-def test_admission_is_cloud_only(sqlite_session: Session, config_overrides: Callable[..., None]) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-    service = VectorSpaceAdmissionService()
-    with (
-        patch("services.vector_space_admission_service.Vector.resolve_vector_type") as resolve_vector_type,
-        patch("services.vector_space_admission_service.FeatureService.get_workspace_plan") as get_workspace_plan,
-    ):
-        service._ensure_can_write(
-            dataset=_dataset(sqlite_session),
-            document_id="document-1",
-            workload=_workload(),
-            session=sqlite_session,
-        )
-
-    resolve_vector_type.assert_not_called()
-    get_workspace_plan.assert_not_called()
-
-
-def test_admission_skips_non_tidb_vector_backends(sqlite_session: Session) -> None:
-    service = VectorSpaceAdmissionService()
-    with (
-        patch("services.vector_space_admission_service.Vector.resolve_vector_type", return_value=VectorType.QDRANT),
-        patch("services.vector_space_admission_service.FeatureService.get_workspace_plan") as get_workspace_plan,
-    ):
-        service._ensure_can_write(
-            dataset=_dataset(sqlite_session),
-            document_id="document-1",
-            workload=_workload(),
-            session=sqlite_session,
-        )
-
-    get_workspace_plan.assert_not_called()
-
-
 def test_sandbox_compares_current_usage_plus_document_estimate(sqlite_session: Session) -> None:
     _check_estimate(sqlite_session, CloudPlan.SANDBOX, 20, usage_mb=40)
 

@@ -1,10 +1,11 @@
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { ReactNode } from 'react'
 import type { TemplateDetailSelection } from './template-links'
-import { useEffect, useMemo, useRef } from 'react'
+import { Dialog } from '@langgenius/dify-ui/dialog'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useNavigation } from 'react-router'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
-import TemplateDetailDialog from './template-detail-dialog'
+import { TemplateDetailDialogContent } from './template-detail-dialog'
 import { buildTemplateDetailHref } from './template-links'
 import { TemplateDetailRouteContext } from './use-optional-template-detail-route'
 
@@ -37,7 +38,6 @@ export function TemplateDetailRouteProvider(props: TemplateDetailRouteProps) {
   return (
     <TemplateDetailRouteContext
       value={{
-        close: () => {},
         open: (template) => {
           navigation.openTemplate(template)
         },
@@ -79,11 +79,12 @@ function CloudTemplateDetailRouteProvider({
   const openedTemplate = mask && (state as TemplateDetailState)?.template
   const template = openedTemplate ?? (initialSelection && templateFromSelection(initialSelection))
 
+  // The template stays on screen until the closing animation has finished.
+  const [shownTemplate, setShownTemplate] = useState(template)
+  if (template && template.id !== shownTemplate?.id) setShownTemplate(template)
+
   const value = useMemo(
     () => ({
-      close: () => {
-        void navigate(mask ? { pathname, search } : '/templates', { preventScrollReset: true })
-      },
       open: (next: MarketplaceTemplate) => {
         void navigate(
           // The browser's query, because the router's can keep a param that nuqs has removed.
@@ -96,24 +97,28 @@ function CloudTemplateDetailRouteProvider({
         )
       },
     }),
-    [mask, navigate, pathname, search],
+    [navigate, pathname],
   )
 
   return (
     <TemplateDetailRouteContext value={value}>
       {children}
-      {template && !isLeaving && (
-        <TemplateDetailDialog
-          open
-          template={template}
-          onInstall={() => {
-            void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
-          }}
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) value.close()
-          }}
-        />
-      )}
+      <Dialog
+        open={Boolean(template) && !isLeaving}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) return
+          void navigate(mask ? { pathname, search } : '/templates', { preventScrollReset: true })
+        }}
+      >
+        {shownTemplate && (
+          <TemplateDetailDialogContent
+            template={shownTemplate}
+            onInstall={() => {
+              void navigate(`/apps?template-id=${encodeURIComponent(shownTemplate.id)}`)
+            }}
+          />
+        )}
+      </Dialog>
     </TemplateDetailRouteContext>
   )
 }
