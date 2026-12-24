@@ -5,7 +5,8 @@ step on a branch nobody reaches still does not stop a published app.
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Final, Literal, get_args
+from enum import StrEnum
+from typing import Annotated, Final, Literal
 
 from pydantic import (
     BaseModel,
@@ -33,11 +34,30 @@ _CONSTANT: Final = "constant"
 _ARITHMETIC: Final = "arithmetic"
 
 _Selector = Annotated[list[str], Field(min_length=SELECTORS_LENGTH)]
-# The values as they are written, so that an error lists them that way.
-_NoValueOperation = Literal["clear", "remove-first", "remove-last"]
-_VariableOperation = Literal["over-write", "append", "extend"]
-_ConstantOperation = Literal["over-write", "set"]
-_ArithmeticOperation = Literal["+=", "-=", "*=", "/="]
+
+
+class _NoValueOperation(StrEnum):
+    CLEAR = Operation.CLEAR
+    REMOVE_FIRST = Operation.REMOVE_FIRST
+    REMOVE_LAST = Operation.REMOVE_LAST
+
+
+class _VariableOperation(StrEnum):
+    OVER_WRITE = Operation.OVER_WRITE
+    APPEND = Operation.APPEND
+    EXTEND = Operation.EXTEND
+
+
+class _ConstantOperation(StrEnum):
+    OVER_WRITE = Operation.OVER_WRITE
+    SET = Operation.SET
+
+
+class _ArithmeticOperation(StrEnum):
+    ADD = Operation.ADD
+    SUBTRACT = Operation.SUBTRACT
+    MULTIPLY = Operation.MULTIPLY
+    DIVIDE = Operation.DIVIDE
 
 
 class _Assignment(BaseModel):
@@ -138,9 +158,9 @@ def _kind(item: object) -> str | None:
     """Postcondition: the kind an item means to be, so its errors are about that kind; None when it is no mapping."""
     if not isinstance(item, Mapping):
         return None
-    if item.get("operation") in get_args(_NoValueOperation):
+    if item.get("operation") in tuple(_NoValueOperation):
         return _NO_VALUE
-    if item.get("operation") in get_args(_ArithmeticOperation):
+    if item.get("operation") in tuple(_ArithmeticOperation):
         return _ARITHMETIC
     return _CONSTANT if item.get("input_type") == InputType.CONSTANT else _FROM_VARIABLE
 

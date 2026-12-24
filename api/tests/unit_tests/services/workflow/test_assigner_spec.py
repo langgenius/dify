@@ -91,6 +91,7 @@ def test_a_source_that_is_not_read_is_no_reference() -> None:
         (_item("set", "variable", ["start", "y"]), "operation", "'over-write', 'append' or 'extend'"),
         (_item("append", "variable", []), "value", "at least 2 items"),
         (_item("made-up", "constant", 1), "operation", "'set'"),
+        ({**_item("", "constant", 1), "operation": ["set"]}, "operation", "'set'"),
     ],
 )
 def test_an_error_names_the_field_and_what_it_takes(item: dict[str, object], field: str, words: str) -> None:
