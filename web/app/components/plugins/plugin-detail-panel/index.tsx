@@ -14,20 +14,12 @@ import { SubscriptionList } from './subscription-list'
 import { TriggerEventsList } from './trigger/event-list'
 
 type Props = {
-  canDeletePlugin?: boolean
-  canUpdatePlugin?: boolean
   detail?: PluginDetail
   onUpdate: () => void
   onHide: () => void
 }
 
-const PluginDetailPanel = ({
-  canDeletePlugin = true,
-  canUpdatePlugin = true,
-  detail,
-  onUpdate,
-  onHide,
-}: Props) => {
+const PluginDetailPanel = ({ detail, onUpdate, onHide }: Props) => {
   const handleUpdate = useCallback(
     (isDelete = false) => {
       if (isDelete) onHide()
@@ -59,13 +51,7 @@ const PluginDetailPanel = ({
       <SheetContent aria-label={shownDetail?.declaration.label[locale]} className="w-100">
         {shownDetail && (
           <>
-            <DetailHeader
-              detail={shownDetail}
-              onUpdate={handleUpdate}
-              onHide={onHide}
-              canDeletePlugin={canDeletePlugin}
-              canUpdatePlugin={canUpdatePlugin}
-            />
+            <DetailHeader detail={shownDetail} onUpdate={handleUpdate} onHide={onHide} />
             <div className="min-h-0 grow overflow-y-auto overscroll-contain">
               <div className="flex min-h-full flex-col">
                 <div className="flex-1">

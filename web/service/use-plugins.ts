@@ -647,8 +647,8 @@ export const useInstallOrUpdate = ({
 export const usePluginTaskList = (category?: string) => {
   const initializedRef = useRef(false)
   const queryClient = useQueryClient()
-  const { canInstall } = usePluginAccess()
-  const query = useQuery(pluginTaskListQueryOptions({ enabled: canInstall }))
+  const { canInstall, canUpdate } = usePluginAccess()
+  const query = useQuery(pluginTaskListQueryOptions({ enabled: canInstall || canUpdate }))
   const { data, isFetched, isRefetching } = query
 
   useEffect(() => {

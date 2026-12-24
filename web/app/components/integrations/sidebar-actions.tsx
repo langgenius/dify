@@ -29,26 +29,28 @@ export function IntegrationInstallActions({
   section,
 }: IntegrationInstallActionsProps) {
   const { t } = useTranslation(['plugin'])
-  const { canInstall } = usePluginAccess()
+  const { canInstall, canUpdate } = usePluginAccess()
   const marketplace = useMarketplace()
   const actionRowRef = useRef<HTMLDivElement>(null)
-  if (!canInstall) return null
+  if (!canInstall && !canUpdate) return null
 
   const installLabel = t(($) => $.installAction, { ns: 'plugin' })
   const installContextCategory = getPluginCategoryBySection(section)
 
   return (
-    <div ref={actionRowRef} className="flex shrink-0 items-center md:mt-0.5 md:w-46">
-      <InstallPluginMenu
-        rootClassName="shrink-0 md:min-w-0 md:flex-1"
-        triggerVariant="primary"
-        triggerClassName="h-8 w-auto shrink-0 gap-1.5 px-2.5 py-0 system-xs-semibold whitespace-nowrap data-popup-open:bg-components-button-primary-bg-hover md:w-full md:min-w-0 md:justify-start md:gap-2 md:py-2 md:system-sm-medium md:transition-[width]"
-        triggerLabel={installLabel}
-        popupAlign={isAtLeastMd ? 'start' : 'end'}
-        installContextCategory={installContextCategory}
-        marketplaceHref={marketplace?.page(buildMarketplaceUrlPathByIntegrationSection(section))}
-      />
-      <PluginTasks animatedSlot anchor={() => actionRowRef.current} />
+    <div ref={actionRowRef} className="flex shrink-0 items-center empty:hidden md:mt-0.5 md:w-46">
+      {canInstall && (
+        <InstallPluginMenu
+          rootClassName="shrink-0 md:min-w-0 md:flex-1"
+          triggerVariant="primary"
+          triggerClassName="h-8 w-auto shrink-0 gap-1.5 px-2.5 py-0 system-xs-semibold whitespace-nowrap data-popup-open:bg-components-button-primary-bg-hover md:w-full md:min-w-0 md:justify-start md:gap-2 md:py-2 md:system-sm-medium md:transition-[width]"
+          triggerLabel={installLabel}
+          popupAlign={isAtLeastMd ? 'start' : 'end'}
+          installContextCategory={installContextCategory}
+          marketplaceHref={marketplace?.page(buildMarketplaceUrlPathByIntegrationSection(section))}
+        />
+      )}
+      <PluginTasks animatedSlot={canInstall} anchor={() => actionRowRef.current} />
     </div>
   )
 }

@@ -9,7 +9,7 @@ import { PermissionType } from '../types'
 const requests = vi.hoisted(() => ({
   policy: vi.fn(),
   permissionKeys: vi.fn(),
-  workspace: vi.fn(() => new Promise(() => {})),
+  workspace: vi.fn(),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -24,11 +24,19 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-const allKeys = ['plugin.install', 'plugin.delete', 'plugin.debug', 'plugin.plugin_preferences']
+const allKeys = [
+  'plugin.install',
+  'plugin.model_config',
+  'plugin.delete',
+  'plugin.debug',
+  'plugin.plugin_preferences',
+]
 const policy = (audience: PermissionType) => ({
   install_permission: audience,
   debug_permission: audience,
 })
+
+const policyKey = consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey()
 
 const renderAccess = ({
   keys = allKeys,
@@ -53,6 +61,7 @@ const renderAccess = ({
 beforeEach(() => {
   requests.policy.mockReset().mockResolvedValue(policy(PermissionType.everyone))
   requests.permissionKeys.mockReset().mockReturnValue(new Promise(() => {}))
+  requests.workspace.mockReset().mockReturnValue(new Promise(() => {}))
 })
 
 describe('without RBAC', () => {
@@ -79,6 +88,8 @@ describe('without RBAC', () => {
       await waitFor(() => expect(result.current.isPending).toBe(false))
       expect(result.current).toMatchObject({
         canInstall: install,
+        canUpdate: install,
+        canUpdateFromGitHub: install,
         canDelete: install,
         canDebug: debug,
         canSetPreferences: keys.length > 0,
@@ -124,45 +135,139 @@ describe('without RBAC', () => {
 
 describe('with RBAC', () => {
   it.each([
-    { role: 'editor', keys: allKeys, allowed: true },
-    { role: 'admin', keys: [], allowed: false },
-  ] as const)(
-    'decides by role keys alone: $role with keys $keys gets $allowed',
-    ({ role, keys, allowed }) => {
-      const { result } = renderAccess({ rbac: true, keys: [...keys], role })
+    { keys: allKeys, install: true, update: true, github: true, remove: true, debug: true },
+    {
+      keys: ['plugin.install'],
+      install: true,
+      update: false,
+      github: false,
+      remove: false,
+      debug: false,
+    },
+    {
+      keys: ['plugin.model_config'],
+      install: false,
+      update: true,
+      github: false,
+      remove: false,
+      debug: false,
+    },
+    {
+      keys: ['plugin.install', 'plugin.model_config'],
+      install: true,
+      update: true,
+      github: true,
+      remove: false,
+      debug: false,
+    },
+    {
+      keys: ['plugin.delete'],
+      install: false,
+      update: false,
+      github: false,
+      remove: true,
+      debug: false,
+    },
+    {
+      keys: ['plugin.debug'],
+      install: false,
+      update: false,
+      github: false,
+      remove: false,
+      debug: true,
+    },
+    { keys: [], install: false, update: false, github: false, remove: false, debug: false },
+  ])(
+    'keys $keys: install $install, update $update, from GitHub $github, delete $remove, debug $debug',
+    ({ keys, install, update, github, remove, debug }) => {
+      // Neither the role nor the policy matters, so a missing one is not waited for.
+      const { result } = renderAccess({ rbac: true, keys, role: null })
       expect(result.current).toMatchObject({
-        canInstall: allowed,
-        canDelete: allowed,
-        canDebug: allowed,
-        canSetPreferences: allowed,
+        canInstall: install,
+        canUpdate: update,
+        canUpdateFromGitHub: github,
+        canDelete: remove,
+        canDebug: debug,
         canSetPolicy: false,
         isPending: false,
+        isError: false,
       })
       expect(requests.policy).not.toHaveBeenCalled()
     },
   )
 })
 
-it.each([
-  { missing: 'permission keys', options: { keys: null } },
-  { missing: 'workspace', options: { role: null } },
-])('stays pending while waiting for the $missing', async ({ options }) => {
-  const { result } = renderAccess({ rbac: true, ...options })
-  expect(result.current.isPending).toBe(true)
+const workspace = { id: 'workspace-1', name: 'Workspace', plan: null, role: 'owner', credits: null }
+const permissionKeys = {
+  workspace: { permission_keys: ['plugin.install'] },
+  app: { default_permission_keys: [], overrides: [] },
+  dataset: { default_permission_keys: [], overrides: [] },
+}
+
+it('waits for permission keys with RBAC', () => {
+  const { result } = renderAccess({ rbac: true, keys: null })
+  expect(result.current).toMatchObject({ isPending: true, isError: false, canInstall: false })
 })
 
-it('reports permission keys that failed to load as unknown and loads them again on retry', async () => {
-  requests.permissionKeys.mockRejectedValueOnce(new Error('Unavailable'))
-  const { result } = renderAccess({ rbac: true, keys: null })
-  await waitFor(() => expect(result.current.isError).toBe(true))
-  expect(result.current.canInstall).toBe(false)
-
-  requests.permissionKeys.mockResolvedValue({
-    workspace: { permission_keys: ['plugin.install'] },
-    app: { default_permission_keys: [], overrides: [] },
-    dataset: { default_permission_keys: [], overrides: [] },
+describe('the role', () => {
+  it.each([
+    { audience: PermissionType.admin, isPending: true },
+    { audience: PermissionType.everyone, isPending: false },
+    { audience: PermissionType.noOne, isPending: false },
+  ])('is waited for with policy $audience: $isPending', async ({ audience, isPending }) => {
+    requests.policy.mockResolvedValue(policy(audience))
+    const { result, queryClient } = renderAccess({ role: null })
+    await waitFor(() => expect(queryClient.getQueryData(policyKey)).toEqual(policy(audience)))
+    await waitFor(() => expect(result.current.isPending).toBe(isPending))
+    expect(result.current.canInstall).toBe(audience === PermissionType.everyone)
   })
-  act(() => result.current.retry())
-  await waitFor(() => expect(result.current.canInstall).toBe(true))
-  expect(result.current.isError).toBe(false)
+
+  it.each([
+    { audience: PermissionType.admin, isError: true },
+    { audience: PermissionType.everyone, isError: false },
+    { audience: PermissionType.noOne, isError: false },
+  ])(
+    'leaves access unknown when it fails to load with policy $audience: $isError',
+    async ({ audience, isError }) => {
+      requests.workspace.mockRejectedValue(new Error('Unavailable'))
+      requests.policy.mockResolvedValue(policy(audience))
+      const { result, queryClient } = renderAccess({ role: null })
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+      await waitFor(() =>
+        expect(result.current).toMatchObject({
+          isPending: false,
+          isError,
+          canInstall: audience === PermissionType.everyone,
+        }),
+      )
+    },
+  )
+})
+
+describe('retry', () => {
+  const requested = () => ({
+    permissionKeys: requests.permissionKeys.mock.calls.length,
+    policy: requests.policy.mock.calls.length,
+    workspace: requests.workspace.mock.calls.length,
+  })
+
+  it.each([
+    { failed: 'permissionKeys', expected: { permissionKeys: 2, policy: 1, workspace: 1 } },
+    { failed: 'policy', expected: { permissionKeys: 1, policy: 2, workspace: 1 } },
+    { failed: 'workspace', expected: { permissionKeys: 1, policy: 1, workspace: 2 } },
+  ] as const)('loads only the $failed again when that failed', async ({ failed, expected }) => {
+    requests.permissionKeys.mockResolvedValue(permissionKeys)
+    requests.policy.mockResolvedValue(policy(PermissionType.admin))
+    requests.workspace.mockResolvedValue(workspace)
+    requests[failed].mockRejectedValueOnce(new Error('Unavailable'))
+    const { result } = renderAccess({ keys: null, role: null })
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    await waitFor(() => expect(result.current.isPending).toBe(false))
+    expect(result.current.canInstall).toBe(false)
+
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.canInstall).toBe(true))
+    expect(result.current.isError).toBe(false)
+    expect(requested()).toEqual(expected)
+  })
 })

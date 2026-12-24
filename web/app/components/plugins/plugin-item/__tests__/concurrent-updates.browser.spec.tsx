@@ -46,6 +46,7 @@ it('shows only the last card selected when GitHub update checks finish out of or
     .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce([{ tag_name: '3.0.0', assets: [] }])
   const { wrapper } = createConsoleQueryWrapper({
+    workspacePermissionKeys: ['plugin.install'],
     features: { plugin_github_install_enabled: true },
   })
   const { wrapper: UrlProvider } = createNuqsTestWrapper()
@@ -78,6 +79,7 @@ it('shows only the last card selected when GitHub update checks finish out of or
 
 async function renderWithInstallMenu() {
   const { wrapper } = createConsoleQueryWrapper({
+    workspacePermissionKeys: ['plugin.install'],
     features: { plugin_github_install_enabled: true, plugin_local_package_install_enabled: true },
   })
   const { wrapper: UrlProvider } = createNuqsTestWrapper()
