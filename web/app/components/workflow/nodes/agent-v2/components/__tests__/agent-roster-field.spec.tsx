@@ -9,6 +9,11 @@ import { AgentRosterDetailDialogContent } from '../agent-roster-detail-dialog'
 import { AgentRosterField } from '../agent-roster-field'
 import { InlineAgentConfigureDialogContent } from '../inline-agent-configure-dialog'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 function renderDetailRoster(permissionKeys = ['agent.acl.edit'], role = 'Shared roster agent') {
   const onMakeCopy = vi.fn()
   const agent = createAgentFixture({

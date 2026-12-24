@@ -15,11 +15,14 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mocks.usePathname(),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useRouter: () => ({ replace: mocks.replace }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => mocks.usePathname(),
+    params: () => ({ datasetId: 'dataset-1' }),
+    navigation: () => ({ replace: mocks.replace }),
+  })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

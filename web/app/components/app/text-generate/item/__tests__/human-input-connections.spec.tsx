@@ -12,7 +12,12 @@ import {
 } from '@/test/fixtures/workflow-process'
 import GenerationItem from '..'
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({ token: 'current-app' }) }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: 'current-app' }),
+  })
+})
 vi.mock('@/service/share', async (original) => ({
   ...(await original<typeof import('@/service/share')>()),
   submitHumanInputForm: vi.fn().mockResolvedValue({}),

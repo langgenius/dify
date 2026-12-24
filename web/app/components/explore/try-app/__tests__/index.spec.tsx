@@ -42,11 +42,13 @@ vi.mock('@/service/share', async (importOriginal) => ({
   sendCompletionMessage: streams.sendCompletionMessage,
   sendWorkflowMessage: streams.sendWorkflowMessage,
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-  usePathname: () => '/apps',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+    pathname: () => '/apps',
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =

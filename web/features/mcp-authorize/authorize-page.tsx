@@ -25,6 +25,7 @@ import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -34,8 +35,6 @@ import { SignInPrompt } from '@/features/auth-consent/sign-in-prompt'
 import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
 import { KnowledgeBaseConsent } from '@/features/new-rag/knowledge-base-consent'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
-import { useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
 import { MCP_AUTHORIZATION_PARAMS } from './authorization-params'
@@ -97,7 +96,7 @@ function authorizationParams(searchParams: URLSearchParams): AuthorizationParams
 export function McpAuthorizePage() {
   const { t } = useTranslation(['knowledgeSpace', 'oauth', 'login'])
   useDocumentTitle(t(($) => $['agents.authorizeTitle']))
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const params = authorizationParams(searchParams)
   const profile = useQuery({
     ...userProfileQueryOptions(),
@@ -338,7 +337,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
           </AlertTitle>
           <AlertDescription>
             {t(($) => $['agents.signInLimitDescription'])}{' '}
-            <TextLink render={<Link href={ACCOUNT_PATH} />}>
+            <TextLink render={<Link to={ACCOUNT_PATH} />}>
               {t(($) => $['agents.manageSignedInAgents'])}
             </TextLink>
           </AlertDescription>

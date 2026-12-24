@@ -7,11 +7,16 @@ import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { StudioListLink, StudioListNavigation } from '../list-navigation'
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => router }))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => router,
+  })
+})
 
 const studioItem = {
   href: '/apps',
@@ -99,5 +104,5 @@ it('finishes pending URL writes before navigating to the editor', async () => {
   expect(router.push).not.toHaveBeenCalled()
   expect(linkRouter.push).not.toHaveBeenCalled()
   await act(async () => pending.resolve(new URLSearchParams('keywords=sales')))
-  expect(router.push).toHaveBeenCalledExactlyOnceWith('/app/app-1/workflow', { scroll: undefined })
+  expect(router.push).toHaveBeenCalledExactlyOnceWith('/app/app-1/workflow')
 })

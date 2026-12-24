@@ -55,13 +55,15 @@ vi.mock('socket.io-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('socket.io-client')>()),
   io: socketIo,
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/app/app-1/workflow',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ appId: 'app-1' }),
+    searchParams: () => new URLSearchParams(),
+    pathname: () => '/app/app-1/workflow',
+    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
+  })
+})
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   fetchAppWorkflowDraft: api.fetchDraft,

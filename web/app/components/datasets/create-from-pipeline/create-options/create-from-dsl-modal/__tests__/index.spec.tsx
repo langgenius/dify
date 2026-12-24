@@ -6,11 +6,14 @@ import { CreateFromDSLModalTab } from '../hooks/use-dsl-import'
 import CreateFromDSLModal from '../index'
 
 const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      push: mockPush,
+    }),
+  })
+})
 
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()

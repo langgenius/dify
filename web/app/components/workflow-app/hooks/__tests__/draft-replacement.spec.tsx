@@ -56,12 +56,13 @@ const server = vi.hoisted(() => {
   }
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/app/app-1/workflow',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => '/app/app-1/workflow',
+    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
+  })
+})
 
 const node = (id: string) =>
   createNode({ id, width: 240, height: 100, data: { type: BlockEnum.Code, title: id } })

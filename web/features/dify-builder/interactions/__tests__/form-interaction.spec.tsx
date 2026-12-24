@@ -4,9 +4,12 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DifyBuilderInteractionDock } from '../interaction-dock'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+  })
+})
 
 vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: <T,>(selector: (state: { fileUploadConfig?: undefined }) => T) =>

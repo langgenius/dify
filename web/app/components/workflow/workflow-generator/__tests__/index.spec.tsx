@@ -45,9 +45,12 @@ const mockGenerateWorkflowStream = vi.fn()
 const mockFetchSuggestions = vi.fn().mockResolvedValue({ suggestions: [] })
 const mockFetchWorkflowDraft = vi.fn()
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn() }),
+  })
+})
 
 vi.mock('@/app/components/workflow/workflow-preview', () => ({
   default: () => <div>workflow preview</div>,

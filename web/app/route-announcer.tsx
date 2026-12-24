@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { usePathname } from '@/next/navigation'
+import { useLocation } from 'react-router'
 
 /**
  * Tells screen readers which page a navigation opened, because focus stays on the link. Pages set
  * their title at different times, some after loading data, so this follows the title itself.
  */
 export function RouteAnnouncer() {
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const [firstPathname] = useState(pathname)
   const hasNavigatedRef = useRef(false)
   const titleRef = useRef('')

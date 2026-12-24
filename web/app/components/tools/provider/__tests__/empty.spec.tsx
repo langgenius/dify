@@ -4,6 +4,11 @@ import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import Empty from '../empty'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 describe('Empty', () => {
   it.each([
     [ToolType.Custom, '/integrations/tools/api'],

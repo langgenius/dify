@@ -16,7 +16,7 @@ import {
   renderWithConsoleQuery,
 } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import AnnotationReply from '../index'
 import useAnnotationConfig from '../use-annotation-config'
 

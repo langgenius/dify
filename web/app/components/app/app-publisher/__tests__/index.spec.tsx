@@ -21,6 +21,11 @@ import { AppACLPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { AppPublisher } from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const api = vi.hoisted(() => ({
   // WorkflowPublishApi.get returns null when unpublished; its generated response omits that case.
   published: vi.fn<() => Promise<WorkflowResponse | null>>(),

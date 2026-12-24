@@ -8,7 +8,6 @@ import { RadioControl, RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-g
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 
 export type MigrationDataChoice = 'add' | 'continue' | 'delete'
 
@@ -205,17 +204,15 @@ export default function SignInConfirmation({
                 {t(($) => $['history.notNow'], { ns: 'login' })}
               </Button>
             ) : (
-              <Link
+              <a
                 href={continueHref}
-                replace
-                prefetch={false}
                 className={cn(
                   buttonVariants({ size: 'sm', variant: 'ghost' }),
                   'h-auto min-h-6 w-full py-1 whitespace-normal text-text-tertiary',
                 )}
               >
                 {t(($) => $['history.notNow'], { ns: 'login' })}
-              </Link>
+              </a>
             ))}
         </div>
       </form>

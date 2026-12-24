@@ -28,10 +28,13 @@ const createFileEntity = (overrides: Partial<FileEntity> = {}): FileEntity => ({
 })
 
 const upload = vi.hoisted(() => vi.fn<typeof fileUpload>())
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/completion/app',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+    pathname: () => '/completion/app',
+  })
+})
 vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
   fileUpload: upload,

@@ -8,7 +8,7 @@ import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { permissionState, routeState, server, sourceResponses } from './source-server'
 
 const clients = new Set<ReturnType<typeof createConsoleQueryWrapper>['queryClient']>()

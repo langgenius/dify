@@ -3,13 +3,13 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useRef } from 'react'
+import { useNavigate } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import {
   getMarketplacePluginIconUrl,
   getMarketplaceTemplateIconUrl,
 } from '@/features/marketplace/api'
-import { useRouter } from '@/next/navigation'
 import { formatNumberAbbreviated } from '@/utils/format'
 import DependencyIcons from '../dependency-icons'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
@@ -23,7 +23,7 @@ type TemplateCardProps = {
 }
 
 export default function TemplateCard({ template, className, partnerText }: TemplateCardProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const navigation = useMarketplaceDetailNavigation()
   const externalHref = navigation.templateHref(template)
   const templateDetailRoute = useOptionalTemplateDetailRoute()
@@ -105,7 +105,7 @@ export default function TemplateCard({ template, className, partnerText }: Templ
             template={template}
             onInstall={() => {
               detailActionsRef.current?.close()
-              router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
+              void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
             }}
           />
         </Dialog>

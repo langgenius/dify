@@ -42,12 +42,15 @@ const { sseGet, ssePost } = vi.hoisted(() => ({
   ssePost: vi.fn<RecordedStreamCall>(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ token: 'test-token' }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+    pathname: () => '/',
+    searchParams: () => new URLSearchParams(),
+    params: () => ({ token: 'test-token' }),
+  })
+})
 
 vi.mock('@/service/base', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/base')>()

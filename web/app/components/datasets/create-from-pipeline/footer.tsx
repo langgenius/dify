@@ -1,7 +1,7 @@
 import { Separator } from '@langgenius/dify-ui/separator'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRouter, useSearchParams } from '@/next/navigation'
+import { useNavigate, useSearchParams } from 'react-router'
 import CreateFromDSLModal from './create-options/create-from-dsl-modal'
 import { CreateFromDSLModalTab } from './create-options/create-from-dsl-modal/hooks/use-dsl-import'
 
@@ -10,8 +10,8 @@ const Footer = () => {
 
   const [showImportModal, setShowImportModal] = useState(false)
 
-  const searchParams = useSearchParams()
-  const { replace } = useRouter()
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const dslUrl = searchParams.get('remoteInstallUrl') || undefined
 
   const activeTab = useMemo(() => {
@@ -26,8 +26,8 @@ const Footer = () => {
 
   const onCloseImportModal = useCallback(() => {
     setShowImportModal(false)
-    if (dslUrl) replace('/datasets/create-from-pipeline')
-  }, [dslUrl, replace])
+    if (dslUrl) void navigate('/datasets/create-from-pipeline', { replace: true })
+  }, [dslUrl, navigate])
 
   return (
     <div className="absolute inset-s-0 inset-e-0 bottom-0 flex flex-col gap-y-4 bg-knowledge-pipeline-creation-footer-bg px-16 pb-6 backdrop-blur-[6px]">

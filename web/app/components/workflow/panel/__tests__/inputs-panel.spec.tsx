@@ -18,10 +18,13 @@ vi.mock('@/service/base', async (importOriginal) => ({
   request,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/apps',
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({}),
+    pathname: () => '/apps',
+  })
+})
 
 vi.mock('@/app/notifications', async (importOriginal) => ({
   ...(await importOriginal()),

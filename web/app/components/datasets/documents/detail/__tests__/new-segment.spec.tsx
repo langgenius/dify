@@ -9,12 +9,15 @@ import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import NewSegmentModal from '../new-segment'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({
-    datasetId: 'test-dataset-id',
-    documentId: 'test-document-id',
-  }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({
+      datasetId: 'test-dataset-id',
+      documentId: 'test-document-id',
+    }),
+  })
+})
 
 const toastErrorSpy = vi.spyOn(toast, 'error')
 const toastSuccessSpy = vi.spyOn(toast, 'success')

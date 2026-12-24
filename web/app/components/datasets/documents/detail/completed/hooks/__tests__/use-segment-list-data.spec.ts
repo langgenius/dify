@@ -71,9 +71,12 @@ const {
   }
 })
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mockPathname.current,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: () => mockPathname.current,
+  })
+})
 
 vi.mock('../../../context', () => ({
   useDocumentContext: (selector: (value: DocumentContextValue) => unknown) => {

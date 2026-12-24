@@ -1,6 +1,11 @@
 import { render, screen, within } from '@testing-library/react'
 import LinkedAppsPanel from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 describe('LinkedAppsPanel Component', () => {
   const mockRelatedApps = [
     {

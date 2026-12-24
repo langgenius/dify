@@ -98,10 +98,12 @@ const toastMocks = vi.hoisted(() => ({
 
 vi.mock('@/app/notifications', () => ({ toast: toastMocks }))
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push }),
+  })
+})
 
 vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),

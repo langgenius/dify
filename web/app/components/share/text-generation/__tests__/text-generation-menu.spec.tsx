@@ -18,12 +18,15 @@ vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: mo
 
 const mockReplace = vi.fn()
 const mockPathname = '/test-path'
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    replace: mockReplace,
-  }),
-  usePathname: () => mockPathname,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({
+      replace: mockReplace,
+    }),
+    pathname: () => mockPathname,
+  })
+})
 
 const mockShareCode = 'test-share-code'
 const webAppAddress: WebAppAddress = { kind: 'default', code: mockShareCode }

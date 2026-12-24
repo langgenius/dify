@@ -22,12 +22,14 @@ import { useSnippetRefreshDraft } from '../use-snippet-refresh-draft'
 const { fetchDraft } = vi.hoisted(() => ({
   fetchDraft: vi.fn<() => Promise<SnippetWorkflow | undefined>>(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/snippets/snippet-1',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    searchParams: () => new URLSearchParams(),
+    pathname: () => '/snippets/snippet-1',
+    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
+  })
+})
 vi.mock('@/service/snippet-queries', () => ({ fetchSnippetDraftWorkflow: fetchDraft }))
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),

@@ -1,6 +1,11 @@
 import { render, screen } from '@testing-library/react'
 import { TopBar } from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 describe('TopBar', () => {
   it('returns to the dataset list while creating a new dataset', () => {
     render(<TopBar activeIndex={0} />)

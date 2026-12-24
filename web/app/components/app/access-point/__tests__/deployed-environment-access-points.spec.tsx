@@ -7,6 +7,11 @@ import { createTestQueryClient } from '@/test/query-client'
 import { DeployedEnvironmentAccessPoints } from '../deployed-environment-access-points'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 function render(ui: React.ReactElement) {
   const queryClient = createTestQueryClient()
   seedAccessPointQueries(queryClient, 'app-1', ['staging'])

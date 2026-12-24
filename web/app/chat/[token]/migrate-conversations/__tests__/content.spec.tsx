@@ -15,10 +15,13 @@ import { createDeferred } from '@/test/deferred'
 import { createTestQueryClient } from '@/test/query-client'
 import MigrateConversationsContent from '../content'
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'current-app' }),
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    params: () => ({ token: 'current-app' }),
+    searchParams: () => new URLSearchParams(window.location.search),
+  })
+})
 
 vi.mock('@/service/webapp-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/webapp-auth')>()),

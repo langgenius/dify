@@ -20,6 +20,11 @@ import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { DocumentContext } from '../../context'
 import Completed from '../index'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const childChunk: ChildChunkResponse = {
   id: 'child-1',
   segment_id: 'segment-1',

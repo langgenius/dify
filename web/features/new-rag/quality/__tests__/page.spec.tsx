@@ -55,9 +55,12 @@ const knowledgeSpacePermissionState = vi.hoisted(() => ({
   keys: ['knowledge_space_edit'] as KnowledgeFsProductPermission[],
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => routerMock,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => routerMock,
+  })
+})
 
 vi.mock('@/app/notifications', () => ({
   toast: { error: vi.fn(), success: vi.fn() },

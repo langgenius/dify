@@ -12,10 +12,13 @@ const navigationMocks = vi.hoisted(() => ({
 
 const webAppAccessModeQueryOptionsMock = vi.hoisted(() => vi.fn())
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: navigationMocks.usePathname,
-  useSearchParams: navigationMocks.useSearchParams,
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    pathname: navigationMocks.usePathname,
+    searchParams: navigationMocks.useSearchParams,
+  })
+})
 
 vi.mock('@/service/share-queries', () => ({
   webAppAccessModeQueryOptions: (...args: unknown[]) => webAppAccessModeQueryOptionsMock(...args),

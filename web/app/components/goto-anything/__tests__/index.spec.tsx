@@ -42,12 +42,14 @@ const api = vi.hoisted(() => ({
 vi.mock('@langgenius/dify-ui/use-media-query', () => ({
   useMediaQuery: (query: string) => query === '(width >= 48rem)',
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push }),
-  usePathname: () => api.pathname,
-  useParams: () => ({}),
-}))
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
+    navigation: () => ({ push: api.push }),
+    pathname: () => api.pathname,
+    params: () => ({}),
+  })
+})
 vi.mock('@/i18n/client', () => ({ setLocaleOnClient: api.setLocale }))
 vi.mock('@/features/agent-v2/feature-flag', () => ({
   isAgentV2Enabled: () => api.agentEnabled,

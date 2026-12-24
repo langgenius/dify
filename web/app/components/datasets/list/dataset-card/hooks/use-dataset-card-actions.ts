@@ -2,8 +2,8 @@ import type { DatasetCardItem } from '../types'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -14,11 +14,11 @@ type UseDatasetCardActionsOptions = {
 
 export const useDatasetCardActions = ({ dataset }: UseDatasetCardActionsOptions) => {
   const { t } = useTranslation(['app'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
 
   const openAccessConfig = useCallback(() => {
-    push(`/datasets/${dataset.id}/access-config`)
-  }, [dataset.id, push])
+    void navigate(`/datasets/${dataset.id}/access-config`)
+  }, [dataset.id, navigate])
 
   const { mutateAsync: exportPipelineConfig, isPending: exporting } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.exports.get.mutationOptions({
