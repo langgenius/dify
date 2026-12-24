@@ -167,7 +167,7 @@ class Module:
     imports: dict[str, tuple[str, str | None, bool]] = field(default_factory=dict)
     # Imports that run with the module: (bound name, module, original name).
     loads: set[tuple[str, str, str | None]] = field(default_factory=set)
-    # Statements in order, each with the functions and imports that it uses and that precede it.
+    # What runs on import, in order, each with the names that it uses and that are bound before it.
     layout: list[tuple[str, frozenset[str]]] = field(default_factory=list)
     # Every import in the file, including those inside functions.
     edges: list[tuple[str, str | None, str]] = field(default_factory=list)
@@ -283,16 +283,21 @@ def parse_module(source: str, package: str = "") -> Module:
     def add_statement(key: str, definition: Definition) -> None:
         module.statements[key] = definition
         module.layout.append((key, definition.names & bound_names))
+        if definition.owner is None:
+            bound_names.update(definition.defines)
 
     def visit(body: Iterable[ast.stmt], prefix: str, owner: str | None, type_checking: bool) -> None:
         for node in body:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                defaults = [*node.args.defaults, *node.args.kw_defaults]
                 name = prefix + node.name
                 while name in module.functions:
                     name += "'"
+                eager = [*node.decorator_list, *defaults]
+                if used := frozenset().union(*(_names(item) for item in eager if item is not None)):
+                    module.layout.append((f"def {name}", used & bound_names))
                 if not prefix:
                     bound_names.add(node.name)
-                defaults = [*node.args.defaults, *node.args.kw_defaults]
                 module.functions[name] = Definition(
                     ast.dump(node),
                     _names(node),
@@ -453,15 +458,21 @@ class CoverageMap:
 
 
 def _changed_statements(old: Module, new: Module) -> list[Definition]:
-    """Statements that were added, removed, or moved past something they may depend on."""
+    """Code run on import that was added, removed, or moved past something it may depend on.
+
+    A function is included only if it moved. Its other changes are compared separately.
+    """
     keys = old.statements.keys() ^ new.statements.keys()
-    before, after = ([item for item in module.layout if item[0] not in keys] for module in (old, new))
+    shared = {key for key, _ in old.layout} & {key for key, _ in new.layout}
+    before, after = ([item for item in module.layout if item[0] in shared] for module in (old, new))
     if before != after:
         for tag, *spans in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
             if tag != "equal":
                 moved = before[spans[0] : spans[1]] + after[spans[2] : spans[3]]
                 keys = keys | {key for key, _ in moved}
-    return [old.statements.get(key) or new.statements[key] for key in keys]
+    return [
+        old.statements.get(key) or new.statements.get(key) or new.functions[key.removeprefix("def ")] for key in keys
+    ]
 
 
 def digest(source: str) -> str:
@@ -908,7 +919,8 @@ class Selector:
                 else:
                     result |= self._calling(path, definition.owner, method)
         known = old.defined | set(old.imports)
-        for statement in _changed_statements(old, new):
+        statements = _changed_statements(old, new)
+        for statement in statements:
             defines = statement.defines
             if path.startswith("api/configs/") and statement.attribute:
                 result |= self._reading_setting(path, statement.attribute)
@@ -946,8 +958,10 @@ class Selector:
                 result |= self._reaching_module(path)
         for name in traced:
             result |= self._tracing(path, name)
-        if loads and result.isdisjoint(loading := self._loading(path)):
-            # A new import can stop the module from loading, which only a test that loads it shows.
+        # Literals and plain definitions cannot fail. Anything else can stop the module from loading,
+        # which only a test that loads it shows.
+        eager = loads or any(statement.names - statement.defines for statement in statements)
+        if eager and result.isdisjoint(loading := self._loading(path)):
             result |= loading
         return result
 

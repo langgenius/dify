@@ -23,6 +23,9 @@ A pull request downloads them from the latest successful merge queue run that ha
 | Test support file or test module, also when deleted | Test files that import it, and for an `__init__.py` that runs code anything in its package |
 | Data, scripts, `docker/` | `_PATH_RULES`, then code that names the file |
 
+A change to code that runs on import always selects at least the tests that load the module, unless
+the code is a literal, because the module may no longer load.
+
 The record also holds a digest of every source file. Test files that changed on main after it was
 made always run with a production change. Other code that changed since then adds the tests that
 executed it if it imports an edited file and names something edited there.

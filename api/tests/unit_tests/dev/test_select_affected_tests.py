@@ -399,12 +399,14 @@ def test_setting_reaches_tests_through_constants_and_direct_use() -> None:
         ("class Added(make_base()): ...\n", True),
         ("class Added:\n    entry = register()\n", True),
         ("class Added:\n    @signal.connect\n    def receive(self): ...\n", True),
-        # These only build a value that nothing uses yet.
+        # These register nothing, but evaluating them can fail.
+        ("LIMIT = settings.MISSING\n", True),
+        ("logger = logging.getLogger(__name__)\n", True),
+        ("@dataclass(frozen=True)\nclass Added: ...\n", True),
+        # These cannot fail, and nothing uses them yet.
         ("def helper(value=None): ...\n", False),
         ("class Added:\n    @property\n    def size(self): ...\n", False),
         ("LIMIT = 3\n", False),
-        ("logger = logging.getLogger(__name__)\n", False),
-        ("@dataclass(frozen=True)\nclass Added: ...\n", False),
         ("def helper(): ...\n", False),
     ],
 )
@@ -461,7 +463,9 @@ def test_test_package_initializer_affects_everything_below_it(
     assert {name.rsplit("/", 1)[1] for name in affected} == expected
 
 
-@pytest.mark.parametrize(("base", "expected"), [("Hooked", {"test_module.py", "test_registry.py"}), ("Plain", set())])
+@pytest.mark.parametrize(
+    ("base", "expected"), [("Hooked", {"test_module.py", "test_registry.py"}), ("Plain", {"test_module.py"})]
+)
 def test_new_subclass_counts_when_its_base_registers_it(base: str, expected: set[str]) -> None:
     path, registry = "api/libs/pipelines.py", "api/libs/registry.py"
     before = f"from libs.registry import {base}\n\ndef run(): ...\n\nclass Old({base}): ...\n"
@@ -677,6 +681,7 @@ def test_conftest_outside_a_tests_directory_affects_the_tests_below_it(path: str
         ("mock = Mock()\nmock.get = 1\n", "mock.get = 1\nmock = Mock()\n"),
         ("def build(): ...\nVALUE = build()\n", "VALUE = build()\ndef build(): ...\n"),
         ("import builder\nVALUE = builder.make()\n", "VALUE = builder.make()\nimport builder\n"),
+        ("VALUE = 1\ndef read(value=VALUE): ...\n", "def read(value=VALUE): ...\nVALUE = 1\n"),
     ],
 )
 def test_moved_statement_counts_as_a_change(before: str, after: str) -> None:
@@ -688,7 +693,7 @@ def test_moved_statement_counts_as_a_change(before: str, after: str) -> None:
     module = "api/libs/ordered.py"
     use = "def use():\n    return mock, VALUE\n"
     sources = {module: after + use, test: ""}
-    record = CoverageMap({test}, {module: {"use": {test}, "build": set()}}, {}, _digests(sources))
+    record = CoverageMap({test}, {module: {"use": {test}, "build": set(), "read": set()}}, {}, _digests(sources))
     selection = Selector(sources, record, {test}).select([Change(module, before + use, after + use)])
     assert selection.tests == {test}
 
