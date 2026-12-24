@@ -221,6 +221,27 @@ it('waits for permission keys with RBAC', () => {
   })
 })
 
+it.each([
+  { rbac: true, audience: PermissionType.noOne, keys: ['plugin.install'], replace: false },
+  { rbac: true, audience: PermissionType.noOne, keys: ['plugin.delete'], replace: false },
+  {
+    rbac: true,
+    audience: PermissionType.noOne,
+    keys: ['plugin.install', 'plugin.delete'],
+    replace: true,
+  },
+  { rbac: false, audience: PermissionType.everyone, keys: ['plugin.install'], replace: true },
+  { rbac: false, audience: PermissionType.admin, keys: allKeys, replace: false },
+])(
+  'replacing with a package, RBAC $rbac, policy $audience, keys $keys: $replace',
+  async ({ rbac, audience, keys, replace }) => {
+    requests.policy.mockResolvedValue(policy(audience))
+    const { result } = renderAccess({ rbac, keys, role: 'editor' })
+    await waitFor(() => expect(result.current.isInstallPending).toBe(false))
+    expect(result.current.canReplaceWithPackage).toBe(replace)
+  },
+)
+
 describe('the role', () => {
   // Only the audience of installing decides whether installing needs the role.
   it.each([

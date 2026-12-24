@@ -68,6 +68,9 @@ export function usePluginAccess() {
     /** The new version is uploaded like an installation before the update. */
     canUpdateFromGitHub: canUpdate && canInstall,
     canDelete: mayInstall && hasPermission(permissionKeys, 'plugin.delete'),
+    /** A package cannot update an installed plugin, so that plugin is uninstalled first. */
+    canReplaceWithPackage:
+      canInstall && (!rbacEnabled || hasPermission(permissionKeys, 'plugin.delete')),
     canDebug: rbacEnabled
       ? hasPermission(permissionKeys, 'plugin.debug')
       : policyAdmits(policy?.debug_permission, isAdminOrOwner),
