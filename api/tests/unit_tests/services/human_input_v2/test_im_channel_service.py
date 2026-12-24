@@ -279,6 +279,12 @@ class _Adapter:
         self._events = events
         self._result = result
 
+    def test_credentials(self) -> CredentialTestSuccess | CredentialTestFailure:
+        self._events.append("test_credentials")
+        if isinstance(self._result, Exception):
+            raise self._result
+        return self._result
+
     def close(self) -> None:
         self._events.append("adapter_close")
 

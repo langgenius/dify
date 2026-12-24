@@ -39,6 +39,12 @@ def login_app(app: Flask) -> Flask:
     return app
 
 
+@pytest.fixture
+def test_user() -> User:
+    """Create a test user."""
+    return User("test_user")
+
+
 def test_current_user_not_accessible_across_threads(login_app: Flask, test_user: User) -> None:
     """
     Test that current_user is not accessible in a different thread without preserve_flask_contexts.

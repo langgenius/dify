@@ -58,21 +58,14 @@ def openapi_endpoint_spec(view: Callable[..., object]) -> EndpointSpec:
     return spec
 
 
-@pytest.fixture(scope="session")
-def _shared_openapi_app() -> Flask:
+@pytest.fixture
+def openapi_app(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> Flask:
     # the real factory: flask-restx wire behaviour (404 route suggestions) is app config
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sqlite_session_factory)))
     app = create_flask_app_with_configs()
     app.config["TESTING"] = True
     app.register_blueprint(openapi_bp)
     return app
-
-
-@pytest.fixture
-def openapi_app(
-    _shared_openapi_app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
-) -> Flask:
-    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sqlite_session_factory)))
-    return _shared_openapi_app
 
 
 @pytest.fixture
