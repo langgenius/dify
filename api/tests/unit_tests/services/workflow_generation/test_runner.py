@@ -12,6 +12,7 @@ import re
 import threading
 import time
 from copy import deepcopy
+from decimal import Decimal
 from itertools import pairwise, permutations
 from typing import Any, ClassVar, cast, override
 from unittest.mock import MagicMock, patch
@@ -331,13 +332,10 @@ class TestDynamicToolRouting:
         assert "overflow=0" in caplog.text
 
     def test_router_failure_does_not_surface_as_model_error(self):
-        router_calls: list[str] = []
-
         class _UnroutableModel(_ParallelBuilderModel):
             @override
             def invoke_llm(self, *, prompt_messages, model_parameters, stream):
                 if "route workflow requirements" in str(prompt_messages[0].content).lower():
-                    router_calls.append(str(prompt_messages[1].content))
                     return _llm_result("not a json object")
                 return super().invoke_llm(
                     prompt_messages=prompt_messages, model_parameters=model_parameters, stream=stream
@@ -354,9 +352,12 @@ class TestDynamicToolRouting:
             installed_tools={(entry["provider_name"], entry["tool_name"]) for entry in entries},
         )
 
-        assert len(router_calls) == 1
         assert result["errors"] == []
         assert result["error"] == ""
+        assert [node["id"] for node in result["graph"]["nodes"]] == ["node1", "node2", "node3"]
+        planner_prompt = "\n".join(str(message.content) for message in model.planner_prompt_messages)
+        assert "provider/tool_079" in planner_prompt
+        assert "provider/tool_080" not in planner_prompt
 
 
 class _ParallelBuilderModel:
@@ -1077,6 +1078,8 @@ class TestWorkflowGeneratorModes:
         assert result["errors"] == []
         graph = result["graph"]
         assert [n["data"]["type"] for n in graph["nodes"]] == ["start", "llm", "end"]
+        end = _data(graph, "node3")
+        assert (end["title"], end["outputs"]) == ("End", [{"variable": "summary", "value_selector": ["node2", "text"]}])
 
         # Postprocessor must lay nodes out left-to-right, all on the same Y.
         xs = [n["position"]["x"] for n in graph["nodes"]]
@@ -1093,6 +1096,16 @@ class TestWorkflowGeneratorModes:
 
         # Viewport must be float-coerced.
         assert isinstance(graph["viewport"]["zoom"], float)
+
+    def test_happy_path_terminates_with_answer(self):
+        nodes = [_node("node1", "start", title="Start"), _node("node2", "answer", title="Reply", answer="Hi!")]
+
+        result = _generate(_graph_model(nodes), mode="advanced-chat", instruction="Greet me")
+
+        assert result["error"] == ""
+        assert [n["data"]["type"] for n in result["graph"]["nodes"]] == ["start", "answer"]
+        reply = _data(result["graph"], "node2")
+        assert (reply["title"], reply["answer"]) == ("Reply", "Hi!")
 
     @pytest.mark.parametrize(
         ("mode", "last_type", "terminal"), [("workflow", "llm", "end"), ("advanced-chat", "end", "answer")]
@@ -1263,6 +1276,60 @@ class TestAssembleParallelGraph:
         edge = graph["edges"][0]
         assert edge["sourceHandle"] == "case1"
         assert edge["targetHandle"] == "target"
+
+    def test_kept_child_without_planned_parent_recovers_containment(self):
+        # Refine plans rarely re-state ``parent`` on kept children; the
+        # deepcopied wrapper's parentId must keep the child wired to the
+        # container's synthetic start node.
+        plan_nodes = [
+            {"id": "node1", "label": "Per Item", "node_type": "iteration", "purpose": "x", "action": "keep"},
+            {"id": "node2", "label": "Step", "node_type": "llm", "purpose": "x", "action": "keep"},
+        ]
+        existing_by_id = {
+            "node1": {
+                "id": "node1",
+                "data": {"type": "iteration", "title": "Per Item", "start_node_id": "node1start"},
+            },
+            "node2": {
+                "id": "node2",
+                "parentId": "node1",
+                "extent": "parent",
+                "position": {"x": 240, "y": 60},
+                "data": {"type": "llm", "title": "Step", "isInIteration": True, "iteration_id": "node1"},
+            },
+        }
+
+        graph = WorkflowGenerator._assemble_parallel_graph(
+            plan_nodes=plan_nodes,
+            plan_edges=[],
+            configs_by_id={},
+            existing_by_id=existing_by_id,
+            existing_edges=[{"source": "node1start", "target": "node2"}],
+        )
+
+        child = next(node for node in graph["nodes"] if node["id"] == "node2")
+        assert child["parentId"] == "node1"
+        assert any(edge["source"] == "node1start" and edge["target"] == "node2" for edge in graph["edges"])
+
+    def test_refine_entry_edge_keeps_existing_target_over_plan_order(self):
+        # The planner lists container children in arbitrary order; a kept
+        # container's entry edge must follow the existing draft, not the list.
+        plan_nodes = [
+            {"id": "it", "label": "Per Item", "node_type": "iteration", "purpose": "x"},
+            {"id": "b", "label": "B", "node_type": "llm", "purpose": "x", "parent": "Per Item"},
+            {"id": "a", "label": "A", "node_type": "llm", "purpose": "x", "parent": "Per Item"},
+        ]
+
+        graph = WorkflowGenerator._assemble_parallel_graph(
+            plan_nodes=plan_nodes,
+            plan_edges=[{"source": "a", "target": "b"}],
+            configs_by_id={"it": {}, "a": {}, "b": {}},
+            existing_by_id={},
+            existing_edges=[{"source": "itstart", "target": "a"}],
+        )
+
+        entry = next(edge for edge in graph["edges"] if edge["source"] == "itstart")
+        assert entry["target"] == "a"
 
     def test_kept_node_with_removed_container_sheds_stale_markers(self):
         plan_nodes = [{"id": "node2", "label": "Step", "node_type": "llm", "purpose": "x", "action": "keep"}]
@@ -2004,15 +2071,20 @@ class TestWorkflowGeneratorStructuredErrors:
 
     def test_rejects_undeclared_code_reference_even_with_one_output(self):
         # A sole declared output does not establish what an invented name meant.
+        end_outputs = [{"variable": "out", "value_selector": ["node2", "mystery"]}]
         nodes = [
-            _node("node2", "code", outputs={"summary": {"type": "string"}}),
+            _node("node1", "start", title="Start"),
+            _node("node2", "code", title="Code", outputs={"summary": {"type": "string"}}),
             _prompt_node("node3", "Look at {{#node2.mystery#}}."),
-            _node("node4", "end", outputs=[{"variable": "out", "value_selector": ["node2", "mystery"]}]),
+            _node("node4", "end", title="End", outputs=end_outputs),
         ]
 
-        assert _reconcile(nodes) == [("UNRESOLVED_REFERENCE", "node2")]
-        assert _prompt_text(nodes[1]) == "Look at {{#node2.mystery#}}."
-        assert nodes[2]["data"]["outputs"][0]["value_selector"] == ["node2", "mystery"]
+        result = _generate(_graph_model(nodes))
+
+        assert [error["code"] for error in result["errors"]] == ["UNRESOLVED_REFERENCE"]
+        prompt = _data(result["graph"], "node3")["prompt_template"][0]["text"]
+        assert prompt == "Look at {{#node2.mystery#}}."
+        assert _data(result["graph"], "node4")["outputs"][0]["value_selector"] == ["node2", "mystery"]
 
     def test_repairs_http_request_response_reference_to_body(self):
         # HTTP-request nodes expose {body, status_code, headers, files} and never a
@@ -2659,8 +2731,9 @@ class TestLlmNodeDeclaresTheEngineOutputs:
             is False
         )
 
-    def test_an_invented_name_on_a_drifted_node_is_repaired_end_to_end(self):
-        nodes = [_llm_node(schema_properties=self._SCHEMA), _prompt_node("node3", "Use {{#node2.presentation#}}.")]
+    @pytest.mark.parametrize("name", ["presentation", "__structured_output__"])
+    def test_an_invented_name_on_a_drifted_node_is_repaired_end_to_end(self, name: str):
+        nodes = [_llm_node(schema_properties=self._SCHEMA), _prompt_node("node3", f"Use {{{{#node2.{name}#}}}}.")]
 
         assert _reconcile(nodes) == []
         assert _prompt_text(nodes[1]) == "Use {{#node2.text#}}."
@@ -3373,6 +3446,12 @@ class TestResponseMetadata:
                 "prompt_tokens=unavailable completion_tokens=unavailable total_tokens=unavailable",
             ),
             (
+                Decimal(7),
+                {"max_tokens": Decimal(7)},
+                "requested_max_tokens=unavailable effective_provider_limit=unavailable "
+                "prompt_tokens=unavailable completion_tokens=unavailable total_tokens=unavailable",
+            ),
+            (
                 LLMUsage.empty_usage().model_copy(
                     update={"prompt_tokens": 0, "completion_tokens": 2.5, "total_tokens": 7}
                 ),
@@ -3690,6 +3769,7 @@ class TestNativeConstantAndMutableProducerMessages:
     def test_kept_actual_type_and_version_override_the_planners_claim(
         self, data: dict[str, object], expected: dict[str, object]
     ):
+        data = {**data, "title": "USER_KEPT_METADATA_73"}
         messages, graph = self._build_messages(
             [{"id": "kept_bound_73", "node_type": "code", "action": "keep"}],
             [{"source": "kept_bound_73", "target": self._TARGET}],
@@ -3718,6 +3798,7 @@ class TestNativeConstantAndMutableProducerMessages:
         ],
     )
     def test_unknown_or_dynamic_kept_producer_does_not_gain_a_native_contract(self, data: dict[str, object]):
+        data = {**data, "output_schema": {"properties": {"status": {"type": "string"}}}}
         messages, graph = self._build_messages(
             [{"id": "unknown_bound_73", "node_type": "template-transform", "action": "keep"}],
             [{"source": "unknown_bound_73", "target": self._TARGET}],
