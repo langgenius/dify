@@ -2354,10 +2354,11 @@ class WorkflowService:
                 raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
 
         for node in node_configs:
-            try:
-                self.validate_draft_node_data(node.get("data", {}))
-            except Exception as e:
-                raise ValueError(f"Invalid HumanInput node data: {e}") from e
+            node_data = node.get("data", {})
+            node_type = node_data.get("type")
+
+            if node_type == BuiltinNodeTypes.HUMAN_INPUT:
+                self._validate_human_input_node_data(node_data)
 
         if issues := check_tool_credentials(graph, complete=False):
             issue = issues[0]
@@ -2377,11 +2378,22 @@ class WorkflowService:
             case _:
                 raise ValueError(f"Invalid app mode: {app_model.mode}")
 
-    @staticmethod
-    def validate_draft_node_data(node_data: Mapping[str, Any]) -> None:
-        """Check the node settings required even on incomplete drafts, preserving validation locations."""
-        if node_data.get("type") == BuiltinNodeTypes.HUMAN_INPUT:
+    def _validate_human_input_node_data(self, node_data: dict[str, Any]) -> None:
+        """
+        Validate HumanInput node data format.
+
+        Args:
+            node_data: The node data dictionary
+
+        Raises:
+            ValueError: If the node data format is invalid
+        """
+        from core.workflow.nodes.human_input.entities import HumanInputNodeData
+
+        try:
             HumanInputNodeData.model_validate(adapt_human_input_node_data_for_graph(node_data))
+        except Exception as e:
+            raise ValueError(f"Invalid HumanInput node data: {str(e)}") from e
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)
