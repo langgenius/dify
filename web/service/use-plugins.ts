@@ -376,13 +376,17 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
   })
   const {
     data,
-    error,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
+    isLoadingError,
+    isPending,
     isPlaceholderData,
     isSuccess,
+    refetch,
   } = category ? categoryQuery : legacyQuery
 
   const categoryData = category
@@ -409,13 +413,19 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
       : undefined,
     isLastPage: !hasNextPage,
     loadNextPage: () => {
-      fetchNextPage()
+      void fetchNextPage({ cancelRefetch: false })
     },
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
-    isFetching: isFetchingNextPage,
+    isLoadingError,
+    isPending,
     isPlaceholderData,
-    error,
     isSuccess,
+    refetch: () => {
+      void refetch()
+    },
   }
 }
 

@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
-import { noop } from 'es-toolkit/function'
-import { useMemo, useState } from 'react'
+import type { PluginPageCategory } from '@/app/components/plugins/plugin-page/category-marketplace'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PageFileDrop } from '@/app/components/base/page-file-drop'
-import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
+import { LocalPackageInstallDialog } from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
-import { PluginPageContextProvider } from '@/app/components/plugins/plugin-page/context-provider'
 import { usePluginInstallAccess } from '@/app/components/plugins/plugin-page/install-sources'
 import PluginsPanel from '@/app/components/plugins/plugin-page/plugins-panel'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
@@ -14,21 +14,15 @@ import { toast } from '@/app/notifications'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
 
 type PluginCategoryPageProps = {
-  category: PluginCategoryEnum
-  layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
+  category: PluginPageCategory
+  layout: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
   toolbarAction?: ReactNode
 }
 
-const PluginCategoryPageContent = ({
-  category,
-  layout,
-  toolbarAction,
-}: PluginCategoryPageProps) => {
+const PluginCategoryPage = ({ category, layout, toolbarAction }: PluginCategoryPageProps) => {
   const { t } = useTranslation(['datasetCreation'])
-  const [currentFile, setCurrentFile] = useState<File | null>(null)
-  const [retainedFile, setRetainedFile] = useState<File | null>(null)
-  if (currentFile && currentFile !== retainedFile) setRetainedFile(currentFile)
-  const { canDelete, canInstall } = usePluginAccess()
+  const [localPackageDialog] = useState(() => createDialogHandle<File>())
+  const { canInstall } = usePluginAccess()
   const { local: canInstallLocal } = usePluginInstallAccess()
   const canDropLocalPackage = canInstall && category === PluginCategoryEnum.tool && canInstallLocal
 
@@ -36,7 +30,7 @@ const PluginCategoryPageContent = ({
     <PageFileDrop
       accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
       disabled={!canDropLocalPackage}
-      onFileSelect={setCurrentFile}
+      onFileSelect={(file) => localPackageDialog.openWithPayload(file)}
       onFilesReject={(rejections) => {
         toast.error(
           rejections.some(({ reason }) => reason === 'count')
@@ -46,47 +40,10 @@ const PluginCategoryPageContent = ({
       }}
       className="flex h-0 grow flex-col overflow-hidden bg-components-panel-bg"
     >
-      <PluginsPanel
-        canInstall={canInstall}
-        canDeletePlugin={canDelete}
-        canUpdatePlugin={canInstall}
-        contentInset="compact"
-        fixedCategory={category}
-        layout={layout}
-        toolbarAction={toolbarAction}
-      />
-      {retainedFile && (
-        <InstallFromLocalPackage
-          open={Boolean(currentFile)}
-          file={retainedFile}
-          installContextCategory={category}
-          onClose={() => setCurrentFile(null)}
-          onSuccess={noop}
-        />
-      )}
+      <PluginsPanel category={category} layout={layout} toolbarAction={toolbarAction} />
+      <LocalPackageInstallDialog handle={localPackageDialog} installContextCategory={category} />
       <InstallFromMarketplaceQuery installContextCategory={category} />
     </PageFileDrop>
-  )
-}
-
-const PluginCategoryPage = ({ category, layout, toolbarAction }: PluginCategoryPageProps) => {
-  const initialFilters = useMemo(
-    () => ({
-      categories: [category],
-      tags: [],
-      searchQuery: '',
-    }),
-    [category],
-  )
-
-  return (
-    <PluginPageContextProvider key={category} initialFilters={initialFilters}>
-      <PluginCategoryPageContent
-        category={category}
-        layout={layout}
-        toolbarAction={toolbarAction}
-      />
-    </PluginPageContextProvider>
   )
 }
 

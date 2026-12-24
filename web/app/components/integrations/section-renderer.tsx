@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { IntegrationSection } from './routes'
+import type { PluginPageCategory } from '@/app/components/plugins/plugin-page/category-marketplace'
 import { ApiBasedExtensionPage } from '@/app/components/header/account-setting/api-based-extension-page'
 import DataSourcePage from '@/app/components/header/account-setting/data-source-page-new'
 import ModelProviderPage from '@/app/components/header/account-setting/model-provider-page'
@@ -65,7 +66,7 @@ const IntegrationSectionRenderer = ({
       {body}
     </>
   )
-  const renderPluginCategoryPage = (category: PluginCategoryEnum) => (
+  const renderPluginCategoryPage = (category: PluginPageCategory) => (
     <PluginCategoryPage
       category={category}
       layout={renderDirectLayout}

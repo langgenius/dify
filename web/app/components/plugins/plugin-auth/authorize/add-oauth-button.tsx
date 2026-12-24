@@ -12,10 +12,10 @@ import { useQuery } from '@tanstack/react-query'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/base/form/types'
+import { LoadError } from '@/app/components/base/load-error'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { PermissionLevel } from '@/models/permission'
 import { pluginOAuthClientSchemaQueryOptions } from '@/service/plugin-credential-queries'
-import { LoadError } from '../../plugin-detail-panel/subscription-list/load-error'
 import { useGetPluginOAuthUrlHook } from '../hooks/use-credential'
 import { useIsSavingOAuthClient } from '../hooks/use-credential-saving'
 import { AuthCategory } from '../types'
@@ -134,6 +134,7 @@ const AddOAuthButton = ({
         trigger: !client ? (
           clientQuery.errorUpdateCount > 0 ? (
             <LoadError
+              variant="inline"
               isRetrying={clientQuery.isFetching}
               onRetry={() => void clientQuery.refetch()}
             />

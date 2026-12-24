@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import {
@@ -21,7 +22,6 @@ import {
 } from '@/service/trigger-queries'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { SupportedCreationMethods } from '../../../types'
-import { LoadError } from '../load-error'
 import { CommonCreateModal } from './common-modal'
 import styles from './index.module.css'
 import { OAuthClientSettingsDialogContent } from './oauth-client'
@@ -267,6 +267,7 @@ export const CreateSubscriptionButton = ({
   if (!providerInfo && providerInfoErrorCount > 0) {
     return (
       <LoadError
+        variant="inline"
         className="ms-auto min-w-0"
         isRetrying={isFetchingProviderInfo}
         onRetry={() => void refetchProviderInfo()}

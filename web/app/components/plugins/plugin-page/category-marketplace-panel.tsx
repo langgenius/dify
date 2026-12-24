@@ -8,6 +8,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
@@ -32,14 +33,13 @@ const CategoryMarketplacePanel = ({
   searchText: string
   tags?: string[]
 }) => {
-  const { t } = useTranslation(['common', 'plugin', 'workflow', 'modelProvider'])
+  const { t } = useTranslation(['plugin', 'workflow', 'modelProvider'])
   const theme = useResolvedTheme()
   const { canInstall } = usePluginAccess()
   const [collapsed, setCollapsed] = useState(false)
   const {
     data: installedPluginIds,
-    isError: hasInstalledPluginIdsError,
-    isFetching: isFetchingInstalledPluginIds,
+    isLoadingError: hasInstalledPluginIdsError,
     isPending: isLoadingInstalledPluginIds,
     refetch: refetchInstalledPluginIds,
   } = useQuery({
@@ -65,11 +65,13 @@ const CategoryMarketplacePanel = ({
   }, [category, collapsed, hasLoadedInstalledPluginIds, installedPluginIds, searchText, tags])
   const {
     data,
+    isLoadingError: hasPluginsError,
     isPending,
     isPlaceholderData: isRefreshing,
     isFetchingNextPage,
     fetchNextPage,
     hasNextPage,
+    refetch: refetchPlugins,
   } = useMarketplacePlugins(marketplaceSearchParams)
   const plugins = useMemo(
     () =>
@@ -80,7 +82,7 @@ const CategoryMarketplacePanel = ({
   )
 
   const marketplaceLink = marketplace.category(category, { theme })
-  const showInstalledPluginIdsError = hasInstalledPluginIdsError && !hasLoadedInstalledPluginIds
+  const hasError = hasInstalledPluginIdsError || hasPluginsError
   const showLoading =
     isLoadingInstalledPluginIds ||
     !!(marketplaceSearchParams && isPending) ||
@@ -139,20 +141,15 @@ const CategoryMarketplacePanel = ({
               cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
             />
           )}
-          {showInstalledPluginIdsError && (
-            <div className="flex flex-col items-center gap-2 py-4">
-              <span className="system-sm-regular text-text-tertiary" role="alert">
-                {t(($) => $['errorBoundary.title'], { ns: 'common' })}
-              </span>
-              <Button
-                loading={isFetchingInstalledPluginIds}
-                onClick={() => refetchInstalledPluginIds()}
-              >
-                {t(($) => $['operation.retry'], { ns: 'common' })}
-              </Button>
-            </div>
+          {hasError && (
+            <LoadError
+              onRetry={() => {
+                if (hasInstalledPluginIdsError) void refetchInstalledPluginIds()
+                if (hasPluginsError) void refetchPlugins()
+              }}
+            />
           )}
-          {!showLoading && !showInstalledPluginIdsError && (
+          {!showLoading && !hasError && (
             <div
               aria-busy={isRefreshing || undefined}
               className={cn(isRefreshing && 'opacity-60 transition-opacity')}

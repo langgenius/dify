@@ -232,6 +232,19 @@ it('waits for installed IDs and resumes search after retrying a failed request',
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
+it('reports a failed Marketplace search instead of an empty one, and searches again on retry', async () => {
+  search.mockRejectedValueOnce(new Error('Unavailable'))
+  const { user } = setup()
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  expect(screen.queryByText('plugin.marketplace.noPluginFound')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+  expect(await screen.findByRole('article', { name: 'Calendar' })).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(getInstalledIds).toHaveBeenCalledOnce()
+})
+
 it('restores collapsed results and appends the next marketplace page', async () => {
   const firstPage = Array.from({ length: 30 }, (_, index) =>
     createMarketplacePluginFixture({

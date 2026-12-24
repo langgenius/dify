@@ -11,13 +11,13 @@ import { useIsMutating, useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { consoleQuery } from '@/service/console'
-import { LoadError } from '../load-error'
 import { ApiBasedExtensionDialogContent } from './dialog-content'
 
 type ApiBasedExtensionSelectorProps = {

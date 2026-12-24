@@ -2868,11 +2868,6 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-page/filter-management/__tests__/category-filter.browser.spec.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -5671,11 +5666,6 @@
   },
   "web/service/share.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/service/use-plugins.ts": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },

@@ -4,11 +4,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { withErrorBoundary } from '@/app/components/base/error-boundary/with-error-boundary'
+import { LoadError } from '@/app/components/base/load-error'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { triggerSubscriptionsQueryOptions } from '@/service/trigger-queries'
 import { CreateSubscriptionButton } from './create'
 import { CreateButtonType } from './create/types'
-import { LoadError } from './load-error'
 import SubscriptionCard from './subscription-card'
 
 type SubscriptionListProps = {
@@ -29,7 +29,12 @@ export const SubscriptionList = withErrorBoundary(
 
     if (!subscriptions) {
       return errorUpdateCount > 0 ? (
-        <LoadError className="px-4 py-2" isRetrying={isFetching} onRetry={() => void refetch()} />
+        <LoadError
+          variant="inline"
+          className="px-4 py-2"
+          isRetrying={isFetching}
+          onRetry={() => void refetch()}
+        />
       ) : (
         <div className="flex items-center justify-center py-4">
           <LoadingPlaceholder />
