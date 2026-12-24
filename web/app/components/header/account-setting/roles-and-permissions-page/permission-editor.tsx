@@ -23,6 +23,7 @@ import {
   getDefaultSetPermissions,
   RESOURCE_TYPES,
 } from './access-levels'
+import { GroupIcon } from './group-icon'
 import { MissingRequirement, PermissionChecklist } from './permission-checklist'
 import {
   getPermissionDescription,
@@ -30,18 +31,6 @@ import {
   getPermissionName,
 } from './permission-text'
 import { permissionSetListOptions } from './queries'
-
-/** The icons these areas have in the main navigation and in settings. */
-const GROUP_ICONS: Readonly<Record<string, string>> = {
-  agent: 'i-custom-vender-main-nav-agent',
-  app: 'i-custom-vender-main-nav-studio-v2',
-  billing: 'i-ri-money-dollar-circle-line',
-  credential: 'i-ri-key-2-line',
-  dataset: 'i-custom-vender-main-nav-knowledge-v2',
-  integration: 'i-custom-vender-main-nav-integrations-v2',
-  skill: 'i-custom-vender-main-nav-skill',
-  workspace: 'i-ri-building-line',
-}
 
 const NO_LEVELS: AccessLevelDefinition[] = []
 
@@ -185,13 +174,7 @@ function PermissionArea({
         disabled={matches !== undefined}
         className="group/area flex min-h-0 w-full min-w-0 items-center justify-start gap-3 rounded-none px-4 py-3 text-start -outline-offset-2 hover:not-data-disabled:bg-state-base-hover-subtle"
       >
-        <span
-          aria-hidden
-          className={cn(
-            'size-4 shrink-0 self-start text-text-tertiary',
-            GROUP_ICONS[group.group_key] ?? 'i-ri-shield-user-line',
-          )}
-        />
+        <GroupIcon groupKey={group.group_key} className="self-start" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="system-sm-semibold text-text-primary">
             {getPermissionGroupName(t, group.group_key, group.group_name)}

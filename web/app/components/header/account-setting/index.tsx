@@ -310,71 +310,84 @@ function AccountSettingContent({
           aria-hidden
           className="pointer-events-none absolute inset-y-0 inset-s-full w-screen bg-components-panel-bg"
         />
-        <ScrollArea className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-components-panel-bg">
-          {activeMenu !== ACCOUNT_SETTING_TAB.IP_POLICIES && (
-            <div className="mx-4 flex min-h-15 shrink-0 items-end bg-components-panel-bg pe-12 pt-8 pb-2 sm:mx-8">
-              <div className="min-w-0 flex-1">
-                <h3 className="title-2xl-semi-bold text-text-primary">
-                  {activeItem?.title ?? activeItem?.name}
-                </h3>
-                {activeItem?.description && (
-                  <p className="mt-1 system-sm-regular wrap-break-word whitespace-normal text-text-tertiary">
-                    {activeItem.description}
-                    {activeItem?.docLink && (
-                      <TextLink href={activeItem.docLink.href} target="_blank" className="ms-0.5">
-                        {activeItem.docLink.label}
-                      </TextLink>
-                    )}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-          <ScrollAreaViewport
-            style={{ overflowX: 'hidden' }}
-            className="min-h-0 flex-1 overscroll-contain"
+        {deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS ||
+        deferredMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET ? (
+          <div
+            aria-busy={isMenuTransitioning || undefined}
+            className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-components-panel-bg"
           >
-            <ScrollAreaContent
-              style={{ minWidth: 0 }}
-              className="min-h-full w-full max-w-full pb-4"
+            <PageHeader item={activeItem} />
+            <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
+              <RolesAndPermissionsPage tab={deferredMenu} onTabChange={onTabChangeAction} />
+            </Suspense>
+          </div>
+        ) : (
+          <ScrollArea className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-components-panel-bg">
+            {activeMenu !== ACCOUNT_SETTING_TAB.IP_POLICIES && <PageHeader item={activeItem} />}
+            <ScrollAreaViewport
+              style={{ overflowX: 'hidden' }}
+              className="min-h-0 flex-1 overscroll-contain"
             >
-              <div
-                aria-busy={isMenuTransitioning || undefined}
-                className={cn(
-                  'max-w-full min-w-0 px-4 pt-6 sm:px-8',
-                  isMenuTransitioning && 'opacity-60 transition-opacity',
-                )}
+              <ScrollAreaContent
+                style={{ minWidth: 0 }}
+                className="min-h-full w-full max-w-full pb-4"
               >
-                {/* First-use translations and queries must not suspend the dialog shell. */}
-                <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
-                  {deferredMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM &&
-                    canViewContactsImPlatform && (
-                      <ContactsImPlatformAccountSettingPage
-                        canManage={canManageChannels}
-                        organizationId={currentWorkspace.id}
-                      />
+                <div
+                  aria-busy={isMenuTransitioning || undefined}
+                  className={cn(
+                    'max-w-full min-w-0 px-4 pt-6 sm:px-8',
+                    isMenuTransitioning && 'opacity-60 transition-opacity',
+                  )}
+                >
+                  {/* First-use translations and queries must not suspend the dialog shell. */}
+                  <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
+                    {deferredMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM &&
+                      canViewContactsImPlatform && (
+                        <ContactsImPlatformAccountSettingPage
+                          canManage={canManageChannels}
+                          organizationId={currentWorkspace.id}
+                        />
+                      )}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && (
+                      <ResourceAccessTokenPage />
                     )}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
-                  {(deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS ||
-                    deferredMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET) && (
-                    <RolesAndPermissionsPage tab={deferredMenu} onTabChange={onTabChangeAction} />
-                  )}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && <ResourceAccessTokenPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
-                    <WorkflowLogArchivesPage />
-                  )}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
-                </Suspense>
-              </div>
-            </ScrollAreaContent>
-          </ScrollAreaViewport>
-          <ScrollAreaScrollbar>
-            <ScrollAreaThumb />
-          </ScrollAreaScrollbar>
-        </ScrollArea>
+                    {deferredMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
+                      <WorkflowLogArchivesPage />
+                    )}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
+                  </Suspense>
+                </div>
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar>
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+          </ScrollArea>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function PageHeader({ item }: { item: GroupItem | undefined }) {
+  return (
+    <div className="mx-4 flex min-h-15 shrink-0 items-end bg-components-panel-bg pe-12 pt-8 pb-2 sm:mx-8">
+      <div className="min-w-0 flex-1">
+        <h3 className="title-2xl-semi-bold text-text-primary">{item?.title ?? item?.name}</h3>
+        {item?.description && (
+          <p className="mt-1 system-sm-regular wrap-break-word whitespace-normal text-text-tertiary">
+            {item.description}
+            {item.docLink && (
+              <TextLink href={item.docLink.href} target="_blank" className="ms-0.5">
+                {item.docLink.label}
+              </TextLink>
+            )}
+          </p>
+        )}
       </div>
     </div>
   )

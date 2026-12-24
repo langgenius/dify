@@ -11,24 +11,25 @@ import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
-import { getAccessLevels } from './access-levels'
 import { DeleteDialog } from './delete-dialog'
 import { ItemMenu } from './item-menu'
-import { permissionSetListOptions, roleListOptions } from './queries'
+import { roleListOptions } from './queries'
 
 export function PermissionSetList({
+  matrix,
   resourceType,
   editorHandle,
   viewerHandle,
   addSetRef,
   onDuplicate,
 }: {
+  matrix: AccessMatrixItem[]
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
@@ -37,7 +38,6 @@ export function PermissionSetList({
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
-  const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
   // A binding can name a role that the workspace does not list.
   const { data: roleList } = useQuery(roleListOptions(language))
   const [deleteHandle] = useState(() => createAlertDialogHandle<AccessPolicy>())
@@ -45,8 +45,6 @@ export function PermissionSetList({
   const deletion = useMutation(
     accessPolicies.delete.mutationOptions({ meta: { errorToast: false } }),
   )
-  const matrix = data.items ?? []
-  const permissionCount = getAccessLevels(resourceType, matrix).at(-1)?.keys.size
 
   return (
     <>
@@ -60,7 +58,6 @@ export function PermissionSetList({
                 roles={roles?.filter(
                   ({ role_id }) => !roleList || roleList.data?.some(({ id }) => id === role_id),
                 )}
-                permissionCount={permissionCount}
                 resourceType={resourceType}
                 editorHandle={editorHandle}
                 viewerHandle={viewerHandle}
@@ -86,7 +83,6 @@ export function PermissionSetList({
 function PermissionSetRow({
   policy,
   roles,
-  permissionCount,
   resourceType,
   editorHandle,
   viewerHandle,
@@ -94,7 +90,6 @@ function PermissionSetRow({
   onDelete,
 }: Pick<AccessMatrixItem, 'roles'> & {
   policy: AccessPolicy
-  permissionCount?: number
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
@@ -128,9 +123,9 @@ function PermissionSetRow({
           <span id={nameId} aria-hidden className="truncate system-sm-semibold text-text-primary">
             {policy.name}
           </span>
-          {policy.is_builtin && (
+          {!policy.is_builtin && (
             <Badge size="xs" className="shrink-0">
-              {t(($) => $['permissionSet.builtin'])}
+              {t(($) => $['level.custom'])}
             </Badge>
           )}
         </span>
@@ -147,10 +142,6 @@ function PermissionSetRow({
           })}
         </span>
       )}
-      <span className="w-12 shrink-0 text-end system-xs-regular text-text-secondary tabular-nums">
-        {policy.permission_keys?.length ?? 0}
-        {permissionCount !== undefined && `/${permissionCount}`}
-      </span>
       <span className="relative shrink-0">
         <ItemMenu
           name={policy.name}
@@ -173,7 +164,6 @@ export function PermissionSetListSkeleton() {
             <SkeletonText className="w-28 system-sm-semibold" />
             <SkeletonText className="mt-0.5 w-64 system-xs-regular" />
           </span>
-          <SkeletonText className="w-12 system-xs-regular" />
           <span className="size-8" />
         </li>
       ))}
