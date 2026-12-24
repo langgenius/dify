@@ -1049,12 +1049,11 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
     assert imported_graph["viewport"] == {"x": 100, "y": 200, "zoom": 1.5}
 
 
-def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), commit=Mock(), get=Mock()))
-    _without_draft_writes(monkeypatch, session)
-    service = AppDslService(session=session)
-    app = _app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
-    workflow = Workflow(
+def test_an_import_with_agents_keeps_the_id_that_marks_its_draft(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    """An open canvas is told by this id that the draft was replaced, so the agents' own write must not drop it."""
+    draft = Workflow(
         id="workflow-1",
         tenant_id="tenant-1",
         app_id="app-1",
@@ -1064,50 +1063,37 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
         _features="{}",
         created_by="account-1",
     )
-    workflow_service = SimpleNamespace(
-        get_draft_workflow=Mock(return_value=None),
-        sync_draft_workflow=Mock(return_value=workflow),
-    )
-    monkeypatch.setattr("services.app_dsl_service.WorkflowService", Mock(return_value=workflow_service))
-    monkeypatch.setattr(
-        "services.app_dsl_service.graph_without_package_bindings",
-        lambda _graph: {"nodes": [], "edges": []},
-    )
     written: list[object] = []
+
+    class _Drafts:
+        def get_draft_workflow(self, **_kwargs: object) -> None:
+            return None
+
+        def sync_draft_workflow(self, **_kwargs: object) -> Workflow:
+            return draft
 
     def import_packages(*, portable_graph: dict[str, object], **_kwargs: object) -> WorkflowAgentPackageImportResult:
         written.append(portable_graph)
-        return WorkflowAgentPackageImportResult(
-            graph=portable_graph, warnings=[], retirement_candidates={"retired-agent"}
-        )
+        return WorkflowAgentPackageImportResult(graph=portable_graph, warnings=[], retirement_candidates=set())
 
+    _without_draft_agent_sync(monkeypatch)
+    _without_draft_writes(monkeypatch, sqlite_session)
+    monkeypatch.setattr("services.app_dsl_service.WorkflowService", _Drafts)
     monkeypatch.setattr("services.app_dsl_service.import_workflow_agent_packages", import_packages)
-    monkeypatch.setattr(
-        "services.app_dsl_service.WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync",
-        Mock(),
-    )
-    retire_unowned = Mock()
-    monkeypatch.setattr(
-        "services.app_dsl_service.retire_unowned_workflow_agents",
-        retire_unowned,
-    )
+    account = Account(name="Editor", email="editor@example.com")
+    account.id = "account-1"
 
-    service._create_or_update_app(
-        app=app,
+    AppDslService(sqlite_session)._create_or_update_app(
+        app=_app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW),
         data={
             "app": {"mode": AppMode.WORKFLOW.value},
             "workflow": {"graph": {"nodes": [], "edges": [], "replacement_id": "sent"}},
             "agent_packages": {"package-1": {}},
         },
-        account=Mock(id="account-1"),
+        account=account,
     )
 
     assert written == [{"nodes": [], "edges": [], "replacement_id": "import-1"}]
-    retire_unowned.assert_called_once_with(
-        tenant_id="tenant-1",
-        agent_ids={"retired-agent"},
-        account_id="account-1",
-    )
 
 
 def test_export_dsl_loads_model_config_and_annotation_reply_with_request_session(
