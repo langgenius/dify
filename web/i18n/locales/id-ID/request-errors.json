@@ -190,6 +190,7 @@
   "generic.server": "Server mengalami masalah. Coba lagi nanti.",
   "generic.timeout": "Waktu permintaan habis. Coba lagi.",
   "generic.unknown": "Terjadi kesalahan. Coba lagi.",
+  "offline.paused": "Anda sedang offline. Tindakan ini akan dilanjutkan saat Anda kembali online.",
   "planLimit.annotation": "Kuota anotasi paket Anda telah tercapai. Tingkatkan paket untuk menambah lebih banyak.",
   "planLimit.apps": "Batas aplikasi paket Anda telah tercapai. Tingkatkan paket untuk membuat lebih banyak.",
   "planLimit.documents": "Batas dokumen paket Anda telah tercapai. Tingkatkan paket untuk mengunggah lebih banyak.",

@@ -381,3 +381,60 @@ it('reports a failed binding after the successful removal drops the Agent from t
   catalogRefresh.release()
   await expect.element(page.getByText('Cannot bind Finance', { exact: true })).toBeVisible()
 })
+
+it('tabs from the Agent link to its actions, tags and workflow references', async () => {
+  fake.console.agent.get.mockImplementation(() =>
+    rosterPage([
+      {
+        ...analyst,
+        published_reference_count: 1,
+        published_references: [{ app_id: 'app-1', app_name: 'Brief' }],
+      },
+    ]),
+  )
+  await renderRoster([])
+  const card = page.getByRole('listitem', { name: 'Analyst' })
+  const link = card.getByRole('link', { name: 'Analyst' })
+  await expect.element(link).toBeVisible()
+  link.element().focus()
+  for (const stop of [
+    card.getByRole('button', { name: /agentRoster\.roster\.moreActions/ }),
+    card.getByRole('combobox', { name: 'Research: Analyst' }),
+    card.getByRole('button', { name: /agentRoster\.roster\.references\.trigger/ }),
+  ]) {
+    await userEvent.keyboard('{Tab}')
+    await expect.element(stop).toHaveFocus()
+  }
+})
+
+it.each([
+  {
+    entry: 'with a destination',
+    permissions: [AgentPermission.Edit],
+    item: 'agentRoster.roster.editInfo',
+  },
+  {
+    entry: 'with preview access only',
+    permissions: [AgentPermission.Preview],
+    item: 'common.operation.duplicate',
+  },
+  {
+    entry: 'without a destination',
+    permissions: [AgentPermission.Delete],
+    item: 'common.operation.delete',
+  },
+])(
+  'opens the context menu from the footer of an Agent card $entry',
+  async ({ permissions, item }) => {
+    // Real hit testing proves the entry covers the footer, which renders outside of it.
+    fake.console.agent.get.mockImplementation(() =>
+      rosterPage([{ ...analyst, permission_keys: permissions }]),
+    )
+    await renderRoster([AgentPermission.Create])
+    const card = page.getByRole('listitem', { name: 'Analyst' })
+    await expect.element(card).toBeVisible()
+    const { height, width } = card.element().getBoundingClientRect()
+    await card.click({ button: 'right', position: { x: width - 40, y: height - 16 } })
+    await expect.element(page.getByRole('menuitem', { name: item })).toBeVisible()
+  },
+)

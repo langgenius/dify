@@ -28,6 +28,9 @@ export function useDocumentStatusMutation({
   documentId,
   currentStatus,
 }: UseDocumentStatusMutationOptions) {
+  // The optimistic ledger is mutable and only publishes a version, which React Compiler cannot relate
+  // to the reads below.
+  'use no memo'
   const queryClient = useQueryClient()
   const sequenceKey =
     datasetId && documentId ? getDocumentStatusSequenceKey(datasetId, documentId) : ''

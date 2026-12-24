@@ -137,6 +137,7 @@ describe('Embedded Marketplace search', () => {
     await userEvent.keyboard('{Enter}')
 
     await expect.poll(() => onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('q')).toBe('google')
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].options.shallow).toBe(false)
     await expect.element(search).toHaveValue('google')
     await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
   })

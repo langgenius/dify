@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { MarketplaceSearchSelection } from './marketplace-search-autocomplete'
 import type { Plugin } from '@/app/components/plugins/types'
@@ -71,7 +69,8 @@ export default function EmbeddedMarketplaceSearch() {
         className="relative w-full shrink-0"
         onSubmit={(event) => {
           event.preventDefault()
-          void setQuery(value.trim() || null)
+          // The templates page reads the query from the router.
+          void setQuery(value.trim() || null, { shallow: false })
         }}
       >
         <MarketplaceSearchAutocomplete

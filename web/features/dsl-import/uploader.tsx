@@ -1,4 +1,3 @@
-'use client'
 import type { MouseEvent, RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'

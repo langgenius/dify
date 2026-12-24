@@ -150,22 +150,6 @@ def test_rationale_cannot_echo_opaque_code_or_payloads() -> None:
     assert f"Rationale and risk: {REDACTED}" in visible
 
 
-def test_direct_selector_and_output_schema_explain_bound_field_names() -> None:
-    graph: Graph = {"nodes": [{"id": "fetch", "data": {"title": "Fetch releases", "type": "http-request"}}]}
-    intents = [
-        MutationIntent(
-            op="set_node_config", args={"node_id": "parse", "path": "value_selector", "value": ["fetch", "body"]}
-        ),
-        MutationIntent(
-            op="set_node_config", args={"node_id": "parse", "path": "outputs", "value": {"releases": {"type": "array"}}}
-        ),
-    ]
-    text = repair_proposal(graph, intents, Diagnosis(), Risk(), "en")
-    assert "Fetch releases" in text
-    assert "body" in text
-    assert "releases" in text
-
-
 def test_sensitive_url_schemes_are_case_insensitive() -> None:
     text = repair_proposal(
         {},

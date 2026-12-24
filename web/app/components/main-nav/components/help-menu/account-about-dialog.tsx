@@ -1,4 +1,3 @@
-'use client'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { LangGeniusVersionInfo } from '@/context/app-context-types'

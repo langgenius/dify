@@ -1,5 +1,3 @@
-'use client'
-
 import { useSuspenseQueries } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'

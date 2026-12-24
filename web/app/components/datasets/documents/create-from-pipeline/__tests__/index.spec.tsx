@@ -17,11 +17,26 @@ import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response
 import { DatasetACLPermission } from '@/utils/permission'
 import CreateFromPipeline from '../index'
 
+const workspace = vi.hoisted(() => ({
+  workspace_id: 'workspace-1',
+  workspace_name: 'Workspace',
+  workspace_icon: null,
+  pages: ['Report', 'Notes'].map((page_name) => ({
+    page_id: page_name,
+    page_name,
+    parent_id: 'root',
+    type: 'page',
+    page_icon: null,
+    is_bound: false,
+  })),
+}))
 const api = vi.hoisted(() => ({
   upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   capacity: vi.fn<typeof import('@/service/console').consoleClient.features.vectorSpace.get>(),
   replace: vi.fn(),
 }))
+// Virtualizer measurement is supplied by the browser in production.
+vi.mock('@tanstack/react-virtual')
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -30,9 +45,26 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'files.upload.post': api.upload,
+      'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.run.post':
+        async () =>
+          (async function* () {
+            yield { event: 'datasource_completed', time_consuming: 1, data: [workspace] }
+          })(),
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.vectorSpace.get': api.capacity,
+      'auth.plugin.datasource.byProviderId.get': async () => ({
+        result: [
+          {
+            id: 'credential-1',
+            name: 'Notion',
+            avatar_url: '',
+            type: 'oauth2',
+            is_default: true,
+            credential: {},
+          },
+        ],
+      }),
       'rag.pipelines.datasourcePlugins.get': async () => [],
       'rag.pipelines.byPipelineId.workflows.published.processing.parameters.get': async () => ({
         variables: [],
@@ -91,6 +123,20 @@ function renderPage({
               datasource_label: 'Local documents',
               plugin_id: '',
               fileExtensions: ['pdf'],
+            },
+          }),
+          createNode({
+            id: 'notion',
+            data: {
+              ...datasourceDefault.defaultValue,
+              type: BlockEnum.DataSource,
+              title: 'Notion pages',
+              provider_type: DatasourceType.onlineDocument,
+              provider_name: 'notion',
+              datasource_name: 'notion',
+              datasource_label: 'Notion',
+              datasource_parameters: {},
+              plugin_id: 'plugin-1',
             },
           }),
         ],
@@ -203,4 +249,16 @@ it('keeps the uploaded document while the pipeline reloads in the background', a
 
   await waitFor(() => expect(screen.getByText('Guide.pdf')).toBeInTheDocument())
   expect(nextButton()).toBeInTheDocument()
+})
+
+it('counts and selects the pages of the connected workspace', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(await screen.findByText('Notion pages'))
+  expect(await screen.findByRole('checkbox', { name: 'Report' })).not.toBeChecked()
+
+  await user.click(screen.getByRole('checkbox', { name: /selectAll/ }))
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Notes' })).toBeChecked()
+  await waitFor(() => expect(nextButton()).toBeEnabled())
 })

@@ -5,11 +5,11 @@ import { memo } from 'react'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useWorkflow } from '../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
 
 const Node = ({ id, data }: NodeProps<EndNodeType>) => {
-  const { getBeforeNodesInSameBranch } = useWorkflow()
+  const { getBeforeNodesInSameBranch } = useWorkflowGraph()
   const availableNodes = getBeforeNodesInSameBranch(id)
   const { getCurrentVariableType } = useWorkflowVariables()
   const isChatflow = useAtomValue(isChatflowAtom)

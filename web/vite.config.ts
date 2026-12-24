@@ -1,6 +1,5 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { openapi } from '@dify/openapi-content-mapper/vite'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
 import languages from './i18n/languages.ts'
@@ -26,6 +25,14 @@ const localeBundles = () =>
     partialNamespaceLocales,
   })
 const rootClientInjectTarget = getRootClientInjectTarget(projectRoot)
+// Spec harnesses read mutable locals while rendering and expect every rerender to see the new value,
+// which React Compiler caches. Compile only the code under test.
+const compilerTestExclude = [
+  /\/node_modules\//,
+  /\/(?:__tests__|__mocks__)\//,
+  /\.(?:spec|test)\.[jt]sx?$/,
+  /\/web\/test\//,
+]
 const browserTestPattern = '{app,features}/**/*.browser.spec.{ts,tsx}'
 // `--changed` follows source imports, so inputs outside the module graph rerun every test.
 // Keep coverage-counted sources out of `?raw` imports: those report zero lines.
@@ -48,8 +55,6 @@ const forceRerunTriggers = [
   '**/web/scripts/check-i18n{.js,-values.ts}',
   '**/api/controllers/console/wraps.py',
   '**/api/services/knowledge_rate_limit_service.py',
-  // Tests and the Vite plugin load this workspace package from its built `dist`.
-  '**/packages/openapi-content-mapper/src/**',
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
   '**/web/app/styles/**',
   '**/web/themes/**',
@@ -113,10 +118,9 @@ export default defineConfig(({ mode }) => {
 
       if (isTest)
         return [
-          openapi(),
           nextStaticImageTestPlugin({ projectRoot, isTest: true }),
           localeBundles(),
-          react(),
+          react({ compiler: true, exclude: compilerTestExclude }),
         ]
 
       const [{ default: tailwindcss }, { default: Inspect }] = await Promise.all([
@@ -125,7 +129,6 @@ export default defineConfig(({ mode }) => {
       ])
 
       return [
-        openapi(),
         nextStaticImageTestPlugin({ projectRoot, isTest: false }),
         localeBundles(),
         !skipI18nAnalysis &&
@@ -143,7 +146,7 @@ export default defineConfig(({ mode }) => {
           }),
         Inspect(),
         tailwindcss(),
-        react(),
+        react({ compiler: true }),
         spaDevPlugin(projectRoot),
         documentPlugin(path.join(projectRoot, 'app')),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
@@ -244,7 +247,6 @@ export default defineConfig(({ mode }) => {
               '@lexical/react/LexicalExtensionComposer',
               '@sentry/react',
               'agentation',
-              'bowser',
               'dayjs/plugin/relativeTime',
               'dayjs/plugin/timezone',
               'dayjs/plugin/utc',

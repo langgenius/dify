@@ -1,5 +1,3 @@
-'use client'
-
 import { PaymentResult } from '@/app/components/billing/payment-result'
 import { Pricing } from '@/app/components/billing/pricing'
 import { SettingsModal } from '@/app/components/header/account-setting/settings-modal'

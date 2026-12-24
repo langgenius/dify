@@ -1,12 +1,10 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import CornerLabel from '@/app/components/base/corner-label'
-import { KnowledgeCardSkeleton } from '@/app/components/base/knowledge-card'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import Link from '@/next/link'
 import { newKnowledgeCreatePathWithStartMode } from '../routes'
 
@@ -17,11 +15,11 @@ export function NewKnowledgeLoadingState() {
 
   return (
     <div
-      className={cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
+      className={cn('gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}
       role="status"
       aria-label={t(($) => $.loading, { ns: 'common' })}
     >
-      <KnowledgeCardSkeleton count={8} />
+      <ResourceCardSkeleton count={8} />
     </div>
   )
 }
@@ -154,9 +152,7 @@ function ButtonOrLink({
 function EmptyGhostGrid() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        className={cn('absolute inset-x-8 inset-y-2 gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
-      >
+      <div className={cn('absolute inset-x-8 inset-y-2 gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}>
         {EMPTY_GHOST_CARD_IDS.map((id) => (
           <div key={id} className="h-41.5 rounded-xl bg-background-default-lighter opacity-75" />
         ))}

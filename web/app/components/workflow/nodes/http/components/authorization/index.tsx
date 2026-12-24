@@ -1,4 +1,3 @@
-'use client'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactElement } from 'react'
 import type { Authorization as AuthorizationPayloadType } from '../../types'

@@ -1,18 +1,16 @@
-'use client'
-
 import type { DatasetCardItem } from './types'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  KnowledgeCard,
-  KnowledgeCardButton,
-  KnowledgeCardDescription,
-  KnowledgeCardLink,
-  KnowledgeCardStatus,
-  KnowledgeCardTags,
-} from '@/app/components/base/knowledge-card'
+  ResourceCard,
+  ResourceCardButton,
+  ResourceCardDescription,
+  ResourceCardLink,
+  ResourceCardStatus,
+  ResourceCardTags,
+} from '@/app/components/base/resource-card'
 import { getDefaultDocumentListQuery } from '@/app/components/datasets/documents/status-filter'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -55,8 +53,6 @@ const DatasetCard = ({
 }: DatasetCardProps) => {
   const itemRef = useRef<HTMLLIElement>(null)
   const { t } = useTranslation(['app', 'dataset'])
-  const nameId = useId()
-  const statusId = useId()
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -122,17 +118,15 @@ const DatasetCard = ({
     ],
   })
 
-  const describedBy = dataset.embedding_available ? undefined : statusId
-
   const content = (
     <>
-      <DatasetCardHeader dataset={dataset} nameId={nameId} />
-      <KnowledgeCardDescription>{dataset.description}</KnowledgeCardDescription>
+      <DatasetCardHeader dataset={dataset} />
+      <ResourceCardDescription>{dataset.description}</ResourceCardDescription>
     </>
   )
 
   return (
-    <KnowledgeCard
+    <ResourceCard
       ref={itemRef}
       interactive={!isPreviewOnly}
       dimmed={!dataset.embedding_available}
@@ -140,42 +134,20 @@ const DatasetCard = ({
       data-disable-nprogress={true}
       data-step-by-step-tour-target={stepByStepTourCardTarget}
     >
-      {!dataset.embedding_available && (
-        <KnowledgeCardStatus id={statusId}>
-          {t(($) => $['cornerLabel.unavailable'], { ns: 'dataset' })}
-        </KnowledgeCardStatus>
-      )}
       {isPreviewOnly ? (
-        <KnowledgeCardButton
-          aria-labelledby={nameId}
-          aria-describedby={describedBy}
-          className="cursor-not-allowed"
-          onClick={showPreviewOnlyAccessWarning}
-        >
+        <ResourceCardButton className="cursor-not-allowed" onClick={showPreviewOnlyAccessWarning}>
           {content}
-        </KnowledgeCardButton>
+        </ResourceCardButton>
       ) : (
-        <KnowledgeCardLink
-          render={<Link href={href} />}
-          aria-labelledby={nameId}
-          aria-describedby={describedBy}
-          {...intentHandlers}
-        >
+        <ResourceCardLink render={<Link href={href} />} {...intentHandlers}>
           {content}
-        </KnowledgeCardLink>
+        </ResourceCardLink>
       )}
-      <KnowledgeCardTags>
-        <TagSelector
-          type="knowledge"
-          targetId={dataset.id}
-          contextLabel={dataset.name}
-          value={dataset.tags}
-          onOpenTagManagement={onOpenTagManagement}
-          onTagsChange={onSuccess}
-          canBindOrUnbindTags={canBindOrUnbindTags}
-        />
-      </KnowledgeCardTags>
-      <DatasetCardFooter dataset={dataset} />
+      {!dataset.embedding_available && (
+        <ResourceCardStatus>
+          {t(($) => $['cornerLabel.unavailable'], { ns: 'dataset' })}
+        </ResourceCardStatus>
+      )}
       {!isPreviewOnly && (
         <OperationsMenu
           dataset={dataset}
@@ -187,13 +159,25 @@ const DatasetCard = ({
           stepByStepTourOpen={stepByStepTourActionMenuOpen}
         />
       )}
+      <ResourceCardTags>
+        <TagSelector
+          type="knowledge"
+          targetId={dataset.id}
+          contextLabel={dataset.name}
+          value={dataset.tags}
+          onOpenTagManagement={onOpenTagManagement}
+          onTagsChange={onSuccess}
+          canBindOrUnbindTags={canBindOrUnbindTags}
+        />
+      </ResourceCardTags>
+      <DatasetCardFooter dataset={dataset} />
       <RenameDatasetModal
         dataset={dataset}
         open={renameOpen}
         onOpenChange={setRenameOpen}
         onSuccess={onSuccess}
       />
-    </KnowledgeCard>
+    </ResourceCard>
   )
 }
 

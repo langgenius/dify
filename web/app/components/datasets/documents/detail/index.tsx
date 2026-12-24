@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DocumentDetailResponse,
   SegmentBatchImportStatusResponse,
@@ -38,6 +36,7 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
+import { useQueryStates } from 'nuqs'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -50,7 +49,7 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
-import { useRouter, useSearchParams } from '@/next/navigation'
+import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -58,6 +57,7 @@ import { isSegmentImportStatus, segmentImportStatus } from '@/types/dataset'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import Operations from '../components/operations'
 import { RenameDocumentForm } from '../components/rename-document-form'
+import { documentListParsers, serializeDocumentListQuery } from '../route-query'
 import StatusItem from '../status-item'
 import BatchModal from './batch-modal'
 import Completed from './completed'
@@ -83,7 +83,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
     }),
   )
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const [listQuery] = useQueryStates(documentListParsers)
   const { t } = useTranslation(['common', 'datasetDocuments', 'navigation'])
   const describeRequestError = useRequestErrorDescriber()
 
@@ -143,9 +143,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -169,9 +168,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           checkProcess(res.job_id)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -211,10 +209,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   )
 
   const backToPrev = useCallback(() => {
-    const queryString = searchParams.toString()
-    const backPath = `/datasets/${datasetId}/documents${queryString ? `?${queryString}` : ''}`
-    router.push(backPath)
-  }, [searchParams, datasetId, router])
+    router.push(serializeDocumentListQuery(`/datasets/${datasetId}/documents`, listQuery))
+  }, [listQuery, datasetId, router])
 
   const isDetailLoading = !documentDetail && !error
 

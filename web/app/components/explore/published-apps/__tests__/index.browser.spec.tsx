@@ -277,7 +277,7 @@ it('hides list errors without showing a false empty state and remains usable thr
     },
   )
   const screen = await renderPublished('category=agent-chat')
-  const loading = screen.getByRole('list', { name: 'common.loading' })
+  const loading = screen.getByRole('status', { name: 'common.loading' })
   await expect.element(loading).toBeVisible()
   failedList.resolve()
   await expect.element(loading).not.toBeInTheDocument()

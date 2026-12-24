@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPartial, UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { ReactNode } from 'react'

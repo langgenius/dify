@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentReferencingWorkflowResponse } from '@dify/contracts/api/console/agent/types.gen'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'

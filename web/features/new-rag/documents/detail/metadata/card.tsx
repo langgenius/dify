@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChangeEvent, SubmitEvent } from 'react'
 import type { DocumentMetadataType } from '../../metadata/editor-model'
 import { Button } from '@langgenius/dify-ui/button'

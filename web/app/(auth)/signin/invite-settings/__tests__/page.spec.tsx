@@ -53,8 +53,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/utils/timezone', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/timezone')>()),
+vi.mock('@/utils/browser-timezone', () => ({
   getBrowserTimezone: () => 'Asia/Shanghai',
 }))
 
@@ -215,9 +214,9 @@ describe('Invitation activation', () => {
       expected: 'common.api.actionFailed',
     },
     {
-      name: 'a generic message',
+      name: 'the network reason without a connection',
       error: new TypeError('Failed to fetch'),
-      expected: 'common.api.actionFailed',
+      expected: 'requestErrors.generic.network',
     },
   ])('reports an activation failure with $name', async ({ error, expected }) => {
     const toastError = vi.spyOn(toast, 'error')

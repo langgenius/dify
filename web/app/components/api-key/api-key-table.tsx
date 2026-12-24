@@ -3,6 +3,7 @@ import type { EnvironmentApiKey } from '@dify/contracts/enterprise-app-deploy/ty
 import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -12,7 +13,8 @@ import { maskApiKey } from './mask-api-key'
 export type ApiKeyDeleteTarget = Pick<ApiKeyItem, 'id' | 'token'>
 
 type ApiKeyTableProps = {
-  apiKeys: Array<ApiKeyItem | EnvironmentApiKey>
+  /** Omitted while the keys load. */
+  apiKeys?: Array<ApiKeyItem | EnvironmentApiKey>
   canManage: boolean
   // Dataset keys carry a knowledge-base scope; enable the SCOPE column to surface it.
   showScope?: boolean
@@ -43,6 +45,7 @@ export function ApiKeyTable({
   return (
     <div className="mx-6 min-h-0 min-w-0 overflow-auto border-y border-divider-subtle">
       <table
+        aria-busy={!apiKeys || undefined}
         className={cn(
           'w-full table-fixed system-sm-regular text-text-secondary',
           showScope ? 'min-w-180' : 'min-w-140',
@@ -75,14 +78,36 @@ export function ApiKeyTable({
           </tr>
         </thead>
         <tbody>
-          {apiKeys.length === 0 && (
+          {!apiKeys &&
+            Array.from({ length: 2 }, (_, index) => (
+              <tr className="border-b border-divider-regular last:border-b-0" key={index}>
+                <td className="px-3 py-2">
+                  <SkeletonText className="w-32 system-sm-regular" />
+                </td>
+                {showScope && (
+                  <td className="px-3 py-2">
+                    <SkeletonText className="w-24 system-sm-regular" />
+                  </td>
+                )}
+                <td className="px-3 py-2">
+                  <SkeletonText className="w-32 system-sm-regular" />
+                </td>
+                <td className="px-3 py-2">
+                  <SkeletonText className="w-32 system-sm-regular" />
+                </td>
+                <td className="px-3 py-1">
+                  <Skeleton className="ms-auto size-6 rounded-md" />
+                </td>
+              </tr>
+            ))}
+          {apiKeys?.length === 0 && (
             <tr>
               <td colSpan={showScope ? 5 : 4} className="h-20 px-6 text-center text-text-tertiary">
                 {t(($) => $['apiKeyModal.emptyState'], { ns: 'appApi' })}
               </td>
             </tr>
           )}
-          {apiKeys.map((apiKey) => (
+          {apiKeys?.map((apiKey) => (
             <tr className="border-b border-divider-regular last:border-b-0" key={apiKey.id}>
               <td className="truncate px-3 py-2 font-mono">{maskApiKey(apiKey.token)}</td>
               {showScope && <td className="truncate px-3 py-2">{scopeLabel(apiKey)}</td>}

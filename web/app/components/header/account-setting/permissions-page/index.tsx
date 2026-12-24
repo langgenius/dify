@@ -1,5 +1,3 @@
-'use client'
-
 import type { RoleModalMode, submitRoleData } from './role-modal'
 import type { Role } from '@/models/access-control'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'

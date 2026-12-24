@@ -266,9 +266,9 @@ it.each([
     expected: 'requestErrors.code.unsupported_file_type',
   },
   {
-    name: 'another failure',
+    name: 'a failed connection',
     error: new TypeError('Failed to fetch'),
-    expected: 'common.imageUploader.uploadFromComputerUploadError',
+    expected: 'requestErrors.generic.network',
   },
 ])('explains an avatar upload rejected for $name', async ({ error, expected }) => {
   const user = userEvent.setup()

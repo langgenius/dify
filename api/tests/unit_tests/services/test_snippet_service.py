@@ -51,7 +51,11 @@ def _snippet_service(session_factory: sessionmaker[Session]) -> SnippetService:
 
 
 def _create_workflow(
-    *, workflow_id: str, version: str, graph: Mapping[str, object], features: Mapping[str, object]
+    *,
+    workflow_id: str = "workflow-1",
+    version: str = "2026-01-01 00:00:00",
+    graph: Mapping[str, object] | None = None,
+    features: Mapping[str, object] | None = None,
 ) -> Workflow:
     return Workflow(
         id=workflow_id,
@@ -60,8 +64,8 @@ def _create_workflow(
         type=WorkflowType.WORKFLOW,
         kind=WorkflowKind.SNIPPET,
         version=version,
-        graph=json.dumps(graph),
-        _features=json.dumps(features),
+        graph=json.dumps(graph or {"nodes": []}),
+        _features=json.dumps(features or {}),
         created_by="account-1",
         _environment_variables=[],
         _conversation_variables=[],
@@ -356,9 +360,7 @@ def test_sync_draft_workflow_raises_when_hash_mismatches(
 ) -> None:
     service = _snippet_service(sqlite_session_factory)
     snippet = _snippet()
-    draft_workflow = _create_workflow(
-        workflow_id="workflow-1", version=Workflow.VERSION_DRAFT, graph={"nodes": []}, features={}
-    )
+    draft_workflow = _create_workflow(version=Workflow.VERSION_DRAFT)
     sqlite_session.add_all([snippet, draft_workflow])
     sqlite_session.commit()
     sqlite_session.expunge_all()
@@ -417,12 +419,7 @@ def test_update_workflow_updates_marked_fields(
     sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
 ) -> None:
     service = _snippet_service(sqlite_session_factory)
-    workflow = _create_workflow(
-        workflow_id="workflow-1",
-        version="2026-01-01 00:00:00",
-        graph={"nodes": []},
-        features={},
-    )
+    workflow = _create_workflow()
     snippet = _snippet()
     sqlite_session.add_all([snippet, workflow])
     sqlite_session.flush()
@@ -466,12 +463,7 @@ def test_delete_workflow_removes_published_version(
     sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
 ) -> None:
     service = _snippet_service(sqlite_session_factory)
-    workflow = _create_workflow(
-        workflow_id="workflow-1",
-        version="2026-01-01 00:00:00",
-        graph={"nodes": []},
-        features={},
-    )
+    workflow = _create_workflow()
     snippet = _snippet(workflow_id="workflow-2")
     sqlite_session.add_all([snippet, workflow])
     sqlite_session.flush()
@@ -496,12 +488,7 @@ def test_delete_workflow_raises_for_draft_version(
     sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
 ) -> None:
     service = _snippet_service(sqlite_session_factory)
-    workflow = _create_workflow(
-        workflow_id="workflow-1",
-        version=Workflow.VERSION_DRAFT,
-        graph={"nodes": []},
-        features={},
-    )
+    workflow = _create_workflow(version=Workflow.VERSION_DRAFT)
     snippet = _snippet()
     sqlite_session.add_all([snippet, workflow])
     sqlite_session.flush()
@@ -514,12 +501,7 @@ def test_delete_workflow_raises_when_currently_active(
     sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
 ) -> None:
     service = _snippet_service(sqlite_session_factory)
-    workflow = _create_workflow(
-        workflow_id="workflow-1",
-        version="2026-01-01 00:00:00",
-        graph={"nodes": []},
-        features={},
-    )
+    workflow = _create_workflow()
     snippet = _snippet(workflow_id="workflow-1")
     sqlite_session.add_all([snippet, workflow])
     sqlite_session.flush()
@@ -743,9 +725,7 @@ def test_get_published_workflow_returns_none_without_workflow_id(
 def test_get_published_workflow_by_id_raises_for_draft(
     sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
 ) -> None:
-    draft_workflow = _create_workflow(
-        workflow_id="workflow-1", version=Workflow.VERSION_DRAFT, graph={"nodes": []}, features={}
-    )
+    draft_workflow = _create_workflow(version=Workflow.VERSION_DRAFT)
     sqlite_session.add(draft_workflow)
     sqlite_session.commit()
     service = _snippet_service(sqlite_session_factory)
@@ -840,13 +820,7 @@ def test_get_all_published_workflows_paginates(
 ) -> None:
     service = _snippet_service(sqlite_session_factory)
     workflows = [
-        _create_workflow(
-            workflow_id=f"workflow-{index}",
-            version=f"2026-01-0{index} 00:00:00",
-            graph={"nodes": []},
-            features={},
-        )
-        for index in range(1, 4)
+        _create_workflow(workflow_id=f"workflow-{index}", version=f"2026-01-0{index} 00:00:00") for index in range(1, 4)
     ]
     sqlite_session.add_all(workflows)
     sqlite_session.flush()
@@ -866,9 +840,7 @@ def test_delete_snippet_removes_related_records(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     snippet = _snippet()
-    workflow = _create_workflow(
-        workflow_id="workflow-1", version=Workflow.VERSION_DRAFT, graph={"nodes": []}, features={}
-    )
+    workflow = _create_workflow(version=Workflow.VERSION_DRAFT)
     sqlite_session.add_all([snippet, workflow])
     sqlite_session.flush()
 
@@ -913,12 +885,7 @@ def test_delete_snippet_releases_last_owner_and_retries_archived_agent_cleanup_a
         enable_site=False,
         enable_api=False,
     )
-    workflow = _create_workflow(
-        workflow_id="workflow-1",
-        version=Workflow.VERSION_DRAFT,
-        graph={"nodes": []},
-        features={},
-    )
+    workflow = _create_workflow(version=Workflow.VERSION_DRAFT)
     owner_binding = WorkflowAgentNodeBinding(
         id="snippet-inline-binding",
         tenant_id=snippet.tenant_id,
@@ -1099,9 +1066,7 @@ def test_workflow_run_queries_delegate_to_repositories(
     assert service.get_snippet_workflow_run_node_executions(snippet=snippet, run_id="run-1") == expected_traces
     last_run = service.get_snippet_node_last_run(
         snippet=snippet,
-        workflow=_create_workflow(
-            workflow_id="workflow-1", version=Workflow.VERSION_DRAFT, graph={"nodes": []}, features={}
-        ),
+        workflow=_create_workflow(version=Workflow.VERSION_DRAFT),
         node_id="llm-1",
     )
     assert last_run is not None

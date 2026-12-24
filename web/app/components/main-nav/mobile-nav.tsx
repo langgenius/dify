@@ -1,5 +1,3 @@
-'use client'
-
 import type { MouseEvent } from 'react'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 // oxlint-disable-next-line no-restricted-imports -- Mobile navigation uses a swipeable gesture drawer and triggers the mobile GotoAnything bottom sheet.

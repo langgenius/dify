@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SelectOpenChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { SkillDraftMutationCoordinator } from './mutations'

@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Badge } from '@langgenius/dify-ui/badge'

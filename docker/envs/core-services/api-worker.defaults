@@ -83,13 +83,11 @@ GUNICORN_TIMEOUT=${GUNICORN_TIMEOUT-360}
 CELERY_WORKER_AMOUNT=${CELERY_WORKER_AMOUNT-4}
 
 # ------------------------------
-# Celery broker and KnowledgeFS dispatch
+# Celery broker
 # ------------------------------
 # Broker URL defaults/mappings live in api.defaults, worker.defaults and worker-beat.defaults.
 # Set a common CELERY_BROKER_URL override in api-worker.env or docker/.env for every producer/consumer.
-# Optional long-running KnowledgeFS Celery rollout: set identically in every API, worker and Beat
-# process sharing this Redis broker. It must exceed the KnowledgeFS hard task limit (7230s by
-# default). Keep unset to preserve Celery's existing default when this rollout is disabled.
+# Keep the visibility timeout consistent across Celery producers and consumers.
 # CELERY_BROKER_VISIBILITY_TIMEOUT=10800
 # Optional Redis/Sentinel broker socket timeout in seconds. Unset waits forever, so publishing a
 # task on a connection the broker dropped without closing can block for minutes.
@@ -100,8 +98,6 @@ CELERY_WORKER_AMOUNT=${CELERY_WORKER_AMOUNT-4}
 # CELERY_USE_SENTINEL=false
 # CELERY_SENTINEL_MASTER_NAME=
 # CELERY_SENTINEL_SOCKET_TIMEOUT=0.1
-# KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED=true
-# KNOWLEDGE_FS_BACKGROUND_POLL_INTERVAL_SECONDS=5
 
 # ------------------------------
 # Database and Redis connections
@@ -185,7 +181,6 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # ------------------------------
 # Uploads, parsing and package limits
 # ------------------------------
-# These parser settings are for Dify; knowledge-fs.env configures the separate KnowledgeFS parser client.
 # FILES_ACCESS_TIMEOUT=300
 # UPLOAD_FILE_SIZE_LIMIT=15
 # KNOWLEDGE_UPLOAD_FILE_SIZE_LIMIT_FOR_PAID_PLAN=15
@@ -268,7 +263,7 @@ DEEPEVAL_TELEMETRY_OPT_OUT=${DEEPEVAL_TELEMETRY_OPT_OUT-1}
 # Plugin clients and marketplace
 # ------------------------------
 # Set PLUGIN_DAEMON_KEY in docker/.env; the daemon, API, workers, and Agent must use the same key.
-# Set PLUGIN_DIFY_INNER_API_KEY in docker/.env; the API, daemon, workers, Agent and KnowledgeFS share it.
+# Set PLUGIN_DIFY_INNER_API_KEY in docker/.env; the API, daemon, workers and Agent share it.
 # Keep the PLUGIN_DAEMON_KEY expression below unchanged in the copy.
 PLUGIN_DAEMON_URL=${PLUGIN_DAEMON_URL-http://plugin_daemon:5002}
 PLUGIN_DAEMON_KEY=${PLUGIN_DAEMON_KEY-lYkiYYT6owG+71oLerGzA7GXCgOT++6ovaezWAjpCjf+Sjc3ZtU+qUEi}
@@ -451,6 +446,9 @@ ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
 # NOTION_CLIENT_ID=
 # MAIL_TYPE=resend
 # MAIL_DEFAULT_SEND_FROM=
+# Comma-separated allowlist of locales enabled for built-in localized emails (for example: en-US,zh-Hans,ja-JP).
+# Empty enables all bundled locales; locales outside a non-empty allowlist fall back to en-US.
+# EMAIL_ENABLED_LOCALES=
 # RESEND_API_URL=https://api.resend.com
 # SMTP_SERVER=
 # SMTP_PORT=465
@@ -581,7 +579,6 @@ OPENDAL_FS_ROOT=${OPENDAL_FS_ROOT-storage}
 # Set VECTOR_STORE and COMPOSE_PROFILES in docker/.env to select a bundled provider.
 # Compose loads that provider's ../vectorstores/<VECTOR_STORE>.defaults automatically.
 # Provider .env overrides reach API, workers and Beat; api-worker.env overrides remain supported.
-# For KnowledgeFS direct clients, put endpoint and credentials in the provider .env or docker/.env.
 VECTOR_STORE=${VECTOR_STORE-weaviate}
 # Prefix used to create collection names in the vector database.
 # VECTOR_INDEX_NAME_PREFIX=Vector_index

@@ -166,7 +166,7 @@ it('checks latest without creating another export when the retry response is los
   lostRetry.reject(networkError())
 
   const retryStatus = progressDialog.getByRole('button', { name: 'common.operation.retry' })
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.statusFailed')
+  await expect.element(progressAlert).toHaveTextContent('requestErrors.generic.network')
   await expect.element(retryExport).not.toBeInTheDocument()
   const statusCheck = hold(latest.get)
   await retryStatus.click()

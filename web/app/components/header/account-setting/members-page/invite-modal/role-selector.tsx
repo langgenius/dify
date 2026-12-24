@@ -1,5 +1,3 @@
-'use client'
-
 import type { Role } from '@/models/access-control'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import {
