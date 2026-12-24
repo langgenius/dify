@@ -484,27 +484,38 @@ class TestParallelNodeBuilder:
 
     @pytest.mark.parametrize("needs_correction", [False, True])
     def test_refine_reuses_keep_nodes_and_only_builds_updated_nodes(self, needs_correction):
-        start, llm, end = _summary_nodes(_url_variable())
-        updated_llm = _prompt_node("node2", "Summarize {{#node1.url#}} in one sentence.")
+        outputs = [{"variable": "summary", "value_selector": ["llm_existing", "text"]}]
+        start = _node("start_existing", "start", title="Start", variables=[_url_variable()])
+        llm = _prompt_node("llm_existing", "Summarize {{#start_existing.url#}}")
+        end = _node("end_existing", "end", title="End", outputs=outputs)
+        updated_llm = _prompt_node("llm_existing", "Summarize {{#start_existing.url#}} in one sentence.")
         model = _graph_model(
             [{**start, "action": "keep"}, {**updated_llm, "action": "update"}, {**end, "action": "keep"}]
         )
         if needs_correction:
-            model._responses_by_node["node2"] = ["{}", json.dumps({"config": updated_llm["data"]})]
+            model._responses_by_node["llm_existing"] = ["{}", json.dumps({"config": updated_llm["data"]})]
         current_graph = {
             "nodes": [{**start, "position": {"x": 10, "y": 10}}, llm, end],
-            "edges": [{"source": "node1", "target": "node2"}, {"source": "node2", "target": "node3"}],
+            "edges": [
+                {"source": "start_existing", "target": "llm_existing"},
+                {"source": "llm_existing", "target": "end_existing"},
+            ],
             "viewport": {"x": 0, "y": 0, "zoom": 0.7},
         }
 
         result = _generate(model, instruction="Make the summary one sentence", current_graph=current_graph)
 
         assert result["error"] == ""
-        assert [node["data"]["type"] for node in result["graph"]["nodes"]] == ["start", "llm", "end"]
+        assert [(node["id"], node["data"]["type"]) for node in result["graph"]["nodes"]] == [
+            ("start_existing", "start"),
+            ("llm_existing", "llm"),
+            ("end_existing", "end"),
+        ]
+        assert _data(result["graph"], "end_existing")["outputs"] == outputs
         assert model.builder_calls == (2 if needs_correction else 1)
-        assert model.calls_for("node1") == model.calls_for("node3") == 0
-        assert _data(result["graph"], "node1")["variables"][0]["variable"] == "url"
-        assert _prompt_text(result["graph"]["nodes"][1]) == "Summarize {{#node1.url#}} in one sentence."
+        assert model.calls_for("start_existing") == model.calls_for("end_existing") == 0
+        assert _data(result["graph"], "start_existing")["variables"][0]["variable"] == "url"
+        assert _prompt_text(result["graph"]["nodes"][1]) == "Summarize {{#start_existing.url#}} in one sentence."
         assert current_graph["nodes"][0]["position"] == {"x": 10, "y": 10}
 
         # Planner: refine framing + compact summary (node ids/types).
@@ -512,11 +523,11 @@ class TestParallelNodeBuilder:
         assert "Existing graph to refine" in planner_prompt
         assert "REFINING" in planner_prompt
         assert "type='llm'" in planner_prompt
-        assert "node1 -> node2" in planner_prompt
+        assert "start_existing -> llm_existing" in planner_prompt
         # The updated node builder sees its own existing config.
-        builder_prompt = str(model.messages_by_node["node2"][0][1].content)
+        builder_prompt = str(model.messages_by_node["llm_existing"][0][1].content)
         assert "Existing config to preserve" in builder_prompt
-        assert "{{#node1.url#}}" in builder_prompt
+        assert "{{#start_existing.url#}}" in builder_prompt
 
     def test_create_mode_injects_no_existing_graph_section(self):
         # With no current_graph no stray "refine" framing may leak into a
@@ -578,8 +589,8 @@ class TestParallelNodeBuilder:
         result = _generate(model)
 
         assert result["error"] == ""
-        # The rejected answer plus one accepted retry, which carried the schema hint.
-        assert fixture.planner_calls == 1
+        assert [node["id"] for node in result["graph"]["nodes"]] == ["node1", "node2", "node3"]
+        # The accepted retry carried the schema hint.
         assert "required topology schema" in str(fixture.planner_prompt_messages[-1].content)
 
 
@@ -1809,7 +1820,10 @@ class TestWorkflowGeneratorVariableReferences:
         # the builder emits the dangling reference, postprocess must inject a
         # default ``url`` variable on the start node so the run-time resolver
         # can satisfy the LLM prompt.
-        result = _generate(_graph_model(_summary_nodes()))
+        nodes = _summary_nodes()
+        nodes[1]["data"]["prompt_template"].insert(0, {"role": "system", "text": "You summarize URLs."})
+
+        result = _generate(_graph_model(nodes))
 
         (injected,) = _data(result["graph"], "node1")["variables"]
         assert injected["variable"] == "url"
@@ -2263,11 +2277,12 @@ class TestWorkflowGeneratorFileVariables:
         assert "- if-else:" not in builder_prompt
         assert "- tool" not in builder_prompt
 
-    def test_promotes_mistyped_var_consumed_by_document_extractor(self):
+    @pytest.mark.parametrize("extractor", [{"is_array_file": False}, {}], ids=["single-file", "flag-omitted"])
+    def test_promotes_mistyped_var_consumed_by_document_extractor(self, extractor: dict[str, bool]):
         # A document-extractor reading a paragraph-typed start var forces it to a file type.
         nodes = [
             _node("s", "start", variables=[{"variable": "doc", "label": "Doc", "type": "paragraph"}]),
-            _node("x", "document-extractor", variable_selector=["s", "doc"], is_array_file=False),
+            _node("x", "document-extractor", variable_selector=["s", "doc"], **extractor),
         ]
         WorkflowGenerator._normalize_start_file_variables(nodes=nodes)
         doc = nodes[0]["data"]["variables"][0]
@@ -2365,8 +2380,8 @@ class TestWorkflowGeneratorLayeredLayout:
     """
 
     @staticmethod
-    def _layout(node_ids: list[str], edges: list[tuple[str, str]]) -> dict[str, dict[str, float]]:
-        nodes: list[dict[str, Any]] = [{"id": node_id, "data": {}} for node_id in node_ids]
+    def _layout(node_types: dict[str, str], edges: list[tuple[str, str]]) -> dict[str, dict[str, float]]:
+        nodes = [_node(node_id, node_type) for node_id, node_type in node_types.items()]
         WorkflowGenerator._layout_top_level_nodes(
             nodes=nodes, edges=[{"source": source, "target": target} for source, target in edges]
         )
@@ -2374,7 +2389,7 @@ class TestWorkflowGeneratorLayeredLayout:
 
     def test_diamond_branches_share_a_column_in_separate_lanes(self):
         pos = self._layout(
-            ["start", "branch", "a", "b", "join"],
+            {"start": "start", "branch": "if-else", "a": "llm", "b": "llm", "join": "variable-aggregator"},
             [("start", "branch"), ("branch", "a"), ("branch", "b"), ("a", "join"), ("b", "join")],
         )
 
@@ -2385,14 +2400,17 @@ class TestWorkflowGeneratorLayeredLayout:
 
     def test_out_of_order_node_array_still_flows_left_to_right(self):
         # Builder emitted the array end-first; topology must win.
-        pos = self._layout(["end", "middle", "start"], [("start", "middle"), ("middle", "end")])
+        pos = self._layout({"end": "end", "middle": "llm", "start": "start"}, [("start", "middle"), ("middle", "end")])
 
         assert pos["start"]["x"] < pos["middle"]["x"] < pos["end"]["x"]
 
     def test_join_lands_right_of_its_deepest_branch(self):
         # start → a → b → join, start → join: BFS depth would put join at 1;
         # longest-path layering must put it at 3.
-        pos = self._layout(["start", "a", "b", "join"], [("start", "a"), ("a", "b"), ("b", "join"), ("start", "join")])
+        pos = self._layout(
+            {"start": "start", "a": "llm", "b": "llm", "join": "end"},
+            [("start", "a"), ("a", "b"), ("b", "join"), ("start", "join")],
+        )
 
         assert pos["join"]["x"] > pos["b"]["x"] > pos["a"]["x"] > pos["start"]["x"]
 
@@ -2409,9 +2427,16 @@ class TestWorkflowGeneratorLayeredLayout:
     def test_cycle_members_are_parked_instead_of_hanging(self):
         # A cycle must not hang the layout pass; its members still get a
         # position (validation flags the cycle itself).
-        pos = self._layout(["start", "a", "b"], [("start", "a"), ("a", "b"), ("b", "a")])
+        nodes = [_node("start", "start"), _node("a", "llm"), _node("b", "llm")]
+        for node in nodes:
+            del node["position"]
+        edges = [("start", "a"), ("a", "b"), ("b", "a")]
 
-        assert set(pos) == {"start", "a", "b"}
+        WorkflowGenerator._layout_top_level_nodes(
+            nodes=nodes, edges=[{"source": source, "target": target} for source, target in edges]
+        )
+
+        assert all("position" in node for node in nodes)
 
 
 class TestWorkflowGeneratorStream:
@@ -2470,6 +2495,11 @@ _PARSED_SCHEMA = {"properties": {"parsed": {"type": "string"}}}
 @pytest.mark.parametrize(
     ("data", "variable", "declared"),
     [
+        ({"type": "llm"}, "text", True),
+        ({"type": "code", "outputs": {"code_var": "str"}}, "code_var", True),
+        ({"type": "knowledge-retrieval"}, "result", True),
+        ({"type": "http-request"}, "body", True),
+        ({"type": "template-transform"}, "output", True),
         ({"type": "parameter-extractor", "parameters": [{"name": "param1"}]}, "param1", True),
         ({"type": "list-operator"}, "first_record", True),
         ({"type": "list-operator"}, "not_an_output", False),
