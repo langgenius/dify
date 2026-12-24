@@ -13,7 +13,7 @@ import threading
 import time
 from copy import deepcopy
 from decimal import Decimal
-from itertools import pairwise, permutations
+from itertools import pairwise, permutations, starmap
 from typing import Any, ClassVar, cast, override
 from unittest.mock import MagicMock, patch
 
@@ -2381,7 +2381,7 @@ class TestWorkflowGeneratorLayeredLayout:
 
     @staticmethod
     def _layout(node_types: dict[str, str], edges: list[tuple[str, str]]) -> dict[str, dict[str, float]]:
-        nodes = [_node(node_id, node_type) for node_id, node_type in node_types.items()]
+        nodes = list(starmap(_node, node_types.items()))
         WorkflowGenerator._layout_top_level_nodes(
             nodes=nodes, edges=[{"source": source, "target": target} for source, target in edges]
         )
