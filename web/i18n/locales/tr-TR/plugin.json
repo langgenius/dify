@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Varsayılan olarak kaydet",
   "auth.connection.saveWithProvider": "{{provider}} bağlantısını kaydet",
   "auth.connection.setWorkspaceDefault": "Çalışma alanı varsayılanı olarak ayarla",
-  "auth.credentialUnavailable": "Kimlik bilgileri şu anda mevcut değil. Lütfen yönetici ile iletişime geçin.",
+  "auth.credentialUnavailable": "Bu kimlik bilgileri kullanılamıyor. Kimlik bilgilerini yönetebilen bir çalışma alanı üyesinden bunları kontrol etmesini isteyin.",
   "auth.credentialUnavailableInButton": "Kimlik bilgileri mevcut değil",
   "auth.custom": "Özel",
   "auth.customClientInfo": "Kendi OAuth uygulamanızı kullanın. İstemci Kimliğini ve İstemci Gizli Anahtarını girin ve aşağıdaki yönlendirme URI’sini kaydedin.",

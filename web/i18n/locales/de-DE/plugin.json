@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "Als Standard speichern",
   "auth.connection.saveWithProvider": "{{provider}}-Verbindung speichern",
   "auth.connection.setWorkspaceDefault": "Als Workspace-Standard festlegen",
-  "auth.credentialUnavailable": "Anmeldeinformationen derzeit nicht verfügbar. Bitte kontaktieren Sie den Administrator.",
+  "auth.credentialUnavailable": "Diese Anmeldeinformationen sind nicht verfügbar. Bitten Sie ein Mitglied des Arbeitsbereichs, das Anmeldeinformationen verwalten darf, sie zu überprüfen.",
   "auth.credentialUnavailableInButton": "Zugangsdaten nicht verfügbar",
   "auth.custom": "Benutzerdefiniert",
   "auth.customClientInfo": "Verwenden Sie Ihre eigene OAuth-App. Geben Sie ihre Client-ID und ihr Client-Secret ein und registrieren Sie die folgende Weiterleitungs-URI.",

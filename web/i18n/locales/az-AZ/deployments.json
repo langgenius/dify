@@ -45,7 +45,7 @@
   "studio.accessControl.description": "IP siyasəti tətbiq edərək bu tətbiqə girişi idarə edin.",
   "studio.accessControl.downgradeDescription": "Girişə nəzarət Professional və Team planlarında mövcuddur.",
   "studio.accessControl.downgradeTitle": "Bu tətbiq artıq qorunmur",
-  "studio.accessControl.emptyPoliciesReadOnly": "İş məkanının sahibindən və ya administratorundan siyasət yaratmasını xahiş edin.",
+  "studio.accessControl.emptyPoliciesReadOnly": "IP siyasətlərini idarə edə bilən iş məkanı üzvündən siyasət yaratmasını xahiş edin.",
   "studio.accessControl.emptyPoliciesTitle": "Bu iş məkanında hələ IP siyasəti yoxdur",
   "studio.accessControl.entryLabel": "Girişə nəzarət",
   "studio.accessControl.ipPolicy": "IP siyasəti",

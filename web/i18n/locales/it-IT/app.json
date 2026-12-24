@@ -255,7 +255,7 @@
   "newApp.noTemplateFound": "Nessun modello trovato",
   "newApp.noTemplateFoundTip": "Prova a cercare utilizzando parole chiave diverse.",
   "newApp.optimizeFailed": "Impossibile ottimizzare il prompt. Riprova.",
-  "newApp.optimizeModelContactAdmin": "Chiedi a un amministratore dello spazio di lavoro di completare la configurazione.",
+  "newApp.optimizeModelContactAdmin": "Chiedi a un membro dello spazio di lavoro che può configurare i modelli di impostare il modello linguistico predefinito.",
   "newApp.optimizeModelRequired": "Prima di ottimizzare il prompt, configura un modello linguistico predefinito di sistema disponibile nelle impostazioni dei modelli.",
   "newApp.optimizeNoChange": "Il prompt non è stato modificato.",
   "newApp.optimizeWithAI": "Ottimizza con IA",

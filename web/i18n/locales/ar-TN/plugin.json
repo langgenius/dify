@@ -56,7 +56,7 @@
   "auth.connection.saveAsDefault": "حفظ كافتراضي",
   "auth.connection.saveWithProvider": "حفظ اتصال {{provider}}",
   "auth.connection.setWorkspaceDefault": "تعيين كاتصال افتراضي لمساحة العمل",
-  "auth.credentialUnavailable": "بيانات الاعتماد غير متوفرة حاليًا. يرجى الاتصال بالمسؤول.",
+  "auth.credentialUnavailable": "بيانات الاعتماد هذه غير متاحة. اطلب من أحد أعضاء مساحة العمل ممن يمكنهم إدارة بيانات الاعتماد التحقق منها.",
   "auth.credentialUnavailableInButton": "بيانات الاعتماد غير متوفرة",
   "auth.custom": "مخصص",
   "auth.customClientInfo": "استخدم تطبيق OAuth الخاص بك. أدخل معرّف العميل وسر العميل الخاصين به، وسجّل URI إعادة التوجيه التالي.",
