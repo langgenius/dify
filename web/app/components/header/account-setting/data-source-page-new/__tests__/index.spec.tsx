@@ -204,8 +204,23 @@ it('offers a retry instead of the not set up state when the data sources fail', 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
-it('requests the catalog at once and offers nothing until the installed plugins are known', async () => {
-  api.sources.mockReturnValue(new Promise(() => {}))
+it('shows the marketplace once the data sources have settled, so that they do not push it down', async () => {
+  const sources = createDeferred<Awaited<ReturnType<typeof api.sources>>>()
+  api.sources.mockReturnValueOnce(sources.promise)
+  setup({ systemFeatures: { enable_marketplace: true } })
+  expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'modelProvider.modelProvider.installDataSource' }),
+  ).not.toBeInTheDocument()
+
+  await act(async () => sources.resolve({ result: [] }))
+
+  expect(
+    await screen.findByRole('button', { name: 'modelProvider.modelProvider.installDataSource' }),
+  ).toBeInTheDocument()
+})
+
+it('requests the catalog without waiting for the installed plugins and offers nothing until they are known', async () => {
   const installedIds = createDeferred<Awaited<ReturnType<typeof api.installedIds>>>()
   api.installedIds.mockReturnValueOnce(installedIds.promise)
   api.collection.mockResolvedValue({

@@ -151,7 +151,9 @@ function DataSourceBody({ searchText }: { searchText: string }) {
           ))}
         </div>
       )}
-      {marketplace && <InstallFromMarketplace marketplace={marketplace} searchText={searchText} />}
+      {marketplace && !dataSourcesQuery.isPending && (
+        <InstallFromMarketplace marketplace={marketplace} searchText={searchText} />
+      )}
     </>
   )
 }
