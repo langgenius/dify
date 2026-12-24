@@ -1,4 +1,3 @@
-'use client'
 import type { ChangeEvent } from 'react'
 import { memo, useCallback } from 'react'
 

@@ -3,9 +3,9 @@ import type { ConfigurableTracingProvider } from './providers'
 import type { NativeTracingResource } from './resource'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel } from '@langgenius/dify-ui/collapsible'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { traceCapabilitiesQueryOptions } from './capabilities'
 import { SummaryDisclosureTrigger } from './summary-disclosure'
 
@@ -38,11 +38,16 @@ export function ProviderCapabilities({
   const capabilities = useQuery(traceCapabilitiesQueryOptions(resource, provider))
 
   if (!capabilities.data) {
-    // Holds the summary row's height so the card does not shift when support arrives.
     if (!capabilities.isError)
       return (
-        <div aria-hidden className="mt-2 flex h-5 items-center">
-          <SkeletonRectangle className="my-0 h-2.5 w-24" />
+        <div
+          aria-busy="true"
+          className="mt-2 flex items-center gap-2 py-0.5 system-xs-medium text-text-tertiary"
+        >
+          <span className="min-w-0 flex-1">
+            {t(($) => $['tracing.capabilities'], { ns: 'app' })}
+          </span>
+          <SkeletonText className="me-6 w-24 system-xs-regular" />
         </div>
       )
     return (

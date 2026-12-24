@@ -190,6 +190,7 @@
   "generic.server": "Le serveur a rencontré un problème. Réessayez plus tard.",
   "generic.timeout": "La requête a expiré. Réessayez.",
   "generic.unknown": "Une erreur s'est produite. Réessayez.",
+  "offline.paused": "Vous êtes hors ligne. L'action reprendra dès le retour de la connexion.",
   "planLimit.annotation": "Le quota d'annotations de votre forfait est atteint. Mettez à niveau votre forfait pour en ajouter.",
   "planLimit.apps": "La limite d'applications de votre forfait est atteinte. Mettez à niveau votre forfait pour en créer d'autres.",
   "planLimit.documents": "La limite de documents de votre forfait est atteinte. Mettez à niveau votre forfait pour en importer d'autres.",

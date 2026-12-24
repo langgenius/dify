@@ -1,5 +1,3 @@
-'use client'
-
 import type { LoroDoc } from 'loro-crdt'
 import type { Socket } from 'socket.io-client'
 import { decodeImportBlobMeta } from 'loro-crdt'

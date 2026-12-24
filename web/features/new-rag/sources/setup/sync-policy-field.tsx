@@ -1,5 +1,3 @@
-'use client'
-
 import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { TFunction } from 'i18next'
 import type { RefObject } from 'react'

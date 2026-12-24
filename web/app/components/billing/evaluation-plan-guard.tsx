@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { EvaluationResourceType } from '@/app/components/evaluation/types'
 import { Spinner } from '@langgenius/dify-ui/spinner'

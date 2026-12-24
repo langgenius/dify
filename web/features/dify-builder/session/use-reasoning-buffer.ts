@@ -1,5 +1,3 @@
-'use client'
-
 import type { DifyBuilderReasoningEventData } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { DifyBuilderReasoning } from '../types'
 import type { ScheduledFrame } from './streaming-text'

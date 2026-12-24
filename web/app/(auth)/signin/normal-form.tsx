@@ -3,6 +3,7 @@ import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import Cookies from 'js-cookie'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { clearOAuthRegistrationGAGuard } from '@/app/components/base/amplitude/registration-session-state'
 import { flushEndUserRegistrationBeforeHandoff } from '@/app/components/base/amplitude/registration-tracking'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -10,7 +11,6 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import {
   OAUTH_NEW_USER_PARAM,
-  removeOAuthNewUserParam,
   reportOAuthRegistrationIfNewUser,
 } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
@@ -46,6 +46,7 @@ type EndUserHandoff = {
 function NormalForm() {
   const { t } = useTranslation(['login'])
   const router = useRouter()
+  const navigate = useNavigate()
   const searchParams = useSearchParams()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isEndUser = isEndUserSignIn(searchParams)
@@ -149,20 +150,23 @@ function NormalForm() {
       if (handoff.redirected) return
 
       let active = true
-      const redirect = () => {
+      const redirect = async () => {
         if (!active) return
         handoff.redirected = true
         if (oauthStatus !== null) {
           if (oauthStatus === 'true') Cookies.remove('utm_info')
           else clearOAuthRegistrationGAGuard()
-          removeOAuthNewUserParam()
+          const params = new URLSearchParams(searchParams)
+          params.delete(OAUTH_NEW_USER_PARAM)
+          // The document navigation below would otherwise start before this one commits.
+          await navigate({ search: params.toString() }, { replace: true, preventScrollReset: true })
         }
         if (!accountInput?.app_code && !accountInput?.code_challenge) startWebAppAccountSession()
         replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, router.replace, basePath)
       }
 
       if (!handoff.registrationDelivery) {
-        redirect()
+        void redirect()
         return
       }
       void handoff.registrationDelivery.then(redirect)
@@ -187,6 +191,7 @@ function NormalForm() {
     isInvitationForCurrentAccount,
     isInviteLink,
     isLoggedIn,
+    navigate,
     router,
     searchParams,
   ])

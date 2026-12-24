@@ -1,4 +1,3 @@
-'use client'
 import type { CrawlOptions } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback } from 'react'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { PluginPageSelection } from './context'
 import type { FilterState } from './filter-management'

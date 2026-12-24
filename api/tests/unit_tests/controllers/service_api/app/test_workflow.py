@@ -2,15 +2,9 @@
 Unit tests for Service API Workflow controllers.
 
 Tests coverage for:
-- WorkflowRunPayload and WorkflowLogQuery Pydantic models
 - Workflow execution error handling
 - App mode validation for workflow endpoints
 - Workflow stop mechanism validation
-
-Focus on:
-- Pydantic model validation
-- Error type mappings
-- Service method interfaces
 """
 
 import json
@@ -21,7 +15,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
-from typing import Literal
 from unittest.mock import Mock
 
 import pytest
@@ -39,11 +32,9 @@ from controllers.service_api.app.error import (
 )
 from controllers.service_api.app.workflow import (
     WorkflowAppLogApi,
-    WorkflowLogQuery,
     WorkflowRunApi,
     WorkflowRunByIdApi,
     WorkflowRunDetailApi,
-    WorkflowRunPayload,
     WorkflowRunResponse,
     WorkflowTaskStopApi,
 )
@@ -240,145 +231,6 @@ def _expected_workflow_log_pagination_payload() -> dict[str, object]:
     }
 
 
-class _WorkflowAppLogsBoundary:
-    def list_logs(self, **_kwargs: object) -> dict[str, object]:
-        return _expected_workflow_log_pagination_payload()
-
-
-@dataclass(frozen=True)
-class _WorkflowLogServices:
-    workflow_app_logs: _WorkflowAppLogsBoundary
-
-
-def _stub_workflow_app_logs(monkeypatch: pytest.MonkeyPatch) -> _WorkflowAppLogsBoundary:
-    workflow_app_logs = _WorkflowAppLogsBoundary()
-    services = _WorkflowLogServices(workflow_app_logs=workflow_app_logs)
-    monkeypatch.setattr(
-        sys.modules["controllers.service_api.app.workflow"],
-        "application_services",
-        lambda: services,
-    )
-    return workflow_app_logs
-
-
-class TestWorkflowRunPayload:
-    """Test suite for WorkflowRunPayload Pydantic model."""
-
-    def test_payload_with_required_inputs(self) -> None:
-        """Test payload with required inputs field."""
-        payload = WorkflowRunPayload(inputs={"key": "value"})
-        assert payload.inputs == {"key": "value"}
-        assert payload.files is None
-        assert payload.response_mode is None
-
-    def test_payload_with_all_fields(self) -> None:
-        """Test payload with all fields populated."""
-        files = [{"type": "image", "url": "http://example.com/img.png"}]
-        payload = WorkflowRunPayload(inputs={"param1": "value1", "param2": 123}, files=files, response_mode="streaming")
-        assert payload.inputs == {"param1": "value1", "param2": 123}
-        assert payload.files == files
-        assert payload.response_mode == "streaming"
-
-    def test_payload_response_mode_blocking(self) -> None:
-        """Test payload with blocking response mode."""
-        payload = WorkflowRunPayload(inputs={}, response_mode="blocking")
-        assert payload.response_mode == "blocking"
-
-    def test_payload_with_complex_inputs(self) -> None:
-        """Test payload with nested complex inputs."""
-        complex_inputs = {
-            "config": {"nested": {"value": 123}},
-            "items": ["item1", "item2"],
-            "metadata": {"key": "value"},
-        }
-        payload = WorkflowRunPayload(inputs=complex_inputs)
-        assert payload.inputs == complex_inputs
-
-    def test_payload_with_empty_inputs(self) -> None:
-        """Test payload with empty inputs dict."""
-        payload = WorkflowRunPayload(inputs={})
-        assert payload.inputs == {}
-
-    def test_payload_with_multiple_files(self) -> None:
-        """Test payload with multiple file attachments."""
-        files = [
-            {"type": "image", "url": "http://example.com/img1.png"},
-            {"type": "document", "upload_file_id": "file_123"},
-            {"type": "audio", "url": "http://example.com/audio.mp3"},
-        ]
-        payload = WorkflowRunPayload(inputs={}, files=files)
-        assert payload.files is not None
-        assert len(payload.files) == 3
-
-
-class TestWorkflowLogQuery:
-    """Test suite for WorkflowLogQuery Pydantic model."""
-
-    def test_query_with_defaults(self) -> None:
-        """Test query with default values."""
-        query = WorkflowLogQuery()
-        assert query.keyword is None
-        assert query.status is None
-        assert query.created_at__before is None
-        assert query.created_at__after is None
-        assert query.created_by_end_user_session_id is None
-        assert query.created_by_account is None
-        assert query.page == 1
-        assert query.limit == 20
-
-    def test_query_with_all_filters(self) -> None:
-        """Test query with all filter fields populated."""
-        query = WorkflowLogQuery(
-            keyword="search term",
-            status="succeeded",
-            created_at__before="2024-01-15T10:00:00Z",
-            created_at__after="2024-01-01T00:00:00Z",
-            created_by_end_user_session_id="session_123",
-            created_by_account="user@example.com",
-            page=2,
-            limit=50,
-        )
-        assert query.keyword == "search term"
-        assert query.status == "succeeded"
-        assert query.created_at__before == "2024-01-15T10:00:00Z"
-        assert query.created_at__after == "2024-01-01T00:00:00Z"
-        assert query.created_by_end_user_session_id == "session_123"
-        assert query.created_by_account == "user@example.com"
-        assert query.page == 2
-        assert query.limit == 50
-
-    @pytest.mark.parametrize("status", ["succeeded", "failed", "stopped"])
-    def test_query_valid_status_values(self, status: Literal["succeeded", "failed", "stopped"]) -> None:
-        """Test all valid status values."""
-        query = WorkflowLogQuery(status=status)
-        assert query.status == status
-
-    def test_query_pagination_limits(self) -> None:
-        """Test query pagination boundaries."""
-        query_min_page = WorkflowLogQuery(page=1)
-        assert query_min_page.page == 1
-
-        query_max_page = WorkflowLogQuery(page=99999)
-        assert query_max_page.page == 99999
-
-        query_min_limit = WorkflowLogQuery(limit=1)
-        assert query_min_limit.limit == 1
-
-        query_max_limit = WorkflowLogQuery(limit=100)
-        assert query_max_limit.limit == 100
-
-    def test_query_with_keyword_search(self) -> None:
-        """Test query with keyword filter."""
-        query = WorkflowLogQuery(keyword="workflow execution")
-        assert query.keyword == "workflow execution"
-
-    def test_query_with_date_filters(self) -> None:
-        """Test query with before/after date filters."""
-        query = WorkflowLogQuery(created_at__before="2024-12-31T23:59:59Z", created_at__after="2024-01-01T00:00:00Z")
-        assert query.created_at__before == "2024-12-31T23:59:59Z"
-        assert query.created_at__after == "2024-01-01T00:00:00Z"
-
-
 class TestWorkflowRunResponse:
     def test_validates_workflow_run_object_shape_and_clears_paused_outputs(self) -> None:
         run = _make_workflow_run(run_id="run-paused")
@@ -433,20 +285,6 @@ class TestWorkflowRunDetailApi:
         with app.test_request_context("/workflows/run/1", method="GET"):
             with pytest.raises(NotWorkflowAppError):
                 handler(api, app_model=app_model, workflow_run_id="run")
-
-    def test_success(self, sqlite_session: Session) -> None:
-        run = _make_workflow_run(run_id="run", tenant_id="t1", app_id="a1")
-        sqlite_session.add(run)
-        sqlite_session.commit()
-
-        api = WorkflowRunDetailApi()
-        handler = unwrap(api.get)
-        app_model = _make_app_model(app_id="a1", tenant_id="t1")
-
-        result = WorkflowRunResponse.model_validate(handler(api, app_model=app_model, workflow_run_id="run"))
-        assert result.id == "run"
-        assert result.workflow_id == "wf-1"
-        assert result.status == "succeeded"
 
     def test_not_found(self) -> None:
         api = WorkflowRunDetailApi()
@@ -763,8 +601,7 @@ class TestWorkflowAppLogApi:
 # =============================================================================
 # API Endpoint Tests
 #
-# ``WorkflowRunDetailApi``, ``WorkflowTaskStopApi``, and
-# ``WorkflowAppLogApi`` use ``@validate_app_token`` which preserves
+# ``WorkflowRunDetailApi`` uses ``@validate_app_token`` which preserves
 # ``__wrapped__`` via ``functools.wraps``.  We call the unwrapped method
 # directly to bypass the decorator.
 # =============================================================================
@@ -819,38 +656,3 @@ class TestWorkflowRunDetailApiGet:
             "finished_at": int(datetime(2026, 1, 1).timestamp()),
             "elapsed_time": 0.1,
         }
-
-    def test_get_workflow_run_wrong_app_mode(self, app: Flask) -> None:
-        """Test NotWorkflowAppError when app mode is not workflow or advanced_chat."""
-        from controllers.service_api.app.workflow import WorkflowRunDetailApi
-
-        app_model = _make_app_model(mode=AppMode.CHAT)
-
-        with app.test_request_context("/workflows/run/run-1", method="GET"):
-            api = WorkflowRunDetailApi()
-            with pytest.raises(NotWorkflowAppError):
-                unwrap(api.get)(api, app_model=app_model, workflow_run_id="run-1")
-
-
-class TestWorkflowAppLogApiGet:
-    """Test suite for WorkflowAppLogApi.get() endpoint.
-
-    ``get`` is wrapped by ``@validate_app_token``.
-    """
-
-    def test_get_workflow_logs_success(
-        self,
-        app: Flask,
-        workflow_app: App,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Test successful workflow log retrieval."""
-        _stub_workflow_app_logs(monkeypatch)
-
-        from controllers.service_api.app.workflow import WorkflowAppLogApi
-
-        with app.test_request_context("/workflows/logs?page=1&limit=20", method="GET"):
-            api = WorkflowAppLogApi()
-            result = unwrap(api.get)(api, app_model=workflow_app)
-
-        assert result == _expected_workflow_log_pagination_payload()

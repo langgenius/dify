@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { DataSourceNotionWorkspace, NotionPage } from '@/models/common'
+import type { NotionPage } from '@/models/common'
 import type { CrawlResult, CrawlResultItem } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { act, renderHook } from '@testing-library/react'
@@ -71,14 +71,6 @@ const document: NotionPage = {
   page_icon: null,
   is_bound: false,
 }
-const documentsData: DataSourceNotionWorkspace[] = [
-  {
-    workspace_id: 'workspace-1',
-    workspace_name: 'Engineering',
-    workspace_icon: null,
-    pages: [document],
-  },
-]
 const websitePage: CrawlResultItem = {
   title: 'Guide',
   source_url: 'https://example.com/guide',
@@ -104,7 +96,6 @@ describe('datasource preparation cleanup', () => {
     const store = createDataSourceStore()
     store.setState({
       currentCredentialId: 'credential-1',
-      documentsData,
       searchValue: 'architecture',
       selectedPagesId: new Set(['page-1']),
       onlineDocuments: [document],
@@ -119,7 +110,6 @@ describe('datasource preparation cleanup', () => {
 
     expect(store.getState()).toMatchObject({
       currentCredentialId: 'credential-1',
-      documentsData: [],
       searchValue: '',
       onlineDocuments: [],
       currentDocument: undefined,

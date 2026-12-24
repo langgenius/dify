@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'

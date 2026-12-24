@@ -112,7 +112,7 @@ describe('WorkflowAppLogList', () => {
   const defaultOnRefresh = vi.fn()
 
   describe('Rendering', () => {
-    it('spans all workflow columns with the loading row', () => {
+    it('fills every workflow column of the loading rows', () => {
       render(
         <WorkflowAppLogList
           logs={undefined}
@@ -121,8 +121,11 @@ describe('WorkflowAppLogList', () => {
         />,
       )
 
-      const loadingRow = screen.getByRole('row', { busy: true })
-      expect(within(loadingRow).getByRole('cell')).toHaveAttribute('colspan', '6')
+      const loadingRows = within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', {
+        hidden: true,
+      })
+      expect(loadingRows).toHaveLength(APP_PAGE_LIMIT)
+      expect(within(loadingRows[0]!).getAllByRole('cell', { hidden: true })).toHaveLength(6)
     })
 
     it('should render loading state when appDetail is undefined', () => {

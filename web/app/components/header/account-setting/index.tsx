@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccountSettingTab } from './constants'
 import { cn } from '@langgenius/dify-ui/cn'
 import {

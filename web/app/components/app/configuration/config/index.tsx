@@ -1,5 +1,3 @@
-'use client'
-
 import type { ModelConfig, PromptVariable } from '@/models/debug'
 import { produce } from 'immer'
 import { memo } from 'react'

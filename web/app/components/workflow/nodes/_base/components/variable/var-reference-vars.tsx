@@ -1,4 +1,3 @@
-'use client'
 import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
 import type { Field, StructuredOutput } from '../../../llm/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'

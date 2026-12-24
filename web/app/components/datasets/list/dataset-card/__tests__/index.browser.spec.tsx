@@ -49,6 +49,10 @@ it('makes the whole card the entry while footer details and tags stay separate c
   expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')
+  await expect
+    .element(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
+    .toHaveFocus()
+  await userEvent.keyboard('{Tab}')
   const tags = screen.getByRole('combobox', { name: /^common.tag/ })
   await expect.element(tags).toHaveFocus()
   expect(getComputedStyle(card, '::after').outlineStyle).toBe('none')

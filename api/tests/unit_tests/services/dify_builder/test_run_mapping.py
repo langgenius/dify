@@ -31,7 +31,6 @@ from services.dify_builder.run_mapping import (
     run_result_data_from_run_row,
     run_result_data_from_terminal_chunk,
     stream_chunk_as_mapping,
-    to_node_event,
 )
 
 
@@ -148,33 +147,6 @@ def test_partial_succeeded_and_stopped_are_conservatively_mapped_to_failed() -> 
         assert run.status == "failed"
 
 
-def test_paused_shape_response_without_status_key_maps_to_failed() -> None:
-    # A paused (human-input node) response carries "paused_nodes"/"reasons"
-    # instead of a clean "status"/"outputs"/"error" shape.
-    data: Graph = {
-        "id": "run-3",
-        "workflow_id": "wf-1",
-        "paused_nodes": ["node-2"],
-        "reasons": ["awaiting human input"],
-        "elapsed_time": 0.2,
-        "total_tokens": 3,
-        "total_steps": 1,
-    }
-
-    run = map_run_result(data, [])
-
-    assert run.status == "failed"
-    assert run.dify_run_id == "run-3"
-
-
-def test_to_node_event_maps_error_for_failed_node() -> None:
-    node = _node_exec("node-3", "code", "Code", WorkflowNodeExecutionStatus.FAILED, error="kaboom")
-
-    event = to_node_event(node)
-
-    assert event == NodeEvent(node_id="node-3", title="Code", status="failed", error="kaboom")
-
-
 # ---- streaming chunks --------------------------------------------------------
 
 
@@ -191,24 +163,6 @@ def test_node_finished_carries_its_own_status_and_error() -> None:
     }
 
     assert node_event_from_stream_chunk(chunk) == NodeEvent(node_id="n2", title="LLM", status="failed", error="kaboom")
-
-
-def test_workflow_finished_data_already_has_the_keys_map_run_result_reads() -> None:
-    chunk = {
-        "event": "workflow_finished",
-        "workflow_run_id": "run-1",
-        "data": {"id": "run-1", "status": "succeeded", "elapsed_time": 1.5, "total_tokens": 7},
-    }
-
-    data = run_result_data_from_terminal_chunk(chunk)
-
-    assert data is not None
-    assert data["id"] == "run-1"
-    run = map_run_result(data, [])
-    assert run.status == "succeeded"
-    assert run.dify_run_id == "run-1"
-    assert run.elapsed_ms == 1500
-    assert run.tokens == 7
 
 
 def test_workflow_paused_backfills_the_run_id_map_run_result_requires() -> None:

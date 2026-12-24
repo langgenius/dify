@@ -259,7 +259,8 @@ export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['da
               },
             },
           },
-          pipelineExecutionLog: { get: { queryOptions: { staleTime: 0 } } },
+          // Fills a form, so opening it never starts from an earlier run.
+          pipelineExecutionLog: { get: { queryOptions: { staleTime: 0, gcTime: 0 } } },
         },
         status: {
           byAction: {

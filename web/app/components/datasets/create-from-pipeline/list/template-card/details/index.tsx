@@ -10,6 +10,8 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import WorkflowPreview from '@/app/components/workflow/workflow-preview'
 import { consoleQuery } from '@/service/console'
+import { retryUnlessRefused } from '@/service/prefetch-query'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import ChunkStructureCard from './chunk-structure-card'
 import { useChunkStructureConfig } from './hooks'
 
@@ -24,11 +26,23 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
   const structureLabelId = useId()
 
   const { t } = useTranslation(['datasetPipeline', 'common'])
-  const { data: pipelineTemplateInfo } = useQuery(
+  const {
+    data: pipelineTemplateInfo,
+    error,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery(
     consoleQuery.rag.pipeline.templates.byTemplateId.get.queryOptions({
       input: { params: { template_id: id }, query: { type } },
       select: selectPipelineTemplate,
+      retry: retryUnlessRefused,
+      meta: { errorToast: false },
     }),
+  )
+  const errorMessage = useRequestErrorMessage(
+    error,
+    t(($) => $['api.actionFailed'], { ns: 'common' }),
   )
 
   const chunkStructureConfig = useChunkStructureConfig()
@@ -109,7 +123,18 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
       ) : (
         <>
           <DialogTitle className="sr-only">{name}</DialogTitle>
-          <LoadingPlaceholder className="h-full" />
+          {isError ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3">
+              <p role="alert" className="px-4 text-center system-sm-regular text-text-tertiary">
+                {errorMessage}
+              </p>
+              <Button loading={isFetching} onClick={() => void refetch()}>
+                {t(($) => $['operation.retry'], { ns: 'common' })}
+              </Button>
+            </div>
+          ) : (
+            <LoadingPlaceholder className="h-full" />
+          )}
         </>
       )}
     </>

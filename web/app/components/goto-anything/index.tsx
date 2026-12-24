@@ -1,5 +1,3 @@
-'use client'
-
 import type { Plugin } from '@/app/components/plugins/types'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 // oxlint-disable-next-line no-restricted-imports -- Mobile GotoAnything uses a swipe-down bottom sheet with virtual-keyboard insets.

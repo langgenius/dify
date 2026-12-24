@@ -1,4 +1,3 @@
-'use client'
 import type { UploadFileSetting } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'

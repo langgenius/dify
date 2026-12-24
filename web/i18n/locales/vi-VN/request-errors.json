@@ -190,6 +190,7 @@
   "generic.server": "Máy chủ gặp sự cố. Hãy thử lại sau.",
   "generic.timeout": "Yêu cầu đã hết thời gian chờ. Hãy thử lại.",
   "generic.unknown": "Đã xảy ra lỗi. Hãy thử lại.",
+  "offline.paused": "Bạn đang ngoại tuyến. Thao tác sẽ tiếp tục khi có kết nối trở lại.",
   "planLimit.annotation": "Đã đạt hạn mức chú thích của gói. Hãy nâng cấp gói để thêm.",
   "planLimit.apps": "Đã đạt giới hạn ứng dụng của gói. Hãy nâng cấp gói để tạo thêm.",
   "planLimit.documents": "Đã đạt giới hạn tài liệu của gói. Hãy nâng cấp gói để tải lên thêm.",

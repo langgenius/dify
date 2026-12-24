@@ -1,5 +1,3 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -16,7 +14,7 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import DatasetInfo from './dataset-info'
+import DatasetInfo, { DatasetInfoSkeleton } from './dataset-info'
 import NavLink from './nav-link'
 import { NavLinkSkeleton } from './nav-link/skeleton'
 
@@ -171,15 +169,14 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   if (!datasetRes) {
     if (!isDatasetPending) return null
     return (
-      <div className={sectionClassName}>
+      <div
+        role="status"
+        aria-label={t(($) => $.loading, { ns: 'common' })}
+        className={sectionClassName}
+      >
         {!expand && collapsedDivider}
         <div className="py-2">
-          <div
-            className={cn(
-              'rounded-xl bg-text-quaternary opacity-20',
-              expand ? 'h-13' : 'mx-1 h-11',
-            )}
-          />
+          <DatasetInfoSkeleton expand={expand} />
         </div>
         <div className={navClassName}>
           <NavLinkSkeleton expand={expand} />

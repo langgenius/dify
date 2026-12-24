@@ -3,6 +3,7 @@ import { createBrowserRouter } from 'react-router'
 import { env } from '@/env'
 import ConsoleNotFound from './(console)/not-found'
 import RootLayout from './layout'
+import { setPreloadableRoutes } from './route-code'
 import {
   AppRouteErrorBoundary,
   ExploreAppsRedirect,
@@ -14,6 +15,7 @@ import {
   accountLoader,
   consoleLoader,
   namespacesLoader,
+  pageDataLoader,
   systemFeaturesLoader,
   translationsLoader,
 } from './startup-data'
@@ -366,10 +368,12 @@ const rootChildren: RouteObject[] = [
     children: withConsoleErrorBoundary([
       {
         index: true,
+        ...pageDataLoader('/'),
         ...lazyPage(() => import('./(console)/page')),
       },
       {
         path: 'apps',
+        ...pageDataLoader('/apps', { waitAtStartup: true }),
         ...lazyPage(() => import('./(console)/apps/page')),
       },
       {
@@ -394,10 +398,12 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'published-apps',
+        ...pageDataLoader('/published-apps'),
         ...lazyPage(() => import('./(console)/published-apps/page')),
       },
       {
         path: 'skills',
+        ...pageDataLoader('/skills'),
         ...lazyPage(() => import('./(console)/skills/page')),
       },
       {
@@ -448,6 +454,7 @@ const rootChildren: RouteObject[] = [
               },
               {
                 path: '*',
+                ...pageDataLoader('/integrations/*'),
                 ...lazyPage(() => import('./(console)/integrations/[[...slug]]/page')),
               },
             ],
@@ -487,6 +494,7 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'app/:appId',
+        ...pageDataLoader('/app/:appId'),
         ...lazyLayout(() => import('./(console)/app/[appId]/layout'), {
           detailSidebar: () =>
             import('./components/app-sidebar/app-detail-sidebar').then(
@@ -508,6 +516,7 @@ const rootChildren: RouteObject[] = [
           },
           {
             path: 'configuration',
+            ...pageDataLoader('/app/:appId/configuration'),
             ...lazyPage(() => import('./(console)/app/[appId]/configuration/page')),
           },
           {
@@ -538,10 +547,12 @@ const rootChildren: RouteObject[] = [
         children: [
           {
             index: true,
+            ...pageDataLoader('/agents', { waitAtStartup: true }),
             ...lazyPage(() => import('./(console)/agents/page')),
           },
           {
             path: ':agentId',
+            ...pageDataLoader('/agents/:agentId'),
             ...lazyLayout(() => import('./(console)/agents/[agentId]/layout'), {
               detailSidebar: () =>
                 import('@/features/agent-v2/agent-detail/detail-sidebar').then(
@@ -605,6 +616,7 @@ const rootChildren: RouteObject[] = [
         children: [
           {
             index: true,
+            ...pageDataLoader('/datasets'),
             ...lazyPage(() => import('./(console)/datasets/page')),
           },
           {
@@ -690,6 +702,7 @@ const rootChildren: RouteObject[] = [
           },
           {
             path: ':datasetId',
+            ...pageDataLoader('/datasets/:datasetId'),
             ...lazyLayout(() => import('./(console)/datasets/[datasetId]/layout'), {
               detailSidebar: () =>
                 import('./components/app-sidebar/dataset-detail-sidebar').then(
@@ -707,6 +720,7 @@ const rootChildren: RouteObject[] = [
               },
               {
                 path: 'documents',
+                ...pageDataLoader('/datasets/:datasetId/documents'),
                 ...lazyPage(() => import('./(console)/datasets/[datasetId]/documents/page')),
               },
               {
@@ -803,6 +817,7 @@ export const appRoutes: RouteObject[] = withRouteDefaults([
 ])
 
 export function createAppRouter() {
+  setPreloadableRoutes(appRoutes)
   return createBrowserRouter(appRoutes, {
     basename: env.NEXT_PUBLIC_BASE_PATH || '/',
   })

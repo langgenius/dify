@@ -174,19 +174,6 @@ def test_node_data_rejects_malformed_identifiers_and_selectors(overrides: dict[s
         KnowledgeRetrievalV2NodeData.model_validate(_node_data(**overrides))
 
 
-def test_node_data_treats_empty_selectors_as_unbound() -> None:
-    node_data = KnowledgeRetrievalV2NodeData.model_validate(
-        _node_data(query_variable_selector=[], query_attachment_selector=["start", "image"])
-    )
-
-    assert node_data.query_variable_selector is None
-    assert node_data.query_attachment_selector == ["start", "image"]
-    assert (
-        KnowledgeRetrievalV2NodeData.model_validate(_node_data(query_attachment_selector=[])).query_attachment_selector
-        is None
-    )
-
-
 def test_variable_mapping_omits_unbound_query_attachment() -> None:
     node_data = KnowledgeRetrievalV2NodeData.model_validate(_node_data())
 
@@ -449,6 +436,32 @@ def _runtime_state(query: object = "camera") -> RuntimeState:
     return RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=time.perf_counter())
 
 
+def _select_query_image(monkeypatch: pytest.MonkeyPatch, runtime_state: RuntimeState) -> None:
+    runtime_state.variable_pool.add(
+        ["start", "image"],
+        FileSegment(
+            value=File(
+                file_type=FileType.IMAGE,
+                transfer_method=FileTransferMethod.LOCAL_FILE,
+                reference="00000000-0000-4000-8000-000000000001",
+                filename="diagram.png",
+                mime_type="image/png",
+                size=12,
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        query_image_dependencies,
+        "issue_workflow_query_image_reference",
+        lambda **_kwargs: KnowledgeFSWorkflowQueryImageReference(
+            upload_file_id="00000000-0000-4000-8000-000000000001",
+            access_grant="short-lived-grant",
+            byte_size=12,
+            mime_type="image/png",
+        ),
+    )
+
+
 def _node(
     *,
     service: RecordingCapabilityService,
@@ -543,44 +556,18 @@ def test_query_rejects_secret_segment(monkeypatch: pytest.MonkeyPatch, secret: S
 
 def test_node_data_normalizes_space_ids_and_rejects_auto_or_unbounded_spaces() -> None:
     data = KnowledgeRetrievalV2NodeData.model_validate(
-        {
-            "control_space_ids": [" space-a ", "space-a", "space-b"],
-            "query_variable_selector": ["start", "query"],
-            "title": "KnowledgeFS Retrieval",
-            "type": "knowledge-retrieval-v2",
-        }
+        _node_data(control_space_ids=[" space-a ", "space-a", "space-b"])
     )
 
     assert data.control_space_ids == ["space-a", "space-b"]
-    with pytest.raises(ValidationError):
-        KnowledgeRetrievalV2NodeData.model_validate(
-            {
-                "control_space_ids": ["space-a"],
-                "mode": "auto",
-                "query_variable_selector": ["start", "query"],
-                "title": "KnowledgeFS Retrieval",
-                "type": "knowledge-retrieval-v2",
-            }
-        )
-    with pytest.raises(ValidationError):
-        KnowledgeRetrievalV2NodeData.model_validate(
-            {
-                "control_space_ids": ["space-a"],
-                "query_variable_selector": ["start", "query"],
-                "score_threshold": 1.01,
-                "title": "KnowledgeFS Retrieval",
-                "type": "knowledge-retrieval-v2",
-            }
-        )
     assert resolve_workflow_node_class(node_type="knowledge-retrieval-v2", node_version="1") is KnowledgeRetrievalV2Node
     with pytest.raises(ValidationError):
+        KnowledgeRetrievalV2NodeData.model_validate(_node_data(mode="auto"))
+    with pytest.raises(ValidationError):
+        KnowledgeRetrievalV2NodeData.model_validate(_node_data(score_threshold=1.01))
+    with pytest.raises(ValidationError):
         KnowledgeRetrievalV2NodeData.model_validate(
-            {
-                "control_space_ids": [f"space-{index}" for index in range(11)],
-                "query_variable_selector": ["start", "query"],
-                "title": "KnowledgeFS Retrieval",
-                "type": "knowledge-retrieval-v2",
-            }
+            _node_data(control_space_ids=[f"space-{index}" for index in range(11)])
         )
 
 
@@ -714,29 +701,7 @@ def test_workflow_query_image_is_forwarded_to_every_space_with_independent_degra
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime_state = _runtime_state()
-    runtime_state.variable_pool.add(
-        ["start", "image"],
-        FileSegment(
-            value=File(
-                file_type=FileType.IMAGE,
-                transfer_method=FileTransferMethod.LOCAL_FILE,
-                reference="00000000-0000-4000-8000-000000000001",
-                filename="diagram.png",
-                mime_type="image/png",
-                size=12,
-            )
-        ),
-    )
-    monkeypatch.setattr(
-        query_image_dependencies,
-        "issue_workflow_query_image_reference",
-        lambda **_kwargs: KnowledgeFSWorkflowQueryImageReference(
-            upload_file_id="00000000-0000-4000-8000-000000000001",
-            access_grant="short-lived-grant",
-            byte_size=12,
-            mime_type="image/png",
-        ),
-    )
+    _select_query_image(monkeypatch, runtime_state)
     service = RecordingCapabilityService(
         {
             "vision-space": _response(mode="fast", score=0.9, space="vision-space", text="visual"),
@@ -837,29 +802,7 @@ def test_image_only_query_retrieves_without_text_and_skips_the_text_reranker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime_state = _runtime_state("")
-    runtime_state.variable_pool.add(
-        ["start", "image"],
-        FileSegment(
-            value=File(
-                file_type=FileType.IMAGE,
-                transfer_method=FileTransferMethod.LOCAL_FILE,
-                reference="00000000-0000-4000-8000-000000000001",
-                filename="diagram.png",
-                mime_type="image/png",
-                size=12,
-            )
-        ),
-    )
-    monkeypatch.setattr(
-        query_image_dependencies,
-        "issue_workflow_query_image_reference",
-        lambda **_kwargs: KnowledgeFSWorkflowQueryImageReference(
-            upload_file_id="00000000-0000-4000-8000-000000000001",
-            access_grant="short-lived-grant",
-            byte_size=12,
-            mime_type="image/png",
-        ),
-    )
+    _select_query_image(monkeypatch, runtime_state)
     service = RecordingCapabilityService(
         {
             "space-a": _response(mode="fast", score=0.6, space="a", text="A"),

@@ -443,7 +443,7 @@ describe('Splash', () => {
     expect(screen.queryByText('share.common.appUnknownError')).not.toBeInTheDocument()
   })
 
-  it('should show the generic unavailable copy when login status fails without a response', async () => {
+  it('should explain a failed connection when login status fails without a response', async () => {
     navigationMocks.searchParams = new URLSearchParams()
     webAppAuthMocks.webAppLoginStatus.mockRejectedValue(new TypeError('Failed to fetch'))
 
@@ -453,7 +453,7 @@ describe('Splash', () => {
       </Splash>,
     )
 
-    expect(await screen.findByText('share.common.appUnknownError')).toBeInTheDocument()
+    expect(await screen.findByText('requestErrors.generic.network')).toBeInTheDocument()
     expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument()
   })
 

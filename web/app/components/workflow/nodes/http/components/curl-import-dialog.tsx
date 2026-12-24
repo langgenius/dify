@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { HttpNodeType } from '../types'
 import { Button } from '@langgenius/dify-ui/button'

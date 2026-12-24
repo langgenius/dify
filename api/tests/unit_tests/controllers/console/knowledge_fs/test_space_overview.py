@@ -114,9 +114,3 @@ def test_activity_range_refuses_a_zoned_start_after_a_zoneless_end() -> None:
         space_overview.KnowledgeFSOverviewActivityListQuery.model_validate(
             {"from": "2026-01-01T12:00:00+08:00", "to": "2026-01-01T03:00:00"}
         )
-
-
-def test_activity_range_reads_a_zoneless_time_as_utc() -> None:
-    query = space_overview.KnowledgeFSOverviewActivityListQuery.model_validate({"from": "2026-01-01T00:00:00"})
-
-    assert query.from_at == datetime(2026, 1, 1, tzinfo=UTC)

@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "사용 가능한 리비전이 생성되기 전에 문서 처리에 실패했습니다. 작업을 다시 시도하고 계속 실패하면 관리자에게 문의하세요.",
   "taskFailure.documentSourceMissing": "원본 파일을 더 이상 읽을 수 없습니다. 문서를 다시 업로드하세요.",
   "taskFailure.embeddingDimension": "임베딩 모델의 벡터 차원이 이 Agent 지식 베이스의 인덱스와 일치하지 않습니다. 이전 임베딩 모델로 되돌리거나 새 모델로 인덱스를 다시 구축하세요.",
+  "taskFailure.embeddingModelChanged": "문서를 처리하는 동안 임베딩 모델이 변경되었습니다. 다시 시도하면 현재 모델로 벡터를 다시 생성합니다.",
   "taskFailure.failedAtStage": "실패 단계: {{stage}}",
   "taskFailure.internal": "Agent 지식 베이스 내부 오류로 이 작업이 중단되었습니다. 다시 시도하고, 계속 실패하면 관리자에게 문의하세요.",
   "taskFailure.invalid": "작업 입력을 처리할 수 없습니다. 파일 또는 설정을 확인한 후 다시 시도하세요.",
