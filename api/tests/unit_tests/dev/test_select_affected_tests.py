@@ -203,6 +203,13 @@ def _names(selection: Selection) -> set[str]:
             "    def run(self):\n        return 2\n\n    def go",
             {"test_child.py"},
         ),
+        # Existing subclasses do not implement a new abstract method.
+        (
+            "api/services/base.py",
+            "    def run",
+            "    @abstractmethod\n    def stop(self): ...\n\n    def run",
+            {"test_child.py", "test_free.py", "test_optional.py"},
+        ),
         # Special methods replace the ones that every class inherits.
         (
             "api/services/base.py",

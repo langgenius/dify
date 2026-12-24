@@ -1003,8 +1003,10 @@ class Selector:
             if owner is None or owner not in old.defined:
                 continue
             method = name.rsplit(".", 1)[1]
-            if method.startswith("__") and method.endswith("__"):
-                # Python calls these implicitly, and every class inherits defaults from `object`.
+            abstract = "'abstractmethod'" in new.functions[name].decorators
+            if abstract or (method.startswith("__") and method.endswith("__")):
+                # Python calls special methods implicitly, and every class inherits defaults from `object`.
+                # An abstract method stops existing subclasses from being created.
                 traced.add(owner)
             else:
                 result |= self._overriding(path, new, owner, method)
