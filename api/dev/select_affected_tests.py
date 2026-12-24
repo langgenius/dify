@@ -91,6 +91,8 @@ class Definition:
     effects: bool = False
     # Whether defining it runs other code, such as a decorator or the call in `x = register()`.
     calls: bool = False
+    # The name that tests request, if a fixture's decorator sets one.
+    fixture: str | None = None
     # What callers and importers of a function can observe without running it.
     decorators: str = ""
     signature: str = ""
@@ -197,6 +199,15 @@ def _decorated(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> b
     return any(_last_name(decorator) not in _PURE_CALLS for decorator in node.decorator_list)
 
 
+def _fixture_name(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
+    for decorator in node.decorator_list:
+        if isinstance(decorator, ast.Call) and _last_name(decorator) == "fixture":
+            for keyword in decorator.keywords:
+                if keyword.arg == "name" and isinstance(keyword.value, ast.Constant):
+                    return str(keyword.value.value)
+    return None
+
+
 def _blocks(node: ast.If | ast.Try | ast.With) -> list[list[ast.stmt]]:
     if isinstance(node, ast.With):
         return [node.body]
@@ -269,6 +280,7 @@ def parse_module(source: str, package: str = "") -> Module:
                     _names(node),
                     owner,
                     calls=_decorated(node),
+                    fixture=_fixture_name(node),
                     decorators=str([ast.dump(decorator) for decorator in node.decorator_list]),
                     signature=f"{type(node).__name__} {ast.dump(node.args)} {node.returns and ast.dump(node.returns)}",
                 )
@@ -746,6 +758,12 @@ class Selector:
         # A new fixture can override one from an outer conftest, a plugin, or pytest itself.
         names |= {name for name in added if "." not in name}
         while True:
+            names |= {
+                item.fixture
+                for module in (old, new)
+                for name, item in module.functions.items()
+                if name in names and item.fixture
+            }
             if any(applies_implicitly(name) for name in names):
                 return consumers
             users = {
@@ -861,6 +879,8 @@ class Selector:
         if any(item.calls and item.owner is None for name, item in new.functions.items() if name not in old.functions):
             # The decorator of a new function can register it.
             result |= self._reaching_module(path)
+        for owner in new.bases.keys() - old.bases.keys():
+            result |= self._registering(path, new, owner)
         # A name that keeps its spelling but becomes something else.
         traced |= {name for name in new.functions if name in known and name not in old.functions}
         for name in new.functions.keys() - old.functions.keys():
@@ -930,30 +950,48 @@ class Selector:
         self._called[path, owner, method] = result & self._tracing(path, owner)
         return self._called[path, owner, method]
 
-    def _overriding(self, path: str, edited: Module, owner: str, method: str) -> set[str]:
-        """Tests that could now call a new method where they called an inherited one before."""
-        inherited: set[str] = set()
-        seen: set[tuple[str, str]] = set()
+    def _ancestors(self, path: str, edited: Module, owner: str) -> tuple[list[tuple[str, str]], bool]:
+        """The (file, class) pairs that a class inherits from, and whether that is all of them."""
+        found: list[tuple[str, str]] = []
+        complete = True
         pending = [(path, owner)]
         while pending:
             current, name = pending.pop()
-            if (current, name) in seen:
-                continue
-            seen.add((current, name))
             module = edited if current == path else self.module(current)
-            if (current, name) != (path, owner) and f"{name}.{method}" in module.functions:
-                inherited |= self._executing(current, f"{name}.{method}")
             for base in module.bases.get(name, set()) - _NEUTRAL_BASES:
-                if base in module.bases:
-                    pending.append((current, base))
-                    continue
                 target, original, _ = module.imports.get(base, ("", None, False))
                 source = self.module_paths.get(target)
-                if original is None or source not in self.sources or original not in self.module(source).bases:
-                    # A dependency's class may define the method, and the record does not contain it.
-                    return self._tracing(path, owner)
-                pending.append((source, original))
+                if base in module.bases:
+                    ancestor = (current, base)
+                elif original is not None and source in self.sources and original in self.module(source).bases:
+                    ancestor = (source, original)
+                else:
+                    complete = False
+                    continue
+                if ancestor not in found and ancestor != (path, owner):
+                    found.append(ancestor)
+                    pending.append(ancestor)
+        return found, complete
+
+    def _overriding(self, path: str, edited: Module, owner: str, method: str) -> set[str]:
+        """Tests that could now call a new method where they called an inherited one before."""
+        ancestors, complete = self._ancestors(path, edited, owner)
+        if not complete:
+            # A dependency's class may define the method, and the record does not contain it.
+            return self._tracing(path, owner)
+        inherited: set[str] = set()
+        for source, name in ancestors:
+            if f"{name}.{method}" in (edited if source == path else self.module(source)).functions:
+                inherited |= self._executing(source, f"{name}.{method}")
         return inherited & self._tracing(path, owner) if inherited else inherited
+
+    def _registering(self, path: str, edited: Module, owner: str) -> set[str]:
+        """Tests that a new class can affect because a base class reacts to being subclassed."""
+        result: set[str] = set()
+        for source, name in self._ancestors(path, edited, owner)[0]:
+            if f"{name}.__init_subclass__" in (edited if source == path else self.module(source)).functions:
+                result |= self._reaching_module(path) | self._tracing(source, name)
+        return result
 
     def _loading(self, path: str) -> set[str]:
         """Tests that execute a module, or anything in its package if it is the initializer."""

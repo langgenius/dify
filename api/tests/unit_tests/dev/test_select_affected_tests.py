@@ -454,6 +454,48 @@ def test_test_package_initializer_affects_everything_below_it(
     assert {name.rsplit("/", 1)[1] for name in affected} == expected
 
 
+@pytest.mark.parametrize(("base", "expected"), [("Hooked", {"test_module.py", "test_registry.py"}), ("Plain", set())])
+def test_new_subclass_counts_when_its_base_registers_it(base: str, expected: set[str]) -> None:
+    path, registry = "api/libs/pipelines.py", "api/libs/registry.py"
+    before = f"from libs.registry import {base}\n\ndef run(): ...\n\nclass Old({base}): ...\n"
+    after = f"{before}\nclass Middle(Old): ...\n\nclass New(Middle, serves=int): ...\n"
+    module_test, registry_test = f"{UNIT}/test_module.py", f"{UNIT}/test_registry.py"
+    sources = {
+        path: after,
+        registry: (
+            "class Hooked:\n    def __init_subclass__(cls, **options): ...\n\nclass Plain: ...\n\n"
+            "def find():\n    return Hooked, Plain\n"
+        ),
+        module_test: "",
+        registry_test: "",
+    }
+    functions = {
+        path: {"run": {module_test}},
+        registry: {"Hooked.__init_subclass__": set[str](), "find": {registry_test}},
+    }
+    record = CoverageMap({module_test, registry_test}, functions, {}, _digests(sources))
+    selection = Selector(sources, record, {module_test, registry_test}).select([Change(path, before, after)])
+    assert _names(selection) == expected
+
+
+@pytest.mark.parametrize("before", ["import pytest\n", None])
+def test_fixture_is_followed_by_its_declared_name(before: str | None) -> None:
+    path = f"{UNIT}/inner/conftest.py"
+    after = (
+        "import pytest\n\n@pytest.fixture(name='tmp_path')\ndef _directory():\n    return 2\n\n"
+        "@pytest.fixture(name='nested')\ndef _nested(tmp_path):\n    return tmp_path\n"
+    )
+    tests = {
+        f"{UNIT}/inner/test_direct.py": "def test_direct(tmp_path): ...\n",
+        f"{UNIT}/inner/test_nested.py": "def test_nested(nested): ...\n",
+        f"{UNIT}/inner/test_neither.py": "def test_neither(): ...\n",
+    }
+    # Without `before`, the implementation of the existing fixture changes instead.
+    old = before if before is not None else after.replace("return 2", "return 1")
+    selection = Selector({path: after, **tests}, None, set(tests)).select([Change(path, old, after)])
+    assert _names(selection) == {"test_direct.py", "test_nested.py"}
+
+
 def test_newer_caller_is_found_through_an_import_alias() -> None:
     path, newer = "api/libs/limits.py", "api/libs/email_i18n.py"
     after = SOURCES[path].replace("return x", "return x + 1")
