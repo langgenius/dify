@@ -1,6 +1,6 @@
-import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { RetryButton } from './retry-button'
 
 type LoadErrorProps = {
   className?: string
@@ -30,9 +30,7 @@ export function LoadError({
       )}
     >
       <span role="alert">{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
-      <Button size={isInline ? 'sm' : 'md'} loading={isRetrying} onClick={onRetry}>
-        {t(($) => $['operation.retry'], { ns: 'common' })}
-      </Button>
+      <RetryButton size={isInline ? 'sm' : 'md'} isRetrying={isRetrying} onRetry={onRetry} />
     </div>
   )
 }

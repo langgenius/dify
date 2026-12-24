@@ -1,7 +1,9 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
+import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useQuery } from '@tanstack/react-query'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { withErrorBoundary } from '@/app/components/base/error-boundary/with-error-boundary'
 import { LoadError } from '@/app/components/base/load-error'
@@ -9,6 +11,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { triggerSubscriptionsQueryOptions } from '@/service/trigger-queries'
 import { CreateSubscriptionButton } from './create'
 import { CreateButtonType } from './create/types'
+import { DeleteSubscriptionDialog } from './delete-subscription-dialog'
 import SubscriptionCard from './subscription-card'
 
 type SubscriptionListProps = {
@@ -19,6 +22,7 @@ type SubscriptionListProps = {
 export const SubscriptionList = withErrorBoundary(
   ({ provider, pluginDetail }: SubscriptionListProps) => {
     const titleId = useId()
+    const [deleteDialog] = useState(() => createAlertDialogHandle<TriggerSubscription>())
     const { t } = useTranslation(['pluginTrigger'])
     const {
       data: subscriptions,
@@ -83,11 +87,13 @@ export const SubscriptionList = withErrorBoundary(
               <SubscriptionCard
                 key={subscription.id}
                 data={subscription}
+                deleteDialog={deleteDialog}
                 pluginDetail={pluginDetail}
               />
             ))}
           </div>
         )}
+        <DeleteSubscriptionDialog handle={deleteDialog} provider={provider} />
       </div>
     )
   },

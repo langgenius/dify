@@ -1,17 +1,13 @@
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
-import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
-import { useMutation } from '@tanstack/react-query'
-import { screen, waitFor } from '@testing-library/react'
+import { AlertDialogTrigger, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useRef } from 'react'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { deleteTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { DeleteSubscriptionDialogContent } from '../delete-subscription-dialog'
+import { DeleteSubscriptionDialog } from '../delete-subscription-dialog'
 
 const requests = vi.hoisted(() => ({ remove: vi.fn(), list: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
@@ -47,27 +43,6 @@ beforeEach(() => {
   respondWithUsage(0)
 })
 
-function DeleteDialog({
-  subscription = cachedSubscription,
-}: {
-  subscription?: TriggerSubscription
-}) {
-  const actionsRef = useRef<AlertDialogActions>(null)
-  const { mutate, isPending } = useMutation(
-    deleteTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
-  )
-  return (
-    <AlertDialog defaultOpen actionsRef={actionsRef}>
-      <DeleteSubscriptionDialogContent
-        subscription={subscription}
-        deleteSubscription={mutate}
-        isDeleting={isPending}
-        onDeleted={() => actionsRef.current?.close()}
-      />
-    </AlertDialog>
-  )
-}
-
 const listKey =
   consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.list.get.queryKey({
     input: { params: { provider: 'provider-1' } },
@@ -78,12 +53,32 @@ function seedCachedList() {
   return queryClient
 }
 
-it('requires the subscription name and prevents repeated submission while deletion is pending', async () => {
+function renderDialog(options?: Parameters<typeof renderWithConsoleQuery>[1]) {
   const user = userEvent.setup()
+  const handle = createAlertDialogHandle<TriggerSubscription>()
+  const { queryClient } = renderWithConsoleQuery(
+    <>
+      <AlertDialogTrigger handle={handle} payload={cachedSubscription}>
+        Delete
+      </AlertDialogTrigger>
+      <DeleteSubscriptionDialog handle={handle} provider="provider-1" />
+    </>,
+    options,
+  )
+  const open = () => user.click(screen.getByRole('button', { name: 'Delete' }))
+  return { handle, open, queryClient, user }
+}
+async function openDialog(options?: Parameters<typeof renderWithConsoleQuery>[1]) {
+  const dialog = renderDialog(options)
+  await dialog.open()
+  return dialog
+}
+
+it('requires the subscription name and prevents repeated submission while deletion is pending', async () => {
   const request = createDeferred<object>()
   requests.remove.mockReturnValue(request.promise)
   respondWithUsage(1)
-  renderWithConsoleQuery(<DeleteDialog />)
+  const { user } = await openDialog()
   await waitFor(async () => expect(await confirm()).toBeEnabled())
   await user.click(await confirm())
   expect(requests.remove).not.toHaveBeenCalled()
@@ -102,9 +97,8 @@ it('requires the subscription name and prevents repeated submission while deleti
 })
 
 it('reports a failed deletion and allows retry without closing', async () => {
-  const user = userEvent.setup()
   requests.remove.mockRejectedValueOnce(new Error('network error'))
-  renderWithConsoleQuery(<DeleteDialog />)
+  const { user } = await openDialog()
   await waitFor(async () => expect(await confirm()).toBeEnabled())
   await user.click(await confirm())
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('network error'))
@@ -114,12 +108,9 @@ it('reports a failed deletion and allows retry without closing', async () => {
 })
 
 it('asks for the name when a workflow started using the subscription after the list was read', async () => {
-  const user = userEvent.setup()
   const request = createDeferred<TriggerSubscription[]>()
   requests.list.mockReturnValue(request.promise)
-  const { queryClient } = renderWithConsoleQuery(<DeleteDialog />, {
-    queryClient: seedCachedList(),
-  })
+  const { queryClient, user } = await openDialog({ queryClient: seedCachedList() })
   expect(queryClient.getQueryData(listKey)).toHaveLength(1)
   expect(await confirm()).toBeDisabled()
 
@@ -130,9 +121,8 @@ it('asks for the name when a workflow started using the subscription after the l
 })
 
 it('offers a retry instead of deleting when the usage cannot be read', async () => {
-  const user = userEvent.setup()
   requests.list.mockRejectedValueOnce(new Error('unavailable'))
-  renderWithConsoleQuery(<DeleteDialog />, { queryClient: seedCachedList() })
+  const { user } = await openDialog({ queryClient: seedCachedList() })
   expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
   expect(await confirm()).toBeDisabled()
 
@@ -149,11 +139,11 @@ it('uses the usage of the subscription it shows when another one is opened in th
     workflows_in_use: 3,
   }
   requests.list.mockResolvedValue([cachedSubscription, second])
-  const user = userEvent.setup()
-  const { rerender } = renderWithConsoleQuery(<DeleteDialog />)
+  const { handle, user } = await openDialog()
   await waitFor(async () => expect(await confirm()).toBeEnabled())
 
-  rerender(<DeleteDialog subscription={second} />)
+  act(() => handle.openWithPayload(second))
+  expect(await screen.findByText(/Subscription Two/)).toBeVisible()
   await waitFor(async () => expect(await confirm()).toBeEnabled())
   await user.click(await confirm())
   expect(requests.remove).not.toHaveBeenCalled()
@@ -161,7 +151,7 @@ it('uses the usage of the subscription it shows when another one is opened in th
 })
 
 it('asks for the name once a later read finds a workflow using the subscription', async () => {
-  const { queryClient } = renderWithConsoleQuery(<DeleteDialog />)
+  const { queryClient } = await openDialog()
   await waitFor(async () => expect(await confirm()).toBeEnabled())
   respondWithUsage(1)
   await queryClient.refetchQueries({ queryKey: listKey })
@@ -170,7 +160,21 @@ it('asks for the name once a later read finds a workflow using the subscription'
 
 it('says that the subscription is gone instead of offering to delete it', async () => {
   requests.list.mockResolvedValue([])
-  renderWithConsoleQuery(<DeleteDialog />, { queryClient: seedCachedList() })
+  await openDialog({ queryClient: seedCachedList() })
   expect(await screen.findByText('pluginTrigger.subscription.subscriptionRemoved')).toBeVisible()
   expect(await confirm()).toBeDisabled()
+})
+
+it('does not accept a read that was already under way when it opened', async () => {
+  const earlier = createDeferred<TriggerSubscription[]>()
+  const { open, queryClient } = renderDialog({ queryClient: seedCachedList() })
+  respondWithUsage(1)
+  requests.list.mockReturnValueOnce(earlier.promise)
+  act(() => void queryClient.refetchQueries({ queryKey: listKey }))
+  await waitFor(() => expect(requests.list).toHaveBeenCalledOnce())
+
+  await open()
+  await act(async () => earlier.resolve([cachedSubscription]))
+  expect(await screen.findByRole('textbox', { name: /confirmInputTip/ })).toBeVisible()
+  expect(requests.list).toHaveBeenCalledTimes(2)
 })
