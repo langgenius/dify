@@ -11,7 +11,7 @@ import random
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 import click
 from sqlalchemy.orm import Session, sessionmaker
@@ -188,10 +188,18 @@ class WorkflowRunCleanupMetrics:
         if not metrics.related_counts or not metrics.related_action:
             return
 
-        for record_type, count in metrics.related_counts.items():
+        related_counts = metrics.related_counts
+        for record_type, count in (
+            ("node_executions", related_counts["node_executions"]),
+            ("offloads", related_counts["offloads"]),
+            ("app_logs", related_counts["app_logs"]),
+            ("trigger_logs", related_counts["trigger_logs"]),
+            ("pauses", related_counts["pauses"]),
+            ("pause_reasons", related_counts["pause_reasons"]),
+        ):
             self._add(
                 self._related_records_total,
-                cast(int, count),
+                count,
                 self._attrs(action=metrics.related_action, record_type=record_type),
             )
 
