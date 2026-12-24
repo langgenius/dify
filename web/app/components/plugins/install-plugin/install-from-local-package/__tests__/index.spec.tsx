@@ -194,7 +194,7 @@ it('waits for installed-version lookup, then preserves credentials before replac
   const removal = createDeferred<void>()
   installedPlugins.mockReturnValue(lookup.promise)
   uninstall.mockReturnValue(removal.promise)
-  renderInstaller()
+  renderInstaller(file, { workspacePermissionKeys: ['plugin.install', 'plugin.delete'] })
   await screen.findByText('plugin.installModal.readyToInstall')
   expect(installButton()).toBeDisabled()
   lookup.resolve({ plugins: [previous] })
@@ -209,6 +209,38 @@ it('waits for installed-version lookup, then preserves credentials before replac
   expect(install).toHaveBeenCalledExactlyOnceWith({
     body: { plugin_unique_identifiers: ['test/local:1.0.0'] },
   })
+})
+
+it.each([
+  { rbac: true, keys: ['plugin.install'], allowed: false },
+  { rbac: true, keys: ['plugin.install', 'plugin.delete'], allowed: true },
+  { rbac: false, keys: ['plugin.install'], allowed: true },
+])(
+  'lets a member replace an installed plugin with RBAC $rbac and $keys: $allowed',
+  async ({ rbac, keys, allowed }) => {
+    const previous = createPluginEntity({
+      plugin_id: 'test/local',
+      plugin_unique_identifier: 'test/local:0.9.0',
+    })
+    previous.declaration.version = '0.9.0'
+    installedPlugins.mockResolvedValue({ plugins: [previous] })
+    renderInstaller(file, {
+      currentWorkspace: { role: 'editor' },
+      systemFeatures: { rbac_enabled: rbac },
+      workspacePermissionKeys: keys,
+    })
+    await screen.findByText('0.9.0 -> 1.0.0')
+    expect(installButton().hasAttribute('disabled')).toBe(!allowed)
+  },
+)
+
+it('installs a new plugin without the permission to delete plugins', async () => {
+  const user = userEvent.setup()
+  renderInstaller(file, { workspacePermissionKeys: ['plugin.install'] })
+  await startInstall(user)
+  await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+  expect(install).toHaveBeenCalledOnce()
+  expect(uninstall).not.toHaveBeenCalled()
 })
 
 it('skips reinstalling an identical package', async () => {
