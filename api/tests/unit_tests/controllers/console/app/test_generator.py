@@ -26,6 +26,7 @@ from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotIni
 from core.llm_generator.llm_generator import WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
+from machinery.context import RequestContext
 from models.dataset import Dataset
 from models.model import App, AppMode
 from models.workflow import Workflow
@@ -697,6 +698,10 @@ def _read_sse_frames(response) -> list[dict]:
     return frames
 
 
+def _fragment_request_context() -> RequestContext:
+    return RequestContext(request_id="req", trace_id=None, account_id="account", active_workspace_id="tenant")
+
+
 @pytest.mark.parametrize(
     ("cause", "expected"),
     [
@@ -720,7 +725,9 @@ def test_fragment_provider_errors_precede_stream(
         {"instruction": "move here", "nodes": [], "links": [], "origin": {"x": 0, "y": 0}}
     )
     with pytest.raises(expected):
-        _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.WORKFLOW))
+        _generator_api_unwrap(api.post)(
+            api, payload, _fragment_request_context(), App(tenant_id="tenant", mode=AppMode.WORKFLOW)
+        )
 
 
 # spec: workflow-point-and-talk/disable-point-and-talk-for-a-deployment
@@ -775,7 +782,9 @@ def test_fragment_stream_only_commits_completed_edits(
         apply_error: str,
         reasoning_effort: str,
         draft: generator_module.DraftGraph | None,
+        knowledge_base_search: object,
     ) -> Iterator[tuple[generator_module.ResolvedFragmentPlan, bool] | generator_module.FragmentProgress]:
+        assert callable(knowledge_base_search)
         assert instance.provider == "plugin"
         assert tenant_id == "tenant"
         assert instruction == "move here"
@@ -829,7 +838,9 @@ def test_fragment_stream_only_commits_completed_edits(
         }
     )
     with app.test_request_context("/", method="POST"):
-        response = _generator_api_unwrap(api.post)(api, payload, App(tenant_id="tenant", mode=AppMode.ADVANCED_CHAT))
+        response = _generator_api_unwrap(api.post)(
+            api, payload, _fragment_request_context(), App(tenant_id="tenant", mode=AppMode.ADVANCED_CHAT)
+        )
         frames = _read_sse_frames(response)
     assert [frame["event"] for frame in frames] == ["generation_progress", "plan", "error" if failure else "result"]
     if failure:

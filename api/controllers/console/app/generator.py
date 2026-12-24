@@ -3,7 +3,6 @@ import logging
 from collections.abc import Generator, Sequence
 from typing import Annotated, Any, Literal
 
-from flask import has_request_context, request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 from sqlalchemy import select
@@ -25,12 +24,11 @@ from controllers.console.app.error import (
     ProviderQuotaExceededError,
 )
 from controllers.console.app.wraps import get_app_model, with_session
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
-    edit_permission_required,
     model_validate,
-    rbac_permission_required,
     setup_required,
     with_current_tenant_id,
     workflow_point_and_talk_required,
@@ -42,15 +40,15 @@ from core.helper.code_executor.javascript.javascript_code_provider import Javasc
 from core.helper.code_executor.python3.python3_code_provider import Python3CodeProvider
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
 from core.llm_generator.llm_generator import LLMGenerator, WorkflowInstructionSuggestionsCall
-from core.logging.context import get_request_id, get_trace_id
 from core.workflow.generator.types import WorkflowGenerateErrorCode, WorkflowGraphMode
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import compact_generate_response, dump_response
-from libs.login import current_account_with_tenant_optional, login_required
+from libs.login import login_required
 from machinery.context import RequestContext
 from models import App, AppMode
 from services.knowledge.datasets.contracts import DatasetListFilter
@@ -698,6 +696,10 @@ def _workflow_instruction_guard(args: WorkflowGeneratePayload) -> tuple[dict, in
     return None
 
 
+# Legacy edit_permission_required parity: owners, admins and editors when RBAC is disabled.
+_APP_EDITOR_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+
+
 @console_ns.route("/apps/<uuid:app_id>/workflow-fragment")
 class WorkflowFragmentApi(Resource):
     @error_responses(CompletionRequestError, ProviderNotInitializeError, ProviderQuotaExceededError)
@@ -706,14 +708,13 @@ class WorkflowFragmentApi(Resource):
     @typed_event_stream_response(console_ns, FragmentStreamEventResponse)
     @console_ns.response(200, "Canvas edits", console_ns.models[FragmentStreamEventResponse.__name__])
     @workflow_point_and_talk_required
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, PlainApp()))
+    @console_account_admission(
+        allowed_roles=_APP_EDITOR_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     @get_app_model(mode=[AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
     @model_validate(FragmentPayload)
-    def post(self, req_data: FragmentPayload, app_model: App):
+    def post(self, req_data: FragmentPayload, request_context: RequestContext, app_model: App):
         """Stream private draft changes for an admitted editor. Exclude raw graph data from model context."""
         tenant_id = app_model.tenant_id
         is_chatflow = app_model.mode == AppMode.ADVANCED_CHAT
@@ -726,32 +727,11 @@ class WorkflowFragmentApi(Resource):
         except InvokeError as ex:
             raise CompletionRequestError(ex.description) from ex
 
-        account_id = ""
-        request_id = ""
-        trace_id: str | None = None
-        if has_request_context():
-            try:
-                signed_in, _ = current_account_with_tenant_optional()
-            except (AttributeError, RuntimeError):
-                signed_in = None
-            if signed_in is not None:
-                account_id = signed_in.id
-            request_id = get_request_id()
-            trace_id = get_trace_id() or request.headers.get("X-Trace-Id")
-
         def search_knowledge_bases(query: str = "", page: int = 1) -> dict[str, object]:
-            if not account_id:
-                return {"knowledge_bases": [], "total": 0, "next_page": None}
             limit = 20
             page_num = max(1, page)
-            context = RequestContext(
-                account_id=account_id,
-                active_workspace_id=tenant_id,
-                request_id=request_id,
-                trace_id=trace_id,
-            )
             result = application_services().knowledge.datasets.list_accessible_datasets(
-                context,
+                request_context,
                 DatasetListFilter(page=page_num, limit=limit, keyword=query.strip() or None),
             )
             items = [
@@ -771,7 +751,6 @@ class WorkflowFragmentApi(Resource):
 
         def generate() -> Generator[str]:
             try:
-                kb_kwargs = {"knowledge_base_search": search_knowledge_bases} if account_id else {}
                 for item in generate_fragment(
                     instance,
                     tenant_id,
@@ -784,7 +763,7 @@ class WorkflowFragmentApi(Resource):
                     apply_error=req_data.apply_error,
                     previous_turns=[turn.model_dump() for turn in req_data.previous_turns],
                     draft=req_data.draft,
-                    **kb_kwargs,
+                    knowledge_base_search=search_knowledge_bases,
                 ):
                     if isinstance(item, tuple):
                         plan, complete = item
