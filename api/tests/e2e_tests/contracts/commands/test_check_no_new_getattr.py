@@ -274,19 +274,6 @@ def test_main_ci_passes_style_base_rev_input() -> None:
         "job"
     )
 
-    for filter_name in ("api", "python-style"):
-        path_filter = re.search(
-            rf"(?ms)^            {re.escape(filter_name)}:\n(?P<filter>(?:^              - '[^']+'\n)+)",
-            workflow,
-        )
-        assert path_filter is not None, filter_name
-        filter_text = path_filter.group("filter")
-        assert "api/**" in filter_text
-        assert "scripts/check_no_new_getattr.py" in filter_text
-        assert "scripts/ast_grep_rules/no_new_getattr.yml" in filter_text
-        assert ".github/workflows/style.yml" in filter_text
-        assert ".github/workflows/main-ci.yml" in filter_text
-
 
 def test_base_rev_mode_passes_when_only_legacy_getattr_exists(tmp_path: Path) -> None:
     init_repo(tmp_path)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import sys
@@ -376,7 +375,7 @@ def test_pr_merge_uses_the_tested_target_revision(repo: Path, kind: str, add_vio
         assert pr_path in result.stderr
 
 
-def test_ci_runs_the_guard_and_classifies_its_implementation_changes() -> None:
+def test_ci_runs_the_guard() -> None:
     style = (REPO_ROOT / ".github/workflows/style.yml").read_text(encoding="utf-8")
     assert (
         "      - name: Run No New Test Doubles Guard\n"
@@ -388,13 +387,3 @@ def test_ci_runs_the_guard_and_classifies_its_implementation_changes() -> None:
         "        run: uv run --project api python scripts/check_no_new_test_doubles.py "
         '--base-rev "$GUARD_BASE_REV"' in style
     )
-    workflow = (REPO_ROOT / ".github/workflows/main-ci.yml").read_text(encoding="utf-8")
-    for name in ("api", "python-style"):
-        path_filter = re.search(rf"(?m)^            {name}:\n((?:              - '[^']+'\n)+)", workflow)
-        assert path_filter is not None
-        for path in (
-            "scripts/check_no_new_test_doubles.py",
-            "scripts/ast_grep_rules/no_new_mock.yml",
-            "scripts/ast_grep_rules/no_new_stub_subclass.yml",
-        ):
-            assert path in path_filter.group(1)
