@@ -37,8 +37,10 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', undefined)
 })
 
-const setup = () =>
-  renderWithConsoleQuery(<InstallFromMarketplace marketplace={marketplaceLinks} searchText="" />)
+const setup = (searchText = '') =>
+  renderWithConsoleQuery(
+    <InstallFromMarketplace marketplace={marketplaceLinks} searchText={searchText} />,
+  )
 
 it('shows one loading state from the installed plugins to the catalog', async () => {
   const installed = hold(fake.console.workspaces.current.plugin.installedIds.get)
@@ -96,4 +98,19 @@ it('offers a retry instead of an empty list when the catalog fails', async () =>
   await userEvent.click(screen.getByRole('button', { name: 'common.operation.retry' }))
 
   expect(await screen.findByRole('article', { name: 'OpenAI' })).toBeVisible()
+})
+
+it('searches only once the installed plugins are known, and excludes them', async () => {
+  const installed = hold(fake.console.workspaces.current.plugin.installedIds.get)
+  setup('open')
+  await installed.arrived
+  await waitFor(() => expect(fake.marketplace.collectionPlugins).toHaveBeenCalled())
+  expect(fake.marketplace.searchAdvanced).not.toHaveBeenCalled()
+
+  installed.resolve({ plugin_ids: ['langgenius/tongyi'] })
+
+  await waitFor(() => expect(fake.marketplace.searchAdvanced).toHaveBeenCalledOnce())
+  expect(fake.marketplace.searchAdvanced.mock.calls[0]![0]).toMatchObject({
+    body: { query: 'open', exclude: ['langgenius/tongyi'] },
+  })
 })

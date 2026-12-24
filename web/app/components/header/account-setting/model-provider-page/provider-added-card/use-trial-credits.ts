@@ -26,6 +26,7 @@ export const useTrialCredits = () => {
   const {
     data: trialCredits,
     isLoading,
+    isFetched,
     isFetching,
     refetch,
   } = useQuery(
@@ -42,7 +43,9 @@ export const useTrialCredits = () => {
     isUnlimited: trialCredits?.isUnlimited ?? false,
     isKnown: trialCredits?.isKnown ?? false,
     isExhausted: trialCredits?.isExhausted ?? false,
-    isLoading,
+    // Only the first attempt. Each component that mounts after a failure requests the credits again,
+    // so a page that hid its cards for that would never settle.
+    isLoading: isLoading && !isFetched,
     isFetching,
     refetch,
     exhaustedAt: trialCredits?.exhaustedAt,

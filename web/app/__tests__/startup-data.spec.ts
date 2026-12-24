@@ -258,17 +258,27 @@ describe('startup data loaders', () => {
     it.each([
       { path: '/apps', getQueries: getStudioRouteQueries },
       { path: '/agents', getQueries: getRosterRouteQueries },
-    ])('has the content of $path ready before the app renders', async ({ path, getQueries }) => {
-      startUp()
-      fetchMock.mockImplementation(async () => json(listPage))
-      const route = matchRoutes(appRoutes, path)!.at(-1)!.route
+      {
+        path: '/integrations/model-provider',
+        params: { '*': 'model-provider' },
+        getQueries: () => [
+          consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
+        ],
+      },
+    ])(
+      'has the content of $path ready before the app renders',
+      async ({ path, params, getQueries }) => {
+        startUp()
+        fetchMock.mockImplementation(async () => json(listPage))
+        const route = matchRoutes(appRoutes, path)!.at(-1)!.route
 
-      await runLoader(route as typeof accountLoader, path)
+        await runLoader(route as typeof accountLoader, path, params)
 
-      const queries = getQueries(new URLSearchParams())
-      expect(queries).not.toHaveLength(0)
-      for (const query of queries) expect(getStatus(query)).toBe('success')
-    })
+        const queries = getQueries(new URLSearchParams())
+        expect(queries).not.toHaveLength(0)
+        for (const query of queries) expect(getStatus(query)).toBe('success')
+      },
+    )
 
     it.each([
       { name: 'before the app renders', markup: '<div id="root"></div>' },
