@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from enum import StrEnum
+from http import HTTPStatus
 from inspect import unwrap
 from unittest.mock import create_autospec
 from uuid import uuid4
@@ -31,7 +32,7 @@ from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
-from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeBadRequestError
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeBadRequestError, InvokeError
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
 from models.model import AppMode, AppModelConfig
@@ -148,6 +149,7 @@ def _invoke_console_chat_endpoint_with_error(
             "Incorrect API key provided",
         ),
         (InvokeBadRequestError("invalid model"), console_errors.CompletionRequestError, "invalid model"),
+        (InvokeError("invoke failed"), console_errors.CompletionRequestError, "invoke failed"),
         (AgentBackendError("backend failed"), console_errors.CompletionRequestError, "backend failed"),
         (AgentBackendError(""), console_errors.CompletionRequestError, None),
         (
@@ -214,6 +216,21 @@ def test_workspace_error_maps_to_completion_request_error_only_for_finalization(
     assert caught.value.__cause__ is error
     if finalization:
         assert caught.value.description == expected_finalization_description
+
+
+def test_agent_build_chat_finalize_reports_missing_runtime_app(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+) -> None:
+    """Map the runtime's failure to resolve an Agent App in the admitted workspace to a 404."""
+    context = RequestContext(
+        request_id="finalize", trace_id=None, account_id=str(uuid4()), active_workspace_id=str(uuid4())
+    )
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
+    resource = completion_module.AgentBuildChatFinalizeApi()
+    with app.test_request_context(), pytest.raises(AgentNotFoundError) as caught:
+        unwrap(resource.post)(resource, context, uuid4())
+    assert caught.value.code == HTTPStatus.NOT_FOUND
+    assert isinstance(caught.value.__cause__, AgentAppNotFoundError)
 
 
 def _install_model_discovery(monkeypatch: pytest.MonkeyPatch) -> None:

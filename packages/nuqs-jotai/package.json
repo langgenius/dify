@@ -25,11 +25,10 @@
     "happy-dom": "catalog:",
     "jotai": "catalog:",
     "jotai-scope": "catalog:",
-    "next": "catalog:",
     "nuqs": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "tsrs": "catalog:",
+    "react-router": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"

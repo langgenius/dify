@@ -1,4 +1,3 @@
-'use client'
 import type { UploadFileSetting } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
@@ -116,18 +115,15 @@ const FileUploadSetting = ({
     [onChange, payload],
   )
 
-  const handleMaxUploadNumLimitChange = useCallback(
-    (value: number) => {
-      const normalizedValue = Number.isFinite(value)
-        ? Math.min(Math.max(value, 1), maxFileUploadLimit)
-        : value
-      const newPayload = produce(payload, (draft) => {
-        draft.max_length = normalizedValue
-      })
-      onChange(newPayload)
-    },
-    [maxFileUploadLimit, onChange, payload],
-  )
+  const handleMaxUploadNumLimitChange = (value: number) => {
+    const normalizedValue = Number.isFinite(value)
+      ? Math.min(Math.max(value, 1), maxFileUploadLimit)
+      : value
+    const newPayload = produce(payload, (draft) => {
+      draft.max_length = normalizedValue
+    })
+    onChange(newPayload)
+  }
 
   return (
     <div className="flex flex-col gap-4">

@@ -2,12 +2,13 @@ import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/a
 import type { ComponentProps, ReactElement } from 'react'
 import type { DataSourceNotionWorkspace } from '@/models/common'
 import { zNotionIntegrateInfoListResponse } from '@dify/contracts/api/console/notion/zod.gen'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import NotionPageSelector from '../base'
 
@@ -185,6 +186,32 @@ describe('NotionPageSelector Base', () => {
     expect(await screen.findByText('Root 1')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
+
+  it.each(['succeeds', 'fails'])(
+    'keeps the page tree as it is when a background refresh %s',
+    async (outcome) => {
+      const user = userEvent.setup()
+      const { queryClient } = render(
+        <NotionPageSelector credentialList={mockCredentialList} onSelect={vi.fn()} />,
+      )
+      await user.click(screen.getAllByRole('button', { name: 'Root 1' })[0]!)
+      expect(await screen.findByText('Child 1')).toBeInTheDocument()
+
+      const refresh = createDeferred<ReturnType<typeof response>>()
+      fetchPages.mockReturnValueOnce(refresh.promise)
+      const pages = { queryKey: consoleQuery.notion.preImport.pages.get.key({ type: 'query' }) }
+      act(() => void queryClient.refetchQueries(pages))
+      await waitFor(() => expect(queryClient.isFetching(pages)).toBe(1))
+      expect(screen.getByText('Child 1')).toBeInTheDocument()
+
+      await act(async () => {
+        if (outcome === 'fails') refresh.reject(new Error('Notion unavailable'))
+        else refresh.resolve(response())
+      })
+      await waitFor(() => expect(queryClient.isFetching(pages)).toBe(0))
+      expect(screen.getByText('Child 1')).toBeInTheDocument()
+    },
+  )
 
   it('should render page selector and allow selecting a page tree', async () => {
     const handleSelect = vi.fn()

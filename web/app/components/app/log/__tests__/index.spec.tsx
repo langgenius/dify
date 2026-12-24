@@ -1,5 +1,5 @@
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { useState } from 'react'
@@ -75,7 +75,7 @@ describe('Logs', () => {
       screen.getByRole('link', { name: /(?:^|\.)operation\.learnMore(?=$|:| )/ }),
     ).toHaveAttribute('href', 'https://docs.example.com/use-dify/monitor/logs')
     expect(screen.getByText('retention-upgrade-notice')).toBeInTheDocument()
-    expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
+    expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
   })
 
   it('should render the empty state for completion apps without logs', async () => {
@@ -95,13 +95,13 @@ describe('Logs', () => {
       }),
     )
     expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
-    expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+    expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
   })
 
-  it('should update the page query parameter when pagination changes', async () => {
+  it('syncs the page with the URL and resets it when the page size changes', async () => {
     const user = userEvent.setup()
     getChatConversations.mockResolvedValue({
-      total: APP_PAGE_LIMIT + 1,
+      total: 40,
       data: [],
       page: 1,
       limit: APP_PAGE_LIMIT,
@@ -112,17 +112,28 @@ describe('Logs', () => {
       <Logs appDetail={createAppDetailFixture({ id: 'app-3', mode: 'chat' })} />,
     )
 
-    await user.click(await screen.findByRole('button', { name: 'Go to page 2' }))
+    await user.click(await screen.findByRole('button', { name: 'Go to page 4' }))
 
     await waitFor(() =>
       expect(onUrlUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          queryString: '?page=2',
+          queryString: '?page=4',
           options: expect.objectContaining({ shallow: true }),
         }),
       ),
     )
-    expect(getChatConversations.mock.calls.at(-1)?.[0].query.page).toBe(2)
+    expect(getChatConversations.mock.calls.at(-1)?.[0].query).toMatchObject({ page: 4, limit: 10 })
+    getChatConversations.mockClear()
+
+    await user.click(screen.getByRole('radio', { name: '50' }))
+    await waitFor(() =>
+      expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('page')).toBe(false),
+    )
+    expect(getChatConversations).toHaveBeenCalledOnce()
+    expect(getChatConversations.mock.calls[0]?.[0].query).toMatchObject({ page: 1, limit: 50 })
+
+    await user.click(screen.getByRole('radio', { name: '10' }))
+    expect(screen.getByRole('button', { name: 'Go to page 4' })).toBeInTheDocument()
   })
 
   it('keeps a typed Chatflow search focused and requests the first page once the keyword settles', async () => {
@@ -283,11 +294,6 @@ describe('Logs', () => {
     expect(
       await screen.findByRole('combobox', { name: /appLog\.filter\.period\.today/ }),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: /common\.operation\.clear appLog\.filter\.period\.today/,
-      }),
-    ).toBeInTheDocument()
     expect(getChatConversations.mock.calls.at(-1)?.[0]).toEqual(
       expect.objectContaining({
         query: expect.objectContaining({
@@ -348,9 +354,11 @@ describe('Logs', () => {
 
     // Page 1 rows must stay rendered (no skeleton flash) while page 2 is pending.
     expect(screen.getByText('Page 1 conversation')).toBeInTheDocument()
-    expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
     const tbody = screen.getByRole('table').querySelector('tbody')
     expect(tbody).toHaveAttribute('aria-busy', 'true')
+    expect(
+      within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', { hidden: true }),
+    ).toHaveLength(1)
     expect(tbody).toHaveClass('opacity-60')
     expect(screen.getByRole('button', { name: 'Go to page 1' })).toBeInTheDocument()
 
@@ -421,7 +429,9 @@ describe('Logs', () => {
       ),
     )
     expect(screen.getByText('Initial chat log')).toBeInTheDocument()
-    expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', { hidden: true }),
+    ).toHaveLength(1)
 
     await act(async () => {
       searchDeferred.resolve({
@@ -531,7 +541,7 @@ describe('Logs', () => {
     await user.click(screen.getByRole('button', { name: 'Switch app' }))
 
     await waitFor(() => expect(screen.queryByText('App 1 private log')).not.toBeInTheDocument())
-    expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
+    expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
   })
 })
 

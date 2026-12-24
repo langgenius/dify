@@ -2,7 +2,6 @@ import { notifyManager } from '@tanstack/react-query'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import accountSettings from '@/i18n/locales/en-US/account-settings.json'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import billing from '@/i18n/locales/en-US/billing.json'
@@ -13,6 +12,7 @@ import education from '@/i18n/locales/en-US/education.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import { act } from '@/test/react-act'
 import { SettingsModal } from '../settings-modal'
 
@@ -73,11 +73,11 @@ it('keeps the billing deep link usable when storage usage fails and retries', as
   await expect.element(dialog.getByRole('progressbar', { name: 'Loading' })).toBeVisible()
   request.reject(storageError)
 
-  const storage = dialog.getByRole('group', { name: 'Knowledge Data Storage' })
+  const storage = dialog.getByRole('group', { name: 'Knowledge Base Vector Storage' })
   await expect.element(storage.getByText(billing['errors.unavailable'])).toBeVisible()
   await expect.element(storage.getByRole('meter')).not.toBeInTheDocument()
   await expect.element(dialog.getByRole('heading', { name: 'Team' })).toBeVisible()
-  const apps = dialog.getByRole('group', { name: 'Build Apps' })
+  const apps = dialog.getByRole('group', { name: 'Apps' })
   await expect.element(apps.getByText('17')).toBeVisible()
   await expect.element(apps.getByText('50')).toBeVisible()
 

@@ -18,6 +18,8 @@ import {
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
+  zAppDeployUnavailableError,
+  zAppInUseError,
   zAppNotFoundError,
   zAppSuggestedQuestionsAfterAnswerDisabledError,
   zAppUnavailableError,
@@ -38,8 +40,6 @@ import {
   zPaidPlanRequiredError,
   zPlaintextSecretNotAllowedError,
   zProviderNotInitializeError,
-  zProviderNotSupportSpeechToTextError,
-  zProviderNotSupportTextToSpeechError,
   zProviderQuotaExceededError,
   zRateLimitError,
   zSpeechToTextDisabledError,
@@ -393,7 +393,7 @@ export const apiKeys = {
 }
 
 /**
- * Resolve APP-scoped RBAC and transcribe using the selected Agent debug draft
+ * Transcribe with the admitted Agent's existing runtime and selected draft
  *
  * Transcribe audio using the current Agent debug configuration
  */
@@ -404,7 +404,7 @@ export const post3 = oc
     method: 'POST',
     operationId: 'postAgentByAgentIdAudioToText',
     path: '/agent/{agent_id}/audio-to-text',
-    summary: 'Resolve APP-scoped RBAC and transcribe using the selected Agent debug draft',
+    summary: "Transcribe with the admitted Agent's existing runtime and selected draft",
     tags: ['console'],
   })
   .input(
@@ -423,10 +423,6 @@ export const post3 = oc
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_speech_to_text: {
-      status: 400,
-      data: zProviderNotSupportSpeechToTextError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
     unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
@@ -1944,10 +1940,6 @@ export const post21 = oc
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_text_to_speech: {
-      status: 400,
-      data: zProviderNotSupportTextToSpeechError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   })
 
@@ -2257,7 +2249,11 @@ export const delete7 = oc
   })
   .input(z.object({ params: zDeleteAgentByAgentIdPath }))
   .output(zDeleteAgentByAgentIdResponse)
-  .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
+  .errors({
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    app_deploy_unavailable: { status: 503, data: zAppDeployUnavailableError },
+    app_in_use: { status: 409, data: zAppInUseError },
+  })
 
 /**
  * Return the admitted Agent's detail and its Build conversation

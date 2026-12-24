@@ -1,4 +1,3 @@
-'use client'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'

@@ -1,11 +1,10 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { useDocLink } from '@/context/i18n'
-import Link from '@/next/link'
 
 type Props = {
   type?: ToolType
@@ -88,7 +87,7 @@ const Empty = ({ type, isAgent }: Props) => {
             ))}
           </ol>
           <TextLink
-            render={<Link href="/apps" />}
+            render={<Link to="/apps" />}
             className="flex h-7 items-center gap-1.5 py-1 system-sm-semibold"
           >
             {t(($) => $['workflowToolEmpty.goToStudio'], { ns: 'tools' })}
@@ -98,7 +97,7 @@ const Empty = ({ type, isAgent }: Props) => {
           </TextLink>
         </div>
         <Link
-          href={docLink('/use-dify/workspace/tools#workflow')}
+          to={docLink('/use-dify/workspace/tools#workflow')}
           target="_blank"
           rel="noreferrer"
           className="rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary hover:text-text-accent"
@@ -121,7 +120,7 @@ const Empty = ({ type, isAgent }: Props) => {
           : 'No tools available'}
       </div>
       {!!(!isAgent && hasTitle && renderType && hasLink) && (
-        <Link href={getLink(type)} target="_blank" rel="noreferrer" className={tipClassName}>
+        <Link to={getLink(type)} target="_blank" rel="noreferrer" className={tipClassName}>
           {tipContent}
         </Link>
       )}

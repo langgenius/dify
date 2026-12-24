@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
@@ -92,7 +90,7 @@ export function SkillsToolbar({
       <SkillTagFilter onOpenTagManagement={onOpenTagManagement} />
       <SearchInput
         aria-label={t(($) => $['skillManagement.searchLabel'])}
-        className="h-8 w-50 min-w-0 shrink"
+        className="w-50 min-w-0 shrink"
         placeholder={t(($) => $['skillManagement.searchPlaceholder'])}
         value={keyword}
         onValueChange={(value) => {

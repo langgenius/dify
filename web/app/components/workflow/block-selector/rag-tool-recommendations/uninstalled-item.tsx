@@ -1,4 +1,3 @@
-'use client'
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useCallback, useState } from 'react'
@@ -43,7 +42,7 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
         {canInstallPlugin && (
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:-outline-offset-2"
             onClick={() => setIsShowInstallModal(true)}
           >

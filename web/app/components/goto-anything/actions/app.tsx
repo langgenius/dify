@@ -17,7 +17,7 @@ const appIcon = (app: AppPartial) => (
   <div className="relative shrink-0">
     <AppIcon size="large" icon={app} />
     <AppTypeIcon
-      wrapperClassName="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-sm border border-divider-regular outline-solid outline-components-panel-on-panel-item-bg"
+      wrapperClassName="absolute -bottom-0.5 -inset-e-0.5 w-4 h-4 rounded-sm border border-divider-regular outline-solid outline-components-panel-on-panel-item-bg"
       className="size-3"
       type={app.mode}
     />

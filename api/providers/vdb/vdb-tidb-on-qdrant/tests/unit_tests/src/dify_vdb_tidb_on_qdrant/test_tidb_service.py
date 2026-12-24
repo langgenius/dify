@@ -1,3 +1,4 @@
+import time
 from dataclasses import dataclass
 
 import dify_vdb_tidb_on_qdrant.tidb_service as tidb_service_module
@@ -68,6 +69,17 @@ class FakeRedis:
         return self._cached.get(name)
 
 
+class SleepRecorder:
+    """Record requested sleep durations without waiting."""
+
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        """Append the requested duration to this recorder's delays."""
+        self.delays.append(seconds)
+
+
 @pytest.fixture
 def cloud_client(monkeypatch: pytest.MonkeyPatch) -> FakeTidbCloudClient:
     client = FakeTidbCloudClient()
@@ -78,9 +90,10 @@ def cloud_client(monkeypatch: pytest.MonkeyPatch) -> FakeTidbCloudClient:
 
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    recorded: list[float] = []
-    monkeypatch.setattr(tidb_service_module.time, "sleep", recorded.append)
-    return recorded
+    """Record TiDB retry delays without patching the process-wide sleep function."""
+    recorder = SleepRecorder()
+    monkeypatch.setattr(tidb_service_module, "time", recorder)
+    return recorder.delays
 
 
 KEYS = ApiKeys("pub", "priv")
@@ -216,6 +229,11 @@ class TestBatchCreateTidbServerlessClusterQdrantEndpoint:
 
 class TestCreateTidbServerlessClusterRetry:
     """Cover retry/logging paths in create_tidb_serverless_cluster."""
+
+    def test_sleep_recording_ignores_unrelated_calls(self, sleeps: list[float]) -> None:
+        """Calls to the standard library sleep must stay outside the retry recorder."""
+        time.sleep(0)
+        assert len(sleeps) == 0
 
     def test_polls_until_active(self, cloud_client: FakeTidbCloudClient, sleeps: list[float]) -> None:
         cloud_client.queue(

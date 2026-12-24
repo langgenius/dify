@@ -10,7 +10,7 @@ import { startWebAppAccountSession } from '@/service/webapp-auth'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi, route } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import Sidebar from '../sidebar'
 

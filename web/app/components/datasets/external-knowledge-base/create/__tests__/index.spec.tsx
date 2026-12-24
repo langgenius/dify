@@ -2,11 +2,19 @@ import type { ExternalKnowledgeApiResponse } from '@dify/contracts/api/console/d
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ExternalKnowledgeBaseCreate from '../index'
 
-const { replace } = vi.hoisted(() => ({ replace: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ replace }) }))
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const apis: ExternalKnowledgeApiResponse[] = ['First', 'Second'].map((name, index) => ({
   id: `api-${index + 1}`,
   tenant_id: 'tenant-1',
@@ -118,7 +126,7 @@ it('navigates back and links cancel to the dataset list', async () => {
     screen.getByRole('link', { name: 'dataset.externalKnowledgeForm.cancel' }),
   ).toHaveAttribute('href', '/datasets')
   await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
-  expect(replace).toHaveBeenCalledExactlyOnceWith('/datasets')
+  expect(navigation.router.replace).toHaveBeenCalledExactlyOnceWith('/datasets')
   expect(onConnect).not.toHaveBeenCalled()
 })
 

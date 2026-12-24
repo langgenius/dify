@@ -292,7 +292,7 @@ describe('Run NodePanel', () => {
     )
 
     const trigger = await screen.findByRole('button', {
-      name: /workflowLogic.nodes.iteration.iteration/,
+      name: /workflowLogic.nodes.iteration.iterations/,
     })
     await user.click(trigger)
 
@@ -323,7 +323,7 @@ describe('Run NodePanel', () => {
     )
 
     const trigger = await screen.findByRole('button', {
-      name: /workflow.nodes.common.retry.retries/,
+      name: /workflow.nodes.common.retry.retriesLabel/,
     })
     await user.click(trigger)
 

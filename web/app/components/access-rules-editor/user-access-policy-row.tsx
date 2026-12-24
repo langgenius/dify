@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResourceUserAccessPolicies } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -8,6 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -123,15 +122,16 @@ function UserAccessPolicyRow({
               ns: 'permission',
               name: accountName,
             })}
-            size="small"
+            size="sm"
             disabled={isPolicySelectDisabled}
-            className="w-full max-w-50"
+            className="max-w-50"
           >
             <SelectValue>
               {selectedPolicyId === DEFAULT_ACCESS_POLICY_ID
                 ? defaultAccessPolicyName
                 : selectedPolicy?.name}
             </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={DEFAULT_ACCESS_POLICY_ID}>

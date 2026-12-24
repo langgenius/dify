@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppDetailSiteResponse,
   AppDetailWithSite,
@@ -30,11 +28,13 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -393,7 +393,10 @@ function SettingsForm({
               {t(($) => $[`${prefixSettings}.language`], { ns: 'appOverview' })}
             </SelectLabel>
             <SelectTrigger className="w-50">
-              {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              <SelectValue>
+                {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {LANGUAGE_OPTIONS.map((item) => (

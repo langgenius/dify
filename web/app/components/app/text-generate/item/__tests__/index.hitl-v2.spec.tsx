@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
@@ -10,7 +10,11 @@ import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,
 } from '@/test/fixtures/workflow-process'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import GenerationItem from '../index'
+
+const navigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mocks = vi.hoisted(() => ({
   submitShare: vi.fn(),
@@ -21,7 +25,6 @@ vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
 }))
-vi.mock('@/next/navigation', () => ({ useParams: () => ({ appId: 'app-1' }) }))
 vi.mock('@/service/share', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/share')>()),
   fetchMoreLikeThis: vi.fn(),

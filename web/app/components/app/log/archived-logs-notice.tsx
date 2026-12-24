@@ -1,5 +1,3 @@
-'use client'
-
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -41,7 +39,7 @@ export function ArchivedLogsNotice() {
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <AlertTitle>{t(($) => $['archives.notice.description'], { ns: 'appLog' })}</AlertTitle>
         <Button
-          size="small"
+          size="sm"
           variant="primary"
           onClick={() => setSettingsDestination('workflow-log-archives')}
         >

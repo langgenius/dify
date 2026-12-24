@@ -1,7 +1,12 @@
 import type { resolveContactImCallbackSetup } from './provider-form-adapters'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { useEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -43,6 +48,7 @@ export function ContactImCallbackSetup({
                 content={callbackUrl}
                 copyLabel={t(($) => $['imPlatform.action.copyCallback'])}
                 copiedLabel={t(($) => $['imPlatform.action.copied'])}
+                render={(props) => <InputGroupButton {...props} />}
               />
             </InputGroupAddon>
           </InputGroup>

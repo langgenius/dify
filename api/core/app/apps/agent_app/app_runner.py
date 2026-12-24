@@ -433,12 +433,7 @@ class _AgentProcessRecorder:
             call_limit=limit,
         )
 
-    def finish(
-        self,
-        terminal: AgentBackendRunSucceededInternalEvent
-        | AgentBackendRunFailedInternalEvent
-        | AgentBackendRunCancelledInternalEvent,
-    ) -> None:
+    def finish(self, terminal: _TerminalEvent) -> None:
         """Persist unfinished calls using the owning run's authoritative terminal.
 
         Completed records stay unchanged. A retained reservation with no tool
@@ -1119,7 +1114,7 @@ class AgentAppRunner:
         )
         # Configuration and tool resolution can use the request-scoped session
         # independently of the generator's local session.
-        db.session.close()
+        db.session.close()  # guard-ignore: no-new-global-db-session -- release scoped session before backend I/O
 
         execution_timeout = dify_config.APP_MAX_EXECUTION_TIME
         deadline = time.monotonic() + execution_timeout if execution_timeout > 0 else None
@@ -1420,12 +1415,7 @@ class AgentAppRunner:
         try:
             public_event = self._agent_backend_client.cancel_run_and_wait(run_id, after=after)
             for internal_event in self._event_adapter.adapt(public_event):
-                if isinstance(
-                    internal_event,
-                    AgentBackendRunSucceededInternalEvent
-                    | AgentBackendRunFailedInternalEvent
-                    | AgentBackendRunCancelledInternalEvent,
-                ):
+                if isinstance(internal_event, _TerminalEvent):
                     recorder = process_recorder or _AgentProcessRecorder(
                         dify_context=dify_context, message_id=message_id, queue_manager=queue_manager
                     )

@@ -58,7 +58,8 @@ class _Webhook:
 
 @pytest.fixture
 def webhook(harness: _Harness) -> _Webhook:
-    harness.app.register_blueprint(bp)
+    if bp.name not in harness.app.blueprints:
+        harness.app.register_blueprint(bp)
     app_id, webhook_id = str(uuid4()), uuid4().hex[:24]
     graph: dict[str, object] = {
         "nodes": [

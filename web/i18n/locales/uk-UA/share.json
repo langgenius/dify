@@ -56,7 +56,7 @@
   "connections.setup.required_other": "Потрібні всі {{count}} підключення.",
   "connections.setup.selectConnection": "Виберіть підключення",
   "connections.setup.startUsingApp": "Почати користуватися застосунком",
-  "connections.setup.title": "Підключіть сервіси, щоб почати чат",
+  "connections.setup.title": "Підключіть сервіси, щоб почати користуватися цим застосунком",
   "generation.batchFailed.info": "{{num}} виконань не вдалося",
   "generation.batchFailed.outputPlaceholder": "Вміст відсутній",
   "generation.batchFailed.retry": "Повторити",

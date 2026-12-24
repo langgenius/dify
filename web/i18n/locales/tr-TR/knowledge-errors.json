@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "Kullanılabilir bir revizyon oluşturulmadan önce belge işleme başarısız oldu. Görevi yeniden deneyin; yine başarısız olursa bir yöneticiyle iletişime geçin.",
   "taskFailure.documentSourceMissing": "Orijinal dosya artık kullanılamıyor. Belgeyi yeniden yükleyin.",
   "taskFailure.embeddingDimension": "Gömme modelinin vektör boyutu artık bu Agent bilgi tabanının diziniyle eşleşmiyor. Önceki gömme modelini geri yükleyin veya yeni model için dizini yeniden oluşturun.",
+  "taskFailure.embeddingModelChanged": "Belge işlenirken embedding modeli değişti. Vektörleri geçerli modelle yeniden oluşturmak için tekrar deneyin.",
   "taskFailure.failedAtStage": "Şu aşamada başarısız oldu: {{stage}}",
   "taskFailure.internal": "Dahili bir Agent bilgi tabanı hatası bu görevi durdurdu. Yeniden deneyin; hata devam ederse bir yöneticiyle iletişime geçin.",
   "taskFailure.invalid": "Görev girdisi işlenemedi. Dosyayı veya ayarları gözden geçirip yeniden deneyin.",

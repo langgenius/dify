@@ -150,21 +150,20 @@ it('rejects surface, spacing, geometry, typography, pointer, and pseudo-element 
   }
 })
 
-it('allows placement, visibility, and pulsing on StatusDot and StatusDotSkeleton', () => {
+it('allows placement, visibility, and pulsing on StatusDot', () => {
   const diagnostics = lintFixture(`
-    import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
+    import { StatusDot } from '@langgenius/dify-ui/status-dot'
     const examples = <>
       <StatusDot status="success" />
-      <StatusDot status="warning" size="small" className="absolute -inset-e-px -top-px shrink-0" />
+      <StatusDot status="warning" size="sm" className="absolute -inset-e-px -top-px shrink-0" />
       <StatusDot status="normal" className="ms-1 me-2 hidden sm:block opacity-75 animate-pulse motion-reduce:animate-none" />
-      <StatusDotSkeleton className="mt-1.5 shrink-0 animate-pulse motion-reduce:animate-none" />
     </>
   `)
   expect(diagnostics).toEqual([])
 })
 
-it('rejects surface, geometry, non-pulse motion, display, and pseudo-element overrides on StatusDot and StatusDotSkeleton', () => {
-  const statusDotRejected = [
+it('rejects surface, geometry, non-pulse motion, display, and pseudo-element overrides on StatusDot', () => {
+  const rejected = [
     'bg-text-accent',
     'hover:bg-text-accent',
     'bg-red-500!',
@@ -189,25 +188,12 @@ it('rejects surface, geometry, non-pulse motion, display, and pseudo-element ove
     'hover:before:absolute',
     '[&::after]:absolute',
   ]
-  const skeletonRejected = [
-    'opacity-50',
-    'bg-text-accent',
-    'size-2',
-    'rounded-full',
-    'animate-spin',
-    'inline-block',
-    'hover:[width:10px]',
-    "after:content-['']",
-  ]
   const diagnostics = lintFixture(`
-    import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
-    const examples = <>
-      <StatusDot status="success" className="${statusDotRejected.join(' ')}" />
-      <StatusDotSkeleton className="${skeletonRejected.join(' ')}" />
-    </>
+    import { StatusDot } from '@langgenius/dify-ui/status-dot'
+    const example = <StatusDot status="success" className="${rejected.join(' ')}" />
   `)
-  expect(diagnostics).toHaveLength(statusDotRejected.length + skeletonRejected.length)
-  for (const className of statusDotRejected) {
+  expect(diagnostics).toHaveLength(rejected.length)
+  for (const className of rejected) {
     expect(
       diagnostics.some(
         ({ message }) =>
@@ -217,15 +203,77 @@ it('rejects surface, geometry, non-pulse motion, display, and pseudo-element ove
       `Expected StatusDot diagnostic for "${className}"`,
     ).toBe(true)
   }
-  for (const className of skeletonRejected) {
-    expect(
-      diagnostics.some(
-        ({ message }) =>
-          message.includes(`"${className}"`) &&
-          message.includes('is outside the StatusDotSkeleton styling contract.'),
-      ),
-      `Expected StatusDotSkeleton diagnostic for "${className}"`,
-    ).toBe(true)
+})
+
+it('allows size, radius, typography, and placement on the matching skeleton parts', () => {
+  const diagnostics = lintFixture(`
+    import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
+    import { PaginationSkeleton } from '@langgenius/dify-ui/pagination'
+    import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+    import { StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
+    import { SwitchSkeleton } from '@langgenius/dify-ui/switch'
+    const examples = <>
+      <Skeleton className="size-10 rounded-[10px]" />
+      <Skeleton className="h-20 w-full rounded-t-lg" />
+      <Skeleton className="mt-1 h-8 w-full max-w-60 grow rounded-lg sm:w-24" />
+      <SkeletonText className="w-3/4 system-sm-medium" />
+      <SkeletonText className="ms-1 w-36 title-2xl-semi-bold" />
+      <SkeletonText className="w-20 text-sm leading-6" />
+      <CheckboxSkeleton className="mt-0.5" />
+      <StatusDotSkeleton size="sm" className="ms-1 hidden sm:block" />
+      <SwitchSkeleton size="sm" className="ms-auto" />
+      <PaginationSkeleton className="mt-4 px-0 py-2" />
+    </>
+  `)
+  expect(diagnostics).toEqual([])
+})
+
+it('rejects color, opacity, motion, and competing geometry on skeleton parts', () => {
+  const rejected = {
+    Skeleton: [
+      'bg-state-base-hover',
+      'opacity-50',
+      'animate-pulse',
+      'animate-none',
+      '[background:red]',
+      '[--color-text-quaternary:red]',
+      'scale-50',
+      "before:content-['']",
+    ],
+    SkeletonText: [
+      'bg-text-quaternary',
+      'opacity-20',
+      'animate-pulse',
+      'h-2',
+      'size-4',
+      '[height:2px]',
+    ],
+    SwitchSkeleton: ['w-10', 'rounded-full', 'opacity-20', 'animate-pulse'],
+    PaginationSkeleton: ['bg-state-base-hover', 'opacity-20', 'animate-pulse'],
+  }
+  const diagnostics = lintFixture(`
+    import { PaginationSkeleton } from '@langgenius/dify-ui/pagination'
+    import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+    import { SwitchSkeleton } from '@langgenius/dify-ui/switch'
+    const examples = <>
+      <Skeleton className="${rejected.Skeleton.join(' ')}" />
+      <SkeletonText className="${rejected.SkeletonText.join(' ')}" />
+      <SwitchSkeleton className="${rejected.SwitchSkeleton.join(' ')}" />
+      <PaginationSkeleton className="${rejected.PaginationSkeleton.join(' ')}" />
+    </>
+  `)
+  expect(diagnostics).toHaveLength(Object.values(rejected).flat().length)
+  for (const [component, classNames] of Object.entries(rejected)) {
+    for (const className of classNames) {
+      expect(
+        diagnostics.some(
+          ({ message }) =>
+            message.includes(`"${className}"`) &&
+            message.includes(`is outside the ${component} styling contract.`),
+        ),
+        `Expected ${component} diagnostic for "${className}"`,
+      ).toBe(true)
+    }
   }
 })
 
@@ -423,4 +471,212 @@ it('enforces contracts through cn(), spreads, and wrappers while ignoring unrela
       ({ message }) => message.includes('"bg-red-500"') && message.includes('Avatar'),
     ),
   ).toBe(true)
+})
+
+it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
+  const diagnostics = lintFixture(`
+    import { AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import {
+      ContextMenuCheckboxItemIndicator,
+      ContextMenuGroupLabel,
+      ContextMenuRadioItemIndicator,
+      ContextMenuSeparator,
+    } from '@langgenius/dify-ui/context-menu'
+    import { DatePickerIcon } from '@langgenius/dify-ui/date-picker'
+    import { DatePickerIcon as WebDatePickerIcon } from '@/app/components/base/date-time-picker/date-picker'
+    import { DateTimePickerIcon } from '@langgenius/dify-ui/date-time-picker'
+    import { MenuCheckboxItemIndicator, MenuRadioItemIndicator } from '@langgenius/dify-ui/menu'
+    import {
+      SelectGroupLabel,
+      SelectIcon,
+      SelectItemIndicator,
+      SelectSeparator,
+      SelectTrigger,
+    } from '@langgenius/dify-ui/select'
+    import { TimePickerIcon } from '@langgenius/dify-ui/time-picker'
+    const examples = <>
+      <SelectTrigger className="h-12 w-fit bg-transparent px-3 py-1.5 focus-visible:-outline-offset-2" />
+      <SelectIcon />
+      <DatePickerIcon />
+      <WebDatePickerIcon />
+      <TimePickerIcon />
+      <DateTimePickerIcon />
+      <SelectItemIndicator />
+      <SelectItemIndicator className="ms-2 self-start" />
+      <MenuCheckboxItemIndicator className="me-1" />
+      <MenuRadioItemIndicator className="ms-auto" />
+      <ContextMenuCheckboxItemIndicator className="ms-1" />
+      <ContextMenuRadioItemIndicator />
+      <SelectSeparator />
+      <ComboboxSeparator />
+      <AutocompleteSeparator />
+      <ContextMenuSeparator />
+      <SelectGroupLabel>Group</SelectGroupLabel>
+      <ContextMenuGroupLabel>Group</ContextMenuGroupLabel>
+    </>
+  `)
+  expect(diagnostics).toEqual([])
+})
+
+it('rejects restyling on Picker icons, item indicators, separators, group labels, and SelectTrigger selector hacks', () => {
+  const iconRejected = ['text-text-tertiary', 'size-4', 'hidden']
+  const indicatorRejected = [
+    'text-text-secondary',
+    'text-text-primary',
+    'forced-colors:text-[CanvasText]',
+    'size-5',
+    'w-4',
+    'hidden',
+    'invisible',
+    'block',
+    "before:content-['']",
+    '[&>span]:hidden',
+  ]
+  const separatorRejected = ['mx-0', 'my-1', 'bg-divider-regular']
+  const groupLabelRejected = ['px-1', 'text-text-secondary', 'system-xs-medium']
+  const triggerRejected = [
+    'focus-visible:outline-none',
+    'ring-2',
+    '*:last:hidden',
+    '*:last:invisible',
+    '[&>*:last-child]:hidden',
+    'hover:[&>span]:hidden',
+    "before:content-['']",
+  ]
+  const diagnostics = lintFixture(`
+    import { AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import {
+      ContextMenuCheckboxItemIndicator,
+      ContextMenuGroupLabel,
+      ContextMenuRadioItemIndicator,
+      ContextMenuSeparator,
+    } from '@langgenius/dify-ui/context-menu'
+    import { DatePickerIcon } from '@langgenius/dify-ui/date-picker'
+    import { DatePickerIcon as WebDatePickerIcon } from '@/app/components/base/date-time-picker/date-picker'
+    import { DateTimePickerIcon } from '@langgenius/dify-ui/date-time-picker'
+    import { MenuCheckboxItemIndicator, MenuRadioItemIndicator } from '@langgenius/dify-ui/menu'
+    import {
+      SelectGroupLabel,
+      SelectIcon,
+      SelectItemIndicator,
+      SelectSeparator,
+      SelectTrigger,
+    } from '@langgenius/dify-ui/select'
+    import { TimePickerIcon } from '@langgenius/dify-ui/time-picker'
+    const examples = <>
+      <SelectTrigger className="${triggerRejected.join(' ')}" />
+      <SelectIcon className="${iconRejected.join(' ')}" />
+      <DatePickerIcon className="size-3" />
+      <WebDatePickerIcon className="text-text-tertiary" />
+      <TimePickerIcon className="text-text-secondary" />
+      <DateTimePickerIcon className="opacity-50" />
+      <SelectItemIndicator className="${indicatorRejected.join(' ')}" />
+      <MenuCheckboxItemIndicator className="text-text-secondary" />
+      <MenuRadioItemIndicator className="text-util-colors-blue-light-blue-light-600" />
+      <ContextMenuCheckboxItemIndicator className="hidden" />
+      <ContextMenuRadioItemIndicator className="invisible" />
+      <SelectSeparator className="${separatorRejected.join(' ')}" />
+      <ComboboxSeparator className="my-2" />
+      <AutocompleteSeparator className="bg-divider-regular" />
+      <ContextMenuSeparator className="mx-1" />
+      <SelectGroupLabel className="${groupLabelRejected.join(' ')}" />
+      <ContextMenuGroupLabel className="px-3" />
+    </>
+  `)
+  const expected: Array<[string, string[]]> = [
+    ['SelectTrigger', triggerRejected],
+    ['SelectIcon', iconRejected],
+    ['DatePickerIcon', ['size-3', 'text-text-tertiary']],
+    ['TimePickerIcon', ['text-text-secondary']],
+    ['DateTimePickerIcon', ['opacity-50']],
+    ['SelectItemIndicator', indicatorRejected],
+    ['MenuCheckboxItemIndicator', ['text-text-secondary']],
+    ['MenuRadioItemIndicator', ['text-util-colors-blue-light-blue-light-600']],
+    ['ContextMenuCheckboxItemIndicator', ['hidden']],
+    ['ContextMenuRadioItemIndicator', ['invisible']],
+    ['SelectSeparator', separatorRejected],
+    ['ComboboxSeparator', ['my-2']],
+    ['AutocompleteSeparator', ['bg-divider-regular']],
+    ['ContextMenuSeparator', ['mx-1']],
+    ['SelectGroupLabel', groupLabelRejected],
+    ['ContextMenuGroupLabel', ['px-3']],
+  ]
+  expect(diagnostics).toHaveLength(expected.reduce((sum, [, items]) => sum + items.length, 0))
+  for (const [component, classes] of expected) {
+    for (const className of classes) {
+      expect(
+        diagnostics.some(
+          ({ message }) =>
+            message.includes(`"${className}"`) &&
+            message.includes(`is outside the ${component} styling contract.`),
+        ),
+        `Expected ${component} diagnostic for "${className}"`,
+      ).toBe(true)
+    }
+  }
+})
+
+it('allows color, opacity, overflow, and motion on overlay backdrops', () => {
+  const diagnostics = lintFixture(`
+    import { AlertDialogBackdrop } from '@langgenius/dify-ui/alert-dialog'
+    import { DialogBackdrop } from '@langgenius/dify-ui/dialog'
+    import { DrawerBackdrop } from '@langgenius/dify-ui/drawer'
+    import { PopoverBackdrop } from '@langgenius/dify-ui/popover'
+    const examples = <>
+      <DialogBackdrop className="bg-background-overlay-alt" />
+      <AlertDialogBackdrop className="opacity-50" />
+      <DrawerBackdrop className="overflow-hidden overscroll-contain opacity-[calc(1-0.4*var(--drawer-swipe-progress,0))] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)] motion-reduce:transition-opacity" />
+      <PopoverBackdrop className="bg-transparent" />
+    </>
+  `)
+  expect(diagnostics).toEqual([])
+})
+
+it('rejects positioning on overlay backdrops', () => {
+  const rejected = [
+    'fixed',
+    'absolute',
+    'sm:relative',
+    'inset-0',
+    'inset-x-0',
+    'inset-y-0',
+    'top-14',
+    'inset-s-0',
+    '[position:fixed]',
+    '[inset:0]',
+    '[top:0]',
+  ]
+  const diagnostics = lintFixture(`
+    import { AlertDialogBackdrop } from '@langgenius/dify-ui/alert-dialog'
+    import { DialogBackdrop } from '@langgenius/dify-ui/dialog'
+    import { DrawerBackdrop } from '@langgenius/dify-ui/drawer'
+    import { PopoverBackdrop } from '@langgenius/dify-ui/popover'
+    const examples = <>
+      <DialogBackdrop className="${rejected.join(' ')}" />
+      <AlertDialogBackdrop className="fixed" />
+      <DrawerBackdrop className="fixed bg-background-overlay-alt" />
+      <PopoverBackdrop className="absolute inset-0" />
+    </>
+  `)
+  const expected: Array<[string, string[]]> = [
+    ['DialogBackdrop', rejected],
+    ['AlertDialogBackdrop', ['fixed']],
+    ['DrawerBackdrop', ['fixed']],
+    ['PopoverBackdrop', ['absolute', 'inset-0']],
+  ]
+  expect(diagnostics).toHaveLength(expected.reduce((sum, [, items]) => sum + items.length, 0))
+  for (const [component, classes] of expected) {
+    for (const className of classes) {
+      expect(
+        diagnostics.some(
+          ({ message }) =>
+            message.includes(`"${className}"`) &&
+            message.includes(`changes the ${component} position.`),
+        ),
+        `Expected ${component} diagnostic for "${className}"`,
+      ).toBe(true)
+    }
+  }
 })

@@ -259,7 +259,12 @@ describe('VersionHistoryPanel', () => {
     const { VersionHistoryPanel } = await import('../index')
     mockPlanType = 'sandbox'
 
-    render(<VersionHistoryPanel latestVersionId="published-version-id" />)
+    render(
+      <VersionHistoryPanel
+        latestVersionId="published-version-id"
+        onExportDSL={mockHandleExportDSL}
+      />,
+    )
 
     vi.clearAllMocks()
 
@@ -267,6 +272,23 @@ describe('VersionHistoryPanel', () => {
 
     expect(screen.getByText('billing.upgrade.workflowRestore.title')).toBeInTheDocument()
     expect(mockHandleExportDSL).not.toHaveBeenCalled()
+  })
+
+  it('should forward the version id when exporting DSL on a paid plan', async () => {
+    const { VersionHistoryPanel } = await import('../index')
+
+    render(
+      <VersionHistoryPanel
+        latestVersionId="published-version-id"
+        onExportDSL={mockHandleExportDSL}
+      />,
+    )
+
+    vi.clearAllMocks()
+
+    await selectAction(/exportApp/)
+
+    expect(mockHandleExportDSL).toHaveBeenCalledExactlyOnceWith('published-version-id')
   })
 
   it('should block deleting a version deployed to an environment', async () => {
@@ -488,10 +510,9 @@ function render(ui: ReactElement): ReturnType<typeof renderWorkflowComponent> & 
   const rendered = renderWorkflowComponent(<NuqsTestingAdapter>{ui}</NuqsTestingAdapter>, {
     queryClient,
     resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
-    // Export, draft refresh and restore are provided by the app hooks through the hooks store.
+    // Draft refresh and restore are provided by the app hooks through the hooks store.
     hooksStoreProps: {
       accessControl: fullWorkflowAccessControl,
-      handleExportDSL: mockHandleExportDSL,
       handleRefreshWorkflowDraft: mockHandleRefreshWorkflowDraft,
       handleRestoreFromPublishedWorkflow: mockHandleRestoreFromPublishedWorkflow,
       handleLoadBackupDraft: mockHandleLoadBackupDraft,

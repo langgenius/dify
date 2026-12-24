@@ -1,7 +1,8 @@
+import { useParams } from 'react-router'
 import { DocumentsPage } from '@/features/new-rag/documents/page'
 
-export default async function Page({ params }: { params: Promise<{ knowledgeSpaceId: string }> }) {
-  const { knowledgeSpaceId } = await params
+export default function Page() {
+  const { knowledgeSpaceId = '' } = useParams<{ knowledgeSpaceId: string }>()
 
   return <DocumentsPage knowledgeSpaceId={knowledgeSpaceId} />
 }

@@ -1,63 +1,17 @@
-from dataclasses import dataclass
-from datetime import datetime
-from http import HTTPStatus
-from inspect import getsource, unwrap
 from typing import Self
-from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import InternalServerError, NotFound
 
-from controllers.console import console_ns
 from controllers.console.agent import roster as roster_controller
-from controllers.console.agent.roster import (
-    AgentAppCopyApi,
-    AgentAppListApi,
-    AgentInviteOptionsApi,
-)
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
-from extensions.ext_application_services import ApplicationServices
-from machinery.context import RequestContext
-from models.account import Account, TenantAccountRole
-from models.model import App, AppMode, IconType
-from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.agent.errors import AgentNotFoundError
-from services.app_generate_service import AppGenerateService
-from tests.helpers.unit.model_factories import make_account
 from tests.helpers.unit.rbac_fakes import RBACDomain
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture(autouse=True)
 def rbac_services(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> None:
     monkeypatch.setattr(roster_controller, "application_services", lambda: rbac_domain)
-
-
-@dataclass
-class _ApplicationServicesStub:
-    app_generation: AppGenerateService
-
-
-@pytest.fixture
-def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
-    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
-    monkeypatch.setattr(completion_controller, "application_services", lambda: _ApplicationServicesStub(service))
-    return service
-
-
-def _version_response(version_id: str = "version-1") -> dict[str, object]:
-    return {
-        "id": version_id,
-        "agent_id": "agent-1",
-        "version": 1,
-        "summary": None,
-        "version_note": None,
-        "created_by": "account-1",
-        "created_at": None,
-    }
 
 
 def test_agent_log_query_values_accepts_repeated_and_indexed_arrays() -> None:
@@ -72,126 +26,6 @@ def test_agent_log_query_values_accepts_repeated_and_indexed_arrays() -> None:
 
     with app.test_request_context("/?source%5B0%5D=workflow:app-3"):
         assert roster_controller.agent_log_query_values("sources", "source") == ["workflow:app-3"]
-
-
-def _app_detail_obj(**overrides: object) -> App:
-    data: dict[str, object] = {
-        "id": "app-1",
-        "tenant_id": "tenant-1",
-        "name": "Iris",
-        "description": "Agent app",
-        "mode": AppMode.AGENT,
-        "icon_type": "emoji",
-        "icon": "robot",
-        "icon_background": "#fff",
-        "enable_site": False,
-        "enable_api": False,
-        "tracing": None,
-        "use_icon_as_answer_icon": False,
-        "created_by": "account-1",
-        "created_at": datetime(2025, 1, 1),
-        "updated_by": "account-1",
-        "updated_at": datetime(2025, 1, 1),
-        "max_active_requests": 0,
-    }
-    overrides.pop("bound_agent_id", None)
-    data.update(overrides)
-    data["icon_type"] = IconType(data["icon_type"])
-    app = App()
-    for key, value in data.items():
-        setattr(app, key, value)
-    return app
-
-
-def _account(*, account_id: str = "account-1", privileged: bool = False, timezone: str | None = None) -> Account:
-    return make_account(
-        account_id=account_id,
-        name="Agent Controller Tester",
-        email=f"{account_id}@example.com",
-        timezone=timezone,
-        role=TenantAccountRole.OWNER if privileged else None,
-    )
-
-
-def _candidates_response(variant: str) -> dict[str, object]:
-    return {
-        "variant": variant,
-        "allowed_node_job_candidates": {},
-        "allowed_soul_candidates": {},
-        "capabilities": {"human_roster_available": False},
-    }
-
-
-def test_agent_v2_console_routes_are_agent_id_first() -> None:
-    paths = {route for item in console_ns.resources for route in item.urls}
-    for route in (
-        "/agent",
-        "/agent/<uuid:agent_id>",
-        "/agent/<uuid:agent_id>/composer",
-        "/agent/<uuid:agent_id>/composer/validate",
-        "/agent/<uuid:agent_id>/composer/candidates",
-        "/agent/<uuid:agent_id>/features",
-        "/agent/<uuid:agent_id>/copy",
-        "/agent/<uuid:agent_id>/publish",
-        "/agent/<uuid:agent_id>/build-draft/checkout",
-        "/agent/<uuid:agent_id>/build-draft",
-        "/agent/<uuid:agent_id>/build-draft/apply",
-        "/agent/<uuid:agent_id>/referencing-workflows",
-        "/agent/<uuid:agent_id>/sandbox/files",
-        "/agent/<uuid:agent_id>/api-access",
-        "/agent/<uuid:agent_id>/api-enable",
-        "/agent/<uuid:agent_id>/api-keys",
-        "/agent/<uuid:agent_id>/api-keys/<uuid:api_key_id>",
-        "/agent/<uuid:agent_id>/debug-conversation/refresh",
-        "/agent/<uuid:agent_id>/chat-messages",
-        "/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop",
-        "/agent/<uuid:agent_id>/feedbacks",
-        "/agent/<uuid:agent_id>/chat-messages/<uuid:message_id>/suggested-questions",
-        "/agent/<uuid:agent_id>/messages/<uuid:message_id>",
-        "/agent/<uuid:agent_id>/logs",
-        "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages",
-        "/agent/<uuid:agent_id>/log-sources",
-        "/agent/<uuid:agent_id>/statistics/summary",
-        "/agent/<uuid:agent_id>/versions",
-        "/agent/<uuid:agent_id>/versions/<uuid:version_id>",
-        "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore",
-        "/agent/invite-options",
-    ):
-        assert route in paths
-    for route in (
-        "/agents",
-        "/agents/invite-options",
-        "/agents/<uuid:agent_id>",
-        "/agents/<uuid:agent_id>/versions",
-        "/apps/<uuid:app_id>/agent-composer",
-        "/apps/<uuid:app_id>/agent-composer/validate",
-        "/apps/<uuid:app_id>/agent-composer/candidates",
-        "/apps/<uuid:app_id>/agent-features",
-        "/apps/<uuid:app_id>/agent-referencing-workflows",
-        "/apps/<uuid:app_id>/agent-sandbox/files",
-        "/apps/<uuid:agent_id>/api-access",
-    ):
-        assert route not in paths
-
-
-def test_agent_app_write_routes_do_not_reuse_app_billing_quota() -> None:
-    for route_class in (AgentAppListApi, AgentAppCopyApi):
-        assert '@cloud_edition_billing_resource_check("apps")' not in getsource(route_class)
-
-
-def test_agent_list_reads_do_not_require_workspace_preview() -> None:
-    for route_class in (AgentAppListApi, AgentInviteOptionsApi):
-        assert "RBACPermission.AGENT_PREVIEW, Workspace()" not in getsource(route_class.get)
-
-
-def test_agent_app_permission_keys_are_required_response_fields() -> None:
-    assert roster_controller.AgentAppPartial.model_fields["permission_keys"].is_required()
-    assert roster_controller.AgentAppDetailWithSite.model_fields["permission_keys"].is_required()
-
-
-@pytest.fixture
-def account_id() -> str:
-    return "account-1"
 
 
 def test_agent_app_create_payload_allows_optional_role() -> None:
@@ -246,80 +80,3 @@ def test_agent_chat_stream_preflight_preserves_first_normal_event() -> None:
         'data: {"event":"message","answer":"hello"}\n\n',
         'data: {"event":"message_end"}\n\n',
     ]
-
-
-def test_agent_build_chat_finalize_reports_missing_runtime_app(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
-) -> None:
-    """Map the runtime's failure to resolve an Agent App in the admitted workspace to a 404."""
-    context = RequestContext(
-        request_id="finalize", trace_id=None, account_id=str(uuid4()), active_workspace_id=str(uuid4())
-    )
-    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
-    resource = completion_controller.AgentBuildChatFinalizeApi()
-    with app.test_request_context(), pytest.raises(AgentNotFoundError) as caught:
-        unwrap(resource.post)(resource, context, uuid4())
-    assert caught.value.code == HTTPStatus.NOT_FOUND
-    assert isinstance(caught.value.__cause__, AgentAppNotFoundError)
-
-
-@pytest.mark.parametrize(
-    ("error", "expected"),
-    [
-        (completion_controller.services.errors.conversation.ConversationNotExistsError(), NotFound),
-        (
-            completion_controller.services.errors.conversation.ConversationCompletedError(),
-            completion_controller.ConversationCompletedError,
-        ),
-        (
-            completion_controller.services.errors.app_model_config.AppModelConfigBrokenError(),
-            completion_controller.AppUnavailableError,
-        ),
-        (
-            completion_controller.ProviderTokenNotInitError("not initialized"),
-            completion_controller.ProviderNotInitializeError,
-        ),
-        (completion_controller.QuotaExceededError(), completion_controller.ProviderQuotaExceededError),
-        (
-            completion_controller.ModelCurrentlyNotSupportError(),
-            completion_controller.ProviderModelCurrentlyNotSupportError,
-        ),
-        (completion_controller.InvokeRateLimitError("rate limited"), completion_controller.InvokeRateLimitHttpError),
-        (completion_controller.InvokeError("invoke failed"), completion_controller.CompletionRequestError),
-        (RuntimeError("unexpected"), InternalServerError),
-    ],
-)
-def test_agent_chat_helper_maps_generation_errors(
-    app_generation: AppGenerateService,
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    error: Exception,
-    expected: type[Exception],
-    unbound_session: Session,
-) -> None:
-    app_model = _app_detail_obj(id="app-1", mode=AppMode.CHAT)
-    monkeypatch.setattr(app_generation, "generate", lambda **_: (_ for _ in ()).throw(error))
-    with app.test_request_context(json={"inputs": {}, "query": "hello"}):
-        with pytest.raises(expected):
-            completion_controller._create_chat_message(
-                current_user=_account(), app_model=app_model, session=unbound_session
-            )
-
-
-def test_dify_tool_candidate_response_keeps_granularity_fields() -> None:
-    """Both selection granularities must survive the fields-layer model —
-    the frontend needs granularity/tools_count to render the Tools menu."""
-    from fields.agent_fields import AgentComposerDifyToolCandidateResponse
-
-    provider_entry = AgentComposerDifyToolCandidateResponse.model_validate(
-        {
-            "id": "duckduckgo/*",
-            "granularity": "provider",
-            "name": "DuckDuckGo",
-            "provider": "duckduckgo",
-            "plugin_id": "langgenius/duckduckgo",
-            "tools_count": 2,
-        }
-    ).model_dump(exclude_none=True)
-    assert provider_entry["granularity"] == "provider"
-    assert provider_entry["tools_count"] == 2

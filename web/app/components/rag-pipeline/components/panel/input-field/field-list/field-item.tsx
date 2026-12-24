@@ -1,4 +1,3 @@
-'use client'
 import type { MouseEvent } from 'react'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import type { InputVar } from '@/models/pipeline'

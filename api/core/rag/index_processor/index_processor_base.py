@@ -35,6 +35,10 @@ from services.file_service import UploadFileCreator
 
 if TYPE_CHECKING:
     from core.model_manager import ModelInstance
+    from core.rag.datasource.vdb.vector_factory import Vector
+
+
+type LoadVectorFactory = Callable[[Dataset, Session], Vector]
 
 
 class SummaryIndexSettingDict(TypedDict):
@@ -47,8 +51,12 @@ class SummaryIndexSettingDict(TypedDict):
 class BaseIndexProcessor(ABC):
     """Transform extracted documents and maintain their indexes."""
 
-    def __init__(self, *, files: UploadFileCreator | None = None) -> None:
+    def __init__(
+        self, *, files: UploadFileCreator | None = None, load_vector_factory: LoadVectorFactory | None = None
+    ) -> None:
+        """Build vectors only for high-quality loads, using the dataset's backend by default."""
         self._files = files
+        self._load_vector_factory = load_vector_factory
 
     @property
     def files(self) -> UploadFileCreator:

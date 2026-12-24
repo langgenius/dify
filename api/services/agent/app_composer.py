@@ -16,6 +16,7 @@ from services.agent.composer_candidates import soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.dsl_entities import make_portable_agent_soul
 from services.agent.errors import InvalidComposerConfigError
+from services.agent.tool_validation import ToolCatalog, require_valid_tools, tool_validation_result, validate_tools
 from services.entities.agent_entities import (
     ComposerCandidatesResponse,
     ComposerSavePayload,
@@ -51,12 +52,14 @@ class AgentAppComposer:
         store: AgentAppComposerStore,
         authorize_knowledge: ComposerKnowledgeAuthorization,
         workspace_tools: ComposerWorkspaceTools,
+        tool_catalog: ToolCatalog,
         authorize_publication_bindings: ComposerKnowledgeAuthorization,
     ) -> None:
         """Accept a store that detaches results and integrations callable after it closes its session."""
         self._store = store
         self._authorize_knowledge = authorize_knowledge
         self._workspace_tools = workspace_tools
+        self._tool_catalog = tool_catalog
         self._authorize_publication_bindings = authorize_publication_bindings
 
     def get(self, context: RequestContext, agent_id: str) -> AgentComposerState:
@@ -76,6 +79,7 @@ class AgentAppComposer:
             raise ValueError("agent_soul is required")
         backfill_cli_tool_ids(soul)
         ComposerConfigValidator.validate_draft_save_payload(payload)
+        self._tool_catalog.require_app_access(context.active_workspace_id, soul)
         self._authorize_knowledge(tenant_id=context.active_workspace_id, account_id=context.account_id, soul=soul)
         validation = composer_validation_findings(payload)
         state = self._store.save_composer(
@@ -88,8 +92,14 @@ class AgentAppComposer:
         self.get(context, agent_id)
         ComposerConfigValidator.validate_publish_payload(payload)
         if payload.agent_soul is not None:
+            self._tool_catalog.require_app_access(context.active_workspace_id, payload.agent_soul)
             self._validate_datasets(context.active_workspace_id, payload.agent_soul)
-        return {"result": "success", "errors": [], **composer_validation_findings(payload)}
+        issues = (
+            validate_tools(context.active_workspace_id, payload.agent_soul, self._tool_catalog)
+            if payload.agent_soul
+            else []
+        )
+        return {**tool_validation_result(issues), **composer_validation_findings(payload)}
 
     def _validate_datasets(self, tenant_id: str, soul: AgentSoulConfig) -> None:
         """Reject missing or foreign datasets when validating or publishing a configuration."""
@@ -118,6 +128,8 @@ class AgentAppComposer:
         if not agent_soul_has_model(soul):
             raise AgentPublicationModelMissingError
         self._validate_datasets(tenant_id, soul)
+        self._tool_catalog.require_app_access(tenant_id, soul)
+        require_valid_tools(validate_tools(tenant_id, soul, self._tool_catalog))
         if source.knowledge_app_id is None and soul.knowledge.spaces:
             raise InvalidComposerConfigError(
                 "knowledge_fs_app_required: Agent Knowledge Base access requires an app-backed Agent"

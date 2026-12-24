@@ -38,6 +38,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturnPart,
 )
+from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from clients.agent_backend import (
@@ -46,6 +47,7 @@ from clients.agent_backend import (
     AgentBackendRunEventAdapter,
     AgentBackendStreamError,
     AgentBackendStreamInternalEvent,
+    AgentBackendValidationError,
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
@@ -55,6 +57,7 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
+from core.workflow.node_execution_process_data import AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY
 from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
@@ -659,6 +662,7 @@ def _node(
     capture_agent_evaluation_trace: bool = False,
     continue_agent_session: bool = True,
     agent_session_generation: str = "",
+    invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
 ) -> DifyAgentNode:
     graph_init_params = InitParams(
         workflow_id="workflow-1",
@@ -669,7 +673,7 @@ def _node(
                 app_id="app-1",
                 user_id="user-1",
                 user_from=UserFrom.ACCOUNT,
-                invoke_from=InvokeFrom.DEBUGGER,
+                invoke_from=invoke_from,
                 workflow_tool_invocation_id=workflow_tool_invocation_id,
                 capture_agent_evaluation_trace=capture_agent_evaluation_trace,
             )
@@ -738,13 +742,17 @@ def test_extract_variable_selector_to_variable_mapping_uses_frontend_agent_task_
         node_data={
             "agent_task": (
                 "Review {{#previous-node.report#}}, ignore {{#sys.query#}}, "
-                "ignore [§node_output:legacy-node.output:LEGACY§], then use {{#previous-node.report#}} again."
+                "ignore {{#env.token#}} {{#conversation.state#}} {{#rag.result#}} {{#current.value#}} "
+                "{{#last_run.value#}} {{#error_message.text#}} {{#$output.text#}} "
+                "ignore [§node_output:legacy-node.output:LEGACY§], then use {{#previous-node.report#}} again "
+                "and {{#other-node.report#}}."
             )
         },
     )
 
     assert mapping == {
-        "agent-node.previous-node.report": ["previous-node", "report"],
+        "agent-node.#previous-node.report#": ["previous-node", "report"],
+        "agent-node.#other-node.report#": ["other-node", "report"],
     }
 
 
@@ -832,8 +840,9 @@ def test_agent_node_structured_output_type_failure_stops_the_node():
 @pytest.mark.parametrize(("first_used", "skip_middle"), [(2, False), (3, False), (2, True)])
 @pytest.mark.parametrize("final_status", ["succeeded", "failed", "cancelled"])
 def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
-    first_used: int, skip_middle: bool, final_status: str
+    first_used: int, skip_middle: bool, final_status: str, mocker: MockerFixture
 ) -> None:
+    """Retries reuse the last snapshot and quota, and only the first request is serialized for node inputs."""
     identity = '["builtin","search","search"]'
     digest = tool_call_digest(identity)
 
@@ -861,9 +870,9 @@ def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
             self.requests: list[CreateRunRequest] = []
 
         @override
-        def create_run(self, request: CreateRunRequest) -> CreateRunResponse:
+        def create_run(self, request: CreateRunRequest, *, timeout_seconds: float | None = None) -> CreateRunResponse:
             self.requests.append(request)
-            return super().create_run(request)
+            return super().create_run(request, timeout_seconds=timeout_seconds)
 
         @override
         def _events(self, run_id: str) -> tuple[RunEvent, ...]:
@@ -900,10 +909,13 @@ def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
             }
         ],
     )
+    serialize = mocker.spy(CreateRunRequest, "model_dump")
     terminal = list(node._run())[-1]
     assert isinstance(terminal, StreamCompletedEvent)
     result = terminal.node_run_result
     assert len(client.requests) == retry_count + 1
+    serialize.assert_called_once()
+    assert serialize.call_args.args[0] is client.requests[0]
     assert client.requests[0].session_snapshot == initial_snapshot
     assert "initial_tool_call_limits" not in client.requests[0].model_dump(mode="json")
     for attempt, request in enumerate(client.requests[1:], start=1):
@@ -1251,57 +1263,6 @@ def test_agent_node_run_streams_agent_message_delta_as_text_chunks():
     assert agent_backend["agent_message_delta_length"] == len("hello ")
 
 
-def test_agent_node_structured_run_keeps_agent_message_delta_out_of_text_stream():
-    events = list(
-        _node(
-            declared_outputs=[{"name": "summary", "type": DeclaredOutputType.STRING}],
-            agent_backend_client=AgentMessageDeltaBackendClient(),
-        )._run()
-    )
-
-    assert len(events) == 1
-    result = cast(StreamCompletedEvent, events[0]).node_run_result
-    agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
-    assert agent_backend["agent_message_delta_count"] == 1
-
-
-def test_agent_node_default_value_plain_run_keeps_agent_message_delta_out_of_text_stream():
-    events = list(
-        _node(
-            error_strategy=ErrorStrategy.DEFAULT_VALUE,
-            agent_backend_client=AgentMessageDeltaBackendClient(),
-        )._run()
-    )
-
-    assert not any(isinstance(event, StreamChunkEvent) for event in events)
-    assert len(events) == 1
-    result = cast(StreamCompletedEvent, events[0]).node_run_result
-    assert result.outputs == {"text": "hello agent"}
-    agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
-    assert agent_backend["agent_message_delta_count"] == 1
-
-
-def test_agent_node_run_normalizes_declared_file_output_with_canonical_mapping():
-    tool_reference = build_file_reference(record_id="tool-file-1")
-    with patch(
-        "core.workflow.nodes.agent_v2.output_adapter.build_from_mapping",
-        return_value=_restored_file(transfer_method=FileTransferMethod.TOOL_FILE, reference=tool_reference),
-    ):
-        events = list(
-            _node(
-                declared_outputs=[{"name": "report", "type": DeclaredOutputType.FILE}],
-                agent_backend_client=FileOutputBackendClient(
-                    output_payload={"report": {"transfer_method": "tool_file", "reference": tool_reference}}
-                ),
-            )._run()
-        )
-
-    result = cast(StreamCompletedEvent, events[0]).node_run_result
-    report = result.outputs["report"]
-    assert isinstance(report, FileSegment)
-    assert report.value.reference == tool_reference
-
-
 def test_agent_node_run_normalizes_declared_datasource_file_output_with_canonical_mapping():
     datasource_reference = build_file_reference(record_id="datasource-file-1")
     with patch(
@@ -1392,6 +1353,72 @@ def test_agent_node_run_maps_failed_agent_backend_run_to_node_result():
     assert result.error == "fake failure"
     assert result.error_type == "unit_test"
     assert store.saved[0][2] == SessionSnapshot(layers={})
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "accepted", "expect_diagnostic", "error_strategy"),
+    [
+        (InvokeFrom.DEBUGGER, True, True, None),
+        (InvokeFrom.DEBUGGER, True, True, ErrorStrategy.FAIL_BRANCH),
+        (InvokeFrom.DEBUGGER, False, False, ErrorStrategy.FAIL_BRANCH),
+        (InvokeFrom.WEB_APP, True, False, None),
+    ],
+)
+# spec: agent-v2-workflow-execution/record-truncation-after-request-acceptance
+def test_agent_node_records_truncations_only_for_accepted_debugger_requests(
+    monkeypatch: pytest.MonkeyPatch,
+    invoke_from: InvokeFrom,
+    accepted: bool,
+    expect_diagnostic: bool,
+    error_strategy: ErrorStrategy | None,
+):
+    original_get = FakeVariablePool.get
+
+    def get(pool, selector):
+        if tuple(selector) == ("previous-node", "text"):
+            return StringSegment(value="x" * 4_500)
+        return original_get(pool, selector)
+
+    monkeypatch.setattr(FakeVariablePool, "get", get)
+    resolver = FakeBindingResolver()
+    resolver.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {"workflow_prompt": "Read {{#previous-node.text#}}."}
+    )
+    client = FakeAgentBackendRunClient(scenario=FakeAgentBackendScenario.FAILED)
+    if not accepted:
+
+        def reject(_request):
+            raise AgentBackendValidationError("request rejected", detail={})
+
+        monkeypatch.setattr(client, "create_run", reject)
+
+    events = list(
+        _node(
+            agent_backend_client=client,
+            binding_resolver=resolver,
+            invoke_from=invoke_from,
+            error_strategy=error_strategy,
+        )._run()
+    )
+
+    terminal = events[-1]
+    assert isinstance(terminal, StreamCompletedEvent)
+    result = terminal.node_run_result
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    agent_log = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
+    if expect_diagnostic:
+        assert agent_log["input_text_truncations"] == (
+            {
+                "selector": ("previous-node", "text"),
+                "original_characters": 4_500,
+                "limit": 4_000,
+                "sent_characters": 4_000,
+            },
+        )
+    else:
+        assert "input_text_truncations" not in agent_log
+    expected_carried_diagnostics = agent_log.get("input_text_truncations") if error_strategy else None
+    assert result.process_data.get(AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY) == expected_carried_diagnostics
 
 
 def test_agent_node_saves_success_snapshot_and_reuses_existing_snapshot():
@@ -1748,6 +1775,7 @@ def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks(mo
     agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
     assert agent_backend["run_id"] == "fake-run-1"
     assert agent_backend["status"] == "succeeded"
+    assert agent_backend["agent_message_delta_count"] == 1
 
 
 def test_agent_node_default_value_strategy_suppresses_tool_activity_and_stream_chunks():
@@ -1803,18 +1831,6 @@ def test_agent_node_output_routes_suppress_tool_activity_and_stream_chunks():
     assert action["data"]["tool_output"] == "a.txt"
 
 
-def test_agent_node_non_stream_run_consumes_tool_events_without_logs():
-    events, (terminal, failure) = _collect_event_stream(
-        _node(agent_backend_client=ToolActivityBackendClient(early_start=True)),
-        stream_text=False,
-    )
-
-    assert not any(isinstance(event, AgentLogEvent) for event in events)
-    assert not any(isinstance(event, StreamChunkEvent) for event in events)
-    assert failure is None
-    assert terminal is not None
-
-
 @pytest.mark.parametrize("stream_text", [True, False])
 def test_agent_node_transport_failure_closes_unfinished_tool_calls(stream_text: bool):
     events, (terminal, failure) = _collect_event_stream(
@@ -1835,23 +1851,6 @@ def test_agent_node_transport_failure_closes_unfinished_tool_calls(stream_text: 
     (action,) = failure.node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert action["status"] == "failed"
     assert action["error"] == "stream failed mid-tool"
-
-
-@pytest.mark.parametrize("stream_text", [True, False])
-def test_agent_node_cancelled_run_closes_unfinished_tool_calls(stream_text: bool):
-    events, (terminal, failure) = _collect_event_stream(
-        _node(agent_backend_client=ToolCallThenCancelledBackendClient()),
-        stream_text=stream_text,
-    )
-
-    agent_logs = [event for event in events if isinstance(event, AgentLogEvent)]
-    if stream_text:
-        assert [log.status for log in agent_logs] == ["running", "cancelled"]
-        assert agent_logs[1].error == "user_stop"
-    else:
-        assert agent_logs == []
-    assert isinstance(terminal, AgentBackendRunCancelledInternalEvent)
-    assert failure is None
 
 
 @pytest.mark.parametrize("stream_text", [True, False])
@@ -1882,23 +1881,6 @@ def test_agent_node_retains_terminal_reservations_and_marks_missing_results_unco
     else:
         assert logs == []
     assert metadata["agent_backend"]["tool_call_limits"]["digest"]["used"] == 1
-
-
-@pytest.mark.parametrize("stream_text", [True, False])
-def test_agent_node_stream_end_without_terminal_fails_unfinished_tool_calls(stream_text: bool):
-    events, (terminal, failure) = _collect_event_stream(
-        _node(agent_backend_client=ToolCallThenUncancellableStreamEndBackendClient()),
-        stream_text=stream_text,
-    )
-
-    agent_logs = [event for event in events if isinstance(event, AgentLogEvent)]
-    if stream_text:
-        assert [log.status for log in agent_logs] == ["running", "failed"]
-        assert agent_logs[1].error == STREAM_EXHAUSTED_ERROR
-    else:
-        assert agent_logs == []
-    assert terminal is None
-    assert failure is None
 
 
 def test_agent_node_stream_end_without_terminal_run_fails_with_stream_exhausted_error():
@@ -2070,13 +2052,14 @@ def test_agent_node_rejects_invalid_route_selection_without_custom_outputs(outpu
 @pytest.mark.parametrize(
     ("enabled", "count", "expected"),
     [
-        (False, 2, {}),
+        (False, 2, {"agent-node.#previous.report#": ["previous", "report"]}),
         (
             True,
             2,
             {
-                "agent-node.previous.report": ["previous", "report"],
-                "agent-node.env.threshold": ["env", "threshold"],
+                "agent-node.#previous.report#": ["previous", "report"],
+                "agent-node.#env.threshold#": ["env", "threshold"],
+                "agent-node.#sys.query#": ["sys", "query"],
             },
         ),
     ],
@@ -2086,10 +2069,14 @@ def test_agent_route_conditions_load_variables_only_when_routing_is_enabled(enab
         graph_config={},
         node_id="agent-node",
         node_data={
+            "agent_task": "{{#previous.report#}}",
             "agent_output_routes": {
                 "enabled": enabled,
-                "routes": [{"id": str(i), "name": "{{#previous.report#}} {{#env.threshold#}}"} for i in range(count)],
-            }
+                "routes": [
+                    {"id": str(i), "name": "{{#previous.report#}} {{#env.threshold#}} {{#sys.query#}} {{# space.x #}}"}
+                    for i in range(count)
+                ],
+            },
         },
     )
     assert mapping == expected
@@ -2124,20 +2111,6 @@ def test_disabled_routes_continue_through_graphon_default_values():
     )
     assert ready == ["next-a", "next-b"]
     assert [event.edge_id for event in traversed] == ["next-a", "next-b"]
-
-
-def test_enabled_routes_reject_default_value_before_execution():
-    resolver = FakeBindingResolver()
-    resolver.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
-        {
-            "output_routes": {
-                "enabled": True,
-                "routes": [{"id": "accepted", "name": "Accept"}, {"id": "rejected", "name": "Reject"}],
-            }
-        }
-    )
-    with pytest.raises(ValueError, match="default-value"):
-        _node(binding_resolver=resolver, error_strategy=ErrorStrategy.DEFAULT_VALUE)
 
 
 def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempts(

@@ -1,11 +1,18 @@
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 
 const placeholderCardIds = Array.from({ length: 16 }, (_, index) => `empty-card-${index}`)
 
-export function ExternalAgentEmptyState({ onClearFilters }: { onClearFilters?: () => void }) {
+export function ExternalAgentEmptyState({
+  onClearFilters,
+  actions,
+}: {
+  onClearFilters?: () => void
+  actions?: ReactNode
+}) {
   const { t } = useTranslation(['agentRoster'])
 
   return (
@@ -14,7 +21,7 @@ export function ExternalAgentEmptyState({ onClearFilters }: { onClearFilters?: (
         aria-hidden
         className={cn(
           'pointer-events-none absolute inset-x-2 inset-y-2 grid-rows-4 gap-3 sm:inset-x-8',
-          MAIN_NAV_APP_CARD_GRID_CLASS_NAME,
+          RESOURCE_CARD_GRID_CLASS_NAME,
         )}
       >
         {placeholderCardIds.map((id) => (
@@ -38,10 +45,14 @@ export function ExternalAgentEmptyState({ onClearFilters }: { onClearFilters?: (
           </p>
           {onClearFilters && <p>{t(($) => $['roster.emptySearchDescription'])}</p>}
         </div>
-        {onClearFilters && (
-          <Button size="small" variant="secondary" onClick={onClearFilters}>
+        {onClearFilters ? (
+          <Button size="sm" variant="secondary" onClick={onClearFilters}>
             {t(($) => $['roster.clearFilters'])}
           </Button>
+        ) : (
+          actions !== undefined && (
+            <div className="flex flex-wrap items-center justify-center gap-2">{actions}</div>
+          )
         )}
       </div>
     </div>

@@ -1,10 +1,9 @@
-'use client'
 import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -13,6 +12,7 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { memo, useCallback, useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
@@ -107,7 +107,8 @@ const renderInputCell = (
   handleChange: (value: unknown) => void,
 ) => {
   return (
-    <Input
+    <input
+      type="text"
       aria-label={column.title}
       value={(value as string) || ''}
       onChange={(e) => {
@@ -123,12 +124,7 @@ const renderInputCell = (
       }}
       placeholder={column.placeholder}
       disabled={readonly}
-      className={cn(
-        'h-6 min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none',
-        // oxlint-disable-next-line shadcn/no-restyle -- The table cell paints an inset focus outline around its full editable area.
-        'hover:border-transparent hover:bg-transparent focus:border-transparent focus:bg-transparent focus:outline-none',
-        'system-sm-regular text-text-secondary placeholder:text-text-quaternary',
-      )}
+      className="h-6 w-full min-w-0 bg-transparent p-0 system-sm-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-filled-disabled"
     />
   )
 }
@@ -149,13 +145,14 @@ const renderSelectCell = (
       disabled={readonly}
     >
       <SelectTrigger
-        size="small"
+        size="sm"
         className={cn(
-          'h-6 w-full min-w-0 rounded-none bg-transparent py-0 ps-0 pe-6 text-text-secondary',
+          'min-w-0 rounded-none bg-transparent py-0 ps-0 pe-6 text-text-secondary',
           'hover:bg-transparent focus-visible:bg-transparent',
         )}
       >
-        {selectedOption?.name ?? column.placeholder}
+        <SelectValue>{selectedOption?.name ?? column.placeholder ?? ''}</SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectPortal>
         <SelectPositioner className="-translate-x-3">
@@ -307,7 +304,7 @@ const GenericTable = ({
               <div
                 key={rowKey}
                 className={cn(
-                  'group relative flex border-t border-divider-regular',
+                  'group relative flex border-t border-divider-regular last:rounded-b-[7px]',
                   hasContent ? 'hover:bg-state-destructive-hover' : 'hover:bg-state-base-hover',
                 )}
                 style={{ minHeight: '28px' }}
@@ -318,8 +315,10 @@ const GenericTable = ({
                     className={cn(
                       'shrink-0 ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
                       column.width,
+                      columnIndex === 0 && 'group-last:rounded-es-[7px]',
                       // Add right border except for last column
                       columnIndex < columns.length - 1 && 'border-e border-divider-regular',
+                      columnIndex === columns.length - 1 && 'group-last:rounded-ee-[7px]',
                     )}
                   >
                     {renderCell(column, row, dataIndex)}

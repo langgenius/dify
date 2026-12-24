@@ -19,7 +19,7 @@ from werkzeug.exceptions import BadRequest, NotFound, TooManyRequests
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import app_run
-from controllers.openapi._errors import AppModeMismatch, TestCredentialsNotReady
+from controllers.openapi._errors import AppModeMismatch, AppNotPublished, TestCredentialsNotReady
 from controllers.openapi._models import (
     AdvancedChatRunPayload,
     ChatRunPayload,
@@ -34,19 +34,23 @@ from controllers.openapi.app_run import (
     CompletionRunApi,
     _translate_service_errors,
 )
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import Subject, subject_from_auth
-from controllers.service_api.app.error import TriggerWorkflowServiceModeUnavailableError
+from controllers.service_api.app.error import (
+    TriggerWorkflowServiceModeUnavailableError,
+    WorkflowVersionExecutionNotAllowedError,
+)
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import AppInvokeQuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import FileType
-from libs.oauth_bearer import AuthContext
 from models import Account
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile
 from services.app_task_service import AppTaskControlService
 from services.entities.upload_file import FileUploadActor
+from services.errors.app import PinnedWorkflowVersionNotAllowedError, WorkflowNotPublishedError
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
@@ -90,6 +94,13 @@ def test_translate_maps_trigger_workflow_to_stable_unavailable_error() -> None:
     assert exc.value.code == 403
 
 
+def test_translate_maps_a_version_the_plan_does_not_allow_to_the_upgrade_error() -> None:
+    with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc:
+        with _translate_service_errors():
+            raise PinnedWorkflowVersionNotAllowedError()
+    assert (exc.value.code, exc.value.error_code) == (403, "workflow_version_execution_not_allowed")
+
+
 def test_translate_maps_value_error_to_a_fixed_bad_request() -> None:
     # Regression guard: an unpublished workflow used to surface as a detail-less 500.
     # The service message names internals, so the client gets a fixed text.
@@ -98,6 +109,18 @@ def test_translate_maps_value_error_to_a_fixed_bad_request() -> None:
             raise ValueError("variable 'secret_key' of node 42 is missing")
     assert exc.value.code == 400
     assert exc.value.description == "invalid run input"
+
+
+def test_translate_maps_an_unpublished_app_to_its_own_error_with_the_publish_step() -> None:
+    # Collapsing it into "invalid run input" hid the one action that fixes it.
+    with pytest.raises(AppNotPublished) as exc:
+        with _translate_service_errors():
+            raise WorkflowNotPublishedError()
+
+    assert exc.value.code == 409
+    assert exc.value.error_code == "app_not_published"
+    assert exc.value.hint is not None
+    assert "publish.console_app" in exc.value.hint
 
 
 def test_translate_keeps_unready_test_credentials_out_of_the_generic_rejection() -> None:
@@ -226,14 +249,13 @@ def test_stop_task_enforces_resolved_caller_ownership(
         app=App(id="app-1", tenant_id="tenant-1", mode=mode),
     )
     api = AppTaskStopApi()
-    allowed = owns_task or subject.caller_role == CreatorUserRole.ACCOUNT
     with app.test_request_context(f"/openapi/v1/apps/app-1/tasks/{task_id}:stop", method="POST"):
-        if allowed:
+        if owns_task:
             assert unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id) == TaskStopResponse(result="success")
         else:
             with pytest.raises(NotFound, match="Task not found"):
                 unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id)
-    if allowed:
+    if owns_task:
         assert redis.values[f"generate_task_stopped:{task_id}"] == b"1"
     else:
         assert redis.operations == []

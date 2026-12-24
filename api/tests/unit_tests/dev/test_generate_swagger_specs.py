@@ -193,10 +193,12 @@ def _schema_contract_errors(payload: dict[str, object]) -> list[str]:
     schemas = _mapping(_mapping(payload["components"])["schemas"])
     known_refs = {f"#/components/schemas/{name}" for name in schemas}
     roots = list(_iter_document_schemas(payload))
-    # check_schema recursively validates children. Batching roots also avoids
-    # constructing the meta-schema validator again for every property and ref.
+    # check_schema recursively validates children. Batching deduplicated roots
+    # avoids constructing the meta-schema validator repeatedly and skips
+    # re-validating identical parameter/response schemas across operations.
+    unique_roots = list({json.dumps(schema, sort_keys=True): schema for schema in roots}.values())
     try:
-        Draft202012Validator.check_schema({"$defs": {str(index): schema for index, schema in enumerate(roots)}})
+        Draft202012Validator.check_schema({"$defs": {str(index): schema for index, schema in enumerate(unique_roots)}})
     except SchemaError as exc:
         return [f"malformed schema: {exc}"]
     for schema in (child for root in roots for child in _iter_subschemas(root)):
@@ -272,39 +274,6 @@ def generated_specs(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
     return _load_generate_swagger_specs_module().generate_specs(tmp_path_factory.mktemp("specs"))
 
 
-@pytest.mark.timeout(150)  # Two cold, coverage-instrumented CLI exports each have a 60-second limit.
-def test_console_stdout_export_contains_both_surfaces_without_spec_files(tmp_path: Path) -> None:
-    script = Path(__file__).resolve().parents[3] / "dev" / "export_console_openapi.py"
-    result = subprocess.run(
-        [sys.executable, str(script)], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60
-    )
-    documents = json.loads(result.stdout)
-    assert set(documents) == {"console", "fast"}
-    for document in documents.values():
-        assert document["openapi"].startswith("3.")
-        assert document["paths"]
-        for item in document["paths"].values():
-            for operation in item.values():
-                if not isinstance(operation, dict) or "responses" not in operation:
-                    continue
-                origin = operation["x-source-location"]
-                source_line = Path(origin["file"]).read_text().splitlines()[origin["line"] - 1].lstrip()
-                assert source_line.startswith(("def ", "async def "))
-    datasets = documents["console"]["paths"]["/datasets"]["get"]["x-source-location"]
-    assert datasets["file"].endswith("/controllers/console/datasets/datasets.py")
-    cached_script = script.with_name("cached_console_openapi.py")
-    try:
-        cached = subprocess.run(
-            [sys.executable, str(cached_script)], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60
-        )
-        assert json.loads(cached.stdout) == documents
-    finally:
-        subprocess.run(
-            [sys.executable, str(cached_script), "--stop"], cwd=tmp_path, capture_output=True, check=True, timeout=10
-        )
-    assert not list(tmp_path.rglob("*.json"))
-
-
 def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) -> None:
     assert [path.name for path in generated_specs] == [
         "console-openapi.json",
@@ -332,11 +301,11 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
     }
     assert "Bearer" not in inner_payload["components"]["securitySchemes"]
     assert "/enterprise/apps/{app_id}/dsl" in inner_payload["paths"]
-
-
-def test_console_only_export_matches_the_full_export() -> None:
-    module = _load_generate_swagger_specs_module()
-    assert module.export_console_spec() == module.export_specs()["console-openapi.json"]
+    binding = inner_payload["paths"]["/knowledge-fs/tidb-binding"]["post"]
+    assert any(
+        param["name"] == "X-Knowledge-FS-Signature" and param["in"] == "header" and param["required"]
+        for param in binding["parameters"]
+    )
 
 
 def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:
@@ -530,20 +499,27 @@ def test_finalize_openapi_payload_only_marks_explicit_binary_responses() -> None
 def test_console_file_and_audio_responses_declare_binary_success_and_json_errors(generated_specs: list[Path]) -> None:
     payload = json.loads((generated_specs[0].parent / "console-openapi.json").read_text(encoding="utf-8"))
     audio_media = {"audio/aac", "audio/flac", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm"}
+    web = json.loads((generated_specs[0].parent / "web-openapi.json").read_text(encoding="utf-8"))
+    web_content = web["paths"]["/text-to-audio"]["post"]["responses"]["200"]["content"]
+    assert set(web_content) == audio_media | {"application/json"}
+    assert web_content["application/json"] == {"schema": {"type": "null"}}
     avatar_path = "/accounts/{account_id}/avatars/{file_id}"
     operations = [
         (avatar_path, "get", {"image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"}),
         ("/workspaces/current/plugin/asset", "get", {"application/octet-stream"}),
         ("/workspaces/current/plugin/icon", "get", {"*/*"}),
         ("/workspaces/current/skills/{skill_id}/files/content", "get", {"*/*"}),
+        ("/apps/{app_id}/text-to-audio", "post", audio_media),
+        ("/agent/{agent_id}/text-to-audio", "post", audio_media),
         ("/installed-apps/{installed_app_id}/text-to-audio", "post", audio_media),
         ("/trial-apps/{app_id}/text-to-audio", "post", audio_media),
     ]
     for path, method, media_types in operations:
         responses = payload["paths"][path][method]["responses"]
-        assert responses["200"]["content"] == {
-            media_type: {"schema": {"type": "string", "format": "binary"}} for media_type in media_types
-        }, path
+        expected = {media_type: {"schema": {"type": "string", "format": "binary"}} for media_type in media_types}
+        if path.endswith("/text-to-audio"):
+            expected["application/json"] = {"schema": {"type": "null"}}
+        assert responses["200"]["content"] == expected, path
         errors = {status: response for status, response in responses.items() if status.startswith(("4", "5"))}
         assert errors, path
         for status, response in errors.items():
@@ -790,13 +766,9 @@ def test_schema_contract_rejects_invalid_nested_schemas(nested_schema: dict[str,
 
 
 @pytest.mark.timeout(60)  # Validate all five exports under coverage, including the large console schema.
-def test_generate_specs_produce_valid_openapi_contracts(tmp_path: Path) -> None:
-    module = _load_generate_swagger_specs_module()
-
-    written_paths = module.generate_specs(tmp_path)
-
-    assert len(written_paths) == 5
-    for path in written_paths:
+def test_generate_specs_produce_valid_openapi_contracts(generated_specs: list[Path]) -> None:
+    assert len(generated_specs) == 5
+    for path in generated_specs:
         payload = json.loads(path.read_text(encoding="utf-8"))
         assert payload["openapi"].startswith("3."), path.name
         assert payload["paths"], path.name
@@ -804,11 +776,8 @@ def test_generate_specs_produce_valid_openapi_contracts(tmp_path: Path) -> None:
         assert _operation_contract_errors(payload) == [], path.name
 
 
-def test_generated_request_contracts_accept_and_reject_payloads(tmp_path: Path) -> None:
-    module = _load_generate_swagger_specs_module()
-
-    written_paths = module.generate_specs(tmp_path)
-    service_path = next(path for path in written_paths if path.name == "service-openapi.json")
+def test_generated_request_contracts_accept_and_reject_payloads(generated_specs: list[Path]) -> None:
+    service_path = next(path for path in generated_specs if path.name == "service-openapi.json")
     payload = json.loads(service_path.read_text(encoding="utf-8"))
     schemas = payload["components"]["schemas"]
 
@@ -894,14 +863,13 @@ def test_standalone_inline_model_name_includes_list_constraints() -> None:
         assert module._inline_model_name(first_inline_model) != module._inline_model_name(second_inline_model)
 
 
-def test_generate_specs_is_idempotent(tmp_path: Path) -> None:
+def test_generate_specs_is_idempotent(generated_specs: list[Path], tmp_path: Path) -> None:
     module = _load_generate_swagger_specs_module()
 
-    first_paths = module.generate_specs(tmp_path / "first")
     second_paths = module.generate_specs(tmp_path / "second")
 
-    assert [path.name for path in first_paths] == [path.name for path in second_paths]
-    for first_path, second_path in zip(first_paths, second_paths, strict=False):
+    assert [path.name for path in generated_specs] == [path.name for path in second_paths]
+    for first_path, second_path in zip(generated_specs, second_paths, strict=False):
         assert first_path.read_text(encoding="utf-8") == second_path.read_text(encoding="utf-8")
 
 

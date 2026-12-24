@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { ReadonlyURLSearchParams } from '@/next/navigation'
 import { resolvePostLoginRedirect, setPostLoginRedirect } from '../post-login-redirect'
 
 describe('post-login redirect utilities', () => {
@@ -24,7 +23,7 @@ describe('post-login redirect utilities', () => {
       ),
     })
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
+    expect(resolvePostLoginRedirect(new URLSearchParams(searchParams))).toEqual({
       kind: 'internal',
       href: '/account/oauth/authorize?client_id=app&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback',
     })
@@ -39,9 +38,7 @@ describe('post-login redirect utilities', () => {
       redirect_url:
         'https://agent-app.dify.dev/web-prefix/chat/my-webapp?conversation=a%26b#history',
     }
-    const result = resolvePostLoginRedirect(
-      new ReadonlyURLSearchParams(new URLSearchParams(context)),
-    )
+    const result = resolvePostLoginRedirect(new URLSearchParams(new URLSearchParams(context)))
 
     expect(result.kind).toBe('absolute')
     const resume = new URL(result.href)
@@ -55,7 +52,7 @@ describe('post-login redirect utilities', () => {
       redirect_url: 'https://docs.eu.dify.ai/getting-started',
     })
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
+    expect(resolvePostLoginRedirect(new URLSearchParams(searchParams))).toEqual({
       kind: 'absolute',
       href: 'https://docs.eu.dify.ai/getting-started',
     })
@@ -65,7 +62,7 @@ describe('post-login redirect utilities', () => {
     const redirectUrl = `${window.location.origin}/apps`
     const searchParams = new URLSearchParams({ redirect_url: redirectUrl })
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
+    expect(resolvePostLoginRedirect(new URLSearchParams(searchParams))).toEqual({
       kind: 'absolute',
       href: redirectUrl,
     })
@@ -76,38 +73,32 @@ describe('post-login redirect utilities', () => {
       redirect_url: 'http://localhost:3001/plugin/langgenius/openai?tab=reviews#rating',
     })
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
+    expect(resolvePostLoginRedirect(new URLSearchParams(searchParams))).toEqual({
       kind: 'internal',
       href: '/',
     })
   })
 
-  it('should use the default target instead of a stored device target when the query target is invalid', () => {
-    setPostLoginRedirect('/device?user_code=ABCD')
-    const searchParams = new URLSearchParams({ redirect_url: 'https://google.com' })
+  it.each(['redirect_url=https%3A%2F%2Fgoogle.com', 'redirect_url='])(
+    'uses the default target, not a stored device target, when the query target is invalid: %s',
+    (query) => {
+      setPostLoginRedirect('/device?user_code=ABCD')
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
-      kind: 'internal',
-      href: '/',
-    })
-    expect(resolvePostLoginRedirect()).toEqual({
-      kind: 'internal',
-      href: '/device?user_code=ABCD',
-    })
-  })
+      expect(resolvePostLoginRedirect(new URLSearchParams(new URLSearchParams(query)))).toEqual({
+        kind: 'internal',
+        href: '/',
+      })
+    },
+  )
 
-  it('should treat an empty redirect_url query param as invalid instead of using device storage', () => {
-    setPostLoginRedirect('/device?user_code=ABCD')
-    const searchParams = new URLSearchParams('redirect_url=')
+  it('drops the stored target once a sign-in returns through redirect_url', () => {
+    const target = '/account/mcp/authorize?response_type=code&client_id=dfokc_1'
+    setPostLoginRedirect(target)
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
-      kind: 'internal',
-      href: '/',
-    })
-    expect(resolvePostLoginRedirect()).toEqual({
-      kind: 'internal',
-      href: '/device?user_code=ABCD',
-    })
+    expect(
+      resolvePostLoginRedirect(new URLSearchParams(new URLSearchParams({ redirect_url: target }))),
+    ).toEqual({ kind: 'internal', href: target })
+    expect(resolvePostLoginRedirect()).toEqual({ kind: 'internal', href: '/' })
   })
 
   it('should recover a valid device redirect from sessionStorage once', () => {
@@ -154,4 +145,14 @@ describe('post-login redirect utilities', () => {
       href: '/account/oauth/authorize?client_id=marketplace-client&redirect_uri=https%3A%2F%2Fapi.marketplace.dify.ai%2Fapi%2Fv1%2Fauth%2Fcallback%2Fdify&state=oauth-state&response_type=code&utm_source=dify_marketplace',
     })
   })
+
+  it.each(['/account/mcp/authorize', '/account/knowledge-agent/authorize'])(
+    'preserves the whole MCP authorization request across signin: %s',
+    (path) => {
+      const target = `${path}?response_type=code&client_id=dfokc_1&redirect_uri=http%3A%2F%2F127.0.0.1%3A33418%2Fcallback%3Fa%3D1%26b%3D2&code_challenge=abc&code_challenge_method=S256&state=s-1&scope=openapi%3Aread&resource=https%3A%2F%2Fdify.test%2Fopenapi%2Fv1%2Fmcp`
+      setPostLoginRedirect(target)
+
+      expect(resolvePostLoginRedirect()).toEqual({ kind: 'internal', href: target })
+    },
+  )
 })

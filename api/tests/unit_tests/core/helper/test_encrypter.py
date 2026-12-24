@@ -61,18 +61,12 @@ class TestObfuscatedToken:
             ("12345678", "*" * 20),  # Boundary case (8 chars)
             ("123456789abcdef", "123456" + "*" * 12 + "ef"),  # Long token
             ("abc!@#$%^&*()def", "abc!@#" + "*" * 12 + "ef"),  # Special chars
+            ("api_key_secret_12345", "api_ke" + "*" * 12 + "45"),
         ],
     )
     def test_obfuscation_logic(self, token: str, expected: str) -> None:
         """Test core obfuscation logic for various token lengths"""
         assert obfuscated_token(token) == expected
-
-    def test_sensitive_data_protection(self) -> None:
-        """Ensure obfuscation never reveals full sensitive data"""
-        token = "api_key_secret_12345"
-        obfuscated = obfuscated_token(token)
-        assert token not in obfuscated
-        assert "*" * 12 in obfuscated
 
 
 class TestEncryptToken:
@@ -113,19 +107,6 @@ class TestDecryptToken:
             decrypt_token("tenant-123", "invalid_base64!!!")
 
 
-class TestBatchDecryptToken:
-    @patch("libs.rsa.get_decrypt_decoding")
-    def test_batch_decryption(self, mock_get_decoding: MagicMock, sqlite_session: Session, rsa_key: RSA.RsaKey) -> None:
-        """Decrypt actual tenant ciphertext while loading the key only once."""
-        _persist_tenant(sqlite_session, public_key=rsa_key.publickey().export_key().decode())
-        mock_get_decoding.return_value = (rsa_key, gmpy2_pkcs10aep_cipher.new(rsa_key))
-        plaintexts = ["token1", "token2", "token3"]
-        tokens = [encrypt_token("tenant-123", token) for token in plaintexts]
-
-        assert batch_decrypt_token("tenant-123", tokens) == plaintexts
-        mock_get_decoding.assert_called_once_with("tenant-123")
-
-
 class TestGetDecryptDecoding:
     @patch("extensions.ext_redis.redis_client.get")
     @patch("extensions.ext_storage.storage.load")
@@ -138,29 +119,6 @@ class TestGetDecryptDecoding:
             get_decrypt_decoding("tenant-123")
 
         assert "Private key not found, tenant_id: tenant-123" in str(exc_info.value)
-
-
-class TestEncryptDecryptIntegration:
-    @patch("libs.rsa.encrypt")
-    @patch("libs.rsa.decrypt")
-    def test_should_encrypt_and_decrypt_consistently(
-        self, mock_decrypt: MagicMock, mock_encrypt: MagicMock, sqlite_session: Session
-    ) -> None:
-        """Test that encryption and decryption are consistent"""
-        _persist_tenant(sqlite_session)
-
-        # Setup mock encryption/decryption
-        original_token = "test_token_123"
-        mock_encrypt.return_value = b"encrypted_data"
-        mock_decrypt.return_value = original_token
-
-        # Test encryption
-        encrypted = encrypt_token("tenant-123", original_token)
-
-        # Test decryption
-        decrypted = decrypt_token("tenant-123", encrypted)
-
-        assert decrypted == original_token
 
 
 class TestSecurity:
@@ -210,55 +168,30 @@ class TestSecurity:
 class TestEdgeCases:
     """Additional security-focused edge case tests"""
 
-    def test_should_handle_empty_string_in_obfuscation(self) -> None:
-        """Test handling of empty string in obfuscation"""
-        # Test empty string (which is a valid str type)
-        assert obfuscated_token("") == ""
+    @patch("libs.rsa.get_decrypt_decoding")
+    def test_unusual_tokens_round_trip(
+        self, mock_get_decoding: MagicMock, sqlite_session: Session, rsa_key: RSA.RsaKey
+    ) -> None:
+        """Encrypt every token, also an empty one, and return it unchanged after decryption."""
+        _persist_tenant(sqlite_session, public_key=_public_pem(rsa_key))
+        mock_get_decoding.return_value = (rsa_key, gmpy2_pkcs10aep_cipher.new(rsa_key))
 
-    @patch("libs.rsa.encrypt")
-    def test_should_handle_empty_token_encryption(self, mock_encrypt: MagicMock, sqlite_session: Session) -> None:
-        """Test encryption of empty token"""
-        _persist_tenant(sqlite_session)
-        mock_encrypt.return_value = b"encrypted_empty"
-
-        result = encrypt_token("tenant-123", "")
-
-        assert result == base64.b64encode(b"encrypted_empty").decode()
-        mock_encrypt.assert_called_with("", "mock_public_key")
-
-    @patch("libs.rsa.encrypt")
-    def test_should_handle_special_characters_in_token(self, mock_encrypt: MagicMock, sqlite_session: Session) -> None:
-        """Test tokens containing special/unicode characters"""
-        _persist_tenant(sqlite_session)
-        mock_encrypt.return_value = b"encrypted_special"
-
-        # Test various special characters
-        special_tokens = [
+        tokens = [
+            "",
             "token\x00with\x00null",  # Null bytes
             "token_with_emoji_😀🎉",  # Unicode emoji
             "token\nwith\nnewlines",  # Newlines
             "token\twith\ttabs",  # Tabs
             "token_with_中文字符",  # Chinese characters
+            # RSA-OAEP with a 2048-bit key and SHA-1 takes at most 214 bytes; libs.rsa encrypts the
+            # token with AES and only the AES key with RSA.
+            "x" * 300,
         ]
 
-        for token in special_tokens:
-            result = encrypt_token("tenant-123", token)
-            assert result == base64.b64encode(b"encrypted_special").decode()
-            mock_encrypt.assert_called_with(token, "mock_public_key")
-
-    @patch("libs.rsa.get_decrypt_decoding")
-    def test_should_handle_rsa_size_limits(
-        self, mock_get_decoding: MagicMock, sqlite_session: Session, rsa_key: RSA.RsaKey
-    ) -> None:
-        """Tokens longer than RSA-OAEP can encrypt directly still round-trip through the hybrid scheme"""
-        _persist_tenant(sqlite_session, public_key=_public_pem(rsa_key))
-        mock_get_decoding.return_value = (rsa_key, gmpy2_pkcs10aep_cipher.new(rsa_key))
-
-        # RSA-OAEP with a 2048-bit key and SHA-1 takes at most 214 bytes; libs.rsa encrypts the
-        # token with AES and only the AES key with RSA.
-        long_token = "x" * 300
-
-        assert decrypt_token("tenant-123", encrypt_token("tenant-123", long_token)) == long_token
+        for token in tokens:
+            encrypted = encrypt_token("tenant-123", token)
+            assert base64.b64decode(encrypted).startswith(b"HYBRID:")
+            assert decrypt_token("tenant-123", encrypted) == token
 
     @patch("libs.rsa.get_decrypt_decoding")
     def test_batch_decrypt_loads_key_only_once(

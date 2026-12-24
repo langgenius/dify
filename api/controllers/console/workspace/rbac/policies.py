@@ -5,9 +5,11 @@ from flask_restx import Resource
 
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACCheck, Workspace, rbac_language
+from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.rbac.schemas import (
+    _AccessControlLanguageQuery,
     _AccessPolicyCreateRequest,
     _AccessPolicyList,
     _AccessPolicyUpdateRequest,
@@ -86,8 +88,10 @@ class RBACAccessPolicyItemApi(Resource):
 @console_ns.route("/workspaces/current/rbac/access-policies/<uuid:policy_id>/copy")
 class RBACAccessPolicyCopyApi(Resource):
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
+    @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
     @console_ns.response(201, "Policy copied", console_ns.models[dto.AccessPolicy.__name__])
     def post(self, context: RequestContext, policy_id):
+        """Copy a permission set. A built-in's name and description are saved in `language`, or English if omitted."""
         policy = application_services().rbac.policies.copy(context, str(policy_id), language=rbac_language())
         return (dump_response(dto.AccessPolicy, policy), 201)
 

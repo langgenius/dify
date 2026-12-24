@@ -8,10 +8,10 @@ associates with the node span.
 """
 
 import logging
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import Token
-from typing import cast, final, override
+from typing import Any, final, override
 
 from opentelemetry import context as context_api
 from opentelemetry.trace import Span, SpanKind, Tracer, get_current_span, get_tracer, set_span_in_context
@@ -49,13 +49,30 @@ class ObservabilityLayer(Layer):
     restoring this layer's previous node-to-span mapping or parent span contexts.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        default_parser: NodeOTelParser | None = None,
+        tracer_factory: Callable[[str], Tracer] | None = None,
+    ) -> None:
+        """Initialize the parser registry and optional OpenTelemetry tracer.
+
+        Args:
+            default_parser: Fallback parser for node types without a specialized parser.
+                Defaults to ``DefaultNodeOTelParser``.
+            tracer_factory: Factory called with this module's name to obtain its tracer.
+
+        The factory is not called when tracing is disabled. If it raises, tracing is
+        disabled and a warning is logged.
+        """
         super().__init__()
         self._node_spans: dict[str, Span] = {}
         self._parsers: dict[NodeType, NodeOTelParser] = {}
-        self._default_parser: NodeOTelParser = cast(NodeOTelParser, DefaultNodeOTelParser())
+        if default_parser is None:
+            default_parser = DefaultNodeOTelParser()
+        self._default_parser: NodeOTelParser = default_parser
         self._is_disabled: bool = False
         self._tracer: Tracer | None = None
+        self._tracer_factory: Callable[[str], Tracer] = get_tracer if tracer_factory is None else tracer_factory
         self._build_parser_registry()
         self._init_tracer()
 
@@ -66,7 +83,7 @@ class ObservabilityLayer(Layer):
             return
 
         try:
-            self._tracer = get_tracer(__name__)
+            self._tracer = self._tracer_factory(__name__)
         except Exception as e:
             logger.warning("Failed to get OpenTelemetry tracer: %s", e)
             self._is_disabled = True
@@ -79,12 +96,12 @@ class ObservabilityLayer(Layer):
             BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: RetrievalNodeOTelParser(),
         }
 
-    def _get_parser(self, node: Node) -> NodeOTelParser:
+    def _get_parser(self, node: Node[Any]) -> NodeOTelParser:
         return self._parsers.get(node.node_type, self._default_parser)
 
     @override
     @contextmanager
-    def node_run_context(self, node: Node, *, parent_execution_id: str | None = None) -> Generator[None]:
+    def node_run_context(self, node: Node[Any], *, parent_execution_id: str | None = None) -> Generator[None]:
         """Activate a retained span only for this worker's execution segment.
 
         Container spans outlive worker activations. Context tokens must not:
@@ -116,7 +133,7 @@ class ObservabilityLayer(Layer):
                 context_api.detach(token)
 
     @override
-    def on_node_run_end(self, node: Node, error: Exception | None, result_event: NodeEvent | None = None) -> None:
+    def on_node_run_end(self, node: Node[Any], error: Exception | None, result_event: NodeEvent | None = None) -> None:
         """
         Called when a node finishes execution.
 

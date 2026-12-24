@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalTraceStepResponse } from '@dify/contracts/api/console/external-agent-invocations/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -201,7 +199,7 @@ function TraceSession({ invocationId }: { invocationId: string }) {
       )}
       {trace.hasNextPage && (
         <Button
-          size="small"
+          size="sm"
           loading={trace.isFetchingNextPage}
           disabled={trace.isRefetching}
           onClick={() => {

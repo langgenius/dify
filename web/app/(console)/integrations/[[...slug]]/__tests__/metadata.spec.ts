@@ -6,11 +6,6 @@ vi.mock('@/app/components/integrations', () => ({
   default: () => null,
 }))
 
-vi.mock('@/i18n/server', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/i18n/server')>()),
-  getLocaleOnServer: async () => 'en-US',
-}))
-
 describe('integrations route metadata', () => {
   it.each([
     [['model-provider'], 'Model Provider · Integrations'],
@@ -25,7 +20,7 @@ describe('integrations route metadata', () => {
     [['agent-strategy'], 'Agent Strategy · Integrations'],
     [['extension'], 'Extension · Integrations'],
   ])('provides metadata for /integrations/%s', async (slug, expectedTitle) => {
-    await expect(generateMetadata({ params: Promise.resolve({ slug }) })).resolves.toMatchObject({
+    await expect(generateMetadata({ params: { '*': slug.join('/') } })).resolves.toMatchObject({
       title: expectedTitle,
     })
   })

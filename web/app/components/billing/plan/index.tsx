@@ -1,15 +1,14 @@
-'use client'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { UsageInfo } from '@/app/components/billing/usage-info'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
@@ -101,7 +100,7 @@ export function PlanComp({ loc }: Props) {
                   buttonVariants({ variant: 'ghost' }),
                   'h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal',
                 )}
-                href="/education/verify"
+                to="/education/verify"
               >
                 <span className="i-ri-graduation-cap-line size-4 shrink-0" aria-hidden="true" />
                 {t(($) => $.toVerified, { ns: 'education' })}

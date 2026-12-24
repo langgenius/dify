@@ -86,14 +86,22 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
         return int(cache.pop(key, None) is not None)
 
     def save(*, keys: list[str], args: list[Any]) -> int:
-        key, latest, requests, queue = keys
-        member, raw, task_id, entry = args
+        key, latest, requests, queue, _index, original = keys
+        member, raw, task_id, entry, retry_of, _reference = args
         jobs = queues.setdefault(queue, [])
         members = active.setdefault(requests, set())
         if key in cache:
             return 1 if jobs and jobs[0] == entry else 2
         if io.reject_submission or member in members:
             return 0
+        if retry_of:
+            previous = json.loads(cache[original]) if original in cache else None
+            if (
+                previous is None
+                or previous["status"] != "failed"
+                or previous["requested_by"] != json.loads(raw)["requested_by"]
+            ):
+                return -1
         setex(key, -1, raw)
         setex(latest, -1, task_id)
         members.add(member)
@@ -105,8 +113,8 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
         return queue[0] if queue else None
 
     def reserve_dispatch(*, keys: list[str], args: list[Any]) -> int:
-        queue, task, lease, dispatch, requests = keys
-        entry, member, lease_seconds, token = args
+        queue, task, lease, dispatch, requests, _index = keys
+        entry, member, lease_seconds, token, _reference = args
         if read_head(keys=[queue]) != entry:
             return 0
         if task not in cache:
@@ -123,7 +131,7 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
     def claim(*, keys: tuple[str, ...], args: list[Any]) -> int:
         if (error := io.claim_error) is not None:
             raise error
-        task, lease, _, queue, _, _ = keys
+        task, lease, _, queue, _, _, _index = keys
         current = json.loads(cache[task])
         if current["status"] not in ("pending", "processing"):
             return 0
@@ -138,8 +146,8 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
     def finish(*, keys: tuple[str, ...], args: list[Any]) -> int:
         if (error := io.finish_error) is not None:
             raise error
-        task, lease, requests, latest, email, queue = keys
-        status, attempt, raw, member, token, expires, entry, next_status = args
+        task, lease, requests, latest, email, queue, _index = keys
+        status, attempt, raw, member, token, expires, entry, next_status, _completed, _reference = args
         current = json.loads(cache[task])
         if current["status"] == next_status == "canceled":
             return 2

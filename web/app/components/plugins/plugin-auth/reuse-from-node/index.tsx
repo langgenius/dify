@@ -3,6 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -104,6 +105,7 @@ const ReuseFromNode = ({
               )
             }
           </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>

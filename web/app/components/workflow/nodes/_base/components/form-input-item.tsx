@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResourceVarInputs } from '../types'
 import type { FormInputSchema } from './form-input-item.helpers'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -11,10 +9,12 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
@@ -405,8 +405,11 @@ const FormInputItem = ({
           disabled={readOnly}
           onValueChange={(value) => value && handleValueChange(value)}
         >
-          <SelectTrigger className="h-8 min-w-0 grow">
-            {selectedStaticOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+          <SelectTrigger className="min-w-0 grow">
+            <SelectValue>
+              {selectedStaticOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {staticSelectItems.map((item) => (
@@ -435,9 +438,14 @@ const FormInputItem = ({
           disabled={readOnly || isLoadingOptions}
           onValueChange={(value) => value && handleValueChange(value)}
         >
-          <SelectTrigger className="h-8 min-w-0 grow">
-            {selectedDynamicOption?.name ??
-              (isLoadingOptions ? 'Loading...' : (placeholder?.[language] ?? placeholder?.en_US))}
+          <SelectTrigger className="min-w-0 grow">
+            <SelectValue>
+              {selectedDynamicOption?.name ??
+                (isLoadingOptions
+                  ? 'Loading...'
+                  : (placeholder?.[language] ?? placeholder?.en_US ?? ''))}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {dynamicSelectItems.map((item) => (

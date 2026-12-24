@@ -1,165 +1,169 @@
-![cover-v5-optimized](../../images/GitHub_README_if.png)
+<h1 align="center">Xây dựng tác nhân AI và quy trình làm việc với Dify</h1>
+
+<p align="center">Dify là nền tảng mã nguồn mở giúp bạn kết nối mô hình, công cụ và dữ liệu riêng trong trình chỉnh sửa trực quan. Xuất bản ứng dụng lên web hoặc gọi qua API.</p>
 
 <p align="center">
-  <a href="https://cloud.dify.ai">Dify Cloud</a> ·
-  <a href="https://docs.dify.ai/getting-started/install-self-hosted">Tự triển khai</a> ·
-  <a href="https://docs.dify.ai">Tài liệu</a> ·
-  <a href="https://dify.ai/pricing">Tổng quan các lựa chọn sản phẩm Dify</a>
+  <strong><a href="https://cloud.dify.ai">Dùng thử Dify Cloud</a></strong> ·
+  <strong><a href="#tự-triển-khai-bằng-docker-compose">Tự triển khai bằng Docker</a></strong> ·
+  <a href="https://docs.dify.ai/en/home">Tài liệu</a>
 </p>
 
 <p align="center">
-    <a href="https://dify.ai" target="_blank">
-        <img alt="Static Badge" src="https://img.shields.io/badge/Product-F04438"></a>
-    <a href="https://dify.ai/pricing" target="_blank">
-        <img alt="Static Badge" src="https://img.shields.io/badge/free-pricing?logo=free&color=%20%23155EEF&label=pricing&labelColor=%20%23528bff"></a>
-    <a href="https://discord.gg/FngNHpbcY7" target="_blank">
-        <img src="https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb"
-            alt="chat trên Discord"></a>
-    <a href="https://reddit.com/r/difyai" target="_blank">  
-        <img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&logo=reddit&label=r%2Fdifyai&labelColor=white"
-            alt="Follow Reddit"></a>
-    <a href="https://twitter.com/intent/follow?screen_name=dify_ai" target="_blank">
-        <img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&color=%20%23f5f5f5"
-            alt="theo dõi trên X(Twitter)"></a>
-    <a href="https://www.linkedin.com/company/langgenius/" target="_blank">
-        <img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&logoColor=fff"
-            alt="theo dõi trên LinkedIn"></a>
-    <a href="https://hub.docker.com/u/langgenius" target="_blank">
-        <img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/langgenius/dify-web?labelColor=%20%23FDB062&color=%20%23f79009"></a>
-    <a href="https://github.com/langgenius/dify/graphs/commit-activity" target="_blank">
-        <img alt="Commits tháng trước" src="https://img.shields.io/github/commit-activity/m/langgenius/dify?labelColor=%20%2332b583&color=%20%2312b76a"></a>
-    <a href="https://github.com/langgenius/dify/" target="_blank">
-        <img alt="Vấn đề đã đóng" src="https://img.shields.io/github/issues-search?query=repo%3Alanggenius%2Fdify%20is%3Aclosed&label=issues%20closed&labelColor=%20%237d89b0&color=%20%235d6b98"></a>
-    <a href="https://github.com/langgenius/dify/discussions/" target="_blank">
-        <img alt="Bài thảo luận" src="https://img.shields.io/github/discussions/langgenius/dify?labelColor=%20%239b8afb&color=%20%237a5af8"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Health Score" src="https://insights.linuxfoundation.org/api/badge/health-score?project=langgenius-dify"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Contributors" src="https://insights.linuxfoundation.org/api/badge/contributors?project=langgenius-dify"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="LFX Active Contributors" src="https://insights.linuxfoundation.org/api/badge/active-contributors?project=langgenius-dify"></a>
+  <a href="https://cloud.dify.ai"><img src="../../images/GitHub_README_if.png" alt="Dùng thử Dify Cloud" width="500"></a>
 </p>
 
 <p align="center">
-  <a href="../../README.md"><img alt="README in English" src="https://img.shields.io/badge/English-d9d9d9"></a>
-  <a href="../zh-TW/README.md"><img alt="繁體中文文件" src="https://img.shields.io/badge/繁體中文-d9d9d9"></a>
-  <a href="../zh-CN/README.md"><img alt="简体中文文件" src="https://img.shields.io/badge/简体中文-d9d9d9"></a>
-  <a href="../ja-JP/README.md"><img alt="日本語のREADME" src="https://img.shields.io/badge/日本語-d9d9d9"></a>
-  <a href="../es-ES/README.md"><img alt="README en Español" src="https://img.shields.io/badge/Español-d9d9d9"></a>
-  <a href="../fr-FR/README.md"><img alt="README en Français" src="https://img.shields.io/badge/Français-d9d9d9"></a>
-  <a href="../tlh/README.md"><img alt="README tlhIngan Hol" src="https://img.shields.io/badge/Klingon-d9d9d9"></a>
-  <a href="../ko-KR/README.md"><img alt="README in Korean" src="https://img.shields.io/badge/한국어-d9d9d9"></a>
-  <a href="../ar-SA/README.md"><img alt="README بالعربية" src="https://img.shields.io/badge/العربية-d9d9d9"></a>
-  <a href="../tr-TR/README.md"><img alt="Türkçe README" src="https://img.shields.io/badge/Türkçe-d9d9d9"></a>
-  <a href="../vi-VN/README.md"><img alt="README Tiếng Việt" src="https://img.shields.io/badge/Ti%E1%BA%BFng%20Vi%E1%BB%87t-d9d9d9"></a>
-  <a href="../de-DE/README.md"><img alt="README in Deutsch" src="https://img.shields.io/badge/German-d9d9d9"></a>
-  <a href="../it-IT/README.md"><img alt="README in Italiano" src="https://img.shields.io/badge/Italiano-d9d9d9"></a>
-  <a href="../pt-BR/README.md"><img alt="README em Português do Brasil" src="https://img.shields.io/badge/Portugu%C3%AAs%20do%20Brasil-d9d9d9"></a>
-  <a href="../sl-SI/README.md"><img alt="README Slovenščina" src="https://img.shields.io/badge/Sloven%C5%A1%C4%8Dina-d9d9d9"></a>
-  <a href="../bn-BD/README.md"><img alt="README in বাংলা" src="https://img.shields.io/badge/বাংলা-d9d9d9"></a>
-  <a href="../hi-IN/README.md"><img alt="README in हिन्दी" src="https://img.shields.io/badge/Hindi-d9d9d9"></a>
+  <sub>
+    <a href="../../README.md">English</a> ·
+    <a href="../zh-TW/README.md">繁體中文</a> ·
+    <a href="../zh-CN/README.md">简体中文</a> ·
+    <a href="../ja-JP/README.md">日本語</a> ·
+    <a href="../es-ES/README.md">Español</a> ·
+    <a href="../fr-FR/README.md">Français</a> ·
+    <a href="../ko-KR/README.md">한국어</a> ·
+    <a href="../ar-SA/README.md">العربية</a> ·
+    <a href="../tr-TR/README.md">Türkçe</a> ·
+    <strong>Tiếng&nbsp;Việt</strong><br>
+    <a href="../de-DE/README.md">Deutsch</a> ·
+    <a href="../it-IT/README.md">Italiano</a> ·
+    <a href="../pt-BR/README.md">Português&nbsp;(Brasil)</a> ·
+    <a href="../sl-SI/README.md">Slovenščina</a> ·
+    <a href="../bn-BD/README.md">বাংলা</a> ·
+    <a href="../hi-IN/README.md">हिन्दी</a> ·
+    <a href="../id-ID/README.md">Bahasa&nbsp;Indonesia</a> ·
+    <a href="../tlh/README.md">tlhIngan&nbsp;Hol</a>
+  </sub>
 </p>
-
-Dify là một nền tảng phát triển ứng dụng LLM mã nguồn mở. Giao diện trực quan kết hợp quy trình làm việc AI, mô hình RAG, khả năng tác nhân, quản lý mô hình, tính năng quan sát và hơn thế nữa, cho phép bạn nhanh chóng chuyển từ nguyên mẫu sang sản phẩm. Đây là danh sách các tính năng cốt lõi:
-</br> </br>
-
-**1. Quy trình làm việc**:
-Xây dựng và kiểm tra các quy trình làm việc AI mạnh mẽ trên một canvas trực quan, tận dụng tất cả các tính năng sau đây và hơn thế nữa.
-
-**2. Hỗ trợ mô hình toàn diện**:
-Tích hợp liền mạch với hàng trăm mô hình LLM độc quyền / mã nguồn mở từ hàng chục nhà cung cấp suy luận và giải pháp tự lưu trữ, bao gồm GPT, Mistral, Llama3, và bất kỳ mô hình tương thích API OpenAI nào. Danh sách đầy đủ các nhà cung cấp mô hình được hỗ trợ có thể được tìm thấy [tại đây](https://docs.dify.ai/getting-started/readme/model-providers).
-
-![providers-v5](https://github.com/langgenius/dify/assets/13230914/5a17bdbe-097a-4100-8363-40255b70f6e3)
-
-**3. IDE Prompt**:
-Giao diện trực quan để tạo prompt, so sánh hiệu suất mô hình và thêm các tính năng bổ sung như chuyển văn bản thành giọng nói cho một ứng dụng dựa trên trò chuyện.
-
-**4. Mô hình RAG**:
-Khả năng RAG mở rộng bao gồm mọi thứ từ nhập tài liệu đến truy xuất, với hỗ trợ sẵn có cho việc trích xuất văn bản từ PDF, PPT và các định dạng tài liệu phổ biến khác.
-
-**5. Khả năng tác nhân**:
-Bạn có thể định nghĩa các tác nhân dựa trên LLM Function Calling hoặc ReAct, và thêm các công cụ được xây dựng sẵn hoặc tùy chỉnh cho tác nhân. Dify cung cấp hơn 50 công cụ tích hợp sẵn cho các tác nhân AI, như Google Search, DALL·E, Stable Diffusion và WolframAlpha.
-
-**6. LLMOps**:
-Giám sát và phân tích nhật ký và hiệu suất ứng dụng theo thời gian. Bạn có thể liên tục cải thiện prompt, bộ dữ liệu và mô hình dựa trên dữ liệu sản xuất và chú thích.
-
-**7. Backend-as-a-Service**:
-Tất cả các dịch vụ của Dify đều đi kèm với các API tương ứng, vì vậy bạn có thể dễ dàng tích hợp Dify vào logic kinh doanh của riêng mình.
-
-## Sử dụng Dify
-
-- **Cloud </br>**
-  Dùng thử [Dify Cloud](https://cloud.dify.ai) mà không cần quản lý máy chủ. Xem các gói và hạn mức sử dụng hiện tại tại [trang giá](https://dify.ai/pricing).
-
-- **Tự triển khai Dify Community Edition</br>**
-  Nhanh chóng chạy Dify trong môi trường của bạn với [hướng dẫn bắt đầu](#bắt-đầu-nhanh) này.
-  Sử dụng [tài liệu](https://docs.dify.ai) của chúng tôi để tham khảo thêm và nhận hướng dẫn chi tiết hơn.
-
-- **Dify cho doanh nghiệp / tổ chức</br>**
-  Chúng tôi cung cấp các tính năng bổ sung tập trung vào doanh nghiệp. [Gửi email cho chúng tôi](mailto:business@dify.ai?subject=%5BGitHub%5DBusiness%20License%20Inquiry) để thảo luận về nhu cầu doanh nghiệp. <br/>
-
-## Luôn cập nhật
-
-Yêu thích Dify trên GitHub và được thông báo ngay lập tức về các bản phát hành mới.
-
-<img width="1344" height="720" alt="star" src="https://github.com/user-attachments/assets/dcd086d1-af0f-471b-ae52-1ad2fa040595" />
 
 ## Bắt đầu nhanh
 
-> Trước khi cài đặt Dify, hãy đảm bảo máy của bạn đáp ứng các yêu cầu hệ thống tối thiểu sau:
->
-> - CPU >= 2 Core
-> - RAM >= 4GB
+[Tạo quy trình đầu tiên của bạn](https://docs.dify.ai/en/quick-start). Biến một tài liệu thành các bài đăng cho nhiều nền tảng mạng xã hội. Làm theo hướng dẫn trên [Dify Cloud](https://cloud.dify.ai) hoặc [máy chủ của bạn](#tự-triển-khai-bằng-docker-compose).
 
-</br>
+## Bạn có thể xây dựng những gì?
 
-Cách dễ nhất để khởi động máy chủ Dify là chạy tệp [docker-compose.yml](../../docker/docker-compose.yaml) của chúng tôi. Trước khi chạy lệnh cài đặt, hãy đảm bảo rằng [Docker](https://docs.docker.com/get-docker/) và [Docker Compose](https://docs.docker.com/compose/install/) đã được cài đặt trên máy của bạn:
+[Quy trình](#tự-động-hóa-tác-vụ-bằng-quy-trình-làm-việc) · [Tác nhân](#kết-nối-tác-nhân-với-công-cụ) · [Tri thức và RAG](#trả-lời-câu-hỏi-dựa-trên-tài-liệu-của-bạn-rag) · [Hội thoại](#duy-trì-ngữ-cảnh-qua-các-tin-nhắn) · [Mô hình](#so-sánh-mô-hình-và-câu-lệnh) · [Xuất bản](#xuất-bản-và-giám-sát-ứng-dụng)
+
+### Tự động hóa tác vụ bằng quy trình làm việc
+
+Soạn bản nháp phản hồi từ một yêu cầu hỗ trợ. Phân loại yêu cầu, chuyển đến nhánh phù hợp rồi tạm dừng để nhân viên xem lại phản hồi. Bạn có thể khởi chạy quy trình theo lịch hoặc qua webhook. [Hướng dẫn về quy trình làm việc](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Workflow@2x.png">
+    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="Trình chỉnh sửa quy trình với danh sách nút để chọn và thông tin chi tiết về lần chạy thử" width="520">
+  </picture>
+</p>
+
+### Kết nối tác nhân với công cụ
+
+Giao cho tác nhân một nhiệm vụ như so sánh các phương án di chuyển và lưu báo cáo. Thêm kỹ năng, kết nối máy chủ MCP hoặc API của bạn. Tác nhân có thể chạy lệnh và xử lý tệp trong môi trường cách ly riêng. Bạn có thể dùng tác nhân làm ứng dụng trò chuyện hoặc một bước trong quy trình. [Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Agent@2x.png">
+    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="Trình chỉnh sửa tác nhân với danh sách công cụ và bản xem trước cuộc trò chuyện" width="520">
+  </picture>
+</p>
+
+### Trả lời câu hỏi dựa trên tài liệu của bạn (RAG)
+
+Tạo trợ lý hỗ trợ người dùng dựa trên nội dung tài liệu hướng dẫn của bạn. Nhập tệp hoặc trang web, chọn cách chia nhỏ nội dung và lập chỉ mục, rồi thử đặt câu hỏi để xem những đoạn nào được truy xuất. [Hướng dẫn về cơ sở tri thức](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Pipeline@2x.png">
+    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="Quy trình xử lý tri thức từ tệp và trang web với các bước trích xuất và chia nhỏ văn bản" width="520">
+  </picture>
+</p>
+
+### Duy trì ngữ cảnh qua các tin nhắn
+
+Tạo luồng hội thoại ghi nhớ các tin nhắn trước đó. Sau khi hỏi về đơn hàng, khách hàng có thể hỏi tiếp “Khi nào tôi nhận được hàng?” mà không cần nhắc lại mã đơn hàng. [Hướng dẫn về luồng hội thoại](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Chatflow@2x.png">
+    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="Trình chỉnh sửa luồng hội thoại với bản xem trước cuộc trò chuyện theo thời gian thực" width="520">
+  </picture>
+</p>
+
+### So sánh mô hình và câu lệnh
+
+Thử cùng một câu lệnh dịch với nhiều mô hình. Dùng biến cho văn bản gốc và ngôn ngữ đích, sau đó so sánh kết quả của các mô hình do nhà cung cấp hoặc chính bạn triển khai. [Nhà cung cấp mô hình](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/TextGenerator@2x.png">
+    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="Trình chỉnh sửa câu lệnh với các biến và bản xem trước bản dịch" width="520">
+  </picture>
+</p>
+
+### Xuất bản và giám sát ứng dụng
+
+- Xuất bản ứng dụng web, nhúng chatbot vào trang web của bạn hoặc gọi quy trình qua [API](https://docs.dify.ai/en/api-reference/guides/workflow).
+- Xem nhật ký thực thi, độ trễ và số token đã dùng để xác định các bước chạy chậm. Truy vết yêu cầu bằng [Opik](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-opik), [Langfuse](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-langfuse) hoặc [Arize Phoenix](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-phoenix).
+
+## Tự triển khai bằng Docker Compose
+
+Bạn cần ít nhất 2 lõi CPU và 4 GiB RAM. Hãy đảm bảo dịch vụ [Docker](https://docs.docker.com/get-docker/) đang chạy và bạn đã cài đặt Docker Compose v2.35.0 trở lên cùng với OpenSSL.
+
+Để **cài đặt mới**, hãy chạy các lệnh sau từ thư mục gốc của kho mã. Nếu đang nâng cấp, hãy giữ lại tệp `.env` hiện có và làm theo [hướng dẫn nâng cấp](../../docker/README.md#review-configuration-after-an-upgrade).
 
 ```bash
 cd docker
 cp .env.example .env
-docker compose up -d
+openssl rand -hex 32
 ```
 
-Sau khi chạy, bạn có thể truy cập bảng điều khiển Dify trong trình duyệt của bạn tại [http://localhost/install](http://localhost/install) và bắt đầu quá trình khởi tạo.
+Trong tệp `.env`, đặt `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN` thành giá trị vừa tạo. Giữ nguyên giá trị mặc định của `COMPOSE_PROFILES` để sử dụng các dịch vụ đi kèm. Từ cùng thư mục `docker`, khởi động các dịch vụ và kiểm tra trạng thái.
 
-> Nếu bạn muốn đóng góp cho Dify hoặc phát triển thêm, hãy tham khảo [hướng dẫn triển khai từ mã nguồn](https://docs.dify.ai/getting-started/install-self-hosted/local-source-code) của chúng tôi
+```bash
+docker compose up -d
+docker compose ps --all
+```
 
-## Các bước tiếp theo
+Khi các dịch vụ đã sẵn sàng, mở [http://localhost/install](http://localhost/install) để hoàn tất thiết lập. Dịch vụ `init_permissions` chỉ chạy một lần và sẽ kết thúc với mã thoát `0`.
 
-Để biết các tùy chọn cấu hình tùy chỉnh, khả năng quan sát và triển khai, hãy xem [Thiết lập nâng cao](ADVANCED_SETUP.md).
+[Cấu hình Docker](../../docker/README.md#configure-dify) · [Khắc phục sự cố](../../docker/README.md#troubleshoot-setup-and-configuration) · [Thiết lập nâng cao](ADVANCED_SETUP.md) · [Chạy từ mã nguồn](https://docs.dify.ai/en/self-host/deploy/advanced-deployments/local-source-code)
+
+Chạy Dify Community Edition trên hạ tầng của bạn bằng Docker Compose. Nếu cần đăng nhập một lần (SSO), phân quyền theo vai trò và hỗ trợ riêng, hãy xem [Dify Enterprise](https://dify.ai/dify-enterprise).
+
+## Cộng đồng và hỗ trợ
+
+Đặt câu hỏi và chia sẻ ứng dụng của bạn trên [GitHub Discussions](https://github.com/langgenius/dify/discussions) hoặc [Discord](https://discord.gg/FngNHpbcY7). Báo cáo các lỗi có thể tái hiện trên [GitHub Issues](https://github.com/langgenius/dify/issues).
+
+Dùng thử [Dify Cloud](https://cloud.dify.ai) mà không cần quản lý máy chủ. [So sánh các gói](https://dify.ai/pricing) hoặc [liên hệ đội ngũ hỗ trợ Dify Cloud](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support).
+
+[Ghi chú phát hành](https://github.com/langgenius/dify/releases) · [Dify.ai](https://dify.ai) · [Dify Marketplace](https://marketplace.dify.ai)
+
+<p align="center">
+  <a href="https://www.star-history.com/langgenius/dify">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" height="48">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/FngNHpbcY7" title="Discord · Dify"><img src="https://img.shields.io/badge/%20-5865F2?logo=discord&amp;logoColor=white" alt="Discord" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://reddit.com/r/difyai" title="Reddit · r/difyai"><img src="https://img.shields.io/badge/%20-D93A00?logo=reddit&amp;logoColor=white" alt="Reddit" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://x.com/dify_ai" title="X · @dify_ai"><img src="https://img.shields.io/badge/%20-18181B?logo=x&amp;logoColor=white" alt="X" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://www.linkedin.com/company/langgenius/" title="LinkedIn · LangGenius"><img src="https://custom-icon-badges.demolab.com/badge/%20-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" width="40" height="32"></a>
+</p>
 
 ## Đóng góp
 
-Dify chào đón mọi hình thức đóng góp:
-
-- **Mã nguồn**: đọc [Hướng dẫn đóng góp](./CONTRIBUTING.md), sau đó xem các [issue phù hợp cho người mới](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22).
-- **Ý tưởng và phản hồi**: bắt đầu hoặc tham gia một [thảo luận trên GitHub](https://github.com/langgenius/dify/discussions).
-- **Bản dịch**: làm theo [hướng dẫn quốc tế hóa](https://github.com/langgenius/dify/blob/main/web/i18n/README.md) để thêm hoặc cập nhật một ngôn ngữ.
-- **Cộng đồng**: chia sẻ ứng dụng bạn xây dựng, hỗ trợ người dùng khác và giới thiệu Dify đến nhiều người hơn.
-
-### Người đóng góp
+Đọc [hướng dẫn đóng góp](CONTRIBUTING.md) và xem [các nhiệm vụ phù hợp với người mới](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22). Để thêm hoặc cập nhật bản dịch, hãy xem [hướng dẫn quốc tế hóa](../../web/i18n/README.md).
 
 <a href="https://github.com/langgenius/dify/graphs/contributors">
-  <img alt="Dify contributors" src="https://contrib.rocks/image?repo=langgenius/dify" />
+  <img alt="Những người đóng góp cho Dify" src="https://contrib.rocks/image?repo=langgenius/dify" />
 </a>
 
-## Cộng đồng và liên hệ
+## Bảo mật
 
-Chọn kênh phù hợp nhất với câu hỏi của bạn:
-
-- [GitHub Discussions](https://github.com/langgenius/dify/discussions): nhận trợ giúp, chia sẻ phản hồi và đề xuất ý tưởng.
-- [GitHub Issues](https://github.com/langgenius/dify/issues): báo cáo lỗi có thể tái hiện và theo dõi công việc kỹ thuật. Đọc [Hướng dẫn đóng góp](./CONTRIBUTING.md) trước khi mở issue.
-- [Discord](https://discord.gg/FngNHpbcY7): trò chuyện theo thời gian thực, chia sẻ ứng dụng và kết nối với những người dùng Dify khác.
-- [X](https://x.com/dify_ai): theo dõi tin tức phát hành và cập nhật dự án.
-## Lịch sử Yêu thích
-
-[![Biểu đồ Lịch sử Yêu thích](https://star-history.dera.page/svg?repos=langgenius/dify&type=date&legend=top-left)](https://star-history.dera.page/langgenius/dify?type=date&legend=top-left#gh-light-mode-only) [![Biểu đồ Lịch sử Yêu thích](https://star-history.dera.page/svg?repos=langgenius/dify&type=date&theme=dark&legend=top-left)](https://star-history.dera.page/langgenius/dify?type=date&legend=top-left#gh-dark-mode-only)
-
-## Tiết lộ bảo mật
-
-Báo cáo lỗ hổng riêng tư qua GitHub Security Advisories theo [chính sách bảo mật](../../SECURITY.md). Không công bố trong issue, thảo luận hoặc pull request công khai.
+Báo cáo riêng các lỗ hổng qua GitHub Security Advisories. Tuân thủ [chính sách bảo mật](../../SECURITY.md) của chúng tôi và không tiết lộ chi tiết trong các issue, cuộc thảo luận hoặc pull request công khai.
 
 ## Giấy phép
 
-Kho lưu trữ này có sẵn theo [Giấy phép Mã nguồn Mở Dify](../../LICENSE), về cơ bản là Apache 2.0 với một vài hạn chế bổ sung.
+[Giấy phép mã nguồn mở Dify](../../LICENSE) dựa trên giấy phép Apache 2.0 và có một số điều kiện bổ sung.

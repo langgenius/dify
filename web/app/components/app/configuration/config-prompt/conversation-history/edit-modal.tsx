@@ -1,4 +1,3 @@
-'use client'
 import type { ConversationHistoriesRole } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import {

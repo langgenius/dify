@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   SandboxFileEntryResponse,
   SandboxReadResponse,
@@ -10,12 +8,12 @@ import type {
   AgentWorkingDirectoryRootPath,
 } from './working-directory-breadcrumb'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { DialogContent } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { ORPCError } from '@orpc/client'
 import { queryOptions, skipToken, useMutation, useQueries, useQuery } from '@tanstack/react-query'
-import { useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -28,12 +26,6 @@ import {
   AGENT_TEMPORARY_FILES_ROOT_PATH,
   AgentWorkingDirectoryBreadcrumb,
 } from './working-directory-breadcrumb'
-
-type AgentWorkingDirectoryPanelProps = {
-  source: AgentWorkingDirectorySource
-  onOpenChange: (open: boolean) => void
-  open: boolean
-}
 
 export type AgentWorkingDirectorySource =
   | {
@@ -223,20 +215,15 @@ function countReadableFiles(files: AgentFileNode[]): number {
   }, 0)
 }
 
-export function AgentWorkingDirectoryPanel({
+export function AgentWorkingDirectoryDialogContent({
   source,
-  onOpenChange,
-  open,
-}: AgentWorkingDirectoryPanelProps) {
+}: {
+  source?: AgentWorkingDirectorySource
+}) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        backdropProps={{ forceRender: true, className: 'fixed' }}
-        className="h-180 w-240 overflow-hidden"
-      >
-        <AgentWorkingDirectoryContent source={source} open={open} />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="h-180 w-240 overflow-hidden">
+      {source && <AgentWorkingDirectoryContent source={source} />}
+    </DialogContent>
   )
 }
 
@@ -261,10 +248,7 @@ function withNoActiveBindingAsEmpty<TContext, TData, TOptions extends object>(
   }
 }
 
-function AgentWorkingDirectoryContent({
-  source,
-  open,
-}: Pick<AgentWorkingDirectoryPanelProps, 'source' | 'open'>) {
+function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirectorySource }) {
   const temporaryFilesLabelId = useId()
   const persistentFilesLabelId = useId()
 
@@ -401,7 +385,7 @@ function AgentWorkingDirectoryContent({
   const fileReadQuery = useQuery(
     queryOptions({
       ...fileReadQueryOptions,
-      enabled: open && shouldReadFile,
+      enabled: shouldReadFile,
       queryFn: async (context): Promise<SandboxReadResponse> => {
         try {
           return await fileReadQueryOptions.queryFn(context)
@@ -477,48 +461,24 @@ function AgentWorkingDirectoryContent({
           },
         )
       },
-      enabled: open && isFileDataPreview,
+      enabled: isFileDataPreview,
       refetchOnWindowFocus: false,
       retry: false,
     }),
   )
-  const handleDownloadFile = useCallback(
-    async (action: AgentSkillDetailDownloadAction) => {
-      if (!selectedWorkingDirectoryFile || isFileDownloadPending) return
+  const handleDownloadFile = async (action: AgentSkillDetailDownloadAction) => {
+    if (!selectedWorkingDirectoryFile || isFileDownloadPending) return
 
-      if (source.type === 'agent') {
-        setDownloadActionLoadingTarget(action)
-        try {
-          const result = await downloadAgentSandboxFile({
-            params: {
-              agent_id: source.agentId,
-            },
-            body: {
-              caller_type: source.callerType,
-              caller_id: source.callerId,
-              path: toSandboxApiPath(selectedWorkingDirectoryFile.id),
-            },
-          })
-          downloadUrl({ url: result.url, fileName: selectedWorkingDirectoryFile.name })
-          toast.success(tCommon(($) => $['operation.downloadSuccess']))
-        } catch {
-          // The request failure is already reported.
-        } finally {
-          setDownloadActionLoadingTarget(null)
-        }
-        return
-      }
-
+    if (source.type === 'agent') {
       setDownloadActionLoadingTarget(action)
       try {
-        const result = await downloadWorkflowSandboxFile({
+        const result = await downloadAgentSandboxFile({
           params: {
-            app_id: source.appId,
-            workflow_run_id: source.workflowRunId,
-            node_id: source.nodeId,
+            agent_id: source.agentId,
           },
           body: {
-            node_execution_id: source.nodeExecutionId,
+            caller_type: source.callerType,
+            caller_id: source.callerId,
             path: toSandboxApiPath(selectedWorkingDirectoryFile.id),
           },
         })
@@ -529,16 +489,30 @@ function AgentWorkingDirectoryContent({
       } finally {
         setDownloadActionLoadingTarget(null)
       }
-    },
-    [
-      isFileDownloadPending,
-      selectedWorkingDirectoryFile,
-      source,
-      tCommon,
-      downloadAgentSandboxFile,
-      downloadWorkflowSandboxFile,
-    ],
-  )
+      return
+    }
+
+    setDownloadActionLoadingTarget(action)
+    try {
+      const result = await downloadWorkflowSandboxFile({
+        params: {
+          app_id: source.appId,
+          workflow_run_id: source.workflowRunId,
+          node_id: source.nodeId,
+        },
+        body: {
+          node_execution_id: source.nodeExecutionId,
+          path: toSandboxApiPath(selectedWorkingDirectoryFile.id),
+        },
+      })
+      downloadUrl({ url: result.url, fileName: selectedWorkingDirectoryFile.name })
+      toast.success(tCommon(($) => $['operation.downloadSuccess']))
+    } catch {
+      // The request failure is already reported.
+    } finally {
+      setDownloadActionLoadingTarget(null)
+    }
+  }
 
   return (
     <AgentSkillDetailBody
