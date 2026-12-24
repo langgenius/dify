@@ -1,4 +1,5 @@
 import importlib
+import importlib.util
 import json
 import sys
 from importlib.machinery import ModuleSpec
@@ -83,10 +84,12 @@ class TestExtensible:
             assert set(results.keys()) == {"ext_b", "ext_a"}
             assert results["ext_b"].builtin is True
             assert results["ext_b"].position == 10
+            assert results["ext_b"].extension_class is not None
             assert results["ext_b"].extension_class.__name__ == "ExtB"
             assert results["ext_a"].builtin is False
             assert results["ext_a"].label == {"en": "Test"}
             assert results["ext_a"].form_schema == [{"name": "field1"}]
+            assert results["ext_a"].extension_class is not None
             assert results["ext_a"].extension_class.__name__ == "ExtA"
         finally:
             _cleanup_modules(pkg_name)
