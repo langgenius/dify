@@ -90,7 +90,7 @@ export default function OAuthAuthorize() {
       meta: { errorToast: false },
     }),
   )
-  const returnUrl = buildReturnUrl('/account/oauth/authorize', `?${searchParams.toString()}`)
+  const returnUrl = buildReturnUrl('/account/oauth/authorize', searchParams)
   const signInUrl = `/signin?redirect_url=${encodeURIComponent(returnUrl)}`
   const { mutateAsync: logout } = useMutation(logoutMutationOptions({ redirectTo: signInUrl }))
   const { isAutoAuthorizing } = useSilentAuthorize({

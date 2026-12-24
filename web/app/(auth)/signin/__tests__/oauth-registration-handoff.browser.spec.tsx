@@ -17,7 +17,8 @@ const analytics = vi.hoisted(() => ({
   flush: vi.fn(),
   sendGAEvent: vi.fn(),
 }))
-const redirect = vi.hoisted(() => vi.fn())
+// Records the URL at the moment the page hands off, because the document leaves right after.
+const redirect = vi.hoisted(() => vi.fn((_target: unknown) => window.location.search))
 
 // boundary: prevents a full-page navigation away from the Browser Mode runner.
 vi.mock('@/utils/login-redirect.client', () => ({ replaceLoginRedirect: redirect }))
@@ -84,7 +85,7 @@ function expectPortalRedirect() {
     kind: 'absolute',
     href: `${webappUrl}${destination}`,
   })
-  expect(new URLSearchParams(window.location.search).has('oauth_new_user')).toBe(false)
+  expect(new URLSearchParams(redirect.mock.results[0]?.value).has('oauth_new_user')).toBe(false)
 }
 
 beforeEach(() => {
