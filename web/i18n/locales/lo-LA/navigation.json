@@ -38,7 +38,6 @@
   "settings.integrations": "ການເຊື່ອມຕໍ່",
   "settings.members": "ສະມາຊິກ",
   "settings.permissionSet": "ຊຸດການອະນຸຍາດ",
-  "settings.permissionSetDescription": "ຕັ້ງຄ່າຊຸດການອະນຸຍາດສຳລັບໃຊ້ກັບແອັບ ແລະ ຖານຄວາມຮູ້. ຊຸດການອະນຸຍາດແມ່ນການລວມເອົາສິດການດຳເນີນການຊັບພະຍາກອນທີ່ສາມາດນຳມາໃຊ້ຄືນໄດ້ ເຊິ່ງສາມາດມອບໝາຍໃຫ້ສະມາຊິກສຳລັບຊັບພະຍາກອນສະເພາະ.",
   "settings.preferences": "ການຕັ້ງຄ່າທີ່ມັກ",
   "settings.provider": "ຜູ້ໃຫ້ບໍລິການໂມເດວ",
   "settings.resourceAccess": "ການເຂົ້າເຖິງຊັບພະຍາກອນ",

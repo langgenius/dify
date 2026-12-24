@@ -47,11 +47,6 @@ export function PlanComp({ loc }: Props) {
   const isCloudEdition = deploymentEdition === 'CLOUD'
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
-  const {
-    data: vectorSpace,
-    isPending: isVectorSpacePending,
-    isFetched: hasFetchedVectorSpace,
-  } = useQuery(consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }))
   const enableEducationPlan = features.education.enabled
   const { data: educationStatus } = useQuery(
     consoleQuery.account.education.get.queryOptions({
@@ -74,7 +69,6 @@ export function PlanComp({ loc }: Props) {
     }),
   )
   const isEducationDiscountLoading = educationCheckout.isPending || educationCheckout.isSuccess
-  if (isVectorSpacePending && !hasFetchedVectorSpace) return <PlanLoading />
 
   return (
     <div className="@container/plan relative min-w-0 rounded-2xl border-[0.5px] border-effects-highlight-lightmode-off bg-background-section-burn">
@@ -167,7 +161,7 @@ export function PlanComp({ loc }: Props) {
           name={t(($) => $['usagePage.knowledgeDocuments'], { ns: 'billing' })}
           quota={getCountQuota(features.documents_upload_quota)}
         />
-        <VectorSpaceInfo isSandboxPlan={type === 'sandbox'} vectorSpace={vectorSpace} />
+        <VectorSpaceInfo isSandboxPlan={type === 'sandbox'} />
         <UsageInfo
           iconClassName="i-ri-file-edit-line"
           name={t(($) => $['usagePage.annotationQuota'], { ns: 'billing' })}

@@ -59,6 +59,8 @@
   "dataset.create_and_management": "ایجاد پایگاه‌های دانش",
   "dataset.external.connect": "اتصال به پایگاه‌های دانش خارجی",
   "dataset.tag.manage": "مدیریت برچسب‌های پایگاه دانش",
+  "ip_policy.manage": "ایجاد، ویرایش و حذف سیاست‌های IP",
+  "ip_policy.view": "مشاهده سیاست‌های IP",
   "mcp.manage": "مدیریت MCP",
   "plugin.debug": "اشکال‌زدایی افزونه‌ها",
   "plugin.delete": "حذف افزونه‌ها",

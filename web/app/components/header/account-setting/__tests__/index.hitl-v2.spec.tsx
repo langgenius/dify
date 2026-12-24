@@ -134,14 +134,8 @@ vi.mock('@/app/components/header/account-setting/data-source-page-new', () => ({
   default: () => <div data-testid="data-source-page" />,
 }))
 
-vi.mock('@/app/components/header/account-setting/permissions-page', () => ({
-  __esModule: true,
-  default: () => <div data-testid="permissions-page" />,
-}))
-
-vi.mock('@/app/components/header/account-setting/access-rules-page', () => ({
-  __esModule: true,
-  default: () => <div data-testid="access-rules-page" />,
+vi.mock('@/app/components/header/account-setting/roles-and-permissions-page', () => ({
+  RolesAndPermissionsPage: () => <div data-testid="roles-and-permissions-page" />,
 }))
 
 const baseConsoleState: ConsoleStateFixture = {
