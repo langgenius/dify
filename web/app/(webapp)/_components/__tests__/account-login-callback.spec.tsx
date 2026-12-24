@@ -128,7 +128,11 @@ describe('App user callback owner', () => {
     let root: ReturnType<typeof hydrateRoot> | undefined
     try {
       await act(async () => {
-        root = hydrateRoot(container, content(), { onRecoverableError })
+        root = hydrateRoot(
+          container,
+          <navigation.NavigationProvider>{content()}</navigation.NavigationProvider>,
+          { onRecoverableError },
+        )
       })
       await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
       const request = new Request(...fetch.mock.calls[0]!)

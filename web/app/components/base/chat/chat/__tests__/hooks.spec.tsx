@@ -685,7 +685,6 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
@@ -730,7 +729,6 @@ describe('useChat', () => {
         resumedCallbacks = options as HookCallbacks
       })
 
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
@@ -1970,7 +1968,6 @@ describe('useChat', () => {
           ],
         },
       ]
-      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
       const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
       )
