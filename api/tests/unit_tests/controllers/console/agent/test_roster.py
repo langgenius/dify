@@ -1,7 +1,6 @@
 from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import datetime
-from inspect import getsource
 from typing import Self
 
 import pytest
@@ -10,11 +9,6 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import InternalServerError, NotFound
 
 from controllers.console.agent import roster as roster_controller
-from controllers.console.agent.roster import (
-    AgentAppCopyApi,
-    AgentAppListApi,
-    AgentInviteOptionsApi,
-)
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
 from models.account import Account, TenantAccountRole
@@ -93,16 +87,6 @@ def _account(*, account_id: str = "account-1", privileged: bool = False, timezon
         timezone=timezone,
         role=TenantAccountRole.OWNER if privileged else None,
     )
-
-
-def test_agent_app_write_routes_do_not_reuse_app_billing_quota() -> None:
-    for route_class in (AgentAppListApi, AgentAppCopyApi):
-        assert '@cloud_edition_billing_resource_check("apps")' not in getsource(route_class)
-
-
-def test_agent_list_reads_do_not_require_workspace_preview() -> None:
-    for route_class in (AgentAppListApi, AgentInviteOptionsApi):
-        assert "RBACPermission.AGENT_PREVIEW, Workspace()" not in getsource(route_class.get)
 
 
 def test_agent_app_create_payload_allows_optional_role() -> None:

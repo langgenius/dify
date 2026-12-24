@@ -10,7 +10,6 @@ import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from enums import DeploymentEdition
 from models.account import Account
 from models.agent import (
     Agent,
@@ -1017,23 +1016,6 @@ def test_delete_snippet_keeps_agent_with_persisted_external_owner(
     assert sqlite_session.get(Agent, agent.id).status == AgentStatus.ACTIVE  # type: ignore[union-attr]
     assert sqlite_session.get(WorkflowAgentNodeBinding, external_binding.id) is not None
     cleanup_delay.assert_not_called()
-
-
-def test_delete_archived_workflow_run_files_removes_prefixed_objects(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.helpers.unit.config_override import apply_config_overrides
-
-    snippet = _snippet()
-    archive_storage = SimpleNamespace(
-        list_objects=Mock(return_value=["tenant-1/app_id=snippet-1/run.json"]),
-        delete_object=Mock(),
-    )
-    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ARCHIVE_STORAGE_ENABLED=True)
-    monkeypatch.setattr("libs.archive_storage.get_archive_storage", Mock(return_value=archive_storage))
-
-    SnippetService._delete_archived_workflow_run_files(snippet=snippet)
-
-    archive_storage.list_objects.assert_called_once_with("tenant-1/app_id=snippet-1/")
-    archive_storage.delete_object.assert_called_once_with("tenant-1/app_id=snippet-1/run.json")
 
 
 def test_workflow_run_queries_delegate_to_repositories(

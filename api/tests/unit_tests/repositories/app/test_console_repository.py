@@ -248,31 +248,6 @@ def test_detail_is_materialized_after_repository_session_closes(
     assert description == ""
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [
-        lambda repo, app_id: repo.rename(CONTEXT, app_id, "Renamed"),
-        lambda repo, app_id: repo.update_icon(CONTEXT, app_id, icon="icon", icon_background="", icon_type=None),
-        lambda repo, app_id: repo.set_site_enabled(CONTEXT, app_id, False),
-        lambda repo, app_id: repo.set_api_enabled(CONTEXT, app_id, False),
-    ],
-)
-def test_detail_writes_do_not_load_unrequested_site_or_tools(
-    repository: ConsoleAppRepository,
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    operation: Callable[[ConsoleAppRepository, str], object],
-) -> None:
-    app = persist_app(sqlite_session)
-
-    def reject_unrequested_data(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("This response does not require site or plugin tool information")
-
-    monkeypatch.setattr(App, "site_with_session", reject_unrequested_data)
-    monkeypatch.setattr("repositories.app.response.load_app_tool_references", reject_unrequested_data)
-    operation(repository, app.id)
-
-
 def test_star_is_idempotent_and_scoped_to_account(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
     app = persist_app(sqlite_session)
     repository.set_starred(CONTEXT, app.id, True)

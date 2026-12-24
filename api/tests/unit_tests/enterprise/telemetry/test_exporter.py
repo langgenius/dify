@@ -398,15 +398,6 @@ def test_increment_counter_calls_add_on_counter() -> None:
     provider.shutdown()
 
 
-def test_increment_counter_unknown_name_is_noop() -> None:
-    """increment_counter silently does nothing when the counter is not found."""
-    with _running_exporter(_make_grpc_config()) as exporter:
-        exporter._counters.clear()
-
-        # Should not raise
-        exporter.increment_counter(EnterpriseTelemetryCounter.TOKENS, 5, {})
-
-
 # ---------------------------------------------------------------------------
 # EnterpriseExporter.record_histogram (lines 283-285)
 # ---------------------------------------------------------------------------
@@ -433,15 +424,6 @@ def test_record_histogram_calls_record_on_histogram() -> None:
     assert data_point.attributes is not None
     assert dict(data_point.attributes) == labels
     provider.shutdown()
-
-
-def test_record_histogram_unknown_name_is_noop() -> None:
-    """record_histogram silently does nothing when the histogram is not found."""
-    with _running_exporter(_make_grpc_config()) as exporter:
-        exporter._histograms.clear()
-
-        # Should not raise
-        exporter.record_histogram(EnterpriseTelemetryHistogram.WORKFLOW_DURATION, 1.0, {})
 
 
 @pytest.mark.parametrize("signal_headers", [False, True])

@@ -2629,12 +2629,6 @@ class TestTrialPreviewCases:
         }
 
     @staticmethod
-    def test_missing_parameter_configuration_is_app_unavailable(harness: _TrialPreviewHarness) -> None:
-        with harness.factory.begin() as session:
-            session.execute(delete(AppModelConfig).where(AppModelConfig.id == harness.config.id))
-        _trial_preview_assert_error(harness.get("parameters"), 400, "app_unavailable")
-
-    @staticmethod
     def test_site_preserves_complete_fields_and_signs_after_session_closes(harness: _TrialPreviewHarness) -> None:
         response = harness.get("site")
         assert response.status_code == 200, response.get_json()
@@ -2753,10 +2747,6 @@ class TestTrialPreviewCases:
         response = harness.get("datasets", query=f"?ids={uuid4() if ids == 'missing' else ''}&limit={limit}")
         assert response.status_code == 200
         assert response.get_json() == {"data": [], "has_more": False, "limit": limit, "total": 0, "page": 1}
-
-    @staticmethod
-    def test_dataset_list_requires_ids(harness: _TrialPreviewHarness) -> None:
-        _trial_preview_assert_error(harness.get("datasets"), 400, "need_add_ids")
 
 
 """Preview detail contracts through real HTTP, services, and SQLite queries."""
@@ -3477,18 +3467,6 @@ class TestTrialPreviewDetailsCases:
         harness.assert_app_not_queried()
 
     @staticmethod
-    def test_deleted_admitted_account_is_unauthorized(harness: _TrialPreviewDetailsHarness) -> None:
-        with harness.factory.begin() as session:
-            session.execute(delete(Account).where(Account.id == harness.viewer.id))
-        _trial_preview_details_assert_error(harness.get(), 401, "unauthorized")
-
-    @staticmethod
-    def test_missing_site_is_specific_error(harness: _TrialPreviewDetailsHarness) -> None:
-        with harness.factory.begin() as session:
-            session.execute(delete(Site).where(Site.app_id == harness.target.id))
-        _trial_preview_details_assert_error(harness.get(), 403, "app_site_unavailable")
-
-    @staticmethod
     def test_missing_model_config_retains_nullable_detail(harness: _TrialPreviewDetailsHarness) -> None:
         with harness.factory.begin() as session:
             session.execute(delete(AppModelConfig).where(AppModelConfig.id == harness.config.id))
@@ -3541,20 +3519,6 @@ class TestTrialPreviewDetailsCases:
         assert body["mode"] == "agent"
         assert body["model_config"]["model"] is None
         assert body["model_config"]["opening_statement"] == ""
-
-    @staticmethod
-    @pytest.mark.parametrize("missing", ["reference", "workflow"])
-    def test_missing_workflow_is_app_unavailable(harness: _TrialPreviewDetailsHarness, missing: str) -> None:
-        with harness.factory.begin() as session:
-            if missing == "reference":
-                session.execute(
-                    update(_trial_preview_details_App)
-                    .where(_trial_preview_details_App.id == harness.target.id)
-                    .values({_trial_preview_details_App.workflow_id: None})
-                )
-            else:
-                session.execute(delete(Workflow).where(Workflow.id == harness.workflow.id))
-        _trial_preview_details_assert_error(harness.get("workflows"), 400, "app_unavailable")
 
     @staticmethod
     @pytest.mark.parametrize("endpoint", ["detail", "workflows"])

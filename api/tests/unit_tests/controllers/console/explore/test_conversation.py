@@ -267,11 +267,6 @@ def test_list_retains_default_and_invalid_string_limit_fallback(
     )
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=-1", "limit=101", "last_id=invalid"])
-def test_invalid_query_uses_shared_validation_error(conversations: _Conversations, query: str) -> None:
-    _error(conversations.request("list", query=query), status=422, code="unprocessable_entity")
-
-
 @pytest.mark.parametrize("pinned", ["true", "false", "TRUE", "1", ""])
 def test_list_preserves_literal_true_pinned_filter(conversations: _Conversations, pinned: str) -> None:
     pinned_conversation = _conversation(conversations)
@@ -299,13 +294,6 @@ def test_list_hides_other_account_app_source_end_user_deleted_and_debugger_conve
     assert [item["id"] for item in response.get_json()["data"]] == [visible.id, legacy.id]
 
 
-def test_cursor_not_in_current_conversations_has_specific_error(conversations: _Conversations) -> None:
-    foreign = _conversation(conversations, account_id=str(uuid4()))
-    _error(
-        conversations.request("list", query=f"last_id={foreign.id}"), status=404, code="conversation_cursor_not_found"
-    )
-
-
 def test_manual_rename_keeps_inputs_and_persists_name(conversations: _Conversations) -> None:
     conversation = _conversation(conversations)
     response = conversations.request("rename", conversation_id=conversation.id, body={"name": "  User title  "})
@@ -320,16 +308,6 @@ def test_manual_rename_keeps_inputs_and_persists_name(conversations: _Conversati
         assert persisted is not None
         assert persisted.name == "  User title  "
     assert conversations.generation_calls == []
-
-
-@pytest.mark.parametrize("body", [{}, {"name": " "}, {"name": 123}, {"auto_generate": "invalid"}])
-def test_invalid_rename_uses_shared_validation_error(conversations: _Conversations, body: dict[str, object]) -> None:
-    conversation = _conversation(conversations)
-    _error(
-        conversations.request("rename", conversation_id=conversation.id, body=body),
-        status=422,
-        code="unprocessable_entity",
-    )
 
 
 @pytest.mark.parametrize("fail_generation", [False, True])

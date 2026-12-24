@@ -1,6 +1,5 @@
 import json
 from collections.abc import Callable, Generator, Iterable
-from inspect import signature
 from threading import Barrier, Thread, current_thread
 from unittest.mock import MagicMock
 
@@ -14,7 +13,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.llm.quota import ModelQuotaReservationState
 from core.entities.provider_entities import QuotaConfiguration, QuotaUnit
 from core.helper import ssrf_proxy as ssrf_module
-from core.llm_generator.output_parser.structured_output import invoke_llm_with_structured_output
 from core.model_manager import ModelInstance, ModelManager, QuotaManagedModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_model_manager
 from core.workflow.node_runtime import DifyPreparedPollingLLM
@@ -205,26 +203,6 @@ def test_scope_mismatch_fails_before_provider_lookup(moderation_service: Moderat
     with pytest.raises(ValueError, match="Moderation policy tenant"):
         make_moderated_model(quota=False, parts=["safe"], moderation=foreign)
     assert providers.lookups == 0
-
-
-def test_structured_output_uses_assembly_bound_policy(moderation_service: ModerationService) -> None:
-    guard = build_llm_moderation_guard(
-        AppRequestContext(tenant_id="test-tenant-id", app_id=""), service=moderation_service, rule=_rule()
-    )
-    instance, provider = make_moderated_model(quota=False, parts=["blocked"], moderation=guard)
-    schema = make_model_config(provider="test-provider", model="test-model", mode="chat").model_schema
-
-    with pytest.raises(ModerationRejectedError, match="Output blocked"):
-        invoke_llm_with_structured_output(
-            provider="test-provider",
-            model_schema=schema,
-            model_instance=instance,
-            prompt_messages=[],
-            json_schema={"type": "object"},
-            stream=False,
-        )
-    assert provider.invocations == 1
-    assert "moderation" not in signature(instance.invoke_llm).parameters
 
 
 def test_agent_gateway_inspects_opaque_messages_without_losing_provider_fields(

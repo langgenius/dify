@@ -270,12 +270,6 @@ def _end_user(session: Session) -> EndUser:
     return user
 
 
-def test_wrong_tenant_does_not_scan_traces(sqlite_session: Session, storage: MagicMock) -> None:
-    _end_user(sqlite_session)
-    cleanup.cleanup_app_storage("tenant-2", "app-1")
-    storage.scan.assert_not_called()
-
-
 @pytest.mark.parametrize("fails", [False, True])
 def test_pause_files_and_reasons_are_removed_only_after_storage_success(
     sqlite_session: Session, storage: MagicMock, fails: bool

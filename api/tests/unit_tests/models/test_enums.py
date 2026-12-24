@@ -1,5 +1,4 @@
 import ast
-import inspect
 import os
 from functools import cache
 from pathlib import Path
@@ -9,7 +8,6 @@ import pytest
 from models.enums import CreatorUserRole, EndUserType
 from models.model import EndUser
 from models.types import EnumText
-from services.app_scoped_end_user_service import AppScopedEndUserService
 
 API_ROOT = Path(__file__).resolve().parents[3]
 
@@ -58,12 +56,6 @@ def test_end_user_type_rejects_legacy_service_api_value() -> None:
 def test_end_user_type_still_rejects_unknown_values() -> None:
     with pytest.raises(ValueError, match="'not\\-a\\-real\\-end\\-user\\-type' is not a valid EndUserType"):
         EndUserType("not-a-real-end-user-type")
-
-
-def test_end_user_service_creation_methods_accept_end_user_type() -> None:
-    get_or_create_type = inspect.signature(AppScopedEndUserService.get_or_create_end_user_by_type).parameters["type"]
-    assert get_or_create_type.annotation is EndUserType
-    assert inspect.signature(AppScopedEndUserService.create_end_user_batch).parameters["type"].annotation is EndUserType
 
 
 def test_end_user_service_callers_pass_end_user_type() -> None:

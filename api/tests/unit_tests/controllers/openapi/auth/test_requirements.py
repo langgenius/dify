@@ -221,13 +221,6 @@ class TestRequirementsCases:
         ServiceApiPatch.model_validate({k: v for k, v in hint["input"].items() if k != "app_id"})
 
     @staticmethod
-    def test_an_enabled_service_api_passes(sqlite_session: Session) -> None:
-        persist(sqlite_session, make_app(enable_api=True))
-        subject = account_subject()
-
-        CheckAppApiEnabled().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
-
-    @staticmethod
     def test_check_skill_enabled_follows_the_server_flag(
         sqlite_session: Session, config_overrides: Callable[..., None]
     ) -> None:

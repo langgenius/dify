@@ -12,8 +12,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.entities import IMProvider, IMSyncRunStatus
 from core.human_input_v2.im_integration.adapters import (
-    CredentialTestFailure,
-    CredentialTestFailureKind,
     Directory,
     DirectoryReadFailure,
     IMCardEventDecoder,
@@ -75,9 +73,6 @@ class _SlackAdapter:
     @classmethod
     def card_event_decoder(cls) -> IMCardEventDecoder | None:
         return None
-
-    def test_credentials(self) -> CredentialTestFailure:
-        return CredentialTestFailure(CredentialTestFailureKind.UNKNOWN, "not exercised")
 
     @property
     def messaging(self) -> IMMessaging:
