@@ -217,6 +217,7 @@ class TestHandleError:
 
         assert handled is not error
         assert type(handled) is expected_type
+        assert handled.__cause__ is error
         assert _message_state(sqlite_session, "message-1") == (MessageStatus.ERROR, message)
 
     def test_caller_owns_the_transaction(self, sqlite_session: Session) -> None:
