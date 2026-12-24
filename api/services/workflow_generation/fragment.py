@@ -201,11 +201,8 @@ Use the inline canvas when present. Read /canvas.json only for missing details. 
 links the snapshot may be partial: ask for a point closer to the target if necessary.
 
 Define aliases before use. Connect the control path AND bind inputs to upstream outputs.
-Reuse Start or its placeholder for Workflow inputs. Built-in outputs: tool=text/json; LLM=text or
-structured_output.<field>; template-transform/variable-aggregator/iteration=output;
-knowledge-retrieval=result; question-classifier=class_name; http-request=body/status_code.
-End outputs must bind upstream variables (never literals) and use globally unique names across all
-End nodes (or converge branches via variable-aggregator into one shared End).
+Reuse Start or its placeholder for Workflow inputs. Check available variables or read
+/workflow/variables.md before binding unfamiliar node outputs or multiple End nodes.
 Omit model settings to use default_model or retain existing models; discover explicit choices.
 Use if-else case IDs and false for ELSE; semantic routing uses classifier class IDs.
 Insert by unlinking the old edge and wiring both sides. Preserve branch handles and avoid bypasses.
