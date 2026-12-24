@@ -224,9 +224,7 @@ export function PublisherContent({
                 environmentId={BUILT_IN_ENVIRONMENT_ID}
                 variant="publish"
                 canDeploy={supportsMultiEnvironment}
-                enabled={
-                  supportsMultiEnvironment || systemFeatures.deployment_edition === 'ENTERPRISE'
-                }
+                enabled={systemFeatures.enable_app_deploy === true}
                 preferListQuery={supportsMultiEnvironment}
               />
             ),

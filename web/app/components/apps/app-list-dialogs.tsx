@@ -145,6 +145,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                         handles.duplicate.close()
                         void navigate(
                           getRedirectionPath(newApp, {
+                            appDeployEnabled: systemFeatures.enable_app_deploy,
                             currentUserId,
                             resourceMaintainer: newApp.maintainer ?? undefined,
                             workspacePermissionKeys,

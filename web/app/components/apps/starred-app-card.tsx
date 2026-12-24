@@ -67,6 +67,7 @@ export const StarredAppCard = memo(
       return `${t(($) => $.editedAt, { ns: 'common' })} ${timeText}`
     }, [app.created_at, app.updated_at, t])
     const href = getRedirectionPath(app, {
+      appDeployEnabled: systemFeatures.enable_app_deploy,
       currentUserId,
       resourceMaintainer: app.maintainer,
       workspacePermissionKeys,

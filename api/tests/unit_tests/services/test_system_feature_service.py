@@ -90,6 +90,32 @@ def test_public_agent_tracing_gate_uses_configured_value_in_every_edition(
 
 
 @pytest.mark.parametrize(
+    ("edition", "info", "expected"),
+    [
+        (DeploymentEdition.COMMUNITY, {"EnableAppDeploy": True}, False),
+        (DeploymentEdition.CLOUD, {"EnableAppDeploy": True}, False),
+        (DeploymentEdition.ENTERPRISE, {}, False),
+        (DeploymentEdition.ENTERPRISE, {"EnableAppDeploy": False}, False),
+        (DeploymentEdition.ENTERPRISE, {"EnableAppDeploy": "false"}, False),
+        (DeploymentEdition.ENTERPRISE, {"EnableAppDeploy": True}, True),
+    ],
+)
+def test_app_deploy_requires_enterprise_capability(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+    info: dict[str, object],
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+    monkeypatch.setattr("services.system_feature_service.EnterpriseService.get_info", lambda: info)
+
+    features = SystemFeatureService.get_public_system_features()
+
+    assert features.model_dump(mode="json")["enable_app_deploy"] is expected
+
+
+@pytest.mark.parametrize(
     "edition",
     [
         DeploymentEdition.COMMUNITY,

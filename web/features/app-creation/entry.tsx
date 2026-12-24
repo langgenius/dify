@@ -122,6 +122,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
           onCreated?.()
           void navigate(
             getRedirectionPath(app, {
+              appDeployEnabled: systemFeatures.enable_app_deploy,
               currentUserId,
               resourceMaintainer: app.maintainer,
               workspacePermissionKeys,

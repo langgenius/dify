@@ -12,6 +12,8 @@ export const deploymentEditionAtom = atom((get) => {
   return get(systemFeaturesAtom).deployment_edition
 })
 
+export const appDeployEnabledAtom = atom((get) => get(systemFeaturesAtom).enable_app_deploy)
+
 export const rbacEnabledAtom = atom((get) => {
   return get(systemFeaturesAtom).rbac_enabled
 })

@@ -1958,6 +1958,7 @@ export type WebSystemFeatureResponse = {
   branding: BrandingModel
   console_web_url: string
   deployment_edition: DeploymentEdition
+  enable_app_deploy: boolean
   enable_change_email: boolean
   enable_creators_platform: boolean
   enable_email_code_login: boolean

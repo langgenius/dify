@@ -70,6 +70,9 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       'apps.byAppId.workflows.publish.get': api.published,
       'enterprise.appDeploy.deploymentService.listAppEnvironments': api.environments,
+      'enterprise.appDeploy.deploymentService.getBuiltInSuspension': async () => ({
+        suspension: { suspended: false },
+      }),
       'enterprise.appDeploy.deploymentService.listEnvironmentDeployments': api.deployments,
       'enterprise.appDeploy.deploymentService.precheckWorkflowDeployment': async () => ({
         unsupported_nodes: [],
@@ -143,7 +146,11 @@ function renderPublisher({
     {
       queryClient,
       workspacePermissionKeys,
-      systemFeatures: { webapp_auth: { enabled: true }, ...systemFeatures },
+      systemFeatures: {
+        enable_app_deploy: true,
+        webapp_auth: { enabled: true },
+        ...systemFeatures,
+      },
     },
   )
   return { queryClient, store, unmount }
@@ -250,13 +257,15 @@ it('offers environment deployment for a workflow app with deploy permission', as
 })
 
 it.each([
+  { mode: 'workflow' as const, permission_keys: [AppACLPermission.Deploy], enabled: false },
   { mode: 'workflow' as const, permission_keys: [] },
   { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy] },
 ])(
   'withholds environment deployment for $mode without deploy eligibility ($permission_keys)',
-  async ({ mode, permission_keys }) => {
+  async ({ mode, permission_keys, enabled = true }) => {
     const user = userEvent.setup()
     renderPublisher({
+      systemFeatures: { enable_app_deploy: enabled },
       app: { mode, permission_keys },
       workspacePermissionKeys: [],
     })

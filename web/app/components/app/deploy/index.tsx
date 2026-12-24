@@ -3,10 +3,12 @@ import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { useLocale } from '#i18n'
+import { supportsAppDeploy } from '@/app/components/apps/app-type'
 import { TextLink } from '@/app/components/base/text-link'
 import { getEnterpriseDocUrl } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { appDeployEnabledAtom } from '@/features/system-features/state'
 import { getDocLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -76,8 +78,8 @@ export default function AppDeploy() {
     workspacePermissionKeys,
   })
 
-  if ((appDetail.mode !== 'workflow' && appDetail.mode !== 'advanced-chat') || !canDeploy)
-    return null
+  const appDeployEnabled = useAtomValue(appDeployEnabledAtom)
+  if (!supportsAppDeploy(appDetail.mode, appDeployEnabled) || !canDeploy) return null
 
   return (
     <AppDeployStateBoundary appId={appDetail.id}>

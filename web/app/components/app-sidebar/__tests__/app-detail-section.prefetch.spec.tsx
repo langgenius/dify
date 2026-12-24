@@ -63,10 +63,12 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 function renderAppDetailSection({
   mode = 'workflow',
+  appDeployEnabled = false,
   pathname = '/app/app-1/overview',
   workflow = { id: 'wf-1', type: 'workflow' },
 }: {
   mode?: AppDetailWithSite['mode']
+  appDeployEnabled?: boolean
   pathname?: string
   workflow?: AppDetailWithSite['workflow']
 } = {}) {
@@ -74,7 +76,7 @@ function renderAppDetailSection({
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient, { id: 'user-1', timezone: 'Asia/Shanghai' })
   seedSystemFeatures(queryClient, {
-    deployment_edition: 'COMMUNITY',
+    enable_app_deploy: appDeployEnabled,
     rbac_enabled: true,
   })
   seedFeatures(queryClient, {
@@ -181,6 +183,7 @@ describe('AppDetailSection intent prefetching (workflow, deploy, access-config, 
     vi.useFakeTimers()
     try {
       const { queryClient } = renderAppDetailSection({
+        appDeployEnabled: true,
         mode: 'workflow',
         pathname: '/app/app-1/overview',
       })

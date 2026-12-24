@@ -22,12 +22,14 @@ import AppDetailSection from '../app-detail-section'
 async function renderSection({
   mode = 'chat',
   permissions = [],
+  appDeployEnabled = false,
   rbacEnabled = true,
   evaluation = 'unavailable',
   publishedWorkflow = false,
 }: {
   mode?: AppDetailWithSite['mode']
   permissions?: string[]
+  appDeployEnabled?: boolean
   rbacEnabled?: boolean
   evaluation?: 'enabled' | 'upgrade' | 'unavailable'
   publishedWorkflow?: boolean
@@ -35,6 +37,7 @@ async function renderSection({
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
   seedSystemFeatures(queryClient, {
+    enable_app_deploy: appDeployEnabled,
     rbac_enabled: rbacEnabled,
   })
   seedFeatures(queryClient, {
@@ -147,9 +150,27 @@ describe('AppDetailSection', () => {
     }
   })
 
+  it('hides Deploy when RBAC grants deployment but Enterprise does not advertise it', async () => {
+    const screen = await renderSection({
+      mode: 'workflow',
+      permissions: [
+        AppACLPermission.ViewLayout,
+        AppACLPermission.Deploy,
+        AppACLPermission.LogAndAnnotation,
+      ],
+    })
+    await expect
+      .element(screen.getByRole('link', { name: 'common.appMenus.promptEng' }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('link', { name: 'common.appMenus.deploy' }))
+      .not.toBeInTheDocument()
+  })
+
   it('uses workflow routes while omitting unsupported annotations', async () => {
     const screen = await renderSection({
       mode: 'workflow',
+      appDeployEnabled: true,
       permissions: [
         AppACLPermission.ViewLayout,
         AppACLPermission.Deploy,
@@ -174,6 +195,7 @@ describe('AppDetailSection', () => {
   it('does not grant destinations from an unrelated permission or app mode', async () => {
     const screen = await renderSection({
       mode: 'agent',
+      appDeployEnabled: true,
       permissions: [AppACLPermission.Deploy, AppACLPermission.AccessConfig],
     })
 
