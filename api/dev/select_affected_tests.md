@@ -27,6 +27,9 @@ The record also holds a digest of every source file. Test files that changed on 
 made always run with a production change. Other code that changed since then adds the tests that
 executed it if it imports an edited file and names something edited there.
 
+Coverage does not follow child processes. Tests that start one through `sys.executable` always run with
+a production change, except the ones that only run repository scripts.
+
 Integration tests have no record. They are skipped only when the change touches neither
 production code nor their own files.
 

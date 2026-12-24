@@ -603,8 +603,18 @@ class Selector:
             # Main gained these after the record was made, so nothing is known about them.
             selected |= self.tests - self.map.tests
             selected |= self._outdated(self.map, changes)
+            selected |= self._starting_python()
         recorded = {path for path in selected & self.tests if _RECORDED_TESTS.match(path)}
         return Selection(recorded, integration)
+
+    def _starting_python(self) -> set[str]:
+        """Tests that run code in a child interpreter, which the record cannot see."""
+        result: set[str] = set()
+        for path, source in self.sources.items():
+            # The command tests run repository scripts, which have their own rule.
+            if _is_support(path) and "sys.executable" in source and not path.startswith(f"{_CONTRACTS}commands/"):
+                result |= self._test_closure(path)
+        return result
 
     def _outdated(self, record: CoverageMap, changes: Sequence[Change]) -> set[str]:
         """Tests that may reach the change only through code that is newer than the record."""

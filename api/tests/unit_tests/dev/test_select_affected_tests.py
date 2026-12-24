@@ -503,6 +503,28 @@ def test_fixture_is_followed_by_its_declared_name(before: str | None) -> None:
     assert _names(selection) == {"test_direct.py", "test_nested.py"}
 
 
+def test_production_change_runs_tests_that_start_python() -> None:
+    path = "api/services/uses_max.py"
+    direct, indirect = f"{UNIT}/test_child_process.py", f"{UNIT}/test_worker_process.py"
+    script = "api/tests/e2e_tests/contracts/commands/test_guard.py"
+    sources = {
+        **SOURCES,
+        path: SOURCES[path].replace("return 0", "return 9"),
+        direct: "subprocess.run([sys.executable, '-c', 'import app'])\n",
+        "api/tests/helpers/process.py": "def start():\n    return subprocess.run([sys.executable])\n",
+        indirect: "from tests.helpers.process import start\n",
+        script: "subprocess.run([sys.executable, 'scripts/guard.py'])\n",
+    }
+    record = _map()
+    record.tests.update({direct, indirect, script})
+    record.sources.update(_digests(sources))
+    selector = Selector(sources, record, record.tests)
+    production = selector.select([Change(path, SOURCES[path], sources[path])])
+    assert production.tests == {f"{UNIT}/test_free.py", direct, indirect}
+    helper = "api/tests/helpers/clock.py"
+    assert selector.select([Change(helper, "", SOURCES[helper])]).tests == {f"{UNIT}/test_wait.py"}
+
+
 def test_newer_caller_is_found_through_an_import_alias() -> None:
     path, newer = "api/libs/limits.py", "api/libs/email_i18n.py"
     after = SOURCES[path].replace("return x", "return x + 1")
