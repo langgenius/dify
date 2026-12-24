@@ -3517,6 +3517,7 @@ class TestResponseMetadata:
     @pytest.mark.parametrize("rejected", ['["private-response-sentinel"]', '{"secret":"private-response-sentinel"}'])
     def test_metadata_records_actual_usage_for_rejected_reply_and_successful_retry(self, rejected, caplog):
         from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
+
         def validate(parsed):
             if "config" not in parsed:
                 raise _StageSchemaError("Planner", "missing config")
