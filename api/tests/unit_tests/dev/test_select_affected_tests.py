@@ -388,6 +388,79 @@ def test_setting_reaches_tests_through_constants_and_direct_use() -> None:
     assert f"{UNIT}/test_free.py" not in selection.tests
 
 
+@pytest.mark.parametrize(
+    ("added", "registers"),
+    [
+        ("REGISTRATION = register(run)\n", True),
+        ("@signal.connect\ndef receive(): ...\n", True),
+        ("@registry.add('x')\nclass Added: ...\n", True),
+        # These only build a value that nothing uses yet.
+        ("LIMIT = 3\n", False),
+        ("logger = logging.getLogger(__name__)\n", False),
+        ("@dataclass(frozen=True)\nclass Added: ...\n", False),
+        ("def helper(): ...\n", False),
+    ],
+)
+def test_added_definition_counts_when_defining_it_runs_code(added: str, registers: bool) -> None:
+    path = "api/services/child.py"
+    selection = _select(path, "class Child", f"{added}\nclass Child")
+    assert _names(selection) == ({"test_child.py"} if registers else set())
+
+
+def test_newer_caller_is_found_through_an_import_alias() -> None:
+    path, newer = "api/libs/limits.py", "api/libs/email_i18n.py"
+    after = SOURCES[path].replace("return x", "return x + 1")
+    caller = "from libs.limits import clamp as cap\n\ndef render():\n    cap(1)\n"
+    sources = {**SOURCES, path: after, newer: caller}
+    tests = {name for name in sources if _is_test_file(name)}
+    selection = Selector(sources, _map(), tests).select([Change(path, SOURCES[path], after)])
+    assert _names(selection) == {"test_free.py", "test_mail.py"}
+
+
+@pytest.mark.parametrize(
+    ("base", "expected"),
+    [
+        # The inherited method is in the repository, so only its callers can notice the override.
+        ("Parent", {"called"}),
+        ("Middle", {"called"}),
+        ("shared.Parent", {"called", "used"}),
+        # A dependency's implementation is not in the record, whatever else has the same name.
+        ("BaseModel", {"called", "used"}),
+        # Nothing was inherited, so nothing changes for existing tests.
+        ("Empty", set()),
+        ("Protocol", set()),
+    ],
+)
+def test_new_method_reaches_the_callers_of_what_it_overrides(base: str, expected: set[str]) -> None:
+    tests = {name: f"{UNIT}/test_{name}.py" for name in ("called", "used", "elsewhere")}
+    path = "api/services/model.py"
+    before = (
+        "from libs import shared\nfrom libs.shared import Empty, Middle, Parent\nfrom pydantic import BaseModel\n"
+        f"from typing import Protocol\n\nclass Model({base}):\n    def own(self): ...\n"
+    )
+    after = before + "\n    def dump(self): ...\n"
+    sources = {
+        path: after,
+        "api/libs/shared.py": (
+            "class Parent:\n    def dump(self): ...\n\nclass Middle(Parent): ...\n\nclass Empty: ...\n"
+        ),
+        "api/libs/unrelated.py": "class Unrelated:\n    def dump(self): ...\n",
+        **dict.fromkeys(tests.values(), ""),
+    }
+    record = CoverageMap(
+        set(tests.values()),
+        {
+            path: {"Model.own": {tests["called"], tests["used"]}},
+            "api/libs/shared.py": {"Parent.dump": {tests["called"], tests["elsewhere"]}},
+            "api/libs/unrelated.py": {"Unrelated.dump": {tests["elsewhere"]}},
+        },
+        {},
+        _digests(sources),
+    )
+    selection = Selector(sources, record, set(tests.values())).select([Change(path, before, after)])
+    assert selection.tests == {tests[name] for name in expected}
+
+
 @pytest.mark.parametrize("path", ["api/providers/conftest.py", "api/providers/vdb/conftest.py", "api/conftest.py"])
 def test_conftest_outside_a_tests_directory_affects_the_tests_below_it(path: str) -> None:
     test = "api/providers/vdb/sample/tests/unit_tests/test_sample.py"

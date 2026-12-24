@@ -89,9 +89,55 @@ class Definition:
     attribute: str | None = None
     # Whether running the statement can do more than bind the names in `defines`.
     effects: bool = False
+    # Whether defining it runs other code, such as a decorator or the call in `x = register()`.
+    calls: bool = False
     # What callers and importers of a function can observe without running it.
     decorators: str = ""
     signature: str = ""
+
+
+# Calls and decorators that only build a value. Anything else could register something.
+_PURE_CALLS = frozenset(
+    {
+        "ContextVar",
+        "Decimal",
+        "Field",
+        "Literal",
+        "NewType",
+        "ParamSpec",
+        "Path",
+        "TypeAdapter",
+        "TypeVar",
+        "asynccontextmanager",
+        "cache",
+        "cast",
+        "compile",
+        "contextmanager",
+        "dataclass",
+        "dict",
+        "field",
+        "final",
+        "float",
+        "frozenset",
+        "getLogger",
+        "int",
+        "len",
+        "lru_cache",
+        "namedtuple",
+        "overload",
+        "override",
+        "runtime_checkable",
+        "set",
+        "sorted",
+        "str",
+        "timedelta",
+        "total_ordering",
+        "tuple",
+        "wraps",
+    }
+)
+# Bases that contribute no method an override could replace.
+_NEUTRAL_BASES = frozenset({"ABC", "Generic", "Protocol", "object"})
 
 
 @dataclass
@@ -106,7 +152,8 @@ class Module:
     layout: list[tuple[str, frozenset[str]]] = field(default_factory=list)
     # Every import in the file, including those inside functions.
     edges: list[tuple[str, str | None, str]] = field(default_factory=list)
-    classes_with_bases: set[str] = field(default_factory=set)
+    # Class -> the names of its bases, with those of nested classes.
+    bases: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
 
     @property
     def defined(self) -> frozenset[str]:
@@ -129,6 +176,25 @@ def _names(node: ast.AST) -> frozenset[str]:
             if " " not in child.value or "|" in child.value or "[" in child.value:
                 found.update(_IDENTIFIER.findall(child.value))
     return frozenset(found)
+
+
+def _last_name(node: ast.expr) -> str:
+    """`c` for `a.b.c`, `c(...)`, and `c[...]`."""
+    while isinstance(node, ast.Call | ast.Subscript):
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+
+
+def _calls(nodes: Iterable[ast.AST]) -> bool:
+    return any(
+        isinstance(child, ast.Call) and _last_name(child) not in _PURE_CALLS
+        for node in nodes
+        for child in ast.walk(node)
+    )
+
+
+def _decorated(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> bool:
+    return any(_last_name(decorator) not in _PURE_CALLS for decorator in node.decorator_list)
 
 
 def _blocks(node: ast.If | ast.Try | ast.With) -> list[list[ast.stmt]]:
@@ -202,15 +268,22 @@ def parse_module(source: str, package: str = "") -> Module:
                     ast.dump(node),
                     _names(node),
                     owner,
+                    calls=_decorated(node),
                     decorators=str([ast.dump(decorator) for decorator in node.decorator_list]),
                     signature=f"{type(node).__name__} {ast.dump(node.args)} {node.returns and ast.dump(node.returns)}",
                 )
             elif isinstance(node, ast.ClassDef):
                 shell = ast.ClassDef(node.name, node.bases, node.keywords, [], node.decorator_list, node.type_params)
                 name = owner or node.name
-                add_statement(f"{prefix}{ast.dump(shell)}", Definition("", _names(shell), owner, frozenset({name})))
-                if node.bases:
-                    module.classes_with_bases.add(name)
+                add_statement(
+                    f"{prefix}{ast.dump(shell)}",
+                    Definition("", _names(shell), owner, frozenset({name}), calls=_decorated(node)),
+                )
+                module.bases[name].update(
+                    # A dotted base stays unresolved, because its last part can also name something else here.
+                    ast.unparse(base.value if isinstance(base, ast.Subscript) else base)
+                    for base in node.bases
+                )
                 visit(node.body, f"{prefix}{node.name}.", name, type_checking)
             elif isinstance(node, ast.Import | ast.ImportFrom):
                 for bound, target, original in _import_bindings(node, package):
@@ -253,6 +326,7 @@ def parse_module(source: str, package: str = "") -> Module:
                         attribute,
                         effects=not defines
                         or not isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign | ast.TypeAlias),
+                        calls=_calls([node]),
                     ),
                 )
 
@@ -510,6 +584,7 @@ class Selector:
             if not self._is_production(change.path) or not change.path.endswith(".py"):
                 continue
             symbols = self._changed_symbols(change)
+            symbols |= {bound for _, original, bound in self.importers.get(change.path, ()) if original in symbols}
             # Requiring an import keeps common names, such as `get`, from matching everywhere.
             for path in newer & {importer for importer, _, _ in self.importers.get(change.path, ())}:
                 if _is_support(path):
@@ -766,13 +841,16 @@ class Selector:
                 result |= self._reading_setting(path, statement.attribute)
                 continue
             traced |= defines & known
-            if statement.effects:
+            if statement.effects or (statement.calls and statement.owner is None and not defines & known):
                 # A bare call, such as a registration, has effects that no name leads to.
                 result |= self._reaching_module(path)
         for name, origin in old.imports.items():
             # Code that still uses a removed import now fails.
             if not origin[2] and new.imports.get(name) != origin:
                 traced.add(name)
+        if any(item.calls and item.owner is None for name, item in new.functions.items() if name not in old.functions):
+            # The decorator of a new function can register it.
+            result |= self._reaching_module(path)
         # A name that keeps its spelling but becomes something else.
         traced |= {name for name in new.functions if name in known and name not in old.functions}
         for name in new.functions.keys() - old.functions.keys():
@@ -783,8 +861,8 @@ class Selector:
             if method.startswith("__") and method.endswith("__"):
                 # Python calls these implicitly, and every class inherits defaults from `object`.
                 traced.add(owner)
-            elif owner in new.classes_with_bases:
-                result |= self._overriding(path, owner, method)
+            else:
+                result |= self._overriding(path, new, owner, method)
         loads = old.loads ^ new.loads if change.new is not None else set()
         for bound, _, _ in loads:
             traced.add(bound)
@@ -842,17 +920,30 @@ class Selector:
         self._called[path, owner, method] = result & self._tracing(path, owner)
         return self._called[path, owner, method]
 
-    def _overriding(self, path: str, owner: str, method: str) -> set[str]:
+    def _overriding(self, path: str, edited: Module, owner: str, method: str) -> set[str]:
         """Tests that could now call a new method where they called an inherited one before."""
-        users = self._tracing(path, owner)
-        inherited = [
-            tests
-            for functions in self._record().functions.values()
-            for name, tests in functions.items()
-            if name.rsplit(".", 1)[-1] == method
-        ]
-        # The method may override a dependency's, which the record does not contain.
-        return users & set().union(*inherited) if inherited else users
+        inherited: set[str] = set()
+        seen: set[tuple[str, str]] = set()
+        pending = [(path, owner)]
+        while pending:
+            current, name = pending.pop()
+            if (current, name) in seen:
+                continue
+            seen.add((current, name))
+            module = edited if current == path else self.module(current)
+            if (current, name) != (path, owner) and f"{name}.{method}" in module.functions:
+                inherited |= self._executing(current, f"{name}.{method}")
+            for base in module.bases.get(name, set()) - _NEUTRAL_BASES:
+                if base in module.bases:
+                    pending.append((current, base))
+                    continue
+                target, original, _ = module.imports.get(base, ("", None, False))
+                source = self.module_paths.get(target)
+                if original is None or source not in self.sources or original not in self.module(source).bases:
+                    # A dependency's class may define the method, and the record does not contain it.
+                    return self._tracing(path, owner)
+                pending.append((source, original))
+        return inherited & self._tracing(path, owner) if inherited else inherited
 
     def _reaching_module(self, path: str) -> set[str]:
         """Tests that execute a module or one of its direct importers."""
