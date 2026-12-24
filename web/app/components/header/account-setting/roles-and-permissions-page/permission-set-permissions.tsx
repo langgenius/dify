@@ -1,13 +1,12 @@
 import type { RbacResourceType } from '@dify/contracts/api/console/workspaces/types.gen'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseQueries } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { consoleQuery } from '@/service/console'
 import { getAccessLevels } from './access-levels'
 import { FillPermissionsMenu } from './fill-permissions-menu'
 import { PermissionSections } from './permission-editor'
-import { permissionSetListOptions } from './queries'
+import { permissionSetCatalogOptions, permissionSetListOptions } from './queries'
 
 /** Edits or shows the permissions of a permission set. */
 export function SetPermissions({
@@ -23,12 +22,12 @@ export function SetPermissions({
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
-  const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
-  const { data: catalog } = useSuspenseQuery(
-    consoleQuery.workspaces.current.rbac.rolePermissions.catalog[resourceType].get.queryOptions({
-      input: {},
-    }),
-  )
+  const [{ data }, { data: catalog }] = useSuspenseQueries({
+    queries: [
+      permissionSetListOptions(resourceType, language),
+      permissionSetCatalogOptions(resourceType),
+    ],
+  })
   const permissions = catalog.groups?.flatMap((group) => group.permissions ?? []) ?? []
   const matrix = data.items ?? []
 

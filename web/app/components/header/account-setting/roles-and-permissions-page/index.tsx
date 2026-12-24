@@ -32,7 +32,14 @@ import { GroupIcon } from './group-icon'
 import { PermissionSetEditor } from './permission-set-editor'
 import { PermissionSetList, PermissionSetListSkeleton } from './permission-set-list'
 import { PermissionSetViewer } from './permission-set-viewer'
-import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
+import {
+  getRoleMembers,
+  memberListOptions,
+  permissionSetCatalogOptions,
+  permissionSetListOptions,
+  roleCatalogOptions,
+  roleListOptions,
+} from './queries'
 import { RoleEditor } from './role-editor'
 import { RoleList } from './role-list'
 import { RoleTableSkeleton } from './role-table-skeleton'
@@ -57,9 +64,7 @@ export function RolesAndPermissionsPage({
   usePrefetchQuery(permissionSetListOptions('dataset', language))
   usePrefetchQuery(permissionSetListOptions('agent', language))
   usePrefetchQuery(memberListOptions(language))
-  usePrefetchQuery(
-    consoleQuery.workspaces.current.rbac.rolePermissions.catalog.get.queryOptions({ input: {} }),
-  )
+  usePrefetchQuery(roleCatalogOptions())
 
   return (
     <Tabs
@@ -120,8 +125,7 @@ function RolesPanel() {
   )
   const duplicateRole = (role: RbacRole) => {
     if (duplication.isPending && duplication.variables.params.role_id === role.id) return
-    const hasNoMembers =
-      members && !members.accounts.some(({ roles }) => roles?.some(({ id }) => id === role.id))
+    const hasNoMembers = members && getRoleMembers(members, role.id).length === 0
     if (hasNoMembers)
       duplication.mutate({ params: { role_id: role.id }, body: { copy_member: false } })
     else duplicateHandle.openWithPayload(role)
@@ -201,8 +205,15 @@ function PermissionSetsPanel() {
   const lists = useQueries({
     queries: RESOURCE_TYPES.map((resourceType) => permissionSetListOptions(resourceType, language)),
   })
-  // The groups appear together instead of pushing each other down as each one loads.
-  const isPending = lists.some((list) => list.isPending)
+  // The groups appear together instead of pushing each other down, but do not wait for one whose
+  // request has failed.
+  const isFirstLoad = lists.some(
+    (list) => list.isPending && list.failureCount === 0 && list.errorUpdateCount === 0,
+  )
+  // The sheets open with their permissions instead of loading them.
+  usePrefetchQuery(permissionSetCatalogOptions('app'))
+  usePrefetchQuery(permissionSetCatalogOptions('dataset'))
+  usePrefetchQuery(permissionSetCatalogOptions('agent'))
   const addSetRef = useRef<HTMLButtonElement>(null)
   const id = useId()
 
@@ -230,31 +241,34 @@ function PermissionSetsPanel() {
           </MenuContent>
         </Menu>
       </div>
-      {RESOURCE_TYPES.map((resourceType, index) => (
-        <section key={resourceType} aria-labelledby={`${id}-${resourceType}`}>
-          <h3
-            id={`${id}-${resourceType}`}
-            className="flex items-center gap-1.5 px-3 pt-5 pb-1 system-xs-semibold text-text-tertiary"
-          >
-            <GroupIcon groupKey={resourceType} />
-            {t(($) => $[`group.${resourceType}`])}
-          </h3>
-          {isPending ? (
-            <PermissionSetListSkeleton />
-          ) : lists[index]?.data ? (
-            <PermissionSetList
-              matrix={lists[index].data.items ?? []}
-              resourceType={resourceType}
-              editorHandle={editorHandle}
-              viewerHandle={viewerHandle}
-              addSetRef={addSetRef}
-              onDuplicate={duplicateSet}
-            />
-          ) : (
-            <LoadError onRetry={() => void lists[index]?.refetch()} />
-          )}
-        </section>
-      ))}
+      {lists.map((list, index) => {
+        const resourceType = RESOURCE_TYPES[index]!
+        return (
+          <section key={resourceType} aria-labelledby={`${id}-${resourceType}`}>
+            <h3
+              id={`${id}-${resourceType}`}
+              className="flex items-center gap-1.5 px-3 pt-5 pb-1 system-xs-semibold text-text-tertiary"
+            >
+              <GroupIcon groupKey={resourceType} />
+              {t(($) => $[`group.${resourceType}`])}
+            </h3>
+            {!isFirstLoad && list.data ? (
+              <PermissionSetList
+                matrix={list.data.items ?? []}
+                resourceType={resourceType}
+                editorHandle={editorHandle}
+                viewerHandle={viewerHandle}
+                addSetRef={addSetRef}
+                onDuplicate={duplicateSet}
+              />
+            ) : isFirstLoad || list.isPending ? (
+              <PermissionSetListSkeleton />
+            ) : (
+              <LoadError onRetry={() => void list.refetch()} />
+            )}
+          </section>
+        )
+      })}
       <ViewerSheet handle={viewerHandle}>
         {(target) => (
           <PermissionSetViewer

@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
-import { memberListOptions } from './queries'
+import { getRoleMembers, memberListOptions } from './queries'
 
 /** Asks whether the copy of a role keeps its members. */
 export function DuplicateRoleDialog({ handle }: { handle: AlertDialogHandle<RbacRole> }) {
@@ -53,9 +53,7 @@ export function DuplicateRoleDialog({ handle }: { handle: AlertDialogHandle<Rbac
                   {t(($) => $['role.copyMembersDescription'], {
                     ns: 'permission',
                     name: role.name,
-                    count: members.accounts.filter((member) =>
-                      member.roles?.some(({ id }) => id === role.id),
-                    ).length,
+                    count: getRoleMembers(members, role.id).length,
                   })}
                 </AlertDialogDescription>
               )}

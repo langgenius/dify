@@ -15,7 +15,6 @@ import { useLocale } from '#i18n'
 import { SearchInput } from '@/app/components/base/search-input'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { consoleQuery } from '@/service/console'
 import { isWorkspacePermissionVisible } from '../workspace-permission-visibility'
 import {
   getAccessLevelNameKey,
@@ -30,7 +29,7 @@ import {
   getPermissionGroupName,
   getPermissionName,
 } from './permission-text'
-import { permissionSetListOptions } from './queries'
+import { permissionSetListOptions, roleCatalogOptions } from './queries'
 
 const NO_LEVELS: AccessLevelDefinition[] = []
 
@@ -45,9 +44,7 @@ export function PermissionEditor({
 }: Omit<PermissionSelection, 'defaultSetPermissions' | 'grantableKeys'> & { roleId?: string }) {
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  const { data: catalog } = useSuspenseQuery(
-    consoleQuery.workspaces.current.rbac.rolePermissions.catalog.get.queryOptions({ input: {} }),
-  )
+  const { data: catalog } = useSuspenseQuery(roleCatalogOptions())
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
   const areas = catalog.groups ?? []

@@ -175,16 +175,18 @@ it('keeps the other resource types when one fails to load', async () => {
     apiError({ status: 500, message: 'Unavailable' }),
   )
   const screen = await renderSets()
-  await expect
-    .element(
-      screen
-        .getByRole('region', { name: 'permission.group.app' })
-        .getByRole('button', { name: 'common.operation.retry' }),
-    )
-    .toBeVisible()
-  await expect
-    .element(screen.getByRole('button', { name: 'dataset full', exact: true }))
-    .toBeVisible()
+  const retry = screen
+    .getByRole('region', { name: 'permission.group.app' })
+    .getByRole('button', { name: 'common.operation.retry' })
+  const datasetSet = screen.getByRole('button', { name: 'dataset full', exact: true })
+  await expect.element(retry).toBeVisible()
+  await expect.element(datasetSet).toBeVisible()
+
+  const pending = hold(fake.console.workspaces.current.rbac.workspace.apps.accessPolicy.get)
+  await retry.click()
+  await pending.arrived
+  await expect.element(retry).not.toBeInTheDocument()
+  await expect.element(datasetSet).toBeVisible()
 })
 
 it('lists permission sets when the roles that use them fail to load', async () => {
@@ -207,4 +209,17 @@ it('shows the resource types together once all of them have loaded', async () =>
   await expect
     .element(screen.getByRole('button', { name: 'agent full', exact: true }))
     .toBeVisible()
+})
+
+it('does not hold back the other resource types while a failed one is tried again', async () => {
+  fake.console.workspaces.current.rbac.workspace.apps.accessPolicy.get.mockRejectedValue(
+    apiError({ status: 500, message: 'Unavailable' }),
+  )
+  const { screen } = await renderPage({ tab: ACCOUNT_SETTING_TAB.PERMISSION_SET, retry: true })
+  await expect
+    .element(screen.getByRole('button', { name: 'dataset full', exact: true }))
+    .toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'common.operation.retry' }))
+    .not.toBeInTheDocument()
 })
