@@ -8,8 +8,9 @@ import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom, rbacEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { BillingPermission, hasPermission } from '@/utils/permission'
+import { hasPermission } from '@/utils/permission'
 import { getBillingErrorMessage } from '../billing-error'
+import { BillingPermission } from '../permissions'
 import { PlanComp, PlanLoading } from '../plan'
 
 function BillingLinkError({ error }: { error: unknown }) {
