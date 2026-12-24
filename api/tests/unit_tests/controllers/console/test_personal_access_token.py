@@ -18,13 +18,13 @@ from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER
 from dify_app import DifyApp
 from enums import DeploymentEdition
-from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader, bind_account_only_loader, login_manager
 from extensions.ext_redis import RedisClientWrapper
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
 from models import App, AppMode
 from models.account import Tenant, TenantAccountJoin, TenantAccountRole
+from tests.helpers.unit.account_domain import AccountDomain
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
@@ -56,7 +56,7 @@ def client(
     _pat_app: DifyApp,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    account_application_services: ApplicationServices,
+    account_domain: AccountDomain,
     rbac_enabled: bool,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> Iterator[FlaskClient]:
@@ -84,23 +84,25 @@ def client(
     with sqlite_session_factory.begin() as session:
         session.add(account)
     monkeypatch.setitem(_pat_app.config, "TEST_BROWSER_ACCOUNT", account)
-    bind_account_loader(_pat_app, account_application_services.accounts.identity.load_user)
-    bind_account_only_loader(_pat_app, account_application_services.accounts.identity.load_account)
     services = build_application_services(
         database_client=sqlite_session_factory,
         deployment_edition=DeploymentEdition.COMMUNITY,
         initialization_password="",
         redis=redis_transport[0],
     )
-    monkeypatch.setitem(
-        _pat_app.extensions,
-        "application_services",
-        replace(
-            services,
-            accounts=account_application_services.accounts,
-            workspaces=account_application_services.workspaces,
+    services = replace(
+        services,
+        accounts=replace(services.accounts, lifecycle=account_domain.accounts),
+        workspaces=replace(
+            services.workspaces,
+            members=account_domain.members,
+            provisioning=account_domain.provisioning,
+            invitations=account_domain.invitations,
         ),
     )
+    bind_account_loader(_pat_app, services.accounts.identity.load_user)
+    bind_account_only_loader(_pat_app, services.accounts.identity.load_account)
+    monkeypatch.setitem(_pat_app.extensions, "application_services", services)
 
     with _pat_app.test_client() as browser:
         browser.set_cookie("access_token", PassportService().issue({"user_id": account.id}))

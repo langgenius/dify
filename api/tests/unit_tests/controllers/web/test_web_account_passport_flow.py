@@ -331,9 +331,8 @@ def test_account_passport_uses_one_validated_policy(
     status: int,
     code: str | None,
 ) -> None:
-    flask = Flask(__name__)
-    flask.extensions["application_services"] = identity_flow.services
-    flask.register_blueprint(bp)
+    flask = _get_passport_web_app()
+    monkeypatch.setitem(flask.extensions, "application_services", identity_flow.services)
     monkeypatch.setattr(identity_flow.services.webapp_access, "_webapp_auth_enabled", True)
     modes = iter([mode, "sso_verified"])
     checked = False
@@ -363,3 +362,15 @@ def test_account_passport_uses_one_validated_policy(
         assert "access_token" not in response.get_json()
     else:
         assert identity_flow.signer.verify(response.get_json()["access_token"])["token_source"] == "webapp_account"
+
+
+_PASSPORT_WEB_APP: Flask | None = None
+
+
+def _get_passport_web_app() -> Flask:
+    global _PASSPORT_WEB_APP
+    if _PASSPORT_WEB_APP is None:
+        flask = Flask(__name__)
+        flask.register_blueprint(bp)
+        _PASSPORT_WEB_APP = flask
+    return _PASSPORT_WEB_APP
