@@ -43,7 +43,7 @@ def skill_archive() -> bytes | None:
     """Postcondition: a tar.gz of one folder, ``difyctl``, with every visible file of the skill, made on the first call
     and kept for the process. A link is left out: it could publish a file from elsewhere. None when this server has no
     skill."""
-    if not (_SKILL_DIR / _SKILL_FILE).is_file():
+    if not (_SKILL_DIR / _SKILL_FILE).is_file(follow_symlinks=False):
         return None
     packed = BytesIO()
     with tarfile.open(fileobj=packed, mode="w:gz") as archive:
