@@ -164,7 +164,7 @@ export default function Composer({
                 maxRows={5}
                 aria-invalid={!!error || undefined}
                 aria-describedby={error ? `${descriptionId} ${errorId}` : descriptionId}
-                className="max-h-32 min-h-6 w-full min-w-0 flex-1 resize-none bg-transparent py-1 system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder"
+                className="max-h-32 min-h-8 w-full min-w-0 flex-1 resize-none self-center bg-transparent py-2 system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder"
                 placeholder={
                   followingUp
                     ? replyLabel
