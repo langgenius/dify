@@ -7,8 +7,8 @@ import type { PluginDetail } from '@/app/components/plugins/types'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { useMutation } from '@tanstack/react-query'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import ApiKeyModal from '@/app/components/plugins/plugin-auth/authorize/api-key-modal'
@@ -22,8 +22,8 @@ import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import Configure from './configure'
-import { useDataSourceAuthUpdate } from './hooks/use-data-source-auth-update'
 import Item from './item'
 import DataSourcePluginActions from './plugin-actions'
 import { providerConfigToFormSchema } from './utils'
@@ -73,34 +73,24 @@ export function CardSkeleton() {
 
 type CardProps = {
   item: DatasourceProviderAuthResponse
-  disabled?: boolean
   pluginDetail?: PluginDetail
   onPluginUpdate?: (isDelete?: boolean) => void
 }
-const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
+
+export function Card({ item, pluginDetail, onPluginUpdate }: CardProps) {
   const { t } = useTranslation(['common', 'datasetDocuments', 'plugin'])
+  const queryClient = useQueryClient()
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const renderI18nObject = useRenderI18nObject()
   const { icon, label, credentials_list, credential_schema } = item
   const providerLabel = renderI18nObject(label)
-  const credentialFormSchemas = useMemo(
-    () => credential_schema.map(providerConfigToFormSchema),
-    [credential_schema],
-  )
   const fallbackPluginVersion = getPluginVersion(item.plugin_unique_identifier)
   const pluginPayload = {
     category: AuthCategory.datasource,
     provider: `${item.plugin_id}/${item.name}`,
     providerType: CollectionType.datasource,
   }
-  const { handleAuthUpdate } = useDataSourceAuthUpdate({
-    pluginId: item.plugin_id,
-    provider: item.name,
-  })
-  const { doingAction, handleRename, handleSetDefault } = usePluginAuthAction(
-    pluginPayload,
-    handleAuthUpdate,
-  )
+  const { doingAction, handleRename, handleSetDefault } = usePluginAuthAction(pluginPayload)
   const [editValues, setEditValues] = useState<Record<string, unknown> | null>(null)
   const [deleteDialog] = useState(() => createAlertDialogHandle<string>())
   const { mutateAsync: deleteCredential, isPending: isDeleting } =
@@ -113,49 +103,54 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
       return
     }
     toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-    handleAuthUpdate()
     deleteDialog.close()
   }
-  const changeCredentialIdRef = useRef<string | undefined>(undefined)
-  const { mutateAsync: getPluginOAuthUrl } = useMutation(
+  // The popup finishes outside this page, so no mutation refreshes what it changed.
+  const refreshAfterOAuth = () => {
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.auth.plugin.datasource.list.get.key(),
+      consoleQuery.auth.plugin.datasource.defaultList.get.key(),
+      consoleQuery.auth.plugin.datasource.byProviderId.get.key({
+        input: { params: { provider_id: pluginPayload.provider } },
+      }),
+      consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
+    ])
+  }
+  const { mutate: getPluginOAuthUrl } = useMutation(
     consoleQuery.oauth.plugin.byProviderId.datasource.getAuthorizationUrl.get.mutationOptions(),
   )
-  const handleOAuth = useCallback(async () => {
-    const { authorization_url } = await getPluginOAuthUrl({
-      params: { provider_id: pluginPayload.provider },
-      query: { credential_id: changeCredentialIdRef.current },
-    })
-
-    if (authorization_url) {
-      openOAuthPopup(authorization_url, handleAuthUpdate)
+  const handleAction = (
+    action: string,
+    credentialItem: DatasourceCredentialResponse,
+    renamePayload?: { credential_id: string; name: string },
+  ) => {
+    if (action === 'edit') {
+      setEditValues({
+        ...credentialItem.credential,
+        __name__: credentialItem.name,
+        __credential_id__: credentialItem.id,
+      })
     }
-  }, [getPluginOAuthUrl, handleAuthUpdate, pluginPayload.provider])
-  const handleAction = useCallback(
-    (
-      action: string,
-      credentialItem: DatasourceCredentialResponse,
-      renamePayload?: { credential_id: string; name: string },
-    ) => {
-      if (action === 'edit') {
-        setEditValues({
-          ...credentialItem.credential,
-          __name__: credentialItem.name,
-          __credential_id__: credentialItem.id,
-        })
-      }
-      if (action === 'delete') deleteDialog.openWithPayload(credentialItem.id)
+    if (action === 'delete') deleteDialog.openWithPayload(credentialItem.id)
 
-      if (action === 'setDefault') handleSetDefault(credentialItem.id)
+    if (action === 'setDefault') void handleSetDefault(credentialItem.id)
 
-      if (action === 'rename' && renamePayload) handleRename(renamePayload)
+    if (action === 'rename' && renamePayload) void handleRename(renamePayload)
 
-      if (action === 'change') {
-        changeCredentialIdRef.current = credentialItem.id
-        handleOAuth()
-      }
-    },
-    [deleteDialog, setEditValues, handleSetDefault, handleRename, handleOAuth],
-  )
+    if (action === 'change') {
+      getPluginOAuthUrl(
+        {
+          params: { provider_id: pluginPayload.provider },
+          query: { credential_id: credentialItem.id },
+        },
+        {
+          onSuccess: ({ authorization_url }) => {
+            if (authorization_url) openOAuthPopup(authorization_url, refreshAfterOAuth)
+          },
+        },
+      )
+    }
+  }
 
   return (
     <div className="rounded-xl bg-background-section-burn">
@@ -182,8 +177,8 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
           <Configure
             pluginPayload={pluginPayload}
             item={item}
-            onUpdate={handleAuthUpdate}
-            disabled={disabled || !canCreateCredential}
+            onOAuthUpdate={refreshAfterOAuth}
+            disabled={!canCreateCredential}
           />
         </div>
       </CardHeader>
@@ -228,14 +223,11 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
         <ApiKeyModal
           pluginPayload={pluginPayload}
           onClose={() => setEditValues(null)}
-          onUpdate={handleAuthUpdate}
-          formSchemas={credentialFormSchemas}
+          formSchemas={credential_schema.map(providerConfigToFormSchema)}
           editValues={editValues}
-          disabled={disabled || doingAction || !canManageCredential}
+          disabled={doingAction || !canManageCredential}
         />
       )}
     </div>
   )
 }
-
-export default memo(Card)

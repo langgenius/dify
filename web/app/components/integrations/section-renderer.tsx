@@ -125,7 +125,7 @@ const IntegrationSectionRenderer = ({
     case 'data-source':
       return (
         <>
-          <DataSourcePage stickyToolbar layout={renderScrollableLayout} />
+          <DataSourcePage layout={renderScrollableLayout} />
           {renderMarketplaceInstallQuery(PluginCategoryEnum.datasource)}
         </>
       )

@@ -1,6 +1,7 @@
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, render as RTLRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useDocLink } from '@/context/i18n'
@@ -8,7 +9,7 @@ import { createQueryClientWrapper } from '@/test/console/query-client'
 import { withConsoleResponses } from '@/test/console/service-responses'
 import { createDeferred } from '@/test/deferred'
 import { createTestQueryClient } from '@/test/query-client'
-import { ApiBasedExtensionModal } from '../modal'
+import { ApiBasedExtensionDialogContent } from '../dialog-content'
 
 const { mockCreateApiBasedExtension, mockUpdateApiBasedExtension, mockToast } = vi.hoisted(() => {
   const mockCreateApiBasedExtension = vi.fn()
@@ -44,7 +45,7 @@ vi.mock('@/app/notifications', () => ({
   toast: mockToast,
 }))
 
-describe('ApiBasedExtensionModal', () => {
+describe('ApiBasedExtensionDialogContent', () => {
   const mockOnOpenChange = vi.fn()
   const mockOnSaved = vi.fn()
   const mockDocLink = vi.fn((path?: string) => `https://docs.dify.ai${path || ''}`)
@@ -62,38 +63,17 @@ describe('ApiBasedExtensionModal', () => {
   const render = (ui: ReactElement) =>
     RTLRender(ui, { wrapper: createQueryClientWrapper(queryClient) })
 
-  const renderModal = (
-    props:
-      | {
-          open?: boolean
-        }
-      | {
-          mode: 'edit'
-          apiBasedExtension: ApiBasedExtensionResponse
-          open?: boolean
-        } = {},
-  ) => {
-    if ('mode' in props) {
-      return render(
-        <ApiBasedExtensionModal
-          open={props.open ?? true}
-          mode="edit"
-          apiBasedExtension={props.apiBasedExtension}
-          onOpenChange={mockOnOpenChange}
+  const renderDialog = ({
+    apiBasedExtension,
+  }: { apiBasedExtension?: ApiBasedExtensionResponse } = {}) =>
+    render(
+      <Dialog open onOpenChange={mockOnOpenChange} disablePointerDismissal>
+        <ApiBasedExtensionDialogContent
+          apiBasedExtension={apiBasedExtension}
           onSaved={mockOnSaved}
-        />,
-      )
-    }
-
-    return render(
-      <ApiBasedExtensionModal
-        open={props.open ?? true}
-        mode="create"
-        onOpenChange={mockOnOpenChange}
-        onSaved={mockOnSaved}
-      />,
+        />
+      </Dialog>,
     )
-  }
   const expectCloseRequested = () => {
     const calls = mockOnOpenChange.mock.calls
     expect(calls[calls.length - 1]?.[0]).toBe(false)
@@ -112,7 +92,7 @@ describe('ApiBasedExtensionModal', () => {
   describe('Rendering', () => {
     it('should render correctly for adding a new extension', () => {
       // Act
-      renderModal()
+      renderDialog()
 
       // Assert
       expect(
@@ -141,7 +121,7 @@ describe('ApiBasedExtensionModal', () => {
         api_key: 'secret-key',
       })
       mockCreateApiBasedExtension.mockResolvedValue(newExtension)
-      renderModal()
+      renderDialog()
 
       // Act
       await user.type(
@@ -190,7 +170,7 @@ describe('ApiBasedExtensionModal', () => {
         const user = userEvent.setup()
         const pending = createDeferred<ApiBasedExtensionResponse>()
         mockUpdateApiBasedExtension.mockReturnValueOnce(pending.promise)
-        renderModal({ mode: 'edit', apiBasedExtension: mockExtension({ api_key: 'secret-key' }) })
+        renderDialog({ apiBasedExtension: mockExtension({ api_key: 'secret-key' }) })
         const save = screen.getByRole('button', { name: 'common.operation.save' })
 
         await user.click(save)
@@ -210,7 +190,7 @@ describe('ApiBasedExtensionModal', () => {
       // Arrange
       const data = mockExtension({ api_key: 'long-secret-key' })
       mockUpdateApiBasedExtension.mockResolvedValue({ ...data, name: 'Updated' })
-      renderModal({ mode: 'edit', apiBasedExtension: data })
+      renderDialog({ apiBasedExtension: data })
 
       // Act
       const name = screen.getByRole('textbox', {
@@ -242,7 +222,7 @@ describe('ApiBasedExtensionModal', () => {
       // Arrange
       const data = mockExtension({ api_key: 'old-key' })
       mockUpdateApiBasedExtension.mockResolvedValue({ ...data, api_key: 'new-longer-key' })
-      renderModal({ mode: 'edit', apiBasedExtension: data })
+      renderDialog({ apiBasedExtension: data })
 
       // Act
       const key = screen.getByRole('textbox', {
@@ -272,7 +252,7 @@ describe('ApiBasedExtensionModal', () => {
     it('should show error if api key is too short', async () => {
       const user = userEvent.setup()
       // Arrange
-      renderModal()
+      renderDialog()
 
       // Act
       await user.type(
@@ -307,7 +287,7 @@ describe('ApiBasedExtensionModal', () => {
     it('should request closing when clicking cancel button', async () => {
       const user = userEvent.setup()
       // Arrange
-      renderModal()
+      renderDialog()
 
       // Act
       await user.click(screen.getByText('common.operation.cancel'))
@@ -320,7 +300,7 @@ describe('ApiBasedExtensionModal', () => {
       const user = userEvent.setup()
 
       // Arrange
-      renderModal()
+      renderDialog()
 
       // Act
       await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
@@ -334,7 +314,7 @@ describe('ApiBasedExtensionModal', () => {
     it('should request closing when pressing Escape', async () => {
       const user = userEvent.setup()
       // Arrange
-      renderModal()
+      renderDialog()
 
       // Act
       await user.keyboard('{Escape}')
@@ -348,7 +328,7 @@ describe('ApiBasedExtensionModal', () => {
     it('should keep open when clicking outside the dialog', async () => {
       const user = userEvent.setup()
       // Arrange
-      renderModal()
+      renderDialog()
 
       // Act
       const backdrop = document.querySelector('.bg-background-overlay')

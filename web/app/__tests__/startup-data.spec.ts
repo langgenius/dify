@@ -199,6 +199,12 @@ describe('startup data loaders', () => {
         '/workspaces/current/model-providers/credits',
       ],
     ],
+    [
+      '/integrations/*',
+      '/integrations/data-source',
+      { '*': 'data-source' },
+      ['/auth/plugin/datasource/list'],
+    ],
     ['/integrations/*', '/integrations/tools/mcp', { '*': 'tools/mcp' }, []],
   ] as const)('starts only the requests of %s for %s', async (route, path, params, expected) => {
     getQueryClient().setQueryData(
