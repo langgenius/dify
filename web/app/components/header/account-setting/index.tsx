@@ -115,7 +115,10 @@ function AccountSettingContent({
   const canViewBilling =
     systemFeatures.deployment_edition === 'CLOUD' && !isCurrentWorkspaceDatasetOperator
   const canViewWorkflowLogArchives =
-    systemFeatures.deployment_edition === 'CLOUD' && isCurrentWorkspaceManager
+    systemFeatures.deployment_edition === 'CLOUD' &&
+    (isRbacEnabled
+      ? hasPermission(workspacePermissionKeys, 'workspace.role.manage')
+      : isCurrentWorkspaceManager)
   const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
     canManageChannels &&
