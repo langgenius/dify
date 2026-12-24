@@ -1,18 +1,16 @@
-'use client'
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { useSearchParams } from '@/next/navigation'
 import MailAndCodeAuth from './_components/mail-and-code-auth'
 import MailAndPasswordAuth from './_components/mail-and-password-auth'
 import SSOAuth from './_components/sso-auth'
 
 const NormalForm = () => {
   const { t } = useTranslation(['login'])
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const [email, setEmail] = useState(() => decodeURIComponent(searchParams.get('email') || ''))
 
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
@@ -192,7 +190,7 @@ const NormalForm = () => {
                   className="system-xs-medium text-text-secondary hover:underline"
                   target="_blank"
                   rel="noopener noreferrer"
-                  href="https://dify.ai/terms"
+                  to="https://dify.ai/terms"
                 >
                   {t(($) => $.tos, { ns: 'login' })}
                 </Link>
@@ -201,7 +199,7 @@ const NormalForm = () => {
                   className="system-xs-medium text-text-secondary hover:underline"
                   target="_blank"
                   rel="noopener noreferrer"
-                  href="https://dify.ai/privacy"
+                  to="https://dify.ai/privacy"
                 >
                   {t(($) => $.pp, { ns: 'login' })}
                 </Link>
@@ -212,7 +210,7 @@ const NormalForm = () => {
                   &nbsp;
                   <Link
                     className="system-xs-medium text-text-secondary hover:underline"
-                    href="/install"
+                    to="/install"
                   >
                     {t(($) => $.setAdminAccount, { ns: 'login' })}
                   </Link>

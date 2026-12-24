@@ -190,6 +190,7 @@
   "generic.server": "O servidor encontrou um problema. Tente novamente mais tarde.",
   "generic.timeout": "A solicitação expirou. Tente novamente.",
   "generic.unknown": "Algo deu errado. Tente novamente.",
+  "offline.paused": "Você está offline. A ação continuará quando a conexão voltar.",
   "planLimit.annotation": "A cota de anotações do seu plano foi atingida. Faça upgrade do plano para adicionar mais.",
   "planLimit.apps": "O limite de aplicativos do seu plano foi atingido. Faça upgrade do plano para criar mais.",
   "planLimit.documents": "O limite de documentos do seu plano foi atingido. Faça upgrade do plano para enviar mais.",

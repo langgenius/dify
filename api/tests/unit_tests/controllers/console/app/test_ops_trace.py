@@ -446,34 +446,34 @@ def test_trace_app_config_get_configured_returns_exact_body(
         ("mlflow", {"tracking_uri": "", "experiment_id": "0", "username": None, "password": "******"}),
     ],
 )
-@pytest.mark.parametrize("activate", [False, True])
 def test_trace_app_config_write_returns_expected_response(
     app: Flask,
     tracing_configs: RecordingAppTracingConfigService,
     method_name: str,
     expected_result: object,
-    activate: bool,
     provider: str,
     config: dict[str, str | None],
 ) -> None:
-    payload = ops_trace_module.TraceConfigPayload(
-        tracing_provider=provider,
-        tracing_config=config,
-        activate=activate,
-    )
-
-    with app.test_request_context("/", method=method_name.upper()):
-        result = _original(_CONTROLLER_METHODS[method_name])(
-            _trace_app_config_api(tracing_configs),
-            payload,
-            _request_context(),
-            UUID(APP_ID),
+    for activate in (False, True):
+        tracing_configs.calls.clear()
+        payload = ops_trace_module.TraceConfigPayload(
+            tracing_provider=provider,
+            tracing_config=config,
+            activate=activate,
         )
 
-    assert result == expected_result
-    assert tracing_configs.calls == [
-        TracingConfigCall(method_name, _request_context(), APP_ID, provider, config, activate),
-    ]
+        with app.test_request_context("/", method=method_name.upper()):
+            result = _original(_CONTROLLER_METHODS[method_name])(
+                _trace_app_config_api(tracing_configs),
+                payload,
+                _request_context(),
+                UUID(APP_ID),
+            )
+
+        assert result == expected_result
+        assert tracing_configs.calls == [
+            TracingConfigCall(method_name, _request_context(), APP_ID, provider, config, activate),
+        ]
 
 
 def test_trace_app_config_delete_returns_exact_204_response(

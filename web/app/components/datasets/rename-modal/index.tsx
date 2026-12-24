@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetUpdatePayload } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'

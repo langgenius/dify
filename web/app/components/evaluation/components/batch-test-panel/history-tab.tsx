@@ -2,6 +2,7 @@ import type { EvaluationRunResponse } from '@dify/contracts/api/console/evaluate
 import type { EvaluationResourceProps } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -166,7 +167,10 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
     <div className="flex min-h-full flex-col">
       {/* Pull the table out by its cell padding so column text lines up with the panel title. */}
       <div className="-mx-3 min-h-0 flex-1 overflow-hidden">
-        <table className="w-full table-fixed border-collapse overflow-hidden rounded-md">
+        <table
+          className="w-full table-fixed border-collapse overflow-hidden rounded-md"
+          aria-busy={isInitialLoading || undefined}
+        >
           <colgroup>
             <col className="w-[140px]" />
             <col className="w-[100px]" />
@@ -197,9 +201,18 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
             {isInitialLoading &&
               LOADING_ROW_IDS.map((rowId) => (
                 <tr key={rowId} className="border-b border-divider-subtle">
-                  <td colSpan={4} className="h-10 px-3">
-                    <div className="h-4 animate-pulse rounded bg-background-section" />
+                  <td className="h-10 px-3">
+                    <SkeletonText className="w-24 system-sm-regular" />
                   </td>
+                  <td className="h-10 px-3">
+                    <SkeletonText className="w-14 system-sm-regular" />
+                  </td>
+                  <td className="h-10 px-3">
+                    <div className="flex h-10 items-center justify-center">
+                      <Skeleton className="size-4 rounded-full" />
+                    </div>
+                  </td>
+                  <td />
                 </tr>
               ))}
             {!isInitialLoading &&

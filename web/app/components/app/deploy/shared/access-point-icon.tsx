@@ -1,10 +1,8 @@
-'use client'
-
 import type { AccessPoint } from '@/models/app-access-point'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 
 const ACCESS_POINT_ICON_CLASS_NAMES: Record<AccessPoint, string> = {
   mcp: 'i-custom-vender-integrations-mcp',
@@ -56,7 +54,7 @@ export function AccessPointIcon({
       <TooltipTrigger
         render={
           linkHref ? (
-            <Link href={linkHref} aria-label={label} className={triggerClassName}>
+            <Link to={linkHref} aria-label={label} className={triggerClassName}>
               {icon}
             </Link>
           ) : (

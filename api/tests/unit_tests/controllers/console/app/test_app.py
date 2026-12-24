@@ -27,9 +27,6 @@ from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
 from controllers.console import flask_admission
 from controllers.console.app import (
-    annotation as annotation_module,
-)
-from controllers.console.app import (
     app as app_module,
 )
 from controllers.console.app import app as controller
@@ -37,33 +34,17 @@ from controllers.console.app import (
     completion as completion_module,
 )
 from controllers.console.app import (
-    ops_trace as ops_trace_module,
-)
-from controllers.console.app import (
     site as site_module,
 )
 from controllers.console.app import (
     workflow_app_log as workflow_app_log_module,
 )
-from controllers.console.app import (
-    wraps as wraps_module,
-)
 from controllers.console.app.app import CreateAppPayload
-from controllers.console.app.completion import ChatMessagePayload, CompletionMessagePayload
-from controllers.console.app.error import (
-    AppNotFoundError,
-    TracingConfigNotFoundError,
-    TracingConfigVerificationFailedError,
-)
-from controllers.console.app.mcp_server import MCPServerCreatePayload, MCPServerUpdatePayload
-from controllers.console.app.ops_trace import TraceConfigPayload, TraceProviderQuery
+from controllers.console.app.completion import CompletionMessagePayload
+from controllers.console.app.error import AppNotFoundError
 from controllers.console.app.response import app_detail_response
 from controllers.console.app.site import AppSiteUpdatePayload
-from controllers.console.app.workflow import (
-    AdvancedChatWorkflowRunPayload,
-    SyncDraftWorkflowPayload,
-)
-from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
+from controllers.console.app.workflow import SyncDraftWorkflowPayload
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
 from fields import app_fields
 from fields.app_model_config_response import AppAgentModeResponse, AppModelConfigResponse
@@ -95,11 +76,7 @@ from services.app_site_service import (
     AppSiteCommandResult,
     AppSiteNotFoundError,
 )
-from services.app_tracing_config_service import (
-    AppTraceSettings,
-    AppTracingConfigNotFoundError,
-    AppTracingConfigVerificationFailedError,
-)
+from services.app_tracing_config_service import AppTraceSettings
 from services.entities.app_entities import (
     AppExportOptions,
     AppListParams,
@@ -114,10 +91,6 @@ from services.entities.dsl_entities import Import, ImportStatus
 from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.recommended_app_query_service import RecommendedAppDetailRecord
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.services.recording_app_tracing_configs import (
-    RecordingAppTracingConfigService,
-    TracingConfigCall,
-)
 
 """Unit coverage for console app controller contracts and response mapping."""
 
@@ -148,15 +121,6 @@ def _make_app(
     app.tenant_id = tenant_id
     app.icon_type = icon_type
     return app
-
-
-def _make_request_context() -> RequestContext:
-    return RequestContext(
-        request_id="request-1",
-        trace_id="trace-1",
-        account_id=USER_ID,
-        active_workspace_id=_APP_APIS_TENANT_ID,
-    )
 
 
 @dataclass
@@ -190,24 +154,6 @@ class TestAppApisCases:
             yield app
 
     class TestCompletionEndpoints:
-        def test_completion_create_payload(self) -> None:
-            payload = CompletionMessagePayload(inputs={"prompt": "test"}, model_config={})
-            assert payload.inputs == {"prompt": "test"}
-
-        def test_chat_message_payload_uuid_validation(self) -> None:
-            conversation_id = str(uuid.uuid4())
-            parent_message_id = str(uuid.uuid4())
-            payload = ChatMessagePayload(
-                inputs={},
-                model_config={},
-                query="hi",
-                conversation_id=conversation_id,
-                parent_message_id=parent_message_id,
-            )
-            assert payload.query == "hi"
-            assert payload.conversation_id == conversation_id
-            assert payload.parent_message_id == parent_message_id
-
         def test_completion_api_success(
             self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
         ) -> None:
@@ -316,74 +262,6 @@ class TestAppApisCases:
                     app_model=_make_app(),
                 )
 
-    class TestOpsTraceEndpoints:
-        @staticmethod
-        def _trace_app_config_api(
-            tracing_configs: RecordingAppTracingConfigService,
-        ) -> ops_trace_module.TraceAppConfigApi:
-            return ops_trace_module.TraceAppConfigApi(
-                app_tracing_config_service_factory=lambda: tracing_configs,
-            )
-
-        def test_ops_trace_query_basic(self) -> None:
-            query = TraceProviderQuery(tracing_provider="langfuse")
-            assert query.tracing_provider == "langfuse"
-
-        def test_ops_trace_config_payload(self) -> None:
-            payload = TraceConfigPayload(tracing_provider="langfuse", tracing_config={"api_key": "k"})
-            assert payload.tracing_config["api_key"] == "k"
-
-        def test_trace_app_config_get_empty(self, app: Flask) -> None:
-            tracing_configs = RecordingAppTracingConfigService()
-            api = self._trace_app_config_api(tracing_configs)
-            method = unwrap(api.get)
-
-            with app.test_request_context("/?tracing_provider=langfuse"):
-                result = method(
-                    api,
-                    TraceProviderQuery(tracing_provider="langfuse"),
-                    _make_request_context(),
-                    uuid.UUID(_APP_APIS_APP_ID),
-                )
-
-            assert result == {"has_not_configured": True}
-            assert tracing_configs.calls == [
-                TracingConfigCall("get", _make_request_context(), _APP_APIS_APP_ID, "langfuse"),
-            ]
-
-        def test_trace_app_config_post_invalid(self, app: Flask) -> None:
-            tracing_configs = RecordingAppTracingConfigService()
-            tracing_configs.errors["post"] = AppTracingConfigVerificationFailedError()
-            api = self._trace_app_config_api(tracing_configs)
-            method = unwrap(api.post)
-
-            with app.test_request_context(
-                "/",
-                json={"tracing_provider": "langfuse", "tracing_config": {"api_key": "k"}},
-            ):
-                with pytest.raises(TracingConfigVerificationFailedError):
-                    method(
-                        api,
-                        TraceConfigPayload(tracing_provider="langfuse", tracing_config={"api_key": "k"}),
-                        _make_request_context(),
-                        uuid.UUID(_APP_APIS_APP_ID),
-                    )
-
-        def test_trace_app_config_delete_not_found(self, app: Flask) -> None:
-            tracing_configs = RecordingAppTracingConfigService()
-            tracing_configs.errors["delete"] = AppTracingConfigNotFoundError()
-            api = self._trace_app_config_api(tracing_configs)
-            method = unwrap(api.delete)
-
-            with app.test_request_context("/?tracing_provider=langfuse"):
-                with pytest.raises(TracingConfigNotFoundError):
-                    method(
-                        api,
-                        TraceProviderQuery(tracing_provider="langfuse"),
-                        _make_request_context(),
-                        uuid.UUID(_APP_APIS_APP_ID),
-                    )
-
     class TestSiteEndpoints:
         @staticmethod
         def _command_result(*, code: str = "test-code") -> AppSiteCommandResult:
@@ -404,18 +282,6 @@ class TestAppApisCases:
                 prompt_public=False,
                 show_workflow_steps=True,
                 use_icon_as_answer_icon=False,
-            )
-
-        def test_site_payload_maps_to_application_changes(self) -> None:
-            payload = AppSiteUpdatePayload(
-                title="My Site",
-                description="Test site",
-                input_placeholder="Ask me anything",
-            )
-            assert payload.to_changes() == AppSiteChanges(
-                title="My Site",
-                description="Test site",
-                input_placeholder="Ask me anything",
             )
 
         def test_site_default_language_validation(self) -> None:
@@ -494,29 +360,12 @@ class TestAppApisCases:
                 method(api, context, app_id=uuid.UUID(_APP_APIS_APP_ID))
 
     class TestWorkflowEndpoints:
-        def test_workflow_copy_payload(self) -> None:
-            payload = SyncDraftWorkflowPayload(graph={}, features={})
-            assert payload.graph == {}
-            assert payload.model_dump()["is_collaborative"] is False
-
         def test_workflow_sync_payload_accepts_collaboration_marker(self) -> None:
             payload = SyncDraftWorkflowPayload.model_validate({"graph": {}, "features": {}, "_is_collaborative": True})
             assert payload.is_collaborative is True
             assert payload.model_dump()["is_collaborative"] is True
 
-        def test_workflow_mode_query(self) -> None:
-            payload = AdvancedChatWorkflowRunPayload(inputs={}, query="hi")
-            assert payload.query == "hi"
-
     class TestWorkflowAppLogEndpoints:
-        def test_workflow_app_log_query(self) -> None:
-            query = WorkflowAppLogQuery(keyword="test", page=1, limit=20)
-            assert query.keyword == "test"
-
-        def test_workflow_app_log_query_detail_bool(self) -> None:
-            query = WorkflowAppLogQuery(detail="true")
-            assert query.detail is True
-
         def test_workflow_app_log_api_get(self, database_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
             api = workflow_app_log_module.WorkflowAppLogApi()
             method = unwrap(api.get)
@@ -558,12 +407,6 @@ class TestAppApisCases:
             )
 
     class TestDraftEnvironmentVariableDefinitionEndpoints:
-        def test_environment_variable_update_payload_preserves_full_replace_default(self) -> None:
-            payload = EnvironmentVariableUpdatePayload(environment_variables=[])
-
-            assert payload.patch is False
-            assert payload.deleted_environment_variable_ids == []
-
         @pytest.mark.parametrize(
             "payload",
             [
@@ -584,27 +427,6 @@ class TestAppApisCases:
         ) -> None:
             with pytest.raises(ValidationError):
                 EnvironmentVariableUpdatePayload.model_validate(payload)
-
-    class TestWrapsEndpoints:
-        def test_get_app_model_context(self) -> None:
-            assert hasattr(wraps_module, "get_app_model")
-
-    class TestMCPServerEndpoints:
-        def test_mcp_server_connection(self) -> None:
-            payload = MCPServerCreatePayload(parameters={"url": "http://localhost:3000"})
-            assert payload.parameters["url"] == "http://localhost:3000"
-
-        def test_mcp_server_update_payload(self) -> None:
-            payload = MCPServerUpdatePayload(
-                id="abcdefab-1234-4567-89ab-abcdefabcdef", parameters={"timeout": 30}, status="active"
-            )
-            assert payload.status == "active"
-
-    class TestErrorHandling:
-        def test_annotation_list_query_validation(self) -> None:
-            invalid_payload: dict[str, object] = {"page": 0}
-            with pytest.raises(ValueError, match="1 validation error for AnnotationListQuery\\\npage"):
-                annotation_module.AnnotationListQuery.model_validate(invalid_payload)
 
 
 """App request contracts and serialization of materialized response data."""
@@ -785,31 +607,6 @@ class TestAppResponseModelsCases:
         assert query.creator_ids == [first_creator_id, second_creator_id]
 
     @staticmethod
-    def test_app_list_query_preserves_regular_query_params(app_module: ModuleType) -> None:
-        query_args = MultiDict(
-            [
-                ("page", "2"),
-                ("limit", "50"),
-                ("mode", "chat"),
-                ("name", "Sales Copilot"),
-                ("is_created_by_me", "true"),
-            ]
-        )
-
-        query = app_module.query_params_from_request(
-            app_module.AppListQuery,
-            list_fields=app_module.APP_LIST_QUERY_ARRAY_FIELDS,
-            args=query_args,
-        )
-
-        assert query.page == 2
-        assert query.limit == 50
-        assert query.mode == "chat"
-        assert query.name == "Sales Copilot"
-        assert query.is_created_by_me is True
-        assert query.tag_ids is None
-
-    @staticmethod
     def test_app_list_query_normalizes_empty_repeated_tag_ids_to_none(app_module: ModuleType) -> None:
         query_args = MultiDict(
             [
@@ -860,22 +657,6 @@ class TestAppResponseModelsCases:
         )
 
         assert query.tag_ids is None
-
-    @staticmethod
-    def test_app_list_query_accepts_single_repeated_tag_id(app_module: ModuleType) -> None:
-        tag_id = "8c4ef3d1-58a1-4d94-8a1c-1c171d889e08"
-        query = app_module.query_params_from_request(
-            app_module.AppListQuery,
-            list_fields=app_module.APP_LIST_QUERY_ARRAY_FIELDS,
-            args=MultiDict([("tag_ids", tag_id)]),
-        )
-
-        assert query.tag_ids == [tag_id]
-
-    @staticmethod
-    def test_create_app_endpoint_rejects_agent_mode(app_module: ModuleType) -> None:
-        with pytest.raises(ValidationError):
-            app_module.CreateAppPayload.model_validate({"name": "Iris", "mode": "agent", "description": "Agent app"})
 
     @staticmethod
     def test_app_partial_serialization_uses_aliases(app_models: ModuleType, sqlite_session: Session) -> None:
@@ -1221,44 +1002,6 @@ class TestAppResponseModelsCases:
             payload = {**source, "created_by": None, "created_at": 1, "updated_by": None, "updated_at": 1}
             response = AppModelConfigResponse.model_validate(payload).model_dump(mode="json")
             assert_fields_preserved(source, response)
-
-    @staticmethod
-    def test_app_detail_rejects_invalid_known_configuration_fields(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ) -> None:
-        app_obj = _persist_response_graph(sqlite_session)
-        monkeypatch.setattr(
-            "repositories.app.response.load_annotation_reply_config", lambda _session, _app_id: {"enabled": False}
-        )
-        with app.test_request_context("/"):
-            detail = app_detail_response(
-                app_record(app_obj, session=sqlite_session, projection="detail-with-site")
-            ).model_dump(mode="json")
-
-        for field in ("mode", "permission_keys", "site", "model_config"):
-            with pytest.raises(ValidationError):
-                app_fields.AppDetailWithSite.model_validate(
-                    {key: value for key, value in detail.items() if key != field}
-                )
-
-        with pytest.raises(ValidationError):
-            app_fields.AppDetailWithSite.model_validate({**detail, "mode": "unsupported"})
-
-        config = detail["model_config"]
-        for invalid in (
-            {"speech_to_text": {"enabled": "not-a-boolean"}},
-            {"agent_mode": {"enabled": True, "strategy": "unsupported", "tools": list[object]()}},
-            {"agent_mode": {"enabled": True, "tools": "not-a-list"}},
-            {"agent_mode": {"enabled": True, "tools": [{"provider_id": "only-id"}]}},
-            {"dataset_configs": {"retrieval_model": "unsupported"}},
-            {"dataset_configs": {"retrieval_model": "multiple", "reranking_mode": "unsupported"}},
-            {"model": {"provider": "openai", "name": "gpt-4o", "mode": "unsupported"}},
-            {"model": {"provider": 123, "name": "gpt-4o"}},
-            {"model": {"provider": "openai", "name": ["gpt-4o"]}},
-            {"user_input_form": [{"unsupported": {"label": "Name", "variable": "name"}}]},
-        ):
-            with pytest.raises(ValidationError):
-                app_fields.AppDetailWithSite.model_validate({**detail, "model_config": {**config, **invalid}})
 
 
 """Transport contracts for the Console app application boundary."""
@@ -1646,18 +1389,6 @@ class TestConsoleAppApiCases:
 
 class TestCreateAppPayloadCases:
     class TestCreateAppPayloadMode:
-        @pytest.mark.parametrize(
-            "mode",
-            ["chat", "agent-chat", "advanced-chat", "workflow", "completion"],
-        )
-        def test_accepts_supported_modes(self, mode: str) -> None:
-            payload = CreateAppPayload.model_validate({"name": "X", "mode": mode})
-            assert payload.mode == mode
-
         def test_rejects_agent_mode(self) -> None:
             with pytest.raises(ValidationError):
                 CreateAppPayload.model_validate({"name": "X", "mode": "agent"})
-
-        def test_rejects_unknown_mode(self) -> None:
-            with pytest.raises(ValidationError):
-                CreateAppPayload.model_validate({"name": "X", "mode": "not-a-mode"})

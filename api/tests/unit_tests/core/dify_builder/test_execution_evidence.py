@@ -1,13 +1,18 @@
 """Typed evidence governs result and publication without rewriting native status."""
 
+import importlib
 from typing import Literal
 
 import pytest
 import pytest_mock
 
-from core.dify_builder.models import Run, RunVerification
+from core.dify_builder.models import DifyBuilderContext, Run, RunVerification, Turn
+from core.dify_builder.state import PcState
 from runtime_contracts.builder.execution import ExecutionEvidenceSummary, SafetyOutcome
 from services.dify_builder.application import handlers_build, handlers_edit, handlers_fix, verification
+from services.dify_builder.application.handlers_fix import handle_diagnose
+from tests.unit_tests.core.dify_builder.fakes import saved_test_context
+from tests.unit_tests.core.dify_builder.test_handlers_fix import _actor, _new_env, _session
 from tests.unit_tests.installed_spies import installed_mock
 
 
@@ -115,12 +120,6 @@ def test_handlers_keep_denials_out_of_review_and_repair(
     ]
     | None,
 ) -> None:
-    import importlib
-
-    from core.dify_builder.models import Turn
-    from core.dify_builder.state import PcState
-    from tests.unit_tests.core.dify_builder.fakes import saved_test_context
-
     helpers = importlib.import_module(f"tests.unit_tests.core.dify_builder.test_handlers_{flow}")
     env, repo = helpers._new_env()
     state = {
@@ -158,12 +157,6 @@ def test_handlers_keep_denials_out_of_review_and_repair(
 def test_fix_diagnose_does_not_diagnose_persisted_policy_denial(
     mocker: pytest_mock.MockerFixture,
 ) -> None:
-
-    from core.dify_builder.models import DifyBuilderContext, Turn
-    from core.dify_builder.state import PcState
-    from services.dify_builder.application.handlers_fix import handle_diagnose
-    from tests.unit_tests.core.dify_builder.test_handlers_fix import _actor, _new_env, _session
-
     env, repo = _new_env()
     session = _session()
     run = sample(SafetyOutcome.NATIVE_FAILED, ("http",))
@@ -179,12 +172,6 @@ def test_fix_diagnose_does_not_diagnose_persisted_policy_denial(
 
 @pytest.mark.parametrize("flow", ["build", "edit", "fix"])
 def test_generic_verification_exception_never_enters_diagnosis(mocker: pytest_mock.MockerFixture, flow: str) -> None:
-    import importlib
-
-    from core.dify_builder.models import Turn
-    from core.dify_builder.state import PcState
-    from tests.unit_tests.core.dify_builder.fakes import saved_test_context
-
     helpers = importlib.import_module(f"tests.unit_tests.core.dify_builder.test_handlers_{flow}")
     env, repo = helpers._new_env()
     session = helpers._session(

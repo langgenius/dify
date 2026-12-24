@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, pendingResponse, route, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import SignInPage from '../sign-in-page'
 
 // boundary: keeps the logout integration independent of analytics side effects.

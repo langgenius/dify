@@ -54,69 +54,116 @@ describe('app-chart', () => {
   })
 })
 
-it('starts workflow statistics together and reveals them only after the last response', async () => {
-  const responses: Array<(response: Response) => void> = []
+type RequestArgs = [url: string, init: RequestInit, options: { request: Request }]
+
+/** Leaves every statistics request open, to be answered by its path and query. */
+function holdStatistics() {
+  const held: Array<{ url: URL; respond: (data: object[]) => Promise<void> }> = []
   request.mockImplementation(
-    () =>
+    (...args) =>
       new Promise<Response>((resolve) => {
-        responses.push(resolve)
+        const [, , options] = args as unknown as RequestArgs
+        held.push({
+          url: new URL(options.request.url),
+          respond: (data) => act(async () => resolve(Response.json({ data }))),
+        })
       }),
   )
+  return held
+}
+
+const messages = () => screen.getByRole('region', { name: /analysis.totalMessages.title/ })
+const lastWeek = {
+  name: 'Last week',
+  query: { start: '2026-10-08 00:00', end: '2026-10-15 23:59' },
+}
+
+it('starts workflow statistics together and reveals each chart as its response arrives', async () => {
+  const held = holdStatistics()
+  render(<AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />)
+  await waitFor(() => expect(held).toHaveLength(4))
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(4)
+  expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
+
+  await held.find(({ url }) => url.pathname.endsWith('/daily-conversations'))!.respond([])
+
+  await waitFor(() => expect(within(messages()).getByRole('img', { name: 'Chart' })).toBeVisible())
+  expect(messages()).not.toHaveAttribute('aria-busy')
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(3)
+})
+
+it('keeps the charts of the previous time range until the new ones arrive', async () => {
+  request.mockImplementation(async () => Response.json({ data: [{ date: '2026-10-15', runs: 5 }] }))
   const { rerender } = render(
     <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
   )
-  await waitFor(() => expect(responses).toHaveLength(4))
-  expect(screen.getAllByRole('region')).toHaveLength(4)
-  expect(screen.getAllByRole('status')).toHaveLength(4)
-  await act(async () => {
-    responses.slice(0, 3).forEach((resolve) => resolve(Response.json({ data: [] })))
-  })
-  expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
-  expect(screen.getAllByRole('status')).toHaveLength(4)
-  await act(async () => {
-    responses[3]!(Response.json({ data: [] }))
-  })
-  expect(await screen.findAllByRole('img', { name: 'Chart' })).toHaveLength(4)
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  expect(within(messages()).getByText('5')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
 
-  responses.length = 0
-  rerender(
-    <AppCharts
-      id="app-1"
-      appMode="workflow"
-      period={{ name: 'Last week', query: { start: '2026-10-08 00:00', end: '2026-10-15 23:59' } }}
-    />,
+  const held = holdStatistics()
+  rerender(<AppCharts id="app-1" appMode="workflow" period={lastWeek} />)
+  await waitFor(() => expect(held).toHaveLength(4))
+  expect(within(messages()).getByText('5')).toBeInTheDocument()
+  expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4)
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(4)
+
+  await held
+    .find(({ url }) => url.pathname.endsWith('/daily-conversations'))!
+    .respond([{ date: '2026-10-15', runs: 9 }])
+  await waitFor(() => expect(within(messages()).getByText('9')).toBeVisible())
+  expect(messages()).not.toHaveAttribute('aria-busy')
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(3)
+})
+
+it('does not draw zeros for a new time range while the previous one was empty', async () => {
+  request.mockImplementation(async () => Response.json({ data: [] }))
+  const { rerender } = render(
+    <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
   )
-  await waitFor(() => expect(responses).toHaveLength(4))
-  await act(async () => {
-    responses.slice(0, 3).forEach((resolve) => resolve(Response.json({ data: [] })))
-  })
+  await waitFor(() => expect(within(messages()).getByText('0')).toBeInTheDocument())
+
+  const held = holdStatistics()
+  rerender(<AppCharts id="app-1" appMode="workflow" period={lastWeek} />)
+  await waitFor(() => expect(held).toHaveLength(4))
+  expect(within(messages()).queryByText('0')).not.toBeInTheDocument()
   expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
-  await act(async () => {
-    responses[3]!(Response.json({ data: [] }))
-  })
-  expect(await screen.findAllByRole('img', { name: 'Chart' })).toHaveLength(4)
+  expect(messages()).toHaveAttribute('aria-busy', 'true')
+})
+
+it('does not show the charts of the previous app while another app loads', async () => {
+  request.mockImplementation(async () => Response.json({ data: [{ date: '2026-10-15', runs: 5 }] }))
+  const { rerender } = render(
+    <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
+  )
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  expect(within(messages()).getByText('5')).toBeInTheDocument()
+
+  const held = holdStatistics()
+  rerender(<AppCharts id="app-2" appMode="workflow" period={lastWeek} />)
+  await waitFor(() => expect(held).toHaveLength(4))
+  expect(within(messages()).queryByText('5')).not.toBeInTheDocument()
+  expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
 })
 
 it('renders zero-valued charts for an empty statistics response', async () => {
   request.mockImplementation(async () => Response.json({ data: [] }))
   render(<AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />)
-  expect(await screen.findAllByRole('img', { name: 'Chart' })).toHaveLength(4)
-  const messages = screen.getByRole('region', { name: /analysis.totalMessages.title/ })
-  expect(within(messages).getByText('0')).toBeInTheDocument()
-  expect(within(messages).queryByRole('alert')).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  expect(within(messages()).getByText('0')).toBeInTheDocument()
+  expect(within(messages()).queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it('recovers failed statistics through retry after the batch settles', async () => {
   request.mockImplementation(async () => Response.json({ message: 'Unavailable' }, { status: 503 }))
   render(<AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />)
-  const retries = await screen.findAllByRole('button', { name: 'common.errorBoundary.tryAgain' })
-  expect(retries).toHaveLength(4)
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  const retries = () => screen.getAllByRole('button', { name: 'common.errorBoundary.tryAgain' })
+  await waitFor(() => expect(retries()).toHaveLength(4))
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
   request.mockImplementation(async () => Response.json({ data: [] }))
   const user = userEvent.setup()
-  await user.click(retries[0]!)
-  expect(await screen.findAllByRole('img', { name: 'Chart' })).toHaveLength(4)
+  await user.click(retries()[0]!)
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
@@ -125,7 +172,7 @@ it('retains loaded charts when a background statistics refresh fails', async () 
   const { queryClient } = render(
     <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
   )
-  await screen.findAllByRole('img', { name: 'Chart' })
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
   request.mockImplementation(async () =>
     Response.json({ message: 'Refresh unavailable' }, { status: 503 }),
   )
@@ -135,6 +182,6 @@ it('retains loaded charts when a background statistics refresh fails', async () 
     })
   })
   expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4)
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })

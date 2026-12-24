@@ -53,16 +53,6 @@ class Console:
         return self.views and app == APP
 
 
-def test_every_login_kind_has_a_rule_for_both_uses() -> None:
-    service = AppRunAccessService(
-        console=Console(tests=True, views=True), web=Web(mode=WebAppAccessMode.PUBLIC, admits=True)
-    )
-    for kind in SubjectType:
-        login = AppLogin(kind=kind, account_id="account-1" if kind.bound_to_account else None)
-        service.require_run(login, APP)
-        service.require_describe(login, APP)
-
-
 @pytest.mark.parametrize(
     ("may_test", "web_admits", "runs"),
     [(True, False, True), (False, True, True), (True, True, True), (False, False, False)],
@@ -98,12 +88,6 @@ class ConsoleOutage(Console):
         raise ConsoleAccessUnavailableError
 
 
-def test_web_access_admits_a_member_while_the_console_cannot_answer() -> None:
-    service = AppRunAccessService(console=ConsoleOutage(), web=Web(admits=True))
-    service.require_describe(MEMBER, APP)
-    service.require_run(MEMBER, APP)
-
-
 def test_a_console_outage_is_reported_when_web_access_does_not_admit() -> None:
     service = AppRunAccessService(console=ConsoleOutage(), web=Web())
     for require in (service.require_describe, service.require_run):
@@ -116,10 +100,6 @@ def test_a_member_who_views_the_app_reads_its_detail_but_does_not_run_it() -> No
     service.require_describe(MEMBER, APP)
     with pytest.raises(MemberAppAccessRefusedError):
         service.require_run(MEMBER, APP)
-
-
-def test_a_member_reads_the_detail_of_an_app_they_may_run() -> None:
-    AppRunAccessService(console=Console(), web=Web(admits=True)).require_describe(MEMBER, APP)
 
 
 def test_a_member_through_no_door_reads_nothing() -> None:

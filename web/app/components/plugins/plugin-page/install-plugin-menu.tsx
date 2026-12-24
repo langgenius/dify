@@ -1,5 +1,3 @@
-'use client'
-
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { PluginCategoryEnum, UpdatePluginPayload } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -122,8 +120,8 @@ const InstallPluginMenu = ({
           <MenuContent
             align={popupAlign}
             className={cn(
-              'w-50 pb-2',
-              sources.some((source) => source.requiresUpgrade) && 'w-max min-w-60',
+              'pb-2',
+              sources.some((source) => source.requiresUpgrade) ? 'min-w-60' : 'w-50',
             )}
           >
             <MenuGroup>

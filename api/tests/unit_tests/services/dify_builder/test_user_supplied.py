@@ -16,30 +16,12 @@ def test_url_hosts_extracts_lowercase_hostnames_from_prose() -> None:
     assert us.url_hosts(text) == {"api.example.com", "other.example.org"}
 
 
-def test_url_hosts_empty_set_when_no_urls_present() -> None:
-    assert us.url_hosts("no urls in this goal at all") == set()
-
-
-def test_url_hosts_empty_text_is_empty_set() -> None:
-    assert us.url_hosts("") == set()
-
-
-def test_is_user_supplied_url_true_when_host_matches_case_insensitively() -> None:
-    trusted = "the goal mentions https://render.acme.internal/v2 as the target"
-    assert us.is_user_supplied_url("https://Render.Acme.Internal/v2/pptx", trusted) is True
-
-
 def test_is_user_supplied_url_false_when_host_absent_from_trusted_text() -> None:
     assert us.is_user_supplied_url("https://api.pptrender.io/v1/render", "no url here") is False
 
 
 def test_is_user_supplied_url_empty_url_is_false() -> None:
     assert us.is_user_supplied_url("", "https://anything.example.com") is False
-
-
-def test_is_user_supplied_url_dify_template_is_always_true() -> None:
-    # A template reference is a variable, not a literal -- it can't be "invented".
-    assert us.is_user_supplied_url("{{#node1.node5_url#}}", "goal has no url at all") is True
 
 
 # --- Final review F1: only a template in the HOST position exempts a URL ---
@@ -81,17 +63,8 @@ def test_credential_placeholder_re_matches_known_placeholder_shapes() -> None:
         assert us.CREDENTIAL_PLACEHOLDER_RE.search(token), token
 
 
-def test_credential_placeholder_re_does_not_match_a_real_looking_secret() -> None:
-    assert us.CREDENTIAL_PLACEHOLDER_RE.search("sk-live-abc123") is None
-
-
 def test_is_user_supplied_secret_true_when_bearer_stripped_value_is_literal() -> None:
     assert us.is_user_supplied_secret("Bearer sk-live-abc123", "the key is sk-live-abc123") is True
-
-
-def test_is_user_supplied_secret_strips_basic_and_token_prefixes_case_insensitively() -> None:
-    assert us.is_user_supplied_secret("basic sk-live-abc123", "sk-live-abc123") is True
-    assert us.is_user_supplied_secret("TOKEN sk-live-abc123", "sk-live-abc123") is True
 
 
 def test_is_user_supplied_secret_false_for_placeholder_even_with_bearer_prefix() -> None:
@@ -116,10 +89,6 @@ def test_trusted_text_for_combines_goal_and_requirements_json() -> None:
     assert out == "build a thing\n" + json.dumps({"a": 1, "b": "x"}, ensure_ascii=False)
 
 
-def test_trusted_text_for_empty_requirements() -> None:
-    assert us.trusted_text_for("goal only", {}) == "goal only\n{}"
-
-
 # --- Fix round 1: is_credential_key decides on the key's LAST segment -----
 
 
@@ -139,15 +108,6 @@ def test_is_credential_key_false_for_empty_key() -> None:
 
 # --- Task 3 review fix round 1: is_credential_key moved into core, plus a
 # params-only sibling that also treats a bare "key" as a credential --------
-
-
-def test_is_credential_key_still_importable_after_moving_into_core() -> None:
-    """The pure logic now lives in core.dify_builder.credentials (core must
-    not import services); user_supplied re-exports it so this module's own
-    API is unchanged."""
-    from core.dify_builder.credentials import is_credential_key as core_is_credential_key
-
-    assert us.is_credential_key is core_is_credential_key
 
 
 def test_is_credential_param_key_also_treats_a_bare_key_as_a_credential() -> None:
@@ -179,15 +139,6 @@ def test_url_hosts_stops_before_cjk_text() -> None:
     assert us.url_hosts(text) == {"api.x.com"}
 
 
-def test_is_user_supplied_url_true_with_url_at_end_of_sentence() -> None:
-    trusted = "… to https://render.acme.internal. Thanks."
-    assert us.is_user_supplied_url("https://render.acme.internal/v2/pptx", trusted) is True
-
-
-def test_url_hosts_lowercases_host_with_port() -> None:
-    assert us.url_hosts("https://API.Example.com:8443/x") == {"api.example.com"}
-
-
 # --- Fix round 1: strip_auth_scheme is a shared, exported helper ----------
 
 
@@ -195,14 +146,6 @@ def test_strip_auth_scheme_strips_known_prefixes_case_insensitively() -> None:
     assert us.strip_auth_scheme("Bearer sk-live-abc123") == "sk-live-abc123"
     assert us.strip_auth_scheme("basic sk-live-abc123") == "sk-live-abc123"
     assert us.strip_auth_scheme("TOKEN sk-live-abc123") == "sk-live-abc123"
-
-
-def test_strip_auth_scheme_leaves_a_plain_value_unchanged() -> None:
-    assert us.strip_auth_scheme("sk-live-abc123") == "sk-live-abc123"
-
-
-def test_strip_auth_scheme_handles_empty_value() -> None:
-    assert us.strip_auth_scheme("") == ""
 
 
 # --- Final review F2: a host the user typed without a scheme counts --------

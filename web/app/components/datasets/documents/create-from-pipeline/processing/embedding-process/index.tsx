@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import NotionIcon from '@/app/components/base/notion-icon'
 import PriorityLabel from '@/app/components/billing/priority-label'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
@@ -20,7 +21,6 @@ import { indexingStatusBatchQueryOptions } from '@/app/components/datasets/creat
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { DatasourceType } from '@/models/pipeline'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import RuleDetail from './rule-detail'
@@ -248,7 +248,7 @@ const EmbeddingProcess = ({
       </div>
       <div className="mt-6 flex items-center gap-x-2 py-2">
         <Link
-          href={apiReferenceUrl}
+          to={apiReferenceUrl}
           target="_blank"
           rel="noopener noreferrer"
           className={cn(buttonVariants(), 'w-fit')}
@@ -257,7 +257,7 @@ const EmbeddingProcess = ({
           <span>Access the API</span>
         </Link>
         <Link
-          href={documentsHref}
+          to={documentsHref}
           className={cn(buttonVariants({ variant: 'primary' }), 'w-fit')}
           onClick={invalidDocumentList}
         >

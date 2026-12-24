@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationMetric, EvaluationResourceProps } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'

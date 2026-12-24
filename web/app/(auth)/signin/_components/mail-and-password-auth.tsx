@@ -12,12 +12,11 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { emailRegex } from '@/config'
-import Link from '@/next/link'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { encryptPassword } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
@@ -43,9 +42,9 @@ export default function MailAndPasswordAuth({
   isEmailSetup,
 }: MailAndPasswordAuthProps) {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const { mutateAsync: login } = useMutation(consoleQuery.login.post.mutationOptions())
@@ -71,9 +70,9 @@ export default function MailAndPasswordAuth({
 
         if (isInvite) {
           queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
-          router.replace(`/signin/invite-settings?${searchParams.toString()}`)
+          void navigate(`/signin/invite-settings?${searchParams.toString()}`, { replace: true })
         } else {
-          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
         }
       } else {
         toast.error(res.data)
@@ -135,7 +134,7 @@ export default function MailAndPasswordAuth({
         </PasswordField>
         {isEmailSetup ? (
           <TextLink
-            render={<Link href={`/reset-password?${searchParams.toString()}`} />}
+            render={<Link to={`/reset-password?${searchParams.toString()}`} />}
             className="absolute inset-e-0 top-1 system-xs-regular"
           >
             {t(($) => $.forget, { ns: 'login' })}

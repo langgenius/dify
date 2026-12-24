@@ -48,6 +48,26 @@ describe('workspace mutation cache policies', () => {
     ])
   })
 
+  it('refreshes the model lists after every write that changes a credential or a custom model', () => {
+    const { credentials, models } = workspace.modelProviders.byProvider
+    const writes = [
+      credentials.post,
+      credentials.put,
+      credentials.delete,
+      credentials.switch.post,
+      models.credentials.post,
+      models.credentials.put,
+      models.credentials.delete,
+      models.credentials.switch.post,
+      models.post,
+      models.delete,
+    ]
+    for (const write of writes)
+      expect(write.mutationOptions().meta?.alsoInvalidate).toEqual([
+        'workspaces.current.models.modelTypes',
+      ])
+  })
+
   it('leaves the profile refresh after a password change to the fallback', () => {
     expect(consoleQuery.account.password.post.mutationOptions().onSuccess).toBeUndefined()
   })

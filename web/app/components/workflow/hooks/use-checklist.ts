@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import {
   editorResourceAtom,
@@ -243,6 +244,7 @@ export const useChecklist = (
   nodes: Node[],
   connections: ReturnType<typeof useWorkflowConnections>,
 ) => {
+  const getToolMessage = useToolIssueMessage()
   const filteredNodes = useMemo(() => nodes.filter((node) => node.type === CUSTOM_NODE), [nodes])
   const { validNodeIds, maxDepth } = useMemo(() => {
     const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, connections)
@@ -271,25 +273,44 @@ export const useChecklist = (
     [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
   )
   const { nodesMap: nodesExtraData } = useNodesMetaData()
-  const { data: buildInTools } = useQuery(
+  const { data: buildInTools, isError: buildInToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       select: selectToolsWithProvider,
     }),
   )
-  const { data: customTools } = useQuery(
+  const { data: customTools, isError: customToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
   )
-  const { data: workflowTools } = useQuery(
+  const { data: workflowTools, isError: workflowToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
       select: selectToolsWithProvider,
     }),
   )
-  const { data: mcpTools } = useQuery(
+  const { data: mcpTools, isError: mcpToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
   )
   const inlineAgentToolProviderCatalog = useMemo(
-    () => createAgentToolProviderCatalog({ buildInTools, customTools, mcpTools, workflowTools }),
-    [buildInTools, customTools, mcpTools, workflowTools],
+    () =>
+      createAgentToolProviderCatalog({
+        buildInTools,
+        customTools,
+        mcpTools,
+        workflowTools,
+        buildInToolsError,
+        customToolsError,
+        mcpToolsError,
+        workflowToolsError,
+      }),
+    [
+      buildInTools,
+      customTools,
+      mcpTools,
+      workflowTools,
+      buildInToolsError,
+      customToolsError,
+      mcpToolsError,
+      workflowToolsError,
+    ],
   )
   const dataSourceList = useStore((s) => s.dataSourceList)
   const environmentVariables =
@@ -310,7 +331,7 @@ export const useChecklist = (
   const workflowStore = useWorkflowStore()
   const resource = useAtomValue(editorResourceAtom)
 
-  const map = useNodesAvailableVarList(nodes)
+  const map = useNodesAvailableVarList(nodes, connections)
   const externalAgentIds = useMemo(
     () => [
       ...new Set(
@@ -412,7 +433,8 @@ export const useChecklist = (
         const toolIssues = getAgentToolPublishIssues(
           agentSoulFormState.tools,
           inlineAgentToolProviderCatalog,
-        )
+          agentSoulFormState,
+        ).filter((issue) => !issue.warning)
         if (!hasMissingModel && !hasMissingFiles && !hasMissingSkills && toolIssues.length === 0)
           return
 
@@ -689,6 +711,14 @@ export const useChecklist = (
             const toolName =
               inlineAgentToolPresentation.toolDisplayNameById.get(toolIssue.tool.id) ??
               toolIssue.tool.name
+            if (toolIssue.type !== 'uninstalled' && toolIssue.type !== 'unauthorized') {
+              errorMessages.push(
+                [toolName, toolIssue.actionName, getToolMessage(toolIssue)]
+                  .filter(Boolean)
+                  .join(' · '),
+              )
+              continue
+            }
             errorMessages.push(
               toolIssue.type === 'uninstalled'
                 ? t(($) => $['nodes.agent.toolNotInstallTooltip'], {
@@ -820,6 +850,7 @@ export const useChecklist = (
     externalCapabilities.data,
     externalCapabilities.isError,
     inlineAgentToolPresentation.toolDisplayNameById,
+    getToolMessage,
     resourceKind,
     contactLookup,
   ])

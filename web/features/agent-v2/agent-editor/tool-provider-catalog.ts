@@ -1,11 +1,12 @@
-'use client'
-
 import type { MarketplacePlugin } from '@dify/contracts/marketplace'
+import type { AgentSoulConfigFormState } from '../agent-composer/form-state'
+import type { ToolSettingIssue } from '@/app/components/tools/utils/agent-settings'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentProviderTool, AgentTool } from '@/features/agent-v2/agent-composer/form-state'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { CollectionType } from '@/app/components/tools/types'
+import { checkToolSettings } from '@/app/components/tools/utils/agent-settings'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { useGetLanguage } from '@/context/i18n'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
@@ -21,6 +22,7 @@ type AgentToolPresentationSource = AgentTool | AgentToolPresentationProvider
 
 export type AgentToolProviderCatalog = {
   providerById: Map<string, ToolWithProvider>
+  failedProviderTypes?: Set<AgentProviderTool['providerType']>
   resolvedProviderTypes: Set<AgentProviderTool['providerType']>
 }
 
@@ -29,11 +31,19 @@ export function createAgentToolProviderCatalog({
   customTools,
   mcpTools,
   workflowTools,
+  buildInToolsError,
+  customToolsError,
+  mcpToolsError,
+  workflowToolsError,
 }: {
   buildInTools?: ToolWithProvider[]
   customTools?: ToolWithProvider[]
   mcpTools?: ToolWithProvider[]
   workflowTools?: ToolWithProvider[]
+  buildInToolsError?: boolean
+  customToolsError?: boolean
+  mcpToolsError?: boolean
+  workflowToolsError?: boolean
 }): AgentToolProviderCatalog {
   const providers = new Map<string, ToolWithProvider>()
   const resolvedProviderTypes = new Set<AgentProviderTool['providerType']>()
@@ -63,33 +73,61 @@ export function createAgentToolProviderCatalog({
     }
   })
 
+  const failedProviderTypes = new Set<AgentProviderTool['providerType']>()
+  if (buildInToolsError) {
+    failedProviderTypes.add(CollectionType.builtIn)
+    failedProviderTypes.add('plugin')
+  }
+  if (customToolsError) failedProviderTypes.add(CollectionType.custom)
+  if (workflowToolsError) failedProviderTypes.add(CollectionType.workflow)
+  if (mcpToolsError) failedProviderTypes.add(CollectionType.mcp)
   return {
+    failedProviderTypes,
     providerById: providers,
     resolvedProviderTypes,
   }
 }
 
 export function useAgentToolProviderCatalog(): AgentToolProviderCatalog {
-  const { data: buildInTools } = useQuery(
+  const { data: buildInTools, isError: buildInToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       select: selectToolsWithProvider,
     }),
   )
-  const { data: customTools } = useQuery(
+  const { data: customTools, isError: customToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
   )
-  const { data: workflowTools } = useQuery(
+  const { data: workflowTools, isError: workflowToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
       select: selectToolsWithProvider,
     }),
   )
-  const { data: mcpTools } = useQuery(
+  const { data: mcpTools, isError: mcpToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
   )
 
   return useMemo(
-    () => createAgentToolProviderCatalog({ buildInTools, customTools, mcpTools, workflowTools }),
-    [buildInTools, customTools, mcpTools, workflowTools],
+    () =>
+      createAgentToolProviderCatalog({
+        buildInTools,
+        customTools,
+        mcpTools,
+        workflowTools,
+        buildInToolsError,
+        customToolsError,
+        mcpToolsError,
+        workflowToolsError,
+      }),
+    [
+      buildInTools,
+      customTools,
+      mcpTools,
+      workflowTools,
+      buildInToolsError,
+      customToolsError,
+      mcpToolsError,
+      workflowToolsError,
+    ],
   )
 }
 
@@ -247,45 +285,92 @@ export function getProviderCredentialVariant(
 }
 
 export type AgentToolPublishIssue = {
-  type: 'uninstalled' | 'unauthorized'
   tool: AgentProviderTool
-}
+  actionId?: string
+  actionName?: string
+} & (
+  | ToolSettingIssue
+  | { type: 'uninstalled'; warning?: false }
+  | { type: 'unauthorized'; warning?: false }
+)
+
+type ToolDraft = Pick<AgentSoulConfigFormState, 'toolSettings' | 'knowledgeRetrievals'>
 
 export function getAgentToolPublishIssues(
   tools: AgentTool[],
-  { providerById, resolvedProviderTypes }: AgentToolProviderCatalog,
+  { providerById, resolvedProviderTypes, failedProviderTypes }: AgentToolProviderCatalog,
+  draft?: ToolDraft,
 ): AgentToolPublishIssue[] {
   const issues: AgentToolPublishIssue[] = []
-
+  const exposed = new Set<string>()
   for (const tool of tools) {
     if (tool.kind !== 'provider') continue
-
+    const actions = tool.actions.filter((action) => action.enabled !== false)
+    if (tool.actions.length && !actions.length) continue
     const provider = providerById.get(tool.id) ?? providerById.get(tool.name)
+    if (failedProviderTypes?.has(tool.providerType)) {
+      issues.push({ type: 'retry', tool })
+      continue
+    }
     if (!provider) {
-      if (resolvedProviderTypes.has(tool.providerType)) {
-        issues.push({
-          type: 'uninstalled',
-          tool,
-        })
-      }
+      issues.push({
+        type: resolvedProviderTypes.has(tool.providerType) ? 'uninstalled' : 'loading',
+        tool,
+      })
+      continue
+    }
+    if (
+      getProviderCredentialVariant(tool, provider, getProviderCredentialType(provider)) ===
+      'unauthorized'
+    ) {
+      issues.push({ type: 'unauthorized', tool })
       continue
     }
 
-    const providerCredentialType = getProviderCredentialType(provider)
-    if (getProviderCredentialVariant(tool, provider, providerCredentialType) === 'unauthorized') {
-      issues.push({
-        type: 'unauthorized',
-        tool,
-      })
+    const declarations = provider.tools ?? []
+    for (const action of actions) {
+      const matches = action.providerWide
+        ? declarations.filter(
+            (item) => !actions.some((other) => !other.providerWide && other.toolName === item.name),
+          )
+        : declarations.filter((item) => item.name === action.toolName)
+      const target = { tool, actionId: action.id, actionName: action.toolName }
+      if (!matches.length && (!action.providerWide || !declarations.length))
+        issues.push({ ...target, type: 'unavailable' })
+      for (const declaration of matches) {
+        const name = declaration.name
+        const operation = { ...target, actionName: name }
+        const research =
+          tool.providerType === CollectionType.builtIn &&
+          tool.id === 'knowledge_fs' &&
+          name === 'create_research_task'
+        const spaces = research
+          ? (draft?.knowledgeRetrievals.filter((item) => item.controlSpaceId && !item.isMissing)
+              .length ?? 0)
+          : 0
+        const names =
+          spaces > 1 ? Array.from({ length: spaces }, (_, i) => `${name}_${i + 1}`) : [name]
+        if (names.some((alias) => exposed.has(alias)))
+          issues.push({ ...operation, type: 'duplicate' })
+        for (const alias of names) exposed.add(alias)
+        if (research && !spaces) issues.push({ ...operation, type: 'knowledge' })
+        const settings = action.providerWide ? {} : (draft?.toolSettings[action.id] ?? {})
+        const findings = checkToolSettings(declaration.parameters ?? [], settings, {
+          research,
+          audio: tool.id === 'audio' && (name === 'asr' || name === 'tts'),
+          allowFirstOption: true,
+        })
+        for (const finding of findings) issues.push({ ...operation, ...finding })
+      }
     }
   }
-
   return issues
 }
 
 export function getAgentToolPublishIssue(
   tools: AgentTool[],
   catalog: AgentToolProviderCatalog,
-): AgentToolPublishIssue | undefined {
-  return getAgentToolPublishIssues(tools, catalog)[0]
+  draft?: ToolDraft,
+) {
+  return getAgentToolPublishIssues(tools, catalog, draft).find((issue) => !issue.warning)
 }

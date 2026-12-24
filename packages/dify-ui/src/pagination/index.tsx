@@ -1,5 +1,6 @@
 'use client'
 
+import type { DecorativeProps } from '../internal/decorative'
 import { Button as BaseButton } from '@base-ui/react/button'
 import { formatNumber } from '@base-ui/utils/formatNumber'
 import { ownerDocument } from '@base-ui/utils/owner'
@@ -12,6 +13,7 @@ import { resolveClassName } from '../internal/resolve-class-name'
 import { mergeProps } from '../merge-props'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '../number-field'
 import { SegmentedControl, SegmentedControlItem } from '../segmented-control'
+import { Skeleton } from '../skeleton'
 import { useMergedRefs } from '../use-merged-refs'
 import { useRender } from '../use-render'
 
@@ -803,46 +805,35 @@ function PaginationPageSize<Value extends number = number>({
   )
 }
 
-type PaginationSkeletonProps = useRender.ComponentProps<'div'>
+type PaginationSkeletonProps = Omit<DecorativeProps<'div'>, 'style' | 'dangerouslySetInnerHTML'>
 
 /**
  * A loading placeholder that matches the pagination layout, hidden from assistive technology.
  * Renders a `<div>` element.
  */
-function PaginationSkeleton({ render, className, ...props }: PaginationSkeletonProps) {
-  const defaultProps: useRender.ElementProps<'div'> = {
-    'aria-hidden': true,
-    className: cn(
-      '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
-      className,
-    ),
-    children: (
+function PaginationSkeleton({ className, ...props }: PaginationSkeletonProps) {
+  return (
+    <div
+      {...props}
+      className={cn(
+        '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
+        className,
+      )}
+      aria-hidden="true"
+    >
       <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:justify-between">
-        <div className="flex shrink-0 items-center gap-0.5 justify-self-start rounded-[10px] bg-background-section-burn p-0.5">
-          <div className="size-7 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
-          <div className="h-7 min-w-14 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
-          <div className="size-7 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
-        </div>
+        <Skeleton className="h-8 w-30 justify-self-start rounded-[10px]" />
         <div className="col-start-2 flex min-w-0 items-center gap-0.5 justify-self-center @max-2xl:flex-wrap @max-2xl:justify-center">
           {range(1, 8).map((item) => (
-            <div
-              key={item}
-              className="h-8 min-w-8 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none"
-            />
+            <div key={item} className="flex size-8 items-center justify-center">
+              <Skeleton className="size-2" />
+            </div>
           ))}
         </div>
-        <div className="col-start-3 flex shrink-0 items-center justify-self-end">
-          <div className="h-8 w-28 animate-pulse rounded-[10px] bg-state-base-hover motion-reduce:animate-none" />
-        </div>
+        <Skeleton className="col-start-3 h-8 w-28 justify-self-end rounded-[10px]" />
       </div>
-    ),
-  }
-
-  return useRender({
-    defaultTagName: 'div',
-    render,
-    props: mergeProps<'div'>(defaultProps, props),
-  })
+    </div>
+  )
 }
 
 export {

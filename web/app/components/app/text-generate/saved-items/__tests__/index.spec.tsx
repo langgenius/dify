@@ -1,8 +1,11 @@
 import type { ISavedItemsProps } from '../index'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createRouterTestRenderer } from '@/test/navigation'
 import SavedItems from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const mockCopy = vi.fn()
 
@@ -11,10 +14,6 @@ vi.mock('foxact/use-clipboard', () => ({
     copy: mockCopy,
     copied: false,
   }),
-}))
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/',
 }))
 
 const baseProps: ISavedItemsProps = {

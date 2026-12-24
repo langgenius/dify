@@ -52,9 +52,9 @@ const VariableTag = ({ valueSelector, varType, isShort, availableNodes }: Variab
     const { clientWidth, clientHeight } = workflowContainer!
 
     const { setViewport } = reactflow
-    const { transform } = store.getState()
+    const { transform, nodeInternals } = store.getState()
     const zoom = transform[2]
-    const position = node.position
+    const { position } = nodeInternals.get(node.id) ?? node
     setViewport({
       x: (clientWidth - 400 - node.width! * zoom) / 2 - position!.x * zoom,
       y: (clientHeight - node.height! * zoom) / 2 - position!.y * zoom,

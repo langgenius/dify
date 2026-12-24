@@ -82,7 +82,7 @@ if not hasattr(builtins, "MethodView"):
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def openapi_app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True

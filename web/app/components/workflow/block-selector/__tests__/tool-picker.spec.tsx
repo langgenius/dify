@@ -18,10 +18,13 @@ import { createMutationInvalidation } from '@/service/console/mutation-invalidat
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithQuery,
+  renderWithConsoleQuery as renderWithQueryWithoutRouter,
 } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createRouterTestRenderer } from '@/test/navigation'
 import ToolPicker, { ToolPickerContent } from '../tool-picker'
+
+const renderWithQuery = createRouterTestRenderer(renderWithQueryWithoutRouter)
 
 let mockWorkspacePermissionKeys: string[] = ['tool.manage', 'plugin.install']
 let queryClient = createConsoleQueryClient()

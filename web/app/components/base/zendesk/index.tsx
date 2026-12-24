@@ -1,14 +1,18 @@
+import { useQuery } from '@tanstack/react-query'
 import { IS_PROD, ZENDESK_WIDGET_KEY } from '@/config'
-import { getOptionalSystemFeatures } from '@/features/system-features/server'
-import { headers } from '@/next/headers'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { ZendeskScript } from './script'
 
-export async function Zendesk() {
-  if (!ZENDESK_WIDGET_KEY) return null
+export function Zendesk() {
+  const { data: systemFeatures } = useQuery({
+    ...systemFeaturesQueryOptions(),
+    enabled: Boolean(ZENDESK_WIDGET_KEY),
+  })
 
-  const systemFeatures = await getOptionalSystemFeatures()
+  if (!ZENDESK_WIDGET_KEY) return null
   if (!systemFeatures || systemFeatures.deployment_edition !== 'CLOUD') return null
 
-  const nonce = IS_PROD ? ((await headers()).get('x-nonce') ?? '') : ''
+  const nonce = IS_PROD ? (getRuntimeCspNonce() ?? '') : ''
   return <ZendeskScript nonce={nonce} widgetKey={ZENDESK_WIDGET_KEY} />
 }

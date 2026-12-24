@@ -1,5 +1,3 @@
-'use client'
-
 import type { CardProps, Evidence } from './card-parts'
 import type { DuplicateGroup } from './review'
 import { Button } from '@langgenius/dify-ui/button'

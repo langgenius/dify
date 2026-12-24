@@ -1,5 +1,6 @@
 """Real resource validation and durable admission around the worker handoff."""
 
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
@@ -38,6 +39,10 @@ from services.web_workflow_admission import WebWorkflowEntity, web_workflow_laun
 from tests.helpers.unit.model_factories import make_upload_file
 
 
+def _conversation_id(entity: WebWorkflowEntity) -> str | None:
+    return entity.conversation_id if isinstance(entity, AdvancedChatAppGenerateEntity) else None
+
+
 @dataclass
 class Admission:
     sessions: sessionmaker[Session]
@@ -48,6 +53,18 @@ class Admission:
     connection_id: str
     entity: WorkflowAppGenerateEntity
     migration: WebMigrationRepository
+
+    def launch(
+        self, entity: WebWorkflowEntity | None = None, *, conversation_id: str | None = None, resume: bool = False
+    ) -> AbstractContextManager[None]:
+        """Launch the guest's execution, by default as a new run outside a conversation."""
+        return web_workflow_launch(
+            entity or self.entity,
+            workflow=self.workflow,
+            user=self.guest,
+            conversation_id=conversation_id,
+            resume=resume,
+        )
 
     def claim(self) -> None:
         source = self.migration.get_claim_source(
@@ -212,17 +229,11 @@ def test_author_file_defaults_are_admitted_with_trusted_execution_grants(
     variable_type: VariableEntityType,
     resume: bool,
 ) -> None:
-    conversation_id = file_entity.conversation_id if isinstance(file_entity, AdvancedChatAppGenerateEntity) else None
+    conversation_id = _conversation_id(file_entity)
     if resume:
         original_inputs = file_entity.inputs
         file_entity.inputs = {}
-        with web_workflow_launch(
-            file_entity,
-            workflow=admission.workflow,
-            user=admission.guest,
-            conversation_id=conversation_id,
-            resume=False,
-        ):
+        with admission.launch(file_entity, conversation_id=conversation_id):
             pass
         file_entity.inputs = original_inputs
         with admission.sessions.begin() as session:
@@ -245,13 +256,7 @@ def test_author_file_defaults_are_admitted_with_trusted_execution_grants(
         ):
             grant_file_default_access(file_entity.app_config.variables)
             assert file_entity.connection_context is None
-            with web_workflow_launch(
-                file_entity,
-                workflow=admission.workflow,
-                user=admission.guest,
-                conversation_id=conversation_id,
-                resume=resume,
-            ):
+            with admission.launch(file_entity, conversation_id=conversation_id, resume=resume):
                 with admission.sessions() as session:
                     run = session.scalar(sa.select(WorkflowRun).where(WorkflowRun.task_id == file_entity.task_id))
                     assert run is not None
@@ -283,15 +288,7 @@ def test_granted_default_files_still_require_current_tenant_scoped_records(
         grant_file_default_access(file_entity.app_config.variables)
         with (
             pytest.raises(WebExecutionResourcesChangedError),
-            web_workflow_launch(
-                file_entity,
-                workflow=admission.workflow,
-                user=admission.guest,
-                conversation_id=file_entity.conversation_id
-                if isinstance(file_entity, AdvancedChatAppGenerateEntity)
-                else None,
-                resume=False,
-            ),
+            admission.launch(file_entity, conversation_id=_conversation_id(file_entity)),
         ):
             pytest.fail("A grant must not bypass persistent Tenant scope or file existence")
     with admission.sessions() as session:
@@ -324,15 +321,7 @@ def test_request_file_ids_cannot_extend_trusted_default_grants(
         assert scope.granted_upload_file_ids == {default_file.id}
         with (
             pytest.raises(WebExecutionResourcesChangedError),
-            web_workflow_launch(
-                file_entity,
-                workflow=admission.workflow,
-                user=admission.guest,
-                conversation_id=file_entity.conversation_id
-                if isinstance(file_entity, AdvancedChatAppGenerateEntity)
-                else None,
-                resume=False,
-            ),
+            admission.launch(file_entity, conversation_id=_conversation_id(file_entity)),
         ):
             pytest.fail("Request-owned file IDs must never become trusted grants")
     with admission.sessions() as session:
@@ -372,15 +361,7 @@ def test_end_user_owned_files_are_admitted_without_execution_grants(
         scope = get_current_file_access_scope()
         assert scope is not None
         assert not scope.granted_upload_file_ids
-        with web_workflow_launch(
-            file_entity,
-            workflow=admission.workflow,
-            user=admission.guest,
-            conversation_id=file_entity.conversation_id
-            if isinstance(file_entity, AdvancedChatAppGenerateEntity)
-            else None,
-            resume=False,
-        ):
+        with admission.launch(file_entity, conversation_id=_conversation_id(file_entity)):
             with admission.sessions() as session:
                 run = session.scalar(sa.select(WorkflowRun).where(WorkflowRun.task_id == file_entity.task_id))
                 assert run is not None
@@ -419,13 +400,7 @@ def test_prepared_guest_resources_are_rechecked_after_migration(admission: Admis
     admission.claim()
     with (
         pytest.raises(WebExecutionResourcesChangedError),
-        web_workflow_launch(
-            admission.entity,
-            workflow=admission.workflow,
-            user=admission.guest,
-            conversation_id=None,
-            resume=False,
-        ),
+        admission.launch(),
     ):
         pytest.fail("A stale request must not launch its worker")
     with admission.sessions() as session:
@@ -441,13 +416,7 @@ def test_committed_admission_blocks_migration_before_worker_start(
 ) -> None:
     started_at = datetime(2026, 11, 9, 8, 30, 0, 123456)
     monkeypatch.setattr("services.web_workflow_admission.naive_utc_now", lambda: started_at)
-    with web_workflow_launch(
-        admission.entity,
-        workflow=admission.workflow,
-        user=admission.guest,
-        conversation_id=None,
-        resume=False,
-    ):
+    with admission.launch():
         with admission.sessions() as session:
             run = session.get(WorkflowRun, admission.entity.workflow_execution_id)
             assert run is not None
@@ -469,13 +438,7 @@ def test_committed_admission_blocks_migration_before_worker_start(
 @pytest.mark.parametrize("failure_stage", ["launch", "worker"])
 def test_failed_start_releases_activity_for_migration(admission: Admission, failure_stage: str) -> None:
     def fail_start() -> None:
-        with web_workflow_launch(
-            admission.entity,
-            workflow=admission.workflow,
-            user=admission.guest,
-            conversation_id=None,
-            resume=False,
-        ):
+        with admission.launch():
             if failure_stage == "launch":
                 raise RuntimeError("startup failed")
         with web_workflow_worker(admission.entity):
@@ -491,13 +454,7 @@ def test_failed_start_releases_activity_for_migration(admission: Admission, fail
 
 
 def test_paused_run_can_resume_without_recreating_history(admission: Admission) -> None:
-    with web_workflow_launch(
-        admission.entity,
-        workflow=admission.workflow,
-        user=admission.guest,
-        conversation_id=None,
-        resume=False,
-    ):
+    with admission.launch():
         pass
     with web_workflow_worker(admission.entity):
         with admission.sessions.begin() as session:
@@ -506,13 +463,7 @@ def test_paused_run_can_resume_without_recreating_history(admission: Admission) 
                 .where(WorkflowRun.id == admission.entity.workflow_execution_id)
                 .values(status=WorkflowExecutionStatus.PAUSED)
             )
-    with web_workflow_launch(
-        admission.entity,
-        workflow=admission.workflow,
-        user=admission.guest,
-        conversation_id=None,
-        resume=True,
-    ):
+    with admission.launch(resume=True):
         with admission.sessions() as session:
             assert session.scalar(sa.select(sa.func.count()).select_from(WorkflowRun)) == 1
             assert session.scalar(sa.select(WorkflowRun.status)) == WorkflowExecutionStatus.RUNNING
@@ -530,13 +481,7 @@ def test_disabled_migration_capability_keeps_the_existing_launch_path(
 
     monkeypatch.setattr(web_workflow_admission.session_factory, "get_session_maker", unexpected_database_access)
     with (
-        web_workflow_launch(
-            admission.entity,
-            workflow=admission.workflow,
-            user=admission.guest,
-            conversation_id=None,
-            resume=False,
-        ),
+        admission.launch(),
         web_workflow_worker(admission.entity),
     ):
         with admission.sessions() as session:
@@ -584,13 +529,7 @@ def test_failed_admission_marks_unstarted_message_as_error(admission: Admission)
         conversation_id, message_id = conversation.id, message.id
     with (
         pytest.raises(WebExecutionResourcesChangedError),
-        web_workflow_launch(
-            entity,
-            workflow=admission.workflow,
-            user=admission.guest,
-            conversation_id=str(uuid4()),
-            resume=False,
-        ),
+        admission.launch(entity, conversation_id=str(uuid4())),
     ):
         pytest.fail("Invalid ownership must not launch a worker")
     with admission.sessions() as session:
@@ -606,13 +545,7 @@ def test_engine_persistence_completes_the_admitted_run_without_losing_task_ident
     from models.enums import WorkflowRunTriggeredFrom
     from repositories.entities.workflow_execution import WorkflowExecution
 
-    with web_workflow_launch(
-        admission.entity,
-        workflow=admission.workflow,
-        user=admission.guest,
-        conversation_id=None,
-        resume=False,
-    ):
+    with admission.launch():
         pass
     repository = SQLAlchemyWorkflowExecutionRepository(
         session_factory=admission.sessions,
@@ -646,23 +579,11 @@ def test_engine_persistence_completes_the_admitted_run_without_losing_task_ident
 
 
 def test_rejected_resume_does_not_settle_another_active_attempt(admission: Admission) -> None:
-    with web_workflow_launch(
-        admission.entity,
-        workflow=admission.workflow,
-        user=admission.guest,
-        conversation_id=None,
-        resume=False,
-    ):
+    with admission.launch():
         pass
     with (
         pytest.raises(WebExecutionResourcesChangedError),
-        web_workflow_launch(
-            admission.entity,
-            workflow=admission.workflow,
-            user=admission.guest,
-            conversation_id=str(uuid4()),
-            resume=True,
-        ),
+        admission.launch(conversation_id=str(uuid4()), resume=True),
     ):
         pytest.fail("A rejected resume must not launch a worker")
     with admission.sessions() as session:
@@ -674,13 +595,7 @@ def test_rejected_resume_does_not_settle_another_active_attempt(admission: Admis
 def test_cancelled_unstarted_admission_becomes_terminal_after_worker_exit(admission: Admission) -> None:
     from libs.datetime_utils import naive_utc_now
 
-    with web_workflow_launch(
-        admission.entity,
-        workflow=admission.workflow,
-        user=admission.guest,
-        conversation_id=None,
-        resume=False,
-    ):
+    with admission.launch():
         pass
     with admission.sessions.begin() as session:
         session.execute(
@@ -701,13 +616,7 @@ def test_legacy_non_browser_end_user_admitted_without_connection_context_or_acco
     with admission.sessions.begin() as session:
         session.execute(sa.update(EndUser).where(EndUser.id == admission.guest.id).values(type=EndUserType.SERVICE_API))
     admission.guest.type = EndUserType.SERVICE_API
-    with web_workflow_launch(
-        admission.entity,
-        workflow=admission.workflow,
-        user=admission.guest,
-        conversation_id=None,
-        resume=False,
-    ):
+    with admission.launch():
         with admission.sessions() as session:
             run = session.get(WorkflowRun, admission.entity.workflow_execution_id)
             assert run is not None

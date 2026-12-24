@@ -190,6 +190,7 @@
   "generic.server": "Sunucuda bir sorun oluştu. Daha sonra tekrar deneyin.",
   "generic.timeout": "İstek zaman aşımına uğradı. Tekrar deneyin.",
   "generic.unknown": "Bir sorun oluştu. Tekrar deneyin.",
+  "offline.paused": "Çevrimdışısınız. İşlem, yeniden bağlandığınızda devam edecek.",
   "planLimit.annotation": "Planınızın açıklama kotasına ulaşıldı. Daha fazla eklemek için planınızı yükseltin.",
   "planLimit.apps": "Planınızın uygulama sınırına ulaşıldı. Daha fazla oluşturmak için planınızı yükseltin.",
   "planLimit.documents": "Planınızın belge sınırına ulaşıldı. Daha fazla yüklemek için planınızı yükseltin.",
