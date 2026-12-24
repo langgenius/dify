@@ -8,6 +8,11 @@ import userEvent from '@testing-library/user-event'
 import { DuplicateGroupCard } from '../duplicate-group-card'
 import { groupDuplicates } from '../review'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const evidence = (documentId: string) => ({
   documentId,
   revision: 1,

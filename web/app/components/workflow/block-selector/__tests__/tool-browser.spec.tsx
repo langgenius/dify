@@ -7,6 +7,11 @@ import { createDeferred } from '@/test/deferred'
 import ToolBrowser from '../tool-browser'
 import { createPlugin, createTool, createToolProvider } from './factories'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 const { search } = vi.hoisted(() => ({
   search: vi.fn<typeof import('@/service/marketplace').marketplaceClient.searchAdvanced>(),
 }))

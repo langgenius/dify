@@ -9,6 +9,11 @@ import useStickyScroll, { ScrollPosition } from '../../use-sticky-scroll'
 import Item from '../item'
 import List from '../list'
 
+vi.mock('react-router', async (importOriginal) => {
+  const { createRouterMock } = await import('@/test/router-mock')
+  return createRouterMock(await importOriginal<typeof import('react-router')>())
+})
+
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
   default: ({
     open = true,
