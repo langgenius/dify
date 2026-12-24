@@ -1,4 +1,3 @@
-'use client'
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'

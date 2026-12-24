@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useState } from 'react'

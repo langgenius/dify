@@ -1,5 +1,3 @@
-'use client'
-
 import type { FileEntity, FilePreviewKind } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -10,16 +8,14 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useObjectUrl } from '@/hooks/use-object-url'
-import dynamic from '@/next/dynamic'
 
-const PdfPreview = dynamic(() => import('./pdf-preview').then((module) => module.PdfPreview), {
-  ssr: false,
-  loading: () => <LoadingPlaceholder className="h-64" />,
-})
+const PdfPreview = lazy(() =>
+  import('./pdf-preview').then((module) => ({ default: module.PdfPreview })),
+)
 
 type FilePreviewContentProps = {
   file: FileEntity
@@ -62,7 +58,11 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
             <track kind="captions" />
           </video>
         )}
-        {url && kind === 'pdf' && <PdfPreview url={url} popupRef={popupRef} />}
+        {url && kind === 'pdf' && (
+          <Suspense fallback={<LoadingPlaceholder className="h-64" />}>
+            <PdfPreview url={url} popupRef={popupRef} />
+          </Suspense>
+        )}
         <DialogClose
           render={
             <IconButton

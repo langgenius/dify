@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccountSettingTab } from './constants'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -11,20 +9,16 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { lazy, Suspense, useDeferredValue, useRef } from 'react'
+import { lazy, Suspense, useDeferredValue } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
+import { canViewBillingAtom } from '@/app/components/billing/permissions'
 import CustomPage from '@/app/components/custom/custom-page'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import {
-  currentWorkspaceAtom,
-  isCurrentWorkspaceDatasetOperatorAtom,
-  isCurrentWorkspaceManagerAtom,
-  isCurrentWorkspaceOwnerAtom,
-} from '@/context/workspace-state'
+import { currentWorkspaceAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { env } from '@/env'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { isContactsImPlatformEnabled } from '@/features/contacts/im-platform/feature-flag'
@@ -32,15 +26,15 @@ import { canReadNetworkAccessAtom } from '@/features/network-access/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
-import AccessRulesPage from './access-rules-page'
 import { ACCOUNT_SETTING_TAB } from './constants'
 import IpPoliciesPage from './ip-policies-page'
 import { MembersPage } from './members-page'
 import MenuDialog from './menu-dialog'
-import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
+import { RolesAndPermissionsPage } from './roles-and-permissions-page'
 import WorkflowLogArchivesPage from './workflow-log-archives-page'
+import { canViewWorkflowLogArchivesAtom } from './workflow-log-archives-page/permissions'
 
 const ContactsImPlatformAccountSettingPage = lazy(() =>
   import('@/features/contacts/im-platform/account-setting-page').then((module) => ({
@@ -106,18 +100,14 @@ function AccountSettingContent({
   const docLink = useDocLink()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
-  const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
+  const canViewBilling = useAtomValue(canViewBillingAtom)
+  const canViewWorkflowLogArchives = useAtomValue(canViewWorkflowLogArchivesAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
   const canViewAccessTokens = env.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN && isCurrentWorkspaceOwner
   const canManageWorkspaceRoles =
     isRbacEnabled && hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-  const canViewBilling =
-    systemFeatures.deployment_edition === 'CLOUD' && !isCurrentWorkspaceDatasetOperator
-  const canViewWorkflowLogArchives =
-    systemFeatures.deployment_edition === 'CLOUD' && isCurrentWorkspaceManager
   const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
     canManageChannels &&
@@ -147,7 +137,6 @@ function AccountSettingContent({
   // from tearing down the current settings panel into a Suspense fallback on tab changes.
   const deferredMenu = useDeferredValue(activeMenu)
   const isMenuTransitioning = deferredMenu !== activeMenu
-  const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   const settingItems: GroupItem[] = [
     {
@@ -178,13 +167,6 @@ function AccountSettingContent({
       name: t(($) => $['settings.rolesAndPermissions'], { ns: 'navigation' }),
       icon: <span className={cn('i-ri-shield-user-line', iconClassName)} />,
       activeIcon: <span className={cn('i-ri-shield-user-fill', iconClassName)} />,
-    },
-    {
-      key: ACCOUNT_SETTING_TAB.PERMISSION_SET,
-      name: t(($) => $['settings.permissionSet'], { ns: 'navigation' }),
-      description: t(($) => $['settings.permissionSetDescription'], { ns: 'navigation' }),
-      icon: <span className={cn('i-ri-lock-2-line', iconClassName)} />,
-      activeIcon: <span className={cn('i-ri-lock-2-fill', iconClassName)} />,
     },
     {
       key: ACCOUNT_SETTING_TAB.ACCESS_TOKEN,
@@ -221,7 +203,12 @@ function AccountSettingContent({
       activeIcon: <span className={cn('i-ri-equalizer-2-fill', iconClassName)} />,
     },
   ]
-  const activeItem = settingItems.find((item) => item.key === activeMenu)
+  // Permission sets are a tab of the roles page with a link of their own.
+  const activeItemKey =
+    activeMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET
+      ? ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS
+      : activeMenu
+  const activeItem = settingItems.find((item) => item.key === activeItemKey)
 
   const visibleSettingItems: GroupItem[] = (() => {
     const visibleTabs: AccountSettingTab[] = []
@@ -231,10 +218,7 @@ function AccountSettingContent({
 
     if (canViewContactsImPlatform) visibleTabs.push(ACCOUNT_SETTING_TAB.IM_PLATFORM)
 
-    if (canManageWorkspaceRoles) {
-      visibleTabs.push(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
-      visibleTabs.push(ACCOUNT_SETTING_TAB.PERMISSION_SET)
-    }
+    if (canManageWorkspaceRoles) visibleTabs.push(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
 
     if (canViewAccessTokens) visibleTabs.push(ACCOUNT_SETTING_TAB.ACCESS_TOKEN)
 
@@ -292,18 +276,18 @@ function AccountSettingContent({
                     key={item.key}
                     className={cn(
                       'mb-0.5 flex h-8 w-full items-center justify-center rounded-lg px-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:justify-start sm:px-3',
-                      activeMenu === item.key
+                      activeItemKey === item.key
                         ? 'bg-state-base-active system-sm-semibold text-components-menu-item-text-active'
                         : 'system-sm-medium text-components-menu-item-text',
                     )}
                     aria-label={item.name}
-                    aria-current={activeMenu === item.key ? 'page' : undefined}
+                    aria-current={activeItemKey === item.key ? 'page' : undefined}
                     title={item.name}
                     onClick={() => {
                       onTabChangeAction(item.key)
                     }}
                   >
-                    {activeMenu === item.key ? item.activeIcon : item.icon}
+                    {activeItemKey === item.key ? item.activeIcon : item.icon}
                     <div className="hidden truncate sm:block">{item.name}</div>
                   </button>
                 ))}
@@ -317,7 +301,7 @@ function AccountSettingContent({
           aria-hidden
           className="pointer-events-none absolute inset-y-0 inset-s-full w-screen bg-components-panel-bg"
         />
-        <ScrollArea className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-components-panel-bg">
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-components-panel-bg">
           {activeMenu !== ACCOUNT_SETTING_TAB.IP_POLICIES && (
             <div className="mx-4 flex min-h-15 shrink-0 items-end bg-components-panel-bg pe-12 pt-8 pb-2 sm:mx-8">
               <div className="min-w-0 flex-1">
@@ -337,52 +321,65 @@ function AccountSettingContent({
               </div>
             </div>
           )}
-          <ScrollAreaViewport
-            ref={scrollContainerRef}
-            style={{ overflowX: 'hidden' }}
-            className="min-h-0 flex-1 overscroll-contain"
-          >
-            <ScrollAreaContent
-              style={{ minWidth: 0 }}
-              className="min-h-full w-full max-w-full pb-4"
-            >
+          {/* First-use translations and queries must not suspend the dialog shell. One boundary for
+              both layouts keeps the current page on screen while the next one loads. */}
+          <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
+            {deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS ||
+            deferredMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET ? (
               <div
                 aria-busy={isMenuTransitioning || undefined}
                 className={cn(
-                  'max-w-full min-w-0 px-4 pt-6 sm:px-8',
+                  'flex min-h-0 flex-1 flex-col',
                   isMenuTransitioning && 'opacity-60 transition-opacity',
                 )}
               >
-                {/* First-use translations and queries must not suspend the dialog shell. */}
-                <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
-                  {deferredMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM &&
-                    canViewContactsImPlatform && (
-                      <ContactsImPlatformAccountSettingPage
-                        canManage={canManageChannels}
-                        organizationId={currentWorkspace.id}
-                      />
-                    )}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && (
-                    <PermissionsPage containerRef={scrollContainerRef} />
-                  )}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET && <AccessRulesPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && <ResourceAccessTokenPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
-                    <WorkflowLogArchivesPage />
-                  )}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
-                </Suspense>
+                <RolesAndPermissionsPage tab={deferredMenu} onTabChange={onTabChangeAction} />
               </div>
-            </ScrollAreaContent>
-          </ScrollAreaViewport>
-          <ScrollAreaScrollbar>
-            <ScrollAreaThumb />
-          </ScrollAreaScrollbar>
-        </ScrollArea>
+            ) : (
+              <ScrollArea className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <ScrollAreaViewport
+                  style={{ overflowX: 'hidden' }}
+                  className="min-h-0 flex-1 overscroll-contain"
+                >
+                  <ScrollAreaContent
+                    style={{ minWidth: 0 }}
+                    className="min-h-full w-full max-w-full pb-4"
+                  >
+                    <div
+                      aria-busy={isMenuTransitioning || undefined}
+                      className={cn(
+                        'max-w-full min-w-0 px-4 pt-6 sm:px-8',
+                        isMenuTransitioning && 'opacity-60 transition-opacity',
+                      )}
+                    >
+                      {deferredMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM &&
+                        canViewContactsImPlatform && (
+                          <ContactsImPlatformAccountSettingPage
+                            canManage={canManageChannels}
+                            organizationId={currentWorkspace.id}
+                          />
+                        )}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && (
+                        <ResourceAccessTokenPage />
+                      )}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
+                        <WorkflowLogArchivesPage />
+                      )}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
+                    </div>
+                  </ScrollAreaContent>
+                </ScrollAreaViewport>
+                <ScrollAreaScrollbar>
+                  <ScrollAreaThumb />
+                </ScrollAreaScrollbar>
+              </ScrollArea>
+            )}
+          </Suspense>
+        </div>
       </div>
     </div>
   )

@@ -3,7 +3,7 @@ import { createInstance } from 'i18next'
 import { describe, expect, it } from 'vite-plus/test'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
 import { createHttpError } from '@/service/http-error'
-import { describeRequestError, resolveRequestErrorMessage } from '@/service/request-error-message'
+import { describeRequestError } from '@/service/request-error-message'
 
 const i18n = createInstance()
 void i18n.init({
@@ -25,10 +25,9 @@ describe('describeRequestError', () => {
       status: 409,
     })
 
-    expect(resolveRequestErrorMessage(error, { t, fallback: 'Could not save' })).toEqual({
-      message: requestErrors['code.email_already_in_use'],
-      source: 'catalog',
-    })
+    expect(describeRequestError(error, { t, fallback: 'Could not save' })).toBe(
+      requestErrors['code.email_already_in_use'],
+    )
   })
 
   it('interpolates the details of a cataloged code', () => {
@@ -63,10 +62,7 @@ describe('describeRequestError', () => {
       details: { request_id: 'not-a-request-id' },
     })
 
-    expect(resolveRequestErrorMessage(error, { t })).toEqual({
-      message: requestErrors[`code.${code}`],
-      source: 'catalog',
-    })
+    expect(describeRequestError(error, { t })).toBe(requestErrors[`code.${code}`])
   })
 
   it('shows only the allowed datasource credential details', () => {
@@ -151,10 +147,9 @@ describe('describeRequestError', () => {
       message: 'The number of documents has reached the limit of your subscription.',
     })
 
-    expect(resolveRequestErrorMessage(error, { t, fallback: 'Upload failed' })).toEqual({
-      message: requestErrors['planLimit.documents'],
-      source: 'catalog',
-    })
+    expect(describeRequestError(error, { t, fallback: 'Upload failed' })).toBe(
+      requestErrors['planLimit.documents'],
+    )
     const forbidden = (message?: string) =>
       describeRequestError(httpError(403, { code: 'forbidden', message }), {
         t,
@@ -192,9 +187,9 @@ describe('describeRequestError', () => {
     ['a relayed skill error', 'missing_skill_description', 'SKILL.md needs a description'],
     ['a composer config reason', 'invalid_composer_config_error', 'Env var name 1A is invalid'],
   ])('shows the server message of %s ahead of the fallback', (_case, code, message) => {
-    expect(
-      resolveRequestErrorMessage(httpError(400, { code, message }), { t, fallback: 'Failed' }),
-    ).toEqual({ message, source: 'server' })
+    expect(describeRequestError(httpError(400, { code, message }), { t, fallback: 'Failed' })).toBe(
+      message,
+    )
   })
 
   it("prefers the caller's fallback over the server message of an uncataloged code", () => {
@@ -208,10 +203,7 @@ describe('describeRequestError', () => {
   it('shows the server message of an uncataloged code when the caller has no fallback', () => {
     const error = httpError(404, { code: 'not_found', message: 'Workflow not found' })
 
-    expect(resolveRequestErrorMessage(error, { t })).toEqual({
-      message: 'Workflow not found',
-      source: 'server',
-    })
+    expect(describeRequestError(error, { t })).toBe('Workflow not found')
   })
 
   it('falls back to generic text for the kind of failure', () => {
@@ -223,10 +215,19 @@ describe('describeRequestError', () => {
     ).toBe(requestErrors['generic.timeout'])
     expect(describeRequestError(httpError(429), { t })).toBe(requestErrors['generic.rateLimited'])
     expect(describeRequestError(httpError(502), { t })).toBe(requestErrors['generic.server'])
-    expect(resolveRequestErrorMessage(httpError(400), { t })).toEqual({
-      message: requestErrors['generic.unknown'],
-      source: 'generic',
-    })
+    expect(describeRequestError(httpError(400), { t })).toBe(requestErrors['generic.unknown'])
+  })
+
+  it('explains a request that got no answer ahead of the fallback', () => {
+    const fallback = 'Could not save'
+
+    expect(describeRequestError(new TypeError('Failed to fetch'), { t, fallback })).toBe(
+      requestErrors['generic.network'],
+    )
+    expect(
+      describeRequestError(new DOMException('Signal timed out.', 'TimeoutError'), { t, fallback }),
+    ).toBe(requestErrors['generic.timeout'])
+    expect(describeRequestError(new Error('Unexpected state'), { t, fallback })).toBe(fallback)
   })
 
   it('uses the fallback when a request error has no message', () => {

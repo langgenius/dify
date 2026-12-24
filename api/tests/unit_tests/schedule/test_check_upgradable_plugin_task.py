@@ -692,7 +692,7 @@ def test_single_worker_runs_ready_task_before_delayed_plugin_batch(
     monkeypatch.setattr(type(celery.log), "_setup", type(celery.log)._setup)  # pyrefly: ignore[missing-attribute]
     monkeypatch.setattr(celery.log, "setup", lambda **_kwargs: None)
     anchor = float(int(time.time()))
-    target_time_of_day = int(anchor % 86400) - 20
+    target_time_of_day = int(anchor % 86400) - 30
     strategies = [strategy(f"tenant-{index}", upgrade_time_of_day=target_time_of_day) for index in range(21)]
     _seed_strategies(sqlite_session_factory, strategies)
     pool_tracker.reset_counts()
@@ -718,14 +718,14 @@ def test_single_worker_runs_ready_task_before_delayed_plugin_batch(
     publisher.__dict__["process_tenant_plugin_autoupgrade_check_task"] = child
     publisher.__dict__["COORDINATION_HEADER"] = scheduler.check_task.COORDINATION_HEADER
     monkeypatch.setattr(scheduler, "check_task", publisher)
-    # Same two-batch shape as Dev, with a bounded ten-second delayed batch.
-    monkeypatch.setattr(scheduler, "AUTO_UPGRADE_MINIMAL_CHECKING_INTERVAL", 20)
+    # Same two-batch shape as Dev, with a 3-second delayed batch (> producer return bound).
+    monkeypatch.setattr(scheduler, "AUTO_UPGRADE_MINIMAL_CHECKING_INTERVAL", 6)
     producer = celery.tasks[scheduler.check_upgradable_plugin_task.name]
     with start_worker(celery, pool="solo", concurrency=1, queues=("plugin", "mail"), perform_ping_check=False):
         started = time.monotonic()
-        producer.apply_async(headers={scheduler.SCHEDULE_ANCHOR_HEADER: anchor}).get(timeout=5)
-        # The producer returned without waiting for the delayed batch.
-        assert time.monotonic() - started < 5
+        producer.apply_async(headers={scheduler.SCHEDULE_ANCHOR_HEADER: anchor}).get(timeout=2.5)
+        # The producer returned before the 3-second delayed batch could become runnable.
+        assert time.monotonic() - started < 2.5
         ready.apply_async()
         assert done.wait(20), order
     pool_tracker.assert_closed()

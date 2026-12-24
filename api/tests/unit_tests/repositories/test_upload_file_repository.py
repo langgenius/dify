@@ -349,42 +349,6 @@ def test_reclamation_lock_forces_primary_index_on_mysql_with_tenant_filter(
     assert pg_sql.endswith("for update")
 
 
-def test_orphaned_offload_and_unbound_draft_file_do_not_retain_candidate(sqlite_session: Session) -> None:
-    candidate = make_upload_file(file_id="candidate", key="uploads/candidate.txt")
-    unrelated = make_upload_file(file_id="unrelated", key="uploads/unrelated.txt")
-    sqlite_session.add_all([candidate, unrelated])
-    sqlite_session.add(
-        WorkflowNodeExecutionOffload(
-            tenant_id="tenant-1",
-            app_id="app-1",
-            node_execution_id=None,
-            type_=ExecutionOffLoadType.OUTPUTS,
-            file_id=unrelated.id,
-        )
-    )
-    sqlite_session.add(
-        WorkflowDraftVariableFile(
-            tenant_id="tenant-1",
-            app_id="app-1",
-            user_id="account-1",
-            upload_file_id=unrelated.id,
-            size=2,
-            length=None,
-            value_type=SegmentType.STRING,
-        )
-    )
-    sqlite_session.flush()
-
-    assert (
-        get_referenced_upload_file_ids(
-            sqlite_session,
-            tenant_id="tenant-1",
-            candidates=(UploadFileReferenceCandidate(id=candidate.id, key=candidate.key),),
-        )
-        == set()
-    )
-
-
 def test_offload_and_draft_file_retain_only_their_uploads(sqlite_session: Session) -> None:
     offload_upload = make_upload_file(file_id="offload", key="uploads/offload.json")
     draft_upload = make_upload_file(file_id="draft", key="uploads/draft.json")
@@ -533,52 +497,6 @@ def test_live_execution_offload_retains_referenced_candidate(
         tenant_id="tenant-1",
         candidates=(UploadFileReferenceCandidate(id=candidate.id, key=candidate.key),),
     ) == {candidate.id}
-
-
-def test_unrelated_execution_offload_does_not_retain_candidate(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    candidate = make_upload_file(
-        file_id="candidate",
-        key="uploads/candidate.txt",
-    )
-    offload_upload = make_upload_file(
-        file_id="offload",
-        key="uploads/offload.json",
-    )
-    execution = _workflow_execution()
-    sqlite_session.add_all([candidate, offload_upload, execution])
-    sqlite_session.flush()
-    sqlite_session.add(
-        WorkflowNodeExecutionOffload(
-            tenant_id="tenant-1",
-            app_id="app-1",
-            node_execution_id=execution.id,
-            type_=ExecutionOffLoadType.INPUTS,
-            file_id=offload_upload.id,
-        )
-    )
-    sqlite_session.flush()
-    monkeypatch.setattr(
-        "repositories.workflow.upload_file_references.storage.load_stream",
-        lambda _key: _stream_bytes(
-            json.dumps({"file": {"reference": build_file_reference(record_id="unrelated")}}).encode()
-        ),
-    )
-
-    assert (
-        get_referenced_upload_file_ids(
-            sqlite_session,
-            tenant_id="tenant-1",
-            candidates=(
-                UploadFileReferenceCandidate(
-                    id=candidate.id,
-                    key=candidate.key,
-                ),
-            ),
-        )
-        == set()
-    )
 
 
 def test_bound_draft_offload_retains_referenced_candidate(

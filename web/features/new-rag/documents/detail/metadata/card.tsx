@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChangeEvent, SubmitEvent } from 'react'
 import type { DocumentMetadataType } from '../../metadata/editor-model'
 import { Button } from '@langgenius/dify-ui/button'
@@ -9,8 +7,8 @@ import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { knowledgeFsMetadataFieldsQueryOptions } from '@/service/knowledge-fs/metadata'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -74,7 +72,7 @@ function DocumentMetadataCardContent() {
   const { i18n, t } = useTranslation(['dataset', 'knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const queryClient = useQueryClient()
-  const router = useRouter()
+  const navigate = useNavigate()
   const canEdit = useAtomValueRawSync(documentCanEditAtom)
   const controlSpaceId = useAtomValueRawSync(documentDetailKnowledgeSpaceIdAtom)
   const document = useAtomValueRawSync(documentDetailDocumentAtom)
@@ -332,7 +330,7 @@ function DocumentMetadataCardContent() {
               loading={metadataFieldsQuery.isPending || metadataFieldsQuery.isFetching}
               onCreate={createField}
               onManage={() =>
-                router.push(`${newKnowledgeDocumentsPath(controlSpaceId)}?metadata=1`)
+                void navigate(`${newKnowledgeDocumentsPath(controlSpaceId)}?metadata=1`)
               }
               onRetry={() => void metadataFieldsQuery.refetch()}
               onSelect={selectField}

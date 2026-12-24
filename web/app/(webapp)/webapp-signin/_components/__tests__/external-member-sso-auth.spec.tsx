@@ -1,13 +1,14 @@
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { screen, waitFor } from '@testing-library/react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import ExternalMemberSSOAuth from '../external-member-sso-auth'
 
-const navigationMocks = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-  searchParams: new URLSearchParams(),
-}))
+const navigation = createTestNavigation({ url: '/webapp-signin' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const serviceMocks = vi.hoisted(() => ({
   fetchWebOAuth2SSOUrl: vi.fn(),
@@ -15,22 +16,17 @@ const serviceMocks = vi.hoisted(() => ({
   fetchWebSAMLSSOUrl: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: navigationMocks.push,
-    replace: navigationMocks.replace,
-  }),
-  useSearchParams: () => navigationMocks.searchParams,
-}))
-
 vi.mock('@/service/share', () => serviceMocks)
 
 describe('ExternalMemberSSOAuth redirect security', () => {
   beforeEach(() => {
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     Object.values(serviceMocks).forEach((mock) => mock.mockReset())
-    navigationMocks.searchParams = new URLSearchParams({
-      redirect_url: 'https://evil.example/chatbot/evil-app',
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        redirect_url: 'https://evil.example/chatbot/evil-app',
+      })}`,
+    )
   })
 
   it('should show unavailable without starting SSO when the protocol is not configured', () => {
@@ -52,7 +48,7 @@ describe('ExternalMemberSSOAuth redirect security', () => {
     })
 
     await waitFor(() => {
-      expect(navigationMocks.replace).toHaveBeenCalledWith('/')
+      expect(navigation.router.replace).toHaveBeenCalledWith('/')
     })
     expect(serviceMocks.fetchWebSAMLSSOUrl).not.toHaveBeenCalled()
     expect(serviceMocks.fetchWebOIDCSSOUrl).not.toHaveBeenCalled()
@@ -64,9 +60,11 @@ describe('ExternalMemberSSOAuth redirect security', () => {
     [zSsoProtocol.enum.oidc, serviceMocks.fetchWebOIDCSSOUrl],
     [zSsoProtocol.enum.oauth2, serviceMocks.fetchWebOAuth2SSOUrl],
   ])('should send the sanitized redirect target to %s SSO', async (protocol, serviceMock) => {
-    navigationMocks.searchParams = new URLSearchParams({
-      redirect_url: encodeURIComponent('/chatbot/share-app?foo=bar'),
-    })
+    navigation.navigate(
+      `?${new URLSearchParams({
+        redirect_url: encodeURIComponent('/chatbot/share-app?foo=bar'),
+      })}`,
+    )
     serviceMock.mockResolvedValue({ url: 'https://idp.example/authorize' })
 
     renderWithConsoleQuery(<ExternalMemberSSOAuth />, {
@@ -75,7 +73,7 @@ describe('ExternalMemberSSOAuth redirect security', () => {
 
     await waitFor(() => {
       expect(serviceMock).toHaveBeenCalledWith('share-app', '/chatbot/share-app?foo=bar')
-      expect(navigationMocks.push).toHaveBeenCalledWith('https://idp.example/authorize')
+      expect(window.location.assign).toHaveBeenCalledWith('https://idp.example/authorize')
     })
   })
 })

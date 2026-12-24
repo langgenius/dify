@@ -3386,6 +3386,25 @@ export const zComposerKnowledgePlaceholderResponse = z.object({
 })
 
 /**
+ * ComposerValidationResult
+ */
+export const zComposerValidationResult = z.enum(['invalid', 'success'])
+
+/**
+ * AgentToolIssueResponse
+ */
+export const zAgentToolIssueResponse = z.object({
+  code: z.string(),
+  parameter: z.string().nullable(),
+  provider_id: z.string(),
+  provider_type: z.string(),
+  remediation: z.string(),
+  retryable: z.boolean(),
+  severity: z.string(),
+  tool_name: z.string().nullable(),
+})
+
+/**
  * ComposerValidationWarningResponse
  */
 export const zComposerValidationWarningResponse = z.object({
@@ -3402,7 +3421,8 @@ export const zComposerValidationWarningResponse = z.object({
 export const zAgentComposerValidateResponse = z.object({
   errors: z.array(z.string()).optional(),
   knowledge_retrieval_placeholder: z.array(zComposerKnowledgePlaceholderResponse).optional(),
-  result: z.literal('success'),
+  result: zComposerValidationResult,
+  tool_issues: z.array(zAgentToolIssueResponse).optional(),
   warnings: z.array(zComposerValidationWarningResponse).optional(),
 })
 
@@ -6820,6 +6840,28 @@ export const zAgentSoulDifyToolCredentialRef = z.object({
 })
 
 /**
+ * AgentToolModelSelection
+ */
+export const zAgentToolModelSelection = z.object({
+  completion_params: z.record(z.string(), z.unknown()).optional(),
+  language: z.string().optional(),
+  mode: z.string().optional(),
+  model: z.string(),
+  model_type: z.string(),
+  provider: z.string(),
+  voice: z.string().optional(),
+})
+
+/**
+ * AgentToolAppSelection
+ */
+export const zAgentToolAppSelection = z.object({
+  app_id: z.string(),
+  files: z.array(z.unknown()).optional(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
  * AgentSoulDifyToolConfig
  *
  * One Dify tool configured on Agent Soul.
@@ -6859,6 +6901,8 @@ export const zAgentSoulDifyToolConfig = z.object({
           z.array(z.int()),
           z.array(z.number()),
           z.array(z.boolean()),
+          zAgentToolModelSelection,
+          zAgentToolAppSelection,
         ])
         .nullable(),
     )

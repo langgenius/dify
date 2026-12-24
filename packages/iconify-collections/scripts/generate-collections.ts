@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { importSvgCollections } from 'iconify-import-svg'
@@ -106,7 +106,7 @@ const customVenderCollections = importSvgCollections({
   ignoreImportErrors: true,
   cleanupSVG: true,
   deOptimisePaths: true,
-  runSVGO: false,
+  runSVGO: true,
   parseColors: {
     callback: () => 'currentColor',
   },
@@ -217,7 +217,18 @@ const writeCollectionPackage = async (
   await writeFile(path.resolve(targetDir, 'index.d.ts'), `${createIndexTypes()}\n`)
 }
 
+/** The web app serves large public icons from their source files, which this script does not clean. */
+const checkPublicSources = async (): Promise<void> => {
+  const directory = path.resolve(packageDir, 'assets/public')
+  for (const file of await readdir(directory, { recursive: true })) {
+    if (!file.endsWith('.svg')) continue
+    if ((await readFile(path.join(directory, file), 'utf8')).includes('crispEdges'))
+      throw new Error(`Remove shape-rendering="crispEdges" from ${file}: it gives jagged edges.`)
+  }
+}
+
 async function main(): Promise<void> {
+  await checkPublicSources()
   const packageJson = JSON.parse(
     await readFile(path.resolve(packageDir, 'package.json'), 'utf8'),
   ) as PackageJson

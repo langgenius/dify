@@ -1,7 +1,6 @@
 import type { ComponentType } from 'react'
-import { createElement, lazy, Suspense, useState } from 'react'
+import { createElement, lazy, useState } from 'react'
 import ErrorBoundary from '@/app/components/base/error-boundary'
-import PanelLoading from './panel-loading'
 
 // Keep the component identity stable while BasePanel injects updated node data
 // and run parameters. Share explicit retries with future mounts so reopening a
@@ -19,10 +18,6 @@ export function lazyPanel<Props extends object>(
       setPanel(() => CurrentPanel)
     }
 
-    return (
-      <ErrorBoundary onReset={retry}>
-        <Suspense fallback={<PanelLoading />}>{createElement(Panel, props)}</Suspense>
-      </ErrorBoundary>
-    )
+    return <ErrorBoundary onReset={retry}>{createElement(Panel, props)}</ErrorBoundary>
   }
 }

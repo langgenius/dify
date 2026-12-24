@@ -1,20 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import MailAndCodeAuth from '../mail-and-code-auth'
 
-const pushMock = vi.fn()
-const replaceMock = vi.fn()
+const navigation = createTestNavigation({
+  url: `/webapp-signin?redirect_url=${encodeURIComponent('/chatbot/test-app')}`,
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
 const setCountdownLeftTimeMock = vi.fn()
 const sendWebAppEMailLoginCodeMock = vi.fn()
-const searchParams = new URLSearchParams({
-  redirect_url: encodeURIComponent('/chatbot/test-app'),
-})
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: pushMock, replace: replaceMock }),
-  useSearchParams: () => searchParams,
-}))
 
 vi.mock('@/app/components/signin/storage', () => ({
   COUNT_DOWN_TIME_MS: 60_000,
@@ -56,7 +52,7 @@ describe('MailAndCodeAuth', () => {
       body: { email: 'user@example.com', language: 'en-US' },
     })
     expect(setCountdownLeftTimeMock).toHaveBeenCalledWith('60000')
-    const destination = new URL(pushMock.mock.calls[0]![0], window.location.origin)
+    const destination = new URL(navigation.router.push.mock.calls[0]![0], window.location.origin)
     expect(destination.pathname).toBe('/webapp-signin/check-code')
     expect(decodeURIComponent(destination.searchParams.get('email')!)).toBe('user@example.com')
     expect(destination.searchParams.get('token')).toBe('token-abc')

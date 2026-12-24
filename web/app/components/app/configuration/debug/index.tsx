@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppModelConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { DebugWithSingleModelRefType } from './debug-with-single-model'
 import type { ModelAndParameter } from './types'

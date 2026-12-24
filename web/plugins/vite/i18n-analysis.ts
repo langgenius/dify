@@ -339,8 +339,8 @@ export function i18nAnalysisPlugin(
         order: 'post',
         async handler(builder) {
           try {
-            // Vite's default environment loop runs after post hooks. Vinext
-            // builds earlier; plain Vite needs its default loop completed here.
+            // Vite's default environment loop runs after post hooks. Complete it here
+            // unless another plugin already built the environments.
             if (Object.values(builder.environments).every((environment) => !environment.isBuilt)) {
               for (const environment of Object.values(builder.environments))
                 await builder.build(environment)

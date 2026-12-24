@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppSiteUpdatePayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { SettingsAppInfo } from '@/app/components/app/overview/settings'
@@ -7,7 +5,7 @@ import type { AppIconType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   WebAppAccessControlEntry,
@@ -21,15 +19,12 @@ import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
-import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getAgentWebAppUrl } from '../../web-app-access'
 import { useWebAppAccessControl } from './use-web-app-access-control'
 
-const AccessControl = dynamic(() => import('@/app/components/app/app-access-control'), {
-  ssr: false,
-})
+const AccessControl = lazy(() => import('@/app/components/app/app-access-control'))
 
 export function WebAppAccessCard({
   agent,
@@ -276,11 +271,13 @@ export function WebAppAccessCard({
       </AccessPointCard>
 
       {canManageAccessPoint && showAccessControl && accessControl.state === 'ready' && (
-        <AccessControl
-          app={accessControl.app}
-          onClose={() => setShowAccessControl(false)}
-          onConfirm={() => setShowAccessControl(false)}
-        />
+        <Suspense fallback={null}>
+          <AccessControl
+            app={accessControl.app}
+            onClose={() => setShowAccessControl(false)}
+            onConfirm={() => setShowAccessControl(false)}
+          />
+        </Suspense>
       )}
     </>
   )

@@ -2,11 +2,11 @@ import { getRouteMetadata } from '@/app/route-metadata'
 import SignInPage from './sign-in-page'
 
 type SignInPageProps = {
-  searchParams: Promise<{ step?: string | string[] }>
+  searchParams: { step?: string | string[] }
 }
 
-export async function generateMetadata({ searchParams }: SignInPageProps) {
-  const { step: stepParam } = await searchParams
+export function generateMetadata({ searchParams }: SignInPageProps) {
+  const { step: stepParam } = searchParams
   const step = Array.isArray(stepParam) ? stepParam[0] : stepParam
 
   return step === 'next'

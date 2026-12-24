@@ -1,8 +1,8 @@
-import { AgentDetailPage } from '@/features/agent-v2/agent-detail/page'
-import { useParams } from '@/next/navigation'
+import { useParams } from 'react-router'
+import { AgentLogsPage } from '@/features/agent-v2/agent-detail/logs/page'
 
 export default function Page() {
   const { agentId = '' } = useParams<{ agentId: string }>()
 
-  return <AgentDetailPage agentId={agentId} section="logs" />
+  return <AgentLogsPage agentId={agentId} />
 }

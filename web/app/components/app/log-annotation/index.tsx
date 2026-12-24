@@ -1,5 +1,3 @@
-'use client'
-
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo } from 'react'
 import Annotation from '@/app/components/app/annotation'

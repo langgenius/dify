@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { RouteHandle } from '@/next/navigation'
+import type { RouteHandle } from './route-handle'
 import { Suspense } from 'react'
 import { Outlet, useMatches, useRouteError } from 'react-router'
 import ConsoleError from './(console)/error'

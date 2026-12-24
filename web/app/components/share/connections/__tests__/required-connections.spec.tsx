@@ -1,18 +1,19 @@
 import type { RequiredConnection } from '../required-connections'
 import { webcrypto } from 'node:crypto'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import RequiredConnections from '../required-connections'
 
-const navigation = vi.hoisted(() => ({ pathname: '/preview', query: '' }))
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => navigation.pathname,
-  useSearchParams: () => new URLSearchParams(navigation.query),
-}))
+function navigate(url: string) {
+  window.history.replaceState({}, '', url)
+  act(() => testNavigation.navigate(url))
+}
 
 const gmail: RequiredConnection = {
   id: 'gmail',
@@ -27,9 +28,7 @@ const github: RequiredConnection = {
 describe('RequiredConnections', () => {
   const originalUrl = window.location.href
   beforeEach(() => {
-    navigation.pathname = '/preview'
-    navigation.query = ''
-    window.history.replaceState({}, '', '/preview')
+    navigate('/preview')
     vi.stubGlobal('crypto', webcrypto)
     vi.spyOn(window.location, 'assign').mockImplementation(() => {})
   })
@@ -65,11 +64,11 @@ describe('RequiredConnections', () => {
 
   it('encodes a non-WebApp page and special query characters once in the sign-in return URL', async () => {
     const user = userEvent.setup()
-    navigation.query = new URLSearchParams({
+    const query = new URLSearchParams({
       prompt: 'Hello 世界 & more',
       conversation: 'a&b',
     }).toString()
-    window.history.replaceState({}, '', `/preview?${navigation.query}`)
+    navigate(`/preview?${query}`)
     render(<RequiredConnections connections={[gmail]} />)
 
     await user.click(screen.getByRole('button', { name: 'share.connections.required.signIn' }))
@@ -80,7 +79,7 @@ describe('RequiredConnections', () => {
       window.location.origin,
     )
     expect(destination.pathname).toBe('/signin')
-    expect(destination.searchParams.get('redirect_url')).toBe(`/preview?${navigation.query}`)
+    expect(destination.searchParams.get('redirect_url')).toBe(`/preview?${query}`)
     const returnUrl = new URL(destination.searchParams.get('redirect_url')!, window.location.origin)
     expect(returnUrl.searchParams.get('prompt')).toBe('Hello 世界 & more')
     expect(returnUrl.searchParams.get('conversation')).toBe('a&b')
@@ -92,9 +91,7 @@ describe('RequiredConnections', () => {
     await user.click(screen.getByRole('button', { name: 'share.connections.required.signIn' }))
     await waitFor(() => expect(window.location.assign).toHaveBeenCalledTimes(1))
 
-    navigation.pathname = '/workflow/another-app'
-    navigation.query = 'conversation=current'
-    window.history.replaceState({}, '', '/workflow/another-app?conversation=current')
+    navigate('/workflow/another-app?conversation=current')
     rerender(<RequiredConnections connections={[gmail]} />)
     await user.click(screen.getByRole('button', { name: 'share.connections.required.signIn' }))
 

@@ -1,14 +1,9 @@
 import type { PropsWithChildren } from 'react'
 import type { IntegrationSection } from '@/app/components/integrations/routes'
-import type { Metadata } from '@/next'
+import type { RouteMetadata, RouteMetadataArgs } from '@/app/route-handle'
 import { getIntegrationRouteTargetBySlug } from '@/app/components/integrations/routes'
 import { getTranslation } from '@/i18n/server'
-
-type IntegrationsMetadataProps = {
-  params: Promise<{
-    slug?: string[]
-  }>
-}
+import { splitSplat } from '@/utils/url-path'
 
 const getIntegrationSectionTitle = async (section: IntegrationSection) => {
   if (section === 'mcp') return 'MCP'
@@ -37,9 +32,10 @@ const getIntegrationSectionTitle = async (section: IntegrationSection) => {
   return t(($) => $['settings.customEndpoint'], { ns: 'navigation' })
 }
 
-export async function generateMetadata({ params }: IntegrationsMetadataProps): Promise<Metadata> {
-  const { slug } = await params
-  const target = getIntegrationRouteTargetBySlug(slug)
+export async function generateMetadata({
+  params,
+}: Pick<RouteMetadataArgs, 'params'>): Promise<RouteMetadata> {
+  const target = getIntegrationRouteTargetBySlug(splitSplat(params['*']))
   const { t } = await getTranslation('navigation')
   const integrationsTitle = t(($) => $['mainNav.integrations'], { ns: 'navigation' })
 

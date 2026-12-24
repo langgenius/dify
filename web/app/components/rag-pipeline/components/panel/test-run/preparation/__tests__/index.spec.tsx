@@ -1,4 +1,5 @@
 import type { FileResponse } from '@dify/contracts/api/console/files/types.gen'
+import type { DatasourceNodeRunPayload } from '@dify/contracts/api/console/rag/types.gen'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -24,12 +25,8 @@ import { createPipelineVariable } from '@/test/pipeline-variables'
 import Preparation from '../index'
 
 const api = vi.hoisted(() => ({
-  stream: vi.fn<typeof import('@/service/event-stream').streamEvents>(),
+  runNode: vi.fn(),
   upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
-}))
-vi.mock('@/service/event-stream', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/event-stream')>()),
-  streamEvents: api.stream,
 }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 // Virtualizer measurement is supplied by the browser in production.
@@ -39,14 +36,13 @@ vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
-  // The stubbed datasource runs echo their input so the stream stub can answer by its body.
-  const echo = async (input: unknown) => input
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'files.upload.post': api.upload,
-      'rag.pipelines.byPipelineId.workflows.draft.datasource.nodes.byNodeId.run.post': echo,
-      'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.run.post': echo,
+      'rag.pipelines.byPipelineId.workflows.draft.datasource.nodes.byNodeId.run.post': api.runNode,
+      'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.run.post':
+        api.runNode,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'rag.pipelines.byPipelineId.workflows.draft.processing.parameters.get': async () => ({
@@ -152,46 +148,34 @@ const uploadedFile = {
 const handleRun = vi.fn()
 beforeEach(() => {
   api.upload.mockReset().mockResolvedValue(uploadedFile)
-  api.stream.mockReset().mockImplementation(async (request, callbacks) => {
-    const { body } = (await request({
-      signal: new AbortController().signal,
-      context: { stream: true },
-    })) as { body: unknown }
-    if (!body || typeof body !== 'object' || !('datasource_type' in body))
-      throw new Error('Expected a datasource request')
-    const hasBucket =
-      'inputs' in body &&
-      body.inputs &&
-      typeof body.inputs === 'object' &&
-      'bucket' in body.inputs &&
-      Boolean(body.inputs.bucket)
-    const data =
-      body.datasource_type === DatasourceType.onlineDocument
-        ? [
-            {
-              workspace_id: 'workspace-1',
-              workspace_name: 'Workspace',
-              workspace_icon: null,
-              pages: [document],
-            },
-          ]
-        : body.datasource_type === DatasourceType.websiteCrawl
-          ? [page]
-          : [
+  api.runNode
+    .mockReset()
+    .mockImplementation(async ({ body }: { body: DatasourceNodeRunPayload }) => {
+      const data =
+        body.datasource_type === DatasourceType.onlineDocument
+          ? [
               {
-                bucket: 'documents',
-                files: hasBucket
-                  ? [{ id: 'drive-2', name: 'Guide.txt', type: 'file', size: 4 }]
-                  : [],
-                is_truncated: false,
+                workspace_id: 'workspace-1',
+                workspace_name: 'Workspace',
+                workspace_icon: null,
+                pages: [document],
               },
             ]
-    callbacks.onDataSourceNodeCompleted?.({
-      event: 'datasource_completed',
-      time_consuming: 1,
-      data,
+          : body.datasource_type === DatasourceType.websiteCrawl
+            ? [page]
+            : [
+                {
+                  bucket: 'documents',
+                  files: body.inputs.bucket
+                    ? [{ id: 'drive-2', name: 'Guide.txt', type: 'file', size: 4 }]
+                    : [],
+                  is_truncated: false,
+                },
+              ]
+      return (async function* () {
+        yield { event: 'datasource_completed', time_consuming: 1, data }
+      })()
     })
-  })
 })
 
 const setup = async () => {

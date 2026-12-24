@@ -1,5 +1,3 @@
-'use client'
-
 import type { PaginationProps } from '@langgenius/dify-ui/pagination'
 import { Pagination as BasePagination } from '@langgenius/dify-ui/pagination'
 import { useMemo } from 'react'

@@ -190,6 +190,7 @@
   "generic.server": "Wystąpił problem z serwerem. Spróbuj ponownie później.",
   "generic.timeout": "Upłynął limit czasu żądania. Spróbuj ponownie.",
   "generic.unknown": "Coś poszło nie tak. Spróbuj ponownie.",
+  "offline.paused": "Jesteś offline. Działanie zostanie wznowione po odzyskaniu połączenia.",
   "planLimit.annotation": "Osiągnięto limit adnotacji w Twoim planie. Ulepsz plan, aby dodać więcej.",
   "planLimit.apps": "Osiągnięto limit aplikacji w Twoim planie. Ulepsz plan, aby utworzyć więcej.",
   "planLimit.documents": "Osiągnięto limit dokumentów w Twoim planie. Ulepsz plan, aby przesłać więcej.",

@@ -5,14 +5,17 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
-import ProviderCard from '@/app/components/plugins/provider-card'
+import ProviderCard, { ProviderCardListSkeleton } from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useMarketplaceAllPlugins } from './hooks/use-marketplace-all-plugins'
+
+const CARD_CLASS_NAME = 'h-36.5'
+const CARD_CONTAINER_CLASS_NAME =
+  'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
 
 type InstallFromMarketplaceProps = {
   marketplace: MarketplaceLinks
@@ -40,7 +43,7 @@ const InstallFromMarketplace = ({
       return (
         <ProviderCard
           key={plugin.plugin_id}
-          className="h-36.5"
+          className={CARD_CLASS_NAME}
           marketplace={marketplace}
           payload={plugin}
         />
@@ -88,14 +91,19 @@ const InstallFromMarketplace = ({
           })}
         </div>
       )}
-      {!collapse && isAllPluginsLoading && <LoadingPlaceholder />}
+      {!collapse && isAllPluginsLoading && (
+        <ProviderCardListSkeleton
+          cardClassName={CARD_CLASS_NAME}
+          cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
+        />
+      )}
       {!isAllPluginsLoading && !collapse && (
         <List
           marketplaceCollections={[]}
           marketplaceCollectionPluginsMap={{}}
           plugins={allPlugins}
           showInstallButton={canInstallPlugin}
-          cardContainerClassName="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+          cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
           cardRender={cardRender}
           emptyClassName="h-auto"
         />

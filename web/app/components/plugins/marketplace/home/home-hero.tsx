@@ -1,5 +1,3 @@
-'use client'
-
 import type { CSSProperties, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from '#i18n'
@@ -24,17 +22,15 @@ type HeroDecorationIcon = {
   top: number
 }
 
-const heroIconSrc = (icon: { src: string } | string) => (typeof icon === 'string' ? icon : icon.src)
-
 // Positions are Figma offsets from the 1512px canvas center, with the top
 // icon row shifted to y=0 so the marks sit in HomeHero instead of the header.
 const heroDecorationIcons: HeroDecorationIcon[] = [
-  { src: heroIconSrc(sparklingFillIcon), left: -450, top: HERO_GRID_PITCH_PX },
-  { src: heroIconSrc(plugFillIcon), left: -286, top: 0 },
-  { src: heroIconSrc(puzzleFillIcon), left: -327, top: HERO_GRID_PITCH_PX * 3 },
-  { src: heroIconSrc(brain2FillIcon), left: 247, top: HERO_GRID_PITCH_PX * 2 },
-  { src: heroIconSrc(imageCircleAiLineIcon), left: 370, top: HERO_GRID_PITCH_PX * 3 },
-  { src: heroIconSrc(voiceAiFillIcon), left: 411, top: 0 },
+  { src: sparklingFillIcon, left: -450, top: HERO_GRID_PITCH_PX },
+  { src: plugFillIcon, left: -286, top: 0 },
+  { src: puzzleFillIcon, left: -327, top: HERO_GRID_PITCH_PX * 3 },
+  { src: brain2FillIcon, left: 247, top: HERO_GRID_PITCH_PX * 2 },
+  { src: imageCircleAiLineIcon, left: 370, top: HERO_GRID_PITCH_PX * 3 },
+  { src: voiceAiFillIcon, left: 411, top: 0 },
 ]
 
 const heroGridStyle = {

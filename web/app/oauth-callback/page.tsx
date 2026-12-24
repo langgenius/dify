@@ -1,4 +1,3 @@
-'use client'
 import { useTranslation } from 'react-i18next'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useOAuthCallback } from '@/hooks/use-oauth'

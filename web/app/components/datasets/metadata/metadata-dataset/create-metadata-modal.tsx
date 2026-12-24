@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { Props as CreateContentProps } from './create-content'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'

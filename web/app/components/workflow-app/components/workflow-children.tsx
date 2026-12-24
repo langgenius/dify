@@ -2,7 +2,7 @@ import type {
   BlockDefaultValue,
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
-import { memo, useCallback } from 'react'
+import { lazy, memo, Suspense, useCallback } from 'react'
 import { START_INITIAL_POSITION } from '@/app/components/workflow/constants'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useAutoGenerateWebhookUrl } from '@/app/components/workflow/hooks/use-auto-generate-webhook-url'
@@ -13,16 +13,11 @@ import PluginDependency from '@/app/components/workflow/plugin-dependency'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { generateNewNode } from '@/app/components/workflow/utils/node'
-import dynamic from '@/next/dynamic'
 import { useAutoOnboarding } from '../hooks/use-auto-onboarding'
 import WorkflowHeader from './workflow-header'
 
-const Features = dynamic(() => import('@/app/components/workflow/features'), {
-  ssr: false,
-})
-const WorkflowOnboardingModal = dynamic(() => import('./workflow-onboarding-modal'), {
-  ssr: false,
-})
+const Features = lazy(() => import('@/app/components/workflow/features'))
+const WorkflowOnboardingModal = lazy(() => import('./workflow-onboarding-modal'))
 
 const getTriggerPluginNodeData = (
   triggerConfig: TriggerDefaultValue,
@@ -145,13 +140,19 @@ const WorkflowChildren = () => {
   return (
     <>
       <PluginDependency />
-      {showFeaturesPanel && <Features />}
+      {showFeaturesPanel && (
+        <Suspense fallback={null}>
+          <Features />
+        </Suspense>
+      )}
       {canEdit && showOnboarding && (
-        <WorkflowOnboardingModal
-          isShow={showOnboarding}
-          onClose={handleCloseOnboarding}
-          onSelectStartNode={handleSelectStartNode}
-        />
+        <Suspense fallback={null}>
+          <WorkflowOnboardingModal
+            isShow={showOnboarding}
+            onClose={handleCloseOnboarding}
+            onSelectStartNode={handleSelectStartNode}
+          />
+        </Suspense>
       )}
       <WorkflowHeader />
     </>

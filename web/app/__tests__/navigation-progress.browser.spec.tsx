@@ -1,7 +1,6 @@
-import { createMemoryRouter, Outlet, RouterProvider } from 'react-router'
+import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
 import { expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
-import Link from '@/next/link'
 import { NavigationProgress } from '../navigation-progress'
 
 it('appears only after the delay and leaves when the next page is ready', async () => {
@@ -18,7 +17,7 @@ it('appears only after the delay and leaves when the next page is ready', async 
         </>
       ),
       children: [
-        { path: '/', element: <Link href="/next">Open next page</Link> },
+        { path: '/', element: <Link to="/next">Open next page</Link> },
         {
           path: '/next',
           lazy: async () => {

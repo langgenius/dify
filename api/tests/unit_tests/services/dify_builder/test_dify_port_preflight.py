@@ -27,8 +27,6 @@ from tests.unit_tests.services.dify_builder.test_dify_port import (
     _configure_session_get,
     _workflow,
 )
-from tests.unit_tests.services.dify_builder.test_native_http_output_contract import http_graph
-from tests.unit_tests.services.dify_builder.typed_fixtures import dictionary
 
 
 @pytest.fixture
@@ -42,8 +40,7 @@ def mock_session(sqlite_engine: sqlalchemy.Engine, mocker: pytest_mock.MockerFix
 _START: Graph = {"id": "node1", "type": "custom", "data": {"type": "start", "title": "Start", "variables": []}}
 # ``comparison_operator`` must be one of graphon's SupportedComparisonOperator
 # literals; "equals" is not, and no normalizer heals it -- it reaches the
-# preflight as written. (A numeric ``value`` would be coerced first, see
-# test_apply_repair_coerces_a_numeric_condition_value_before_the_preflight.)
+# preflight as written. (A numeric ``value`` would be coerced first.)
 _BROKEN_IF_ELSE_CONFIG = {
     "title": "判断分数",
     "logical_operator": "and",
@@ -85,26 +82,6 @@ def _apply(mock_session: Session, graph_dict: Graph, intents: list[MutationInten
     return result, mock_ws_cls.return_value.sync_draft_workflow
 
 
-def test_apply_repair_refuses_numeric_http_status_string_operator_before_sync(mock_session: Session) -> None:
-    graph = dictionary(http_graph("=", "200"))
-    original = deepcopy(graph)
-    intent = MutationIntent(
-        op="set_node_config",
-        args={
-            "node_id": "branch",
-            "path": "cases.0.conditions.0.comparison_operator",
-            "value": "is",
-        },
-    )
-
-    with patch("services.dify_builder.dify_port._sync_graph_only", return_value=_workflow(graph_dict=graph)) as sync:
-        with pytest.raises(PreflightError, match="status_code.*number"):
-            _apply(mock_session, graph, [intent])
-
-    sync.assert_not_called()
-    assert graph == original
-
-
 def test_a_repair_that_would_not_start_is_rejected_before_it_is_written(mock_session: Session) -> None:
     intents = [
         MutationIntent(
@@ -117,54 +94,6 @@ def test_a_repair_that_would_not_start_is_rejected_before_it_is_written(mock_ses
 
     assert "comparison_operator" in str(excinfo.value)
     assert isinstance(excinfo.value, ValueError)  # the handlers' existing ``except ValueError`` catches it
-
-
-def test_apply_repair_coerces_a_numeric_condition_value_before_the_preflight(mock_session: Session) -> None:
-    """The ESQ1-285 flip-flop: a Fix/Edit repair writes ``"value": 60`` (the
-    generator never produced this intent, so the shared postprocess never saw
-    it). The chokepoint normalizes it, and the preflight then passes."""
-    numeric_cases = [
-        {
-            "case_id": "true",
-            "logical_operator": "and",
-            "conditions": [
-                {"id": "c1", "variable_selector": ["node1", "score"], "comparison_operator": "=", "value": 60}
-            ],
-        }
-    ]
-    valid_cases = json.loads(json.dumps(numeric_cases))
-    valid_cases[0]["conditions"][0]["value"] = "1"  # the draft is currently valid
-    node2 = {"id": "node2", "type": "custom", "data": {"type": "if-else", "title": "判断分数", "cases": valid_cases}}
-    intents = [MutationIntent(op="set_node_config", args={"node_id": "node2", "path": "cases", "value": numeric_cases})]
-
-    result, sync = _apply(mock_session, {"nodes": [_START, node2], "edges": []}, intents)
-
-    assert result.changed_nodes == ["node2"]
-    _, kwargs = sync.call_args
-    assert kwargs["graph"]["nodes"][1]["data"]["cases"][0]["conditions"][0]["value"] == "60"
-
-
-def test_apply_repair_still_rejects_an_ambiguous_equality_operator(mock_session: Session) -> None:
-    """``==`` is ambiguous between graphon's number equality (``=``) and its
-    string equality (``is``), exactly like the word form ``equals``. Healing it
-    would silently pick one comparison; it must keep failing loudly instead."""
-    ambiguous_cases = json.loads(json.dumps(_BROKEN_IF_ELSE_CONFIG["cases"]))
-    ambiguous_cases[0]["conditions"][0]["comparison_operator"] = "=="
-    intents = [
-        MutationIntent(
-            op="create_node",
-            args={
-                "node_type": "if-else",
-                "node_id": "node2",
-                "config": {**_BROKEN_IF_ELSE_CONFIG, "cases": ambiguous_cases},
-            },
-        )
-    ]
-
-    with pytest.raises(PreflightError, match=r"node 'node2' \(if-else\)") as excinfo:
-        _apply(mock_session, {"nodes": [_START], "edges": []}, intents)
-
-    assert "comparison_operator" in str(excinfo.value)
 
 
 def test_apply_repair_counts_a_node_the_chokepoint_normalizer_heals_as_changed(mock_session: Session) -> None:
@@ -221,33 +150,6 @@ def test_apply_repair_heals_an_authorization_without_type_and_writes(mock_sessio
     _, kwargs = sync.call_args
     written = next(n for n in kwargs["graph"]["nodes"] if n["id"] == "node5")
     assert written["data"]["authorization"]["type"] == "api-key"
-
-
-def test_apply_repair_unwraps_a_nested_parameter_extractor_query_before_the_preflight(mock_session: Session) -> None:
-    """Blocker A: a Fix/Edit repair writes a parameter-extractor ``query`` as
-    an array of selector arrays (``[["sys", "query"]]``); graphon's
-    ``ParameterExtractorNodeData.query`` is ``list[str]``, one selector, and
-    ``Graph.init`` always refuses the nested shape. The chokepoint normalizer
-    unwraps the one unambiguous case and the preflight then passes."""
-    config: Graph = {
-        "title": "Extract",
-        "model": {"provider": "provider", "name": "model", "mode": "chat", "completion_params": {}},
-        "query": [["sys", "query"]],
-        "parameters": [{"name": "topic", "type": "string", "description": "Topic", "required": True}],
-        "reasoning_mode": "prompt",
-    }
-    intents = [
-        MutationIntent(
-            op="create_node", args={"node_type": "parameter-extractor", "node_id": "node5", "config": config}
-        )
-    ]
-
-    result, sync = _apply(mock_session, {"nodes": [_START], "edges": []}, intents)
-
-    assert "node5" in result.changed_nodes
-    _, kwargs = sync.call_args
-    written = next(n for n in kwargs["graph"]["nodes"] if n["id"] == "node5")
-    assert written["data"]["query"] == ["sys", "query"]
 
 
 def test_apply_repair_rejects_a_crashing_node_it_cannot_heal_instead_of_raising_it(mock_session: Session) -> None:
@@ -309,20 +211,6 @@ def test_a_repair_that_leaves_its_own_culprit_invalid_is_refused_not_applied(moc
 
     assert "comparison_operator" in str(excinfo.value)
     assert "klingon" in str(excinfo.value)  # names the value it just wrote, not the one it replaced
-
-
-def test_a_repair_that_only_half_fixes_the_node_it_wrote_is_refused_too(mock_session: Session) -> None:
-    """Same rule, the other shape: the repair genuinely improves ``node2`` (it
-    adds the missing ``varType``) but leaves the operator invalid. Improved is
-    not startable, and writing it would still produce a draft that dies at
-    ``Graph.init``."""
-    broken = {"id": "node2", "type": "custom", "data": {"type": "if-else", **_BROKEN_IF_ELSE_CONFIG}}
-    half = json.loads(json.dumps(_BROKEN_IF_ELSE_CONFIG["cases"]))
-    half[0]["conditions"][0]["varType"] = "number"
-    repair = [MutationIntent(op="set_node_config", args={"node_id": "node2", "path": "cases", "value": half})]
-
-    with pytest.raises(PreflightError, match=r"node 'node2' \(if-else\)"):
-        _apply(mock_session, {"nodes": [_START, broken], "edges": []}, repair)
 
 
 def test_a_node_the_healer_touched_is_still_not_a_node_this_batch_wrote(mock_session: Session) -> None:

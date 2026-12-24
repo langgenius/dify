@@ -1,4 +1,4 @@
-'use client'
+import type { RefObject } from 'react'
 import type { Dependency, Plugin, PluginCategoryEnum, PluginManifestInMarket } from '../../types'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -44,21 +44,38 @@ const InstallFromMarketplace = ({
         if (!nextOpen) foldAnimInto()
       }}
     >
-      <DialogContent ref={popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
-        <InstallFromMarketplaceContent
-          uniqueIdentifier={uniqueIdentifier}
-          manifest={manifest}
-          isBundle={isBundle}
-          dependencies={dependencies}
-          installContextCategory={installContextCategory}
-          onSuccess={onSuccess}
-          onClose={onClose}
-          foldIntoTaskTrigger={foldIntoTaskTrigger}
-          setIsInstalling={setIsInstalling}
-          handleStartToInstall={handleStartToInstall}
-        />
-      </DialogContent>
+      <InstallFromMarketplaceDialogContent
+        popupRef={popupRef}
+        uniqueIdentifier={uniqueIdentifier}
+        manifest={manifest}
+        isBundle={isBundle}
+        dependencies={dependencies}
+        installContextCategory={installContextCategory}
+        onSuccess={onSuccess}
+        onClose={onClose}
+        foldIntoTaskTrigger={foldIntoTaskTrigger}
+        setIsInstalling={setIsInstalling}
+        handleStartToInstall={handleStartToInstall}
+      />
     </Dialog>
+  )
+}
+
+type InstallFromMarketplaceContentProps = Omit<InstallFromMarketplaceProps, 'open'> & {
+  foldIntoTaskTrigger: () => Promise<void>
+  setIsInstalling: (installing: boolean) => void
+  handleStartToInstall: () => void
+}
+
+/** The installer without its `Dialog` root, for an owner that opens it from its own root. */
+export function InstallFromMarketplaceDialogContent({
+  popupRef,
+  ...props
+}: InstallFromMarketplaceContentProps & { popupRef: RefObject<HTMLDivElement | null> }) {
+  return (
+    <DialogContent ref={popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
+      <InstallFromMarketplaceContent {...props} />
+    </DialogContent>
   )
 }
 
@@ -73,11 +90,7 @@ function InstallFromMarketplaceContent({
   foldIntoTaskTrigger,
   setIsInstalling,
   handleStartToInstall,
-}: Omit<InstallFromMarketplaceProps, 'open'> & {
-  foldIntoTaskTrigger: () => Promise<void>
-  setIsInstalling: (installing: boolean) => void
-  handleStartToInstall: () => void
-}) {
+}: InstallFromMarketplaceContentProps) {
   const { t } = useTranslation(['common', 'plugin'])
   // readyToInstall -> check installed -> installed/failed
   const [step, setStep] = useState<InstallStep>(InstallStep.readyToInstall)

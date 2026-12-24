@@ -1,4 +1,3 @@
-'use client'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { CreateAppDialogShell } from '../dialog-shell'
 import AppList from './template-list'

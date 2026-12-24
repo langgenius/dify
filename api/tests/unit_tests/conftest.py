@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
-from typing import TYPE_CHECKING
+from types import ModuleType
+from typing import TYPE_CHECKING, override
 from unittest.mock import MagicMock, create_autospec, patch
 from weakref import WeakKeyDictionary
 
@@ -86,6 +87,10 @@ if TYPE_CHECKING:
     from services.tag_application_service import TagApplicationService
 
 
+_scanned_module_ids: set[int] = set()
+_redis_client_modules: list[ModuleType] = []
+
+
 def _patch_redis_clients_on_loaded_modules() -> None:
     """Ensure any module-level redis_client references point to the shared redis_mock."""
 
@@ -94,10 +99,20 @@ def _patch_redis_clients_on_loaded_modules() -> None:
     for module in list(sys.modules.values()):
         if module is None:
             continue
+        mod_id = id(module)
+        if mod_id in _scanned_module_ids:
+            continue
+        _scanned_module_ids.add(mod_id)
+        mod_dict = vars(module)
+        if "redis_client" in mod_dict or "_pubsub_redis_client" in mod_dict:
+            _redis_client_modules.append(module)
+
+    for module in _redis_client_modules:
+        mod_dict = vars(module)
         for client_attribute in ("redis_client", "_pubsub_redis_client"):
             # Lazy third-party modules can import optional dependencies from __getattr__.
             # Only replace references already present in the module namespace.
-            if client_attribute in vars(module):
+            if client_attribute in mod_dict:
                 setattr(module, client_attribute, redis_mock)
 
 
@@ -213,6 +228,8 @@ def config_overrides(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
 
 # The callable that materializes each live ``_sqlite_engine``'s database file.
 _sqlite_copiers: WeakKeyDictionary[Engine, Callable[[], None]] = WeakKeyDictionary()
+# In-memory cache of the pristine SQLite template bytes per worker to avoid repeated template reads.
+_sqlite_template_bytes: dict[Path, bytes] = {}
 
 
 def _copy_sqlite_template(template: Path, database_path: Path, lock: Lock) -> None:
@@ -223,47 +240,122 @@ def _copy_sqlite_template(template: Path, database_path: Path, lock: Lock) -> No
     """
     with lock:
         if not database_path.exists():
-            shutil.copyfile(template, database_path)
+            payload = _sqlite_template_bytes.get(template)
+            if payload is None:
+                payload = template.read_bytes()
+                _sqlite_template_bytes[template] = payload
+            database_path.write_bytes(payload)
 
 
-@pytest.fixture
-def _sqlite_engine(_sqlite_database_template: Path) -> Iterator[Engine]:
-    """Copy the schema into an isolated directory without pytest's numbered scan.
+class _LazySqliteEngineHolder:
+    """Defer TemporaryDirectory and SQLAlchemy Engine creation until a test actually uses SQLite."""
 
-    ``tmp_path`` searches all preceding test directories for a free number. This
-    autouse dependency needs only a unique, disposable directory, including any
-    SQLite journal files, so keep it separate from test-owned ``tmp_path`` data.
+    def __init__(self, template: Path) -> None:
+        self._template = template
+        self._lock = Lock()
+        self._temp_dir: TemporaryDirectory[str] | None = None
+        self.engine: Engine | None = None
 
-    Most tests never connect, so the schema is copied on the engine's first connection
-    rather than for every test. Code that opens the file without this engine must go
-    through ``sqlite_engine``, which copies it up front.
-    """
-    with TemporaryDirectory(prefix="case-", dir=_sqlite_database_template.parent) as directory:
-        database_path = Path(directory) / "unit-tests.sqlite3"
-        engine = create_engine(URL.create("sqlite", database=str(database_path)))
-        lock = Lock()
+    def ensure_engine(self, *, materialize_file: bool = False) -> Engine:
+        if self.engine is None:
+            with self._lock:
+                if self.engine is None:
+                    temp_dir = TemporaryDirectory(prefix="case-", dir=self._template.parent)
+                    database_path = Path(temp_dir.name) / "unit-tests.sqlite3"
+                    engine = create_engine(URL.create("sqlite", database=str(database_path)))
+                    copy_lock = Lock()
 
-        def copy() -> None:
-            _copy_sqlite_template(_sqlite_database_template, database_path, lock)
+                    def copy() -> None:
+                        _copy_sqlite_template(self._template, database_path, copy_lock)
 
-        event.listen(engine, "do_connect", lambda *_args: copy())
-        _sqlite_copiers[engine] = copy
-        try:
-            yield engine
-        finally:
-            engine.dispose()
+                    event.listen(engine, "do_connect", lambda *_args: copy())
+                    _sqlite_copiers[engine] = copy
+                    self._temp_dir = temp_dir
+                    self.engine = engine
+        if materialize_file:
+            _sqlite_copiers[self.engine]()
+        return self.engine
+
+    def close(self) -> None:
+        if self.engine is not None:
+            self.engine.dispose()
+            self.engine = None
+        if self._temp_dir is not None:
+            self._temp_dir.cleanup()
+            self._temp_dir = None
+
+
+class _LazyBindDict(dict[str, object]):  # noqa: FURB189
+    """Dictionary for sessionmaker.kw that materializes the SQLite engine on first 'bind' lookup."""
+
+    def __init__(self, holder: _LazySqliteEngineHolder, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self._holder = holder
+
+    def _ensure_bind(self) -> Engine:
+        bind = super().get("bind")
+        if bind is None:
+            bind = self._holder.ensure_engine()
+            super().__setitem__("bind", bind)
+        assert isinstance(bind, Engine)
+        return bind
+
+    @override
+    def __getitem__(self, key: str) -> object:
+        if key == "bind":
+            return self._ensure_bind()
+        return super().__getitem__(key)
+
+    @override
+    def get(self, key: str, default: object = None) -> object:
+        if key == "bind":
+            return self._ensure_bind()
+        return super().get(key, default)
+
+
+class _LazySqliteSessionMaker(sessionmaker[Session]):
+    """Sessionmaker that binds to the per-test SQLite engine only on first use."""
+
+    def __init__(self, holder: _LazySqliteEngineHolder, *, expire_on_commit: bool = False) -> None:
+        super().__init__(expire_on_commit=expire_on_commit)
+        self._holder = holder
+        self.kw = _LazyBindDict(holder, self.kw)
+
+    def _ensure_bound(self) -> None:
+        self.kw["bind"]
+
+    def __call__(self, **local_kw: object) -> Session:
+        if "bind" not in local_kw:
+            self._ensure_bound()
+        return super().__call__(**local_kw)
+
+    @override
+    def begin(self) -> AbstractContextManager[Session]:
+        self._ensure_bound()
+        return super().begin()
 
 
 @pytest.fixture(autouse=True)
 def _sqlite_session_factory(
-    _sqlite_engine: Engine,
+    _sqlite_database_template: Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> sessionmaker[Session]:
-    """Bind all unit-test Sessions to the pristine full-schema SQLite database."""
+) -> Iterator[sessionmaker[Session]]:
+    """Bind all unit-test Sessions to the pristine full-schema SQLite database lazily."""
 
-    factory = sessionmaker(bind=_sqlite_engine, expire_on_commit=False)
+    holder = _LazySqliteEngineHolder(_sqlite_database_template)
+    factory = _LazySqliteSessionMaker(holder, expire_on_commit=False)
     monkeypatch.setattr(session_factory_module, "_session_maker", factory)
-    return factory
+    try:
+        yield factory
+    finally:
+        holder.close()
+
+
+@pytest.fixture
+def _sqlite_engine(_sqlite_session_factory: sessionmaker[Session]) -> Engine:
+    """Materialize the per-test SQLite engine on demand."""
+    assert isinstance(_sqlite_session_factory, _LazySqliteSessionMaker)
+    return _sqlite_session_factory._holder.ensure_engine()
 
 
 @pytest.fixture
@@ -279,21 +371,23 @@ def _unbound_session_factory(
 
 
 @pytest.fixture
-def sqlite_engine(_sqlite_engine: Engine) -> Engine:
+def sqlite_engine(_sqlite_session_factory: sessionmaker[Session]) -> Engine:
     """Expose the pristine full-schema SQLite engine to tests.
 
     The database file exists on return, so tests may hand ``sqlite_engine.url`` to code
     that opens it with an engine of its own.
     """
 
-    _sqlite_copiers[_sqlite_engine]()
-    return _sqlite_engine
+    assert isinstance(_sqlite_session_factory, _LazySqliteSessionMaker)
+    return _sqlite_session_factory._holder.ensure_engine(materialize_file=True)
 
 
 @pytest.fixture
 def sqlite_session_factory(_sqlite_session_factory: sessionmaker[Session]) -> sessionmaker[Session]:
     """Expose the shared SQLite session factory to tests."""
 
+    if isinstance(_sqlite_session_factory, _LazySqliteSessionMaker):
+        _sqlite_session_factory._ensure_bound()
     return _sqlite_session_factory
 
 
