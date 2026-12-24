@@ -70,10 +70,13 @@ const PAGE_QUERIES = {
       },
     }),
   ],
-  '/integrations/*': (context) =>
-    isModelProvider(context)
-      ? [consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions()]
-      : [],
+  '/integrations/*': (context) => {
+    if (isModelProvider(context))
+      return [consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions()]
+    if (context.params['*'] === 'data-source')
+      return [consoleQuery.auth.plugin.datasource.list.get.queryOptions()]
+    return []
+  },
   '/published-apps': ({ searchParams }) => {
     const { category, sort_by: sortBy } = parsePublishedAppsUrlQuery(searchParams)
     return [publishedAppsInfiniteOptions({ category, sortBy })]
