@@ -258,19 +258,18 @@ it('keeps open areas while the members are looked at', async () => {
     .toBeVisible()
 })
 
-it('closes a system role once its copy is in the list', async () => {
-  data.members = []
+it('makes way for the list when a system role is duplicated in a narrow window', async () => {
+  data.members[0]!.roles!.push({ id: data.roles[0]!.id, name: 'Editor' })
   const { screen } = await renderPage()
   const sheet = await openRole(screen, 'Editor')
-  const refresh = hold(roles().get)
   await sheet.getByRole('button', { name: 'permission.common.duplicateAction' }).click()
-  await refresh.arrived
-  await expect.element(sheet).toBeVisible()
-  refresh.release()
   await expect.element(sheet).not.toBeInTheDocument()
+  const dialog = screen.getByRole('alertdialog')
+  await expect.poll(() => dialog.element().contains(document.activeElement)).toBe(true)
+  await dialog.getByRole('button', { name: 'permission.role.copyPermissionsOnly' }).click()
   await expect
     .element(screen.getByRole('button', { name: 'Editor copy', exact: true }))
-    .toBeVisible()
+    .toBeInViewport()
 })
 
 it('keeps IP policy grants that Enterprise does not show when saving a role', async () => {

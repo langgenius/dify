@@ -1,6 +1,6 @@
 import type { SheetHandle } from '@langgenius/dify-ui/sheet'
 import type { MutationFilters } from '@tanstack/react-query'
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Sheet,
@@ -13,7 +13,6 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { useIsMutating } from '@tanstack/react-query'
-import { useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useViewerCoversList } from './use-viewer-covers-list'
 
@@ -41,8 +40,6 @@ export function ViewerSheet<Payload>({
 
 /** Shows an item that can only be changed by duplicating it. */
 export function ViewerContent({
-  itemId,
-  shownIdRef,
   title,
   description,
   hint,
@@ -50,9 +47,6 @@ export function ViewerContent({
   onDuplicate,
   children,
 }: {
-  itemId: string
-  /** Tells the list which item is on show. */
-  shownIdRef: Ref<string>
   title: string
   description?: string
   hint: string
@@ -61,7 +55,6 @@ export function ViewerContent({
   children: ReactNode
 }) {
   const { t } = useTranslation(['common', 'permission'])
-  useImperativeHandle(shownIdRef, () => itemId, [itemId])
   const isDuplicating = useIsMutating(duplicationFilter) > 0
 
   return (
