@@ -11,6 +11,7 @@ See `api/dev/select_affected_tests.md` for the rules and their known gaps.
 
 import argparse
 import ast
+import builtins
 import hashlib
 import json
 import re
@@ -93,6 +94,10 @@ class Definition:
     effects: bool = False
     # Whether defining it runs other code, such as a decorator or the call in `x = register()`.
     calls: bool = False
+    # Whether evaluating it on import can fail, which literals and builtins cannot.
+    can_fail: bool = False
+    # Names that a function's decorators and defaults use on import.
+    eager_names: frozenset[str] = frozenset()
     # The name that tests request, if a fixture's decorator sets one.
     fixture: str | None = None
     # What callers and importers of a function can observe without running it.
@@ -215,6 +220,30 @@ def _calls(nodes: Iterable[ast.AST]) -> bool:
     )
 
 
+_SAFE_NODES = (
+    ast.Assign,
+    ast.AnnAssign,
+    ast.Constant,
+    ast.Dict,
+    ast.List,
+    ast.Set,
+    ast.Tuple,
+    ast.UnaryOp,
+    ast.keyword,
+    ast.expr_context,
+    ast.unaryop,
+)
+
+
+def _can_fail(nodes: Iterable[ast.AST]) -> bool:
+    return any(
+        not isinstance(child, _SAFE_NODES)
+        and not (isinstance(child, ast.Name) and (isinstance(child.ctx, ast.Store) or child.id in vars(builtins)))
+        for node in nodes
+        for child in ast.walk(node)
+    )
+
+
 def _decorated(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> bool:
     return any(_last_name(decorator) not in _PURE_CALLS for decorator in node.decorator_list)
 
@@ -292,23 +321,28 @@ def parse_module(source: str, package: str = "") -> Module:
     def visit(body: Iterable[ast.stmt], prefix: str, owner: str | None, type_checking: bool) -> None:
         for node in body:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                defaults = [*node.args.defaults, *node.args.kw_defaults]
+                defaults = [item for item in [*node.args.defaults, *node.args.kw_defaults] if item is not None]
                 name = prefix + node.name
                 while name in module.functions:
                     name += "'"
                 eager = [*node.decorator_list, *defaults]
-                if used := frozenset().union(*(_names(item) for item in eager if item is not None)):
-                    module.layout.append((f"def {name}", used & bound_names))
+                annotations = [child.annotation for child in ast.walk(node.args) if isinstance(child, ast.arg)]
+                annotations = [item for item in [*annotations, node.returns] if item is not None]
+                eager_names = frozenset[str]().union(*map(_names, eager))
+                if eager_names:
+                    module.layout.append((f"def {name}", eager_names & bound_names))
                 if not prefix:
                     bound_names.add(node.name)
                 module.functions[name] = Definition(
                     ast.dump(node),
                     _names(node),
                     owner,
-                    calls=_decorated(node) or _calls(default for default in defaults if default is not None),
+                    calls=_decorated(node) or _calls(defaults),
+                    can_fail=_can_fail([*eager, *annotations]),
+                    eager_names=eager_names,
                     fixture=_fixture_name(node),
                     decorators=str([ast.dump(decorator) for decorator in node.decorator_list]),
-                    defaults=str([ast.dump(default) for default in defaults if default is not None]),
+                    defaults=str([ast.dump(default) for default in defaults]),
                     signature=f"{type(node).__name__} {ast.dump(node.args)} {node.returns and ast.dump(node.returns)}",
                 )
             elif isinstance(node, ast.ClassDef):
@@ -322,6 +356,7 @@ def parse_module(source: str, package: str = "") -> Module:
                         owner,
                         frozenset({name}),
                         calls=_decorated(node) or _calls([*node.bases, *node.keywords]),
+                        can_fail=_can_fail([*node.bases, *node.keywords, *node.decorator_list]),
                     ),
                 )
                 module.bases[name].update(
@@ -347,7 +382,14 @@ def parse_module(source: str, package: str = "") -> Module:
                     # Its condition decides which of the definitions below exist.
                     add_statement(
                         f"{prefix}{_outline(node)}",
-                        Definition("", _names(node), owner, frozenset({owner}) if owner else frozenset(), effects=True),
+                        Definition(
+                            "",
+                            _names(node),
+                            owner,
+                            frozenset({owner}) if owner else frozenset(),
+                            effects=True,
+                            can_fail=True,
+                        ),
                     )
                 for block in _blocks(node):
                     visit(block, prefix, owner, hidden if block is node.body else type_checking)
@@ -372,6 +414,7 @@ def parse_module(source: str, package: str = "") -> Module:
                         effects=not defines
                         or not isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign | ast.TypeAlias),
                         calls=_calls([node]),
+                        can_fail=_can_fail([node]),
                     ),
                 )
 
@@ -915,6 +958,8 @@ class Selector:
             current = new.functions.get(name)
             if current == definition:
                 continue
+            if current and current.signature != definition.signature:
+                eager |= current.can_fail
             if current and (current.decorators, current.defaults) != (definition.decorators, definition.defaults):
                 eager = True
                 if current.calls or definition.calls:
@@ -944,7 +989,9 @@ class Selector:
             # Code that still uses a removed import now fails.
             if not origin[2] and new.imports.get(name) != origin:
                 traced.add(name)
-        if any(item.calls for name, item in new.functions.items() if name not in old.functions):
+        added = [item for name, item in new.functions.items() if name not in old.functions]
+        eager |= any(item.can_fail for item in added)
+        if any(item.calls for item in added):
             # Defining a function runs its decorators and defaults, which can register something.
             result |= self._reaching_module(path)
         for owner in new.bases.keys() - old.bases.keys():
@@ -969,9 +1016,9 @@ class Selector:
                 result |= self._reaching_module(path)
         for name in traced:
             result |= self._tracing(path, name)
-        # Literals and plain definitions cannot fail. Anything else can stop the module from loading,
+        # Unless it is as simple as a literal, import-time code can stop the module from loading,
         # which only a test that loads it shows.
-        eager = eager or bool(loads) or any(statement.names - statement.defines for statement in statements)
+        eager = eager or bool(loads) or any(statement.can_fail for statement in statements)
         if eager and result.isdisjoint(loading := self._loading(path)):
             result |= loading
         return result
@@ -1105,7 +1152,7 @@ class Selector:
                 for function, definition in module.functions.items():
                     if symbol in definition.names or definition.owner == symbol:
                         result |= self._executing(current, function)
-                        if function in during_import:
+                        if function in during_import or symbol in definition.eager_names:
                             follow(current, function.split(".")[0])
                 for statement in module.statements.values():
                     if symbol in statement.names:

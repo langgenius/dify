@@ -41,6 +41,9 @@ SOURCES = {
         "from tasks.worker import Worker\n\ndef drive():\n    return Worker().work()\n\n"
         "def park():\n    return Worker()\n"
     ),
+    "api/tasks/limits.py": (
+        "RETRIES = 1\nWAIT = 1\n\n@shared_task(max_retries=RETRIES)\ndef retried(wait=WAIT):\n    return 1\n"
+    ),
     "api/tasks/queued.py": "@shared_task(queue='a')\ndef queued():\n    return 1\n",
     # A guarded relative import runs; a type-only import does not.
     "api/services/optional.py": (
@@ -69,6 +72,7 @@ SOURCES = {
     f"{UNIT}/test_worker.py": "from tasks.worker import Worker\nmock(Worker).work()\n",
     f"{UNIT}/test_idle.py": "from tasks.worker import Worker\n",
     f"{UNIT}/test_drive.py": "def test_drive(): ...\n",
+    f"{UNIT}/test_retries.py": "from tasks.limits import retried\n",
     f"{UNIT}/test_queue.py": "from tasks.queued import queued\n",
     f"{UNIT}/test_optional.py": "def test_optional(): ...\n",
     f"{UNIT}/test_typed.py": "def test_typed(): ...\n",
@@ -93,6 +97,7 @@ EXECUTED: dict[str, dict[str, set[str]]] = {
     "api/services/child.py": {"Child.go": {"test_child.py"}},
     "api/tasks/worker.py": {"Worker.work": set()},
     "api/tasks/drive.py": {"drive": {"test_drive.py"}, "park": {"test_idle.py"}},
+    "api/tasks/limits.py": {"retried": set()},
     "api/tasks/queued.py": {"queued": set()},
     "api/services/optional.py": {"maybe": {"test_optional.py"}},
     "api/services/typed.py": {"typed": {"test_typed.py"}},
@@ -209,6 +214,9 @@ def _names(selection: Selection) -> set[str]:
         ("api/tasks/queued.py", "queue='a'", "queue='b'", {"test_queue.py"}),
         ("api/tasks/queued.py", "def queued()", "def queued(size)", {"test_queue.py"}),
         ("api/tasks/queued.py", "return 1", "return 2", set()),
+        # A constant in a decorator or default changes the function for whoever inspects it.
+        ("api/tasks/limits.py", "RETRIES = 1", "RETRIES = 2", {"test_retries.py"}),
+        ("api/tasks/limits.py", "WAIT = 1", "WAIT = 2", {"test_retries.py"}),
         # A method's signature matters to code that names the method, its decorators to every user of the class.
         ("api/tasks/worker.py", "def work(self)", "def work(self, size)", {"test_worker.py", "test_drive.py"}),
         (
@@ -401,12 +409,17 @@ def test_setting_reaches_tests_through_constants_and_direct_use() -> None:
         ("class Added:\n    @signal.connect\n    def receive(self): ...\n", True),
         # These register nothing, but evaluating them can fail.
         ("LIMIT = settings.MISSING\n", True),
+        ("LIMIT = 1 / 0\n", True),
+        ("def helper(value=1 / 0): ...\n", True),
+        ("def helper(value: Missing): ...\n", True),
+        ("def helper(value: str) -> int: ...\n", False),
         ("logger = logging.getLogger(__name__)\n", True),
         ("@dataclass(frozen=True)\nclass Added: ...\n", True),
         # These cannot fail, and nothing uses them yet.
         ("def helper(value=None): ...\n", False),
         ("class Added:\n    @property\n    def size(self): ...\n", False),
         ("LIMIT = 3\n", False),
+        ("SIZES: tuple = (1, -2, {'a': []})\n", False),
         ("def helper(): ...\n", False),
     ],
 )
@@ -588,6 +601,7 @@ def test_deleted_module_selects_the_tests_of_its_importers(functions: dict[str, 
         ("def idle(value=None): ...\n", "def idle(value=MISSING): ...\n", True),
         ("def idle(): ...\n", "@signal.connect\ndef idle(): ...\n", True),
         ("@signal.connect\ndef idle(): ...\n", "def idle(): ...\n", True),
+        ("def idle(value): ...\n", "def idle(value: Missing): ...\n", True),
         # The body does not run on import.
         ("def idle(value=None): ...\n", "def idle(value=None):\n    return 1\n", False),
     ],
