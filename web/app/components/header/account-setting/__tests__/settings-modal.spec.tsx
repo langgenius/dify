@@ -62,6 +62,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.rbac.workspace.apps.accessPolicy.get': emptyPolicies,
       'workspaces.current.rbac.workspace.datasets.accessPolicy.get': emptyPolicies,
       'workspaces.current.rbac.workspace.agents.accessPolicy.get': emptyPolicies,
+      'workspaces.current.rbac.rolePermissions.catalog.get': async () => ({ groups: [] }),
       'resourceAccessTokens.get': async () => ({ data: [], total: 0, page: 1, limit: 20 }),
       'workspaces.current.tools.api.get': async () => [],
       'workspaces.current.tools.workflow.get': async () => [],
@@ -172,12 +173,7 @@ it('opens preferences from the URL control, switches real pages, and closes with
     {
       name: 'navigation.settings.rolesAndPermissions',
       tab: TAB.ROLES_AND_PERMISSIONS,
-      content: 'permission.role.workspaceRoles.title',
-    },
-    {
-      name: 'navigation.settings.permissionSet',
-      tab: TAB.PERMISSION_SET,
-      content: 'permission.accessRule.appTitle',
+      content: 'permission.role.workspaceRoles.description',
     },
     {
       name: 'navigation.settings.accessToken',
@@ -218,6 +214,24 @@ it('opens preferences from the URL control, switches real pages, and closes with
   expect(update?.options).toMatchObject({ history: 'replace', shallow: true })
 })
 
+it('opens a permission set link on its tab of the roles page and links the roles tab back', async () => {
+  const user = userEvent.setup()
+  const { onUrlUpdate } = renderSettings(TAB.PERMISSION_SET)
+  const dialog = await findSettings()
+  expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
+    'navigation.settings.rolesAndPermissions',
+  )
+  expect(
+    await within(dialog).findByRole('tab', { name: 'navigation.settings.permissionSet' }),
+  ).toHaveAttribute('aria-selected', 'true')
+  await user.click(within(dialog).getByRole('tab', { name: 'permission.role.tab' }))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(
+      TAB.ROLES_AND_PERMISSIONS,
+    ),
+  )
+})
+
 it.each([
   {
     reason: 'RBAC is disabled',
@@ -235,11 +249,9 @@ it.each([
     renderSettings(tab, options)
     const dialog = await findSettings()
     expect(await expectMembers()).toBeInTheDocument()
-    for (const name of [
-      'navigation.settings.rolesAndPermissions',
-      'navigation.settings.permissionSet',
-    ])
-      expect(within(dialog).queryByRole('button', { name })).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('button', { name: 'navigation.settings.rolesAndPermissions' }),
+    ).not.toBeInTheDocument()
     expect(
       within(dialog).getByRole('button', { name: 'navigation.settings.accessToken' }),
     ).toBeInTheDocument()
