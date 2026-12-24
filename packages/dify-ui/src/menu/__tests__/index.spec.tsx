@@ -663,29 +663,32 @@ describe('menu wrapper', () => {
       await expect.poll(() => widthOf(screen.getByRole('menu'))).toBe(160)
     })
 
-    it('should not stretch a submenu to its trigger', async () => {
-      await page.viewport(1024, 768)
-      const screen = await renderWithSafeViewport(
-        <Menu open>
-          <MenuTrigger>Open</MenuTrigger>
-          <MenuContent className="w-60">
-            <MenuSubmenu open>
-              <MenuSubmenuTrigger>Theme</MenuSubmenuTrigger>
-              <MenuContent>
-                <MenuItem>Dark</MenuItem>
-              </MenuContent>
-            </MenuSubmenu>
-          </MenuContent>
-        </Menu>,
-      )
+    it.each([{ side: 'inline-end' }, { side: 'bottom' }] as const)(
+      'should not stretch a submenu to its trigger on the $side side',
+      async ({ side }) => {
+        await page.viewport(1024, 768)
+        const screen = await renderWithSafeViewport(
+          <Menu open>
+            <MenuTrigger>Open</MenuTrigger>
+            <MenuContent className="w-60">
+              <MenuSubmenu open>
+                <MenuSubmenuTrigger>Theme</MenuSubmenuTrigger>
+                <MenuContent side={side}>
+                  <MenuItem>Dark</MenuItem>
+                </MenuContent>
+              </MenuSubmenu>
+            </MenuContent>
+          </Menu>,
+        )
 
-      const submenu = screen.getByRole('menu', { name: 'Theme' })
-      await expect.element(submenu).toHaveAttribute('data-side', 'inline-end')
-      await expect
-        .poll(() => getComputedStyle(submenu.element()).getPropertyValue('--anchor-width'))
-        .toMatch(/^2\d\d/)
-      expect(widthOf(submenu)).toBeLessThan(120)
-    })
+        const submenu = screen.getByRole('menu', { name: 'Theme' })
+        await expect.element(submenu).toHaveAttribute('data-side', side)
+        await expect
+          .poll(() => getComputedStyle(submenu.element()).getPropertyValue('--anchor-width'))
+          .toMatch(/^2\d\d/)
+        expect(widthOf(submenu)).toBeLessThan(120)
+      },
+    )
 
     it('should stay inside the viewport when the trigger is wider', async () => {
       const screen = await render(

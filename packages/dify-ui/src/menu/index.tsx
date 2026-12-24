@@ -236,9 +236,8 @@ function MenuPopup({ className, ...props }: MenuPopupProps) {
       className={(state) =>
         cn(
           menuPopupBaseClassName,
-          // Not a `data-[side]` variant, which would outrank a caller's `min-w-*`.
-          (state.side === 'top' || state.side === 'bottom') &&
-            'min-w-[min(var(--anchor-width),var(--available-width))]',
+          // `:where` keeps this below a caller's `min-w-*`.
+          '[:where(&:not([data-nested]))]:min-w-[min(var(--anchor-width),var(--available-width))]',
           'not-[[role=menu]]:flex not-[[role=menu]]:flex-col not-[[role=menu]]:overflow-hidden not-[[role=menu]]:py-0',
           floatingPopupAnimationClassName,
           resolveClassName(className, state),
