@@ -84,7 +84,7 @@ export default function CreatorProfileView({
         <div className="w-full pt-5 pb-8">
           <div
             className="relative h-40 w-full overflow-hidden rounded-xl border-0 bg-cover bg-center bg-no-repeat md:h-60"
-            style={{ backgroundImage: `url("${DefaultCreatorBackground.src}")` }}
+            style={{ backgroundImage: `url("${DefaultCreatorBackground}")` }}
           >
             {profile.profile.backgroundUrl && (
               <img

@@ -560,7 +560,7 @@ function TrendingRecommendationSlide({
         )}
       >
         <img
-          src={background.src}
+          src={background}
           width={1600}
           height={900}
           alt=""
