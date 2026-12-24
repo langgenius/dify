@@ -3,6 +3,8 @@ import datetime
 import hashlib
 import io
 import json
+import subprocess
+import sys
 import threading
 import zipfile
 from collections.abc import Generator
@@ -256,6 +258,49 @@ def test_preparation_does_not_revive_archives_deleted_during_upload(
     assert result.status == WorkflowRunArchiveDownloadStatus.FAILED
     assert not storage.put_objects
     assert cache.saved_tasks[-1].status == WorkflowRunArchiveDownloadStatus.FAILED
+
+
+def test_gevent_archive_cpu_work_keeps_month_lease_heartbeat_responsive() -> None:
+    # Celery patches threading before importing task modules. Isolate that process-wide patch from other tests.
+    script = """
+from gevent import monkey
+monkey.patch_all()
+import gevent
+import time
+from services.retention.workflow_run.archive_download_preparation import _run_archive_cpu_work
+
+native_ident = monkey.get_original('threading', 'get_ident')
+main_thread = native_ident()
+ticks = []
+finished = gevent.event.Event()
+
+def heartbeat():
+    while not finished.is_set():
+        ticks.append(time.perf_counter())
+        gevent.sleep(0.01)
+
+def cpu_work():
+    deadline = time.perf_counter() + 0.2
+    value = 0
+    while time.perf_counter() < deadline:
+        value += 1
+    return native_ident(), value
+
+worker = gevent.spawn(heartbeat)
+thread_id, count = _run_archive_cpu_work(cpu_work)
+finished.set()
+worker.join()
+assert thread_id != main_thread and count > 0
+assert len(ticks) >= 5, ticks
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[5],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
 
 
 def test_prepare_workflow_run_archive_download_builds_csv_zip_and_marks_ready(
