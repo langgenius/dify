@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { marketplaceLinks } from '@/features/marketplace/links'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -64,4 +64,36 @@ it('offers a retry instead of loading forever when the installed plugins fail', 
 
   expect(await screen.findByRole('article', { name: 'OpenAI' })).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('requests the catalog without waiting for the installed plugins, and leaves those out', async () => {
+  const installed = hold(fake.console.workspaces.current.plugin.installedIds.get)
+  const other = createMarketplacePluginFixture({
+    plugin_id: 'langgenius/anthropic',
+    label: { 'en-US': 'Anthropic' },
+  })
+  fake.marketplace.searchAdvanced.mockResolvedValueOnce({
+    data: { plugins: [model, other], total: 2 },
+  })
+  setup()
+  await installed.arrived
+  await waitFor(() => expect(fake.marketplace.searchAdvanced).toHaveBeenCalledOnce())
+  expect(loading()).toBeInTheDocument()
+
+  installed.resolve({ plugin_ids: ['langgenius/openai'] })
+
+  expect(await screen.findByRole('article', { name: 'Anthropic' })).toBeVisible()
+  expect(screen.queryByRole('article', { name: 'OpenAI' })).not.toBeInTheDocument()
+})
+
+it('offers a retry instead of an empty list when the catalog fails', async () => {
+  fake.marketplace.searchAdvanced.mockImplementationOnce(() => {
+    throw apiError({ status: 503, message: 'Unavailable' })
+  })
+  setup()
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+
+  await userEvent.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+  expect(await screen.findByRole('article', { name: 'OpenAI' })).toBeVisible()
 })

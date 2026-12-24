@@ -1,5 +1,5 @@
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
-import type { ModelProviderPluginSummary } from '../index'
+import type { ModelProviderPluginSummary } from '../model-provider-page-body'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import {
   AlertDialog,

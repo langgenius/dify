@@ -1,6 +1,6 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ModelProvider } from '../declarations'
-import type { ModelProviderPluginSummary } from '../index'
+import type { ModelProviderPluginSummary } from '../model-provider-page-body'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'

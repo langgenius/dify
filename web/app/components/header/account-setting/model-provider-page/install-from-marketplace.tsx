@@ -1,10 +1,9 @@
-import type { Plugin } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
@@ -40,7 +39,6 @@ const InstallFromMarketplace = ({
   const shouldLoadMarketplace = !collapse && (hasEnteredViewport || !!searchText || hasBeenReopened)
   const {
     data: installedPluginIds,
-    isLoading: isLoadingInstalledPluginIds,
     isLoadingError: hasInstalledPluginIdsError,
     refetch: refetchInstalledPluginIds,
   } = useQuery({
@@ -50,12 +48,14 @@ const InstallFromMarketplace = ({
     }),
     select: (data) => data.plugin_ids,
   })
-  const hasLoadedInstalledPluginIds = installedPluginIds !== undefined
-  const { plugins: allPlugins, isLoading: isAllPluginsLoading } = useMarketplaceAllPlugins(
-    searchText,
-    installedPluginIds ?? [],
-    shouldLoadMarketplace && hasLoadedInstalledPluginIds,
-  )
+  const {
+    plugins,
+    isLoading: isLoadingPlugins,
+    isLoadingError: hasPluginsError,
+    refetch: refetchPlugins,
+  } = useMarketplaceAllPlugins(searchText, installedPluginIds, shouldLoadMarketplace)
+  const hasError = hasInstalledPluginIdsError || (hasPluginsError && plugins.length === 0)
+  const isLoading = !hasError && (installedPluginIds === undefined || isLoadingPlugins)
 
   useEffect(() => {
     const section = sectionRef.current
@@ -76,22 +76,6 @@ const InstallFromMarketplace = ({
       return !previous
     })
   }
-
-  const cardRender = useCallback(
-    (plugin: Plugin) => {
-      if (plugin.type === 'bundle') return null
-
-      return (
-        <ProviderCard
-          key={plugin.plugin_id}
-          className={CARD_CLASS_NAME}
-          marketplace={marketplace}
-          payload={plugin}
-        />
-      )
-    },
-    [marketplace],
-  )
 
   return (
     <div
@@ -134,34 +118,42 @@ const InstallFromMarketplace = ({
             </TextLink>
           </div>
         </div>
-        {!collapse && (isLoadingInstalledPluginIds || isAllPluginsLoading) && (
+        {!collapse && isLoading && (
           <ProviderCardListSkeleton
             cardClassName={CARD_CLASS_NAME}
             cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
           />
         )}
-        {!collapse && hasInstalledPluginIdsError && (
+        {!collapse && hasError && (
           <div className="flex flex-col items-center gap-2 py-4">
             <span className="system-sm-regular text-text-tertiary" role="alert">
               {t(($) => $['errorBoundary.title'], { ns: 'common' })}
             </span>
             <Button
               onClick={() => {
-                void refetchInstalledPluginIds()
+                if (hasInstalledPluginIdsError) void refetchInstalledPluginIds()
+                if (hasPluginsError) void refetchPlugins()
               }}
             >
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>
         )}
-        {!isAllPluginsLoading && !collapse && hasLoadedInstalledPluginIds && (
+        {!collapse && !isLoading && !hasError && (
           <List
             marketplaceCollections={[]}
             marketplaceCollectionPluginsMap={{}}
-            plugins={allPlugins}
+            plugins={plugins}
             showInstallButton={canInstallPlugin}
             cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
-            cardRender={cardRender}
+            cardRender={(plugin) => (
+              <ProviderCard
+                key={plugin.plugin_id}
+                className={CARD_CLASS_NAME}
+                marketplace={marketplace}
+                payload={plugin}
+              />
+            )}
             emptyClassName="h-auto"
           />
         )}

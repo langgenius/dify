@@ -3,6 +3,7 @@ import type { ComponentProps, MouseEvent, ReactNode } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { PluginManifestInMarket } from '@/app/components/plugins/types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
@@ -109,13 +110,16 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
     usedCredits,
     totalCredits,
     isUnlimited,
+    isKnown,
     isExhausted,
     isLoading,
+    isFetching,
+    refetch,
     exhaustedAt,
     nextCreditResetDate,
   } = useTrialCredits()
   const isCloud = deploymentEdition === 'CLOUD'
-  const { data: trialModels = [], isPending: isTrialModelsPending } = useQuery(
+  const { data: trialModels = [], isLoading: isTrialModelsLoading } = useQuery(
     consoleQuery.trialModels.get.queryOptions({
       enabled: isCloud,
       select: (data) => data.trial_models,
@@ -192,7 +196,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
       .join(', '),
   })
 
-  if (isLoading || (isCloud && isTrialModelsPending)) {
+  if (isLoading || isTrialModelsLoading) {
     return (
       <QuotaPanelFrame role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
         <SkeletonText className="w-48 system-xl-semibold" />
@@ -207,7 +211,14 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
       <QuotaPanelFrame exhausted={isExhausted} tip={<QuotaInfotip tipText={tipText} />}>
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="flex shrink-0 items-baseline gap-1">
-            {isUnlimited ? (
+            {!isKnown ? (
+              <span className="flex items-center gap-2 system-sm-regular text-text-tertiary">
+                <span role="alert">{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
+                <Button size="sm" loading={isFetching} onClick={() => void refetch()}>
+                  {t(($) => $['operation.retry'], { ns: 'common' })}
+                </Button>
+              </span>
+            ) : isUnlimited ? (
               <span className="system-xl-semibold text-text-secondary">
                 {t(($) => $['license.unlimited'], { ns: 'common' })}
               </span>

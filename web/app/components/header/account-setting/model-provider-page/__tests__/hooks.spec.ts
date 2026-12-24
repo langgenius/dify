@@ -484,7 +484,6 @@ describe('hooks', () => {
           category: 'model',
           type: 'plugin',
           page_size: 1000,
-          exclude: [],
           sort_by: 'install_count',
           sort_order: 'DESC',
         },
