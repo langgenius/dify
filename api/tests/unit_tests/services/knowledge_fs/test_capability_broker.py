@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from enum import StrEnum
 from typing import Literal, override
 
 import pytest
@@ -43,6 +44,11 @@ from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceAp
 from services.knowledge_fs_capability import CapabilityIssueRequest, DifyCapabilityV2Claims, IssuedKnowledgeFSCapability
 from tests.helpers.unit.services.knowledge_fs_fakes import revoke_payload
 from tests.helpers.unit.services.knowledge_fs_services_a_fakes import upgrade_job
+
+
+class ExternalPrincipalKind(StrEnum):
+    SERVICE = "service"
+    APP = "app"
 
 
 class FakeProduct:
@@ -554,12 +560,12 @@ def test_concurrent_narrowing_scans_committed_reservation_before_signing(
     assert revoke_payload(command)["grant_id"] == reservation.grant_id
 
 
-@pytest.mark.parametrize("principal_kind", ["service", "app"])
+@pytest.mark.parametrize("principal_kind", list(ExternalPrincipalKind))
 @pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
 @pytest.mark.parametrize("failed_upgrade", [True, False])
 def test_stale_external_profile_is_revalidated_before_reservation(
     sqlite_session: Session,
-    principal_kind: Literal["service", "app"],
+    principal_kind: ExternalPrincipalKind,
     failed_upgrade: bool,
 ) -> None:
     space, service_profile, app_profile = _seed_external_principals(sqlite_session)
@@ -569,7 +575,7 @@ def test_stale_external_profile_is_revalidated_before_reservation(
         job.stage = KnowledgeFSUpgradeStage.SUBMITTING_DOCUMENTS
         job.status = KnowledgeFSUpgradeJobStatus.FAILED
         sqlite_session.add(job)
-    elif principal_kind == "service":
+    elif principal_kind is ExternalPrincipalKind.SERVICE:
         api_token = sqlite_session.get(ApiToken, service_profile.api_token_id)
         assert api_token is not None
         sqlite_session.delete(api_token)
@@ -586,7 +592,7 @@ def test_stale_external_profile_is_revalidated_before_reservation(
         issuer=issuer,
     )
 
-    if principal_kind == "service":
+    if principal_kind is ExternalPrincipalKind.SERVICE:
         with pytest.raises(KnowledgeFSServiceApiScopeError, match="no longer authorized"):
             broker.issue_service(
                 profile=service_profile,
@@ -740,11 +746,11 @@ def test_investigation_authorization_matches_retrieval_until_scope_changes(
     assert changed.authorization_fingerprint != retrieved.authorization_fingerprint
 
 
-@pytest.mark.parametrize("principal_kind", ["service", "app"])
+@pytest.mark.parametrize("principal_kind", list(ExternalPrincipalKind))
 @pytest.mark.parametrize("sqlite_session", [_ISSUANCE_FENCE_MODELS], indirect=True)
 def test_external_issuance_uses_fresh_authorization_revision(
     sqlite_session: Session,
-    principal_kind: Literal["service", "app"],
+    principal_kind: ExternalPrincipalKind,
 ) -> None:
     space, service_profile, app_profile = _seed_external_principals(sqlite_session)
     revision = sqlite_session.scalar(
@@ -764,7 +770,7 @@ def test_external_issuance_uses_fresh_authorization_revision(
         issuer=issuer,
     )
 
-    if principal_kind == "service":
+    if principal_kind is ExternalPrincipalKind.SERVICE:
         broker.issue_service(
             profile=service_profile,
             operation_id="createQuery",
@@ -886,7 +892,7 @@ def test_uncutover_workspace_cannot_issue_a_product_capability(sqlite_session: S
     assert issuer.requests == []
 
 
-@pytest.mark.parametrize("principal_kind", ["service", "app"])
+@pytest.mark.parametrize("principal_kind", list(ExternalPrincipalKind))
 @pytest.mark.parametrize(
     "sqlite_session",
     [(KnowledgeFSControlSpace, KnowledgeFSAuthorizationRevision, KnowledgeFSCapabilityIssuanceReservation)],
@@ -894,7 +900,7 @@ def test_uncutover_workspace_cannot_issue_a_product_capability(sqlite_session: S
 )
 def test_uncutover_workspace_rejects_service_and_app_capabilities_before_issuance(
     sqlite_session: Session,
-    principal_kind: Literal["service", "app"],
+    principal_kind: ExternalPrincipalKind,
 ) -> None:
     space = KnowledgeFSControlSpace(
         tenant_id="tenant-1",
@@ -911,7 +917,7 @@ def test_uncutover_workspace_rejects_service_and_app_capabilities_before_issuanc
         issuer=issuer,
     )
 
-    if principal_kind == "service":
+    if principal_kind is ExternalPrincipalKind.SERVICE:
         with pytest.raises(KnowledgeFSOperationUnavailableError, match="not cut over"):
             broker.issue_service(
                 profile=KnowledgeFSServiceApiProfile(

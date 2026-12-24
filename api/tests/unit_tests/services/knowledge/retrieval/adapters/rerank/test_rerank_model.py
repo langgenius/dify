@@ -1,6 +1,5 @@
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import cast
 from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
@@ -407,7 +406,9 @@ class TestRerankModelRunnerMultimodal:
     def test_unsupported_query_type_is_rejected(self, rerank_runner: RerankModelRunner) -> None:
         with pytest.raises(ValueError, match="is not supported"):
             rerank_runner.fetch_multimodal_rerank(
-                query="python", documents=[], query_type=cast(QueryType, "unsupported_query_type")
+                query="python",
+                documents=[],
+                query_type="unsupported_query_type",  # pyrefly: ignore[bad-argument-type]
             )
 
 
