@@ -56,6 +56,7 @@ from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
 from core.workflow.nodes.human_input_v2.node import HumanInputNode as HumanInputV2Node
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
+from core.workflow.nodes.variable_assigner.node import DifyVariableAssignerNode
 from core.workflow.system_variables import SystemVariableKey, get_system_text, system_variable_selector
 from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
 from core.workflow.workflow_tool_node import DifyWorkflowToolNode
@@ -78,6 +79,7 @@ from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from graphon.nodes.tool.entities import ToolProviderType
+from graphon.nodes.variable_assigner.v2.node import VariableAssignerNode
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
 from services.file_service import UploadFileCreator
@@ -98,6 +100,8 @@ LATEST_VERSION = "latest"
 _START_NODE_TYPES: frozenset[NodeType] = frozenset(
     (BuiltinNodeTypes.START, BuiltinNodeTypes.DATASOURCE, *TRIGGER_NODE_TYPES)
 )
+# Graphon's registry keeps its own class for a type it ships, so Dify's version of one is chosen here.
+_DIFY_NODE_CLASSES: Mapping[type[Node], type[Node]] = {VariableAssignerNode: DifyVariableAssignerNode}
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,7 +199,7 @@ def resolve_workflow_node_class(
     node_class = matched_node_class or latest_node_class
     if not node_class:
         raise ValueError(f"No latest version class found for node type: {node_type}")
-    return node_class
+    return _DIFY_NODE_CLASSES.get(node_class, node_class)
 
 
 def is_start_node_type(node_type: NodeType) -> bool:

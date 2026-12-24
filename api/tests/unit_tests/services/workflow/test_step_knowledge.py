@@ -76,7 +76,7 @@ _REVIEWED: Final[Mapping[tuple[str, str], str]] = {
     ),
     ("answer", "AnswerNodeData"): "answer",
     ("assigner", "VariableAssignerData"): "assigned_variable_selector input_variable_selector write_mode",
-    ("assigner", "VariableAssignerNodeData"): "items",
+    ("assigner", "AssignerNodeSpec"): "items",
     ("code", "CodeNodeData"): "code code_language dependencies outputs variables",
     ("datasource", "DatasourceNodeData"): (
         "datasource_configurations datasource_name datasource_parameters plugin_id plugin_unique_identifier "
@@ -118,7 +118,7 @@ _REVIEWED: Final[Mapping[tuple[str, str], str]] = {
     ("parameter-extractor", "ParameterExtractorNodeData"): (
         "instruction memory model parameters query reasoning_mode vision"
     ),
-    ("question-classifier", "QuestionClassifierNodeData"): (
+    ("question-classifier", "QuestionClassifierNodeSpec"): (
         "classes instruction memory model query_variable_selector vision"
     ),
     ("start", "StartNodeData"): "variables",

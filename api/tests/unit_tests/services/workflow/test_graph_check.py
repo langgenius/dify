@@ -390,3 +390,18 @@ def test_no_real_app_has_a_container_or_connection_problem(path: Path) -> None:
         IssueCode.EDGE_CROSSES_CONTAINER,
         IssueCode.EDGE_ID_DUPLICATE,
     }
+
+
+def test_a_classifier_without_a_class_is_reported() -> None:
+    no_classes: list[object] = []
+    data: dict[str, object] = {
+        "type": "question-classifier",
+        "title": "Sort",
+        "query_variable_selector": ["start", "q"],
+        "model": {"provider": "p", "name": "m", "mode": "chat", "completion_params": {"temperature": 0}},
+        "classes": no_classes,
+    }
+    issues = check_graph({"nodes": [START, _node("sort", data)], "edges": []}, mode=AppMode.WORKFLOW)
+    assert ("nodes", "sort", "data", "classes") in [
+        issue.loc for issue in issues if issue.code is IssueCode.NODE_DATA_INVALID
+    ]

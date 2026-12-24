@@ -26,6 +26,8 @@ from domain.app_folder.steps import TOOL_NODE_VERSION
 from domain.workflow.agent_node import AGENT_NODE_VERSION
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
+from graphon.nodes.question_classifier.entities import ClassConfig, QuestionClassifierNodeData
+from services.workflow.assigner_spec import AssignerNodeSpec
 from services.workflow.tool_credentials import ToolNodeSpec
 
 # Only empty containers: values the editor reads without a guard and that mean "none yet".
@@ -95,11 +97,19 @@ class _HumanInputV2NodeSpec(HumanInputV2NodeData):
     debug_mode: _HumanInputV2DebugMode
 
 
+class QuestionClassifierNodeSpec(QuestionClassifierNodeData):
+    """The run falls back to the first class, so there must be one."""
+
+    classes: list[ClassConfig] = Field(min_length=1)
+
+
 # The v1 runtime parses delivery methods separately; v2 has its own authoring contract.
 _DIFY_NODE_DATA: Final[Mapping[tuple[str, str], type[BaseModel]]] = {
     (BuiltinNodeTypes.HUMAN_INPUT, "1"): HumanInputNodeSpec,
     (BuiltinNodeTypes.HUMAN_INPUT, HUMAN_INPUT_V2_VERSION): _HumanInputV2NodeSpec,
     (BuiltinNodeTypes.TOOL, "1"): ToolNodeSpec,
+    (BuiltinNodeTypes.VARIABLE_ASSIGNER, "2"): AssignerNodeSpec,
+    (BuiltinNodeTypes.QUESTION_CLASSIFIER, "1"): QuestionClassifierNodeSpec,
 }
 
 
