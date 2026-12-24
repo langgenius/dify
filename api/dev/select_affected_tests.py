@@ -667,8 +667,14 @@ class Selector:
         traced |= {name for name in new.functions if name in known and name not in old.functions}
         for name in new.functions.keys() - old.functions.keys():
             owner = new.functions[name].owner
-            if owner in old.defined and owner in new.classes_with_bases:
-                result |= self._overriding(path, owner, name.rsplit(".", 1)[1])
+            if owner is None or owner not in old.defined:
+                continue
+            method = name.rsplit(".", 1)[1]
+            if method.startswith("__") and method.endswith("__"):
+                # Python calls these implicitly, and every class inherits defaults from `object`.
+                traced.add(owner)
+            elif owner in new.classes_with_bases:
+                result |= self._overriding(path, owner, method)
         for name in traced:
             result |= self._tracing(path, name)
         return result

@@ -160,6 +160,13 @@ def _names(selection: Selection) -> set[str]:
             "    def run(self):\n        return 2\n\n    def go",
             {"test_child.py"},
         ),
+        # Special methods replace the ones that every class inherits.
+        (
+            "api/services/base.py",
+            "    def run",
+            "    def __init__(self, size): ...\n\n    def run",
+            {"test_child.py", "test_free.py", "test_optional.py"},
+        ),
         # Settings are found by name; every module shares the settings class.
         (
             "api/configs/app.py",
