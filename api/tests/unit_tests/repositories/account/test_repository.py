@@ -799,3 +799,63 @@ def test_email_change_rejects_own_current_address_and_keeps_integrations(
     assert result.status == AccountEmailResetStatus.EMAIL_IN_USE
     sqlite_session.expire_all()
     assert sqlite_session.query(AccountIntegrate).filter_by(account_id="account-1").count() == 1
+
+
+def test_prepare_session_and_activate_uninitialized_recover_uninitialized_accounts(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    login_time = datetime(2026, 12, 22, 10, 0, 0)
+    with sqlite_session_factory.begin() as session:
+        session_account = Account(
+            name="Session",
+            email="session@example.com",
+            status=AccountStatus.UNINITIALIZED,
+            initialized_at=None,
+            first_workspace_created_at=None,
+        )
+        session_account.id = "uninit-session"
+        oauth_account = Account(
+            name="OAuth",
+            email="oauth@example.com",
+            status=AccountStatus.UNINITIALIZED,
+            initialized_at=None,
+            first_workspace_created_at=None,
+        )
+        oauth_account.id = "uninit-oauth"
+        pending_account = Account(
+            name="Pending",
+            email="pending@example.com",
+            status=AccountStatus.PENDING,
+            initialized_at=None,
+            first_workspace_created_at=None,
+        )
+        pending_account.id = "pending-only"
+        session.add_all([session_account, oauth_account, pending_account])
+
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+    assert repository.prepare_session(
+        "uninit-session",
+        AccountSessionPreparation(
+            logged_in_at=login_time,
+            ip_address="203.0.113.10",
+            activate_pending_account=False,
+            activate_uninitialized_account=True,
+        ),
+    )
+    repository.activate_uninitialized("uninit-oauth", initialized_at=login_time)
+    repository.activate_uninitialized("pending-only", initialized_at=login_time)
+
+    with sqlite_session_factory() as session:
+        recovered_session = session.get_one(Account, "uninit-session")
+        assert recovered_session.status == AccountStatus.ACTIVE
+        assert recovered_session.initialized_at == login_time
+        assert recovered_session.first_workspace_created_at is None
+
+        recovered_oauth = session.get_one(Account, "uninit-oauth")
+        assert recovered_oauth.status == AccountStatus.ACTIVE
+        assert recovered_oauth.initialized_at == login_time
+        assert recovered_oauth.first_workspace_created_at is None
+
+        unchanged_pending = session.get_one(Account, "pending-only")
+        assert unchanged_pending.status == AccountStatus.PENDING
+        assert unchanged_pending.initialized_at is None

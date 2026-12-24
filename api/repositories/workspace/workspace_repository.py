@@ -693,6 +693,10 @@ class WorkspaceRepository(
                 )
                 if owner_id is not None:
                     raise WorkspaceAlreadyHasOwnerError("Tenant already has an owner.")
+            if account.status == AccountStatus.UNINITIALIZED:
+                account.status = AccountStatus.ACTIVE
+                if account.initialized_at is None:
+                    account.initialized_at = naive_utc_now()
             if previous_role != role:
                 from services.knowledge_fs.membership_changes import (
                     KnowledgeFSWorkspaceMembershipChange,

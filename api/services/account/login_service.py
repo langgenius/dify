@@ -32,6 +32,7 @@ from services.errors.workspace import (
 from services.workspace.contracts import WorkspaceActivation
 
 _BANNED_ACCOUNT_STATUS = "banned"
+_UNINITIALIZED_ACCOUNT_STATUS = "uninitialized"
 _EMAIL_DOMAIN_SUSPENDED = "email_domain_suspended"
 
 
@@ -261,10 +262,13 @@ class ConsoleAuthenticationService:
             self._invalid_credentials(normalized_email, command.ip_address)
 
         workspace_found = None
+        activate_uninitialized_account = False
         if command.mode == LoginMode.CONSOLE:
             if invitation is not None and invitation.account_id == account.id:
                 if not invited_account_has_workspace:
                     self._provision_invitation_workspace_if_allowed(account.id)
+                elif account.status == _UNINITIALIZED_ACCOUNT_STATUS:
+                    activate_uninitialized_account = True
             else:
                 workspace_found = self._workspaces.has_active_for_account(account.id)
                 if not workspace_found:
@@ -278,11 +282,14 @@ class ConsoleAuthenticationService:
                         ):
                             raise account_errors.LoginWorkspaceLimitError
                         return PasswordLoginResult(tokens=None, workspace_found=False)
+                elif account.status == _UNINITIALIZED_ACCOUNT_STATUS:
+                    activate_uninitialized_account = True
 
         tokens = self._issue_session(
             account_id=account.id,
             ip_address=command.ip_address,
             activate_pending_account=False,
+            activate_uninitialized_account=activate_uninitialized_account,
         )
         self._security.reset_login_failures(normalized_email)
         return PasswordLoginResult(tokens=tokens, workspace_found=workspace_found)
@@ -415,17 +422,30 @@ class ConsoleAuthenticationService:
                 except WorkspacesLimitExceededError as error:
                     raise account_errors.LoginWorkspaceLimitError from error
 
+        activate_uninitialized_account = False
         if command.mode == LoginMode.CONSOLE:
             if invitation is not None:
                 if not self._workspaces.has_active_for_account(account_id):
                     self._provision_invitation_workspace_if_allowed(account_id)
-            elif self._defer_workspace_creation and not self._workspaces.has_active_for_account(account_id):
-                self._activate_console_workspace(account_id)
+                elif account is not None and account.status == _UNINITIALIZED_ACCOUNT_STATUS:
+                    activate_uninitialized_account = True
+            elif self._defer_workspace_creation:
+                if not self._workspaces.has_active_for_account(account_id):
+                    self._activate_console_workspace(account_id)
+                elif account is not None and account.status == _UNINITIALIZED_ACCOUNT_STATUS:
+                    activate_uninitialized_account = True
+            elif (
+                account is not None
+                and account.status == _UNINITIALIZED_ACCOUNT_STATUS
+                and self._workspaces.has_active_for_account(account_id)
+            ):
+                activate_uninitialized_account = True
 
         tokens = self._issue_session(
             account_id=account_id,
             ip_address=command.ip_address,
             activate_pending_account=account is not None and account.status == "pending",
+            activate_uninitialized_account=activate_uninitialized_account,
         )
         self._security.reset_login_failures(normalized_email)
         return tokens
@@ -513,6 +533,7 @@ class ConsoleAuthenticationService:
         account_id: str,
         ip_address: str,
         activate_pending_account: bool,
+        activate_uninitialized_account: bool = False,
     ) -> AccountSessionTokens:
         prepared = self._accounts.prepare_session(
             account_id,
@@ -520,6 +541,7 @@ class ConsoleAuthenticationService:
                 logged_in_at=self._now(),
                 ip_address=ip_address,
                 activate_pending_account=activate_pending_account,
+                activate_uninitialized_account=activate_uninitialized_account,
             ),
         )
         if not prepared:

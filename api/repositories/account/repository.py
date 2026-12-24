@@ -288,6 +288,16 @@ class SQLAlchemyAccountRepository(
             account.initialized_at = initialized_at
 
     @override
+    def activate_uninitialized(self, account_id: str, *, initialized_at: datetime) -> None:
+        with self._session_factory.begin() as session:
+            account = session.get(Account, account_id)
+            if account is None or account.status != AccountStatus.UNINITIALIZED:
+                return
+            account.status = AccountStatus.ACTIVE
+            if account.initialized_at is None:
+                account.initialized_at = initialized_at
+
+    @override
     def get_credentials(self, account_id: str) -> AccountCredentials | None:
         with self._session_factory() as session:
             account = session.get(Account, account_id)
@@ -355,6 +365,10 @@ class SQLAlchemyAccountRepository(
             account.last_login_ip = preparation.ip_address
             if preparation.activate_pending_account and account.status == AccountStatus.PENDING:
                 account.status = AccountStatus.ACTIVE
+            if preparation.activate_uninitialized_account and account.status == AccountStatus.UNINITIALIZED:
+                account.status = AccountStatus.ACTIVE
+                if account.initialized_at is None:
+                    account.initialized_at = preparation.logged_in_at
             session.flush()
             return True
 
