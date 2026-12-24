@@ -210,25 +210,30 @@ as parent; outside, connect through the container and consume its outputs. Itera
 via iterator_selector and output_selector; item/index are local. Loops expose loop variables.
 On scope failures inspect references and unused branches."""
 
-_GUIDES = {
-    "/workflow/variables.md": "Start, selectors and input/output bindings",
-    "/workflow/connections.md": "Placement, rewiring, deletion and scope",
-    "/workflow/iteration.md": "Mapping arrays and collecting outputs",
-    "/workflow/loop.md": "Loop variables, exits and collect_via repairs",
-    "/workflow/branching.md": "Conditions, classification and failure paths",
-    "/workflow/node-configuration.md": "Node updates, Python, models and plugins",
+_SKILL_DIR = Path(__file__).with_name("skills") / "build-workflow"
+_DIFYCTL_DSL_PATH = (
+    Path(__file__).resolve().parents[3] / "skills" / "difyctl" / "references" / "build-workflow" / "dsl.md"
+)
+_SKILL_ENTRYPOINT = "/skills/build-workflow/SKILL.md"
+_SKILL_FILES: dict[str, Path] = {
+    _SKILL_ENTRYPOINT: _SKILL_DIR / "SKILL.md",
+    "/skills/build-workflow/references/dsl.md": _DIFYCTL_DSL_PATH,
+    "/skills/build-workflow/references/variables.md": _SKILL_DIR / "references" / "variables.md",
+    "/skills/build-workflow/references/connections.md": _SKILL_DIR / "references" / "connections.md",
+    "/skills/build-workflow/references/iteration.md": _SKILL_DIR / "references" / "iteration.md",
+    "/skills/build-workflow/references/loop.md": _SKILL_DIR / "references" / "loop.md",
+    "/skills/build-workflow/references/branching.md": _SKILL_DIR / "references" / "branching.md",
+    "/skills/build-workflow/references/node-configuration.md": _SKILL_DIR / "references" / "node-configuration.md",
 }
 
 
-@lru_cache(maxsize=len(_GUIDES))
-def _read_guide(path: str) -> str:
-    """Read a bundled guide by exact virtual name. Cache only public text, never per-task data.
+@lru_cache(maxsize=len(_SKILL_FILES))
+def _read_skill_file(path: str) -> str:
+    """Read a bundled skill file by exact virtual path. Cache only public text, never per-task data.
 
     Unknown names raise KeyError before filesystem access. Missing resources raise OSError.
     """
-    if path not in _GUIDES:
-        raise KeyError(path)
-    return Path(__file__).with_name("guides").joinpath(Path(path).name).read_text(encoding="utf-8")
+    return _SKILL_FILES[path].read_text(encoding="utf-8")
 
 
 def _authoring_model(catalog_type: str) -> tuple[str, type[BaseModel] | None]:
@@ -469,23 +474,22 @@ _FILE_SAVED = "Saved"
 
 
 class TaskFiles:
-    """Each run owns its canvas and scratch data. Only bundled, read-only guides are shared."""
+    """Each run owns its canvas and scratch data. Only bundled, read-only skill files are shared."""
 
     def __init__(self, canvas: str):
-        """Register virtual paths for one canvas without loading guide bodies."""
-        index = "\n".join(f"{path}: {topic}" for path, topic in _GUIDES.items())
-        self._files = {"/canvas.json": canvas, "/dsl.md": index, **dict.fromkeys(_GUIDES, "")}
+        """Register virtual paths for one canvas without loading reference bodies."""
+        self._files = {"/canvas.json": canvas, **dict.fromkeys(_SKILL_FILES, "")}
 
     def list_files(self) -> list[str]:
         """List read-only context and scratch files for this request."""
         return sorted(self._files)
 
     def read_file(self, path: str, offset: int = 0) -> str:
-        """Read one optional guide or missing canvas details, up to 8192 chars. Unknown paths/offsets unavailable."""
+        """Read one skill file or missing canvas details, up to 8192 chars. Unknown paths/offsets unavailable."""
         if path not in self._files or offset < 0:
             return _FILE_UNAVAILABLE
         try:
-            text = _read_guide(path) if path in _GUIDES else self._files[path]
+            text = _read_skill_file(path) if path in _SKILL_FILES else self._files[path]
         except OSError:
             return _FILE_UNAVAILABLE
         return text[offset : offset + 8192]
@@ -710,7 +714,10 @@ def _operation_tool() -> PromptMessageTool:
         "handle": "Source branch ID for link/unlink. Defaults to source.",
         "parent": "Container ID or alias for a child, or to place an isolated root target on an internal link.",
         "node_type": "Exact catalog type for node/update. Inspect describe_node_type when needed.",
-        "config": "Native settings only. Objects merge, arrays replace. For collect_via see /workflow/loop.md.",
+        "config": (
+            "Native settings only. Objects merge, arrays replace. "
+            "For collect_via see /skills/build-workflow/references/loop.md."
+        ),
         "inputs": 'Incoming bindings, e.g. [{"name":"result","source":"a","output":"text"}]. Tool: string form=llm.',
         "fields": "Start variables for input, code return fields, or scalar LLM structured outputs.",
         "prompt": "LLM instruction, optionally using {{input_name}} or {{#node.output#}}, or short fail message.",
@@ -881,8 +888,8 @@ def generate_fragment(
 
     instructions = (
         INSTRUCTIONS
-        + "\nOptional guides: read only the relevant path directly.\n"
-        + files.read_file("/dsl.md")
+        + "\n\n"
+        + files.read_file(_SKILL_ENTRYPOINT).rstrip()
         + (
             "\nChatflow: bind source=sys, output=query without a link. Reply with answer."
             if is_chatflow

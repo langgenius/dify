@@ -13,7 +13,10 @@ For explicit choices use exact `provider` and `name` from `list_models` with `mo
 Match capabilities and ask about unavailable choices. Preserve message IDs and other messages
 when editing `config.prompt_template`. Declare only scalar LLM structured output fields.
 
-Search installed tools first, then the marketplace by public name. Copy `provider_name` into
+Search installed tools first (including workflow tools), then official or partner marketplace
+plugins by public name; reserve `http-request` and `code` for cases where no tool or plugin fits.
+Never silently substitute `http-request`, `code` or prompt text for a missing tool, credential or
+knowledge base—ask via `final_result` (`clarification`) instead. Copy `provider_name` into
 `provider` and `tool_name` into `tool`. Bind exact string parameters with `form=llm` to a literal
 or a source and output. Leave other settings for manual editing. Placement can precede authorization
 and installation. Only use `install` with `id=plugin_id` for explicit installation requests.

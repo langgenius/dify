@@ -115,7 +115,8 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 #### Scenario: Consult workflow guides and inspect the snapshot
 
 - **WHEN** an edit needs more detail than the nearby summaries
-- **THEN** the assistant can read task-independent guides by topic, inspect a node's connections and available bindings, locate consumers of an output and check the snapshot for structural issues
+- **THEN** the assistant can read task-independent workflow-building skill instructions, shared DSL invariants and topic references on demand, inspect a node's connections and available bindings, locate consumers of an output and check the snapshot for structural issues
+- **AND** the skill guidance ranks installed workspace tools and official or partner marketplace integrations ahead of generic HTTP or code steps and requires clarifying missing integrations, credentials or resources rather than silently substituting workarounds
 - **AND** lookups reflect edits already applied to the generation's private draft, expose no additional literal settings, and cannot see concurrent edits by other authors
 
 #### Scenario: Keep platform-managed secrets outside model context
