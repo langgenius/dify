@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import Annotated, Any, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, NotRequired, Self, TypedDict
 from uuid import UUID
 
 from pydantic import (
@@ -12,6 +12,7 @@ from pydantic import (
     WithJsonSchema,
     field_validator,
     model_validator,
+    with_config,
 )
 
 from core.tools.entities.tool_entities import ToolProviderType
@@ -657,6 +658,50 @@ class AgentSoulDifyToolCredentialRef(BaseModel):
     provider: str | None = Field(default=None, max_length=255)
 
 
+@with_config(ConfigDict(extra="forbid"))
+class AgentToolModelSelection(TypedDict):
+    provider: str
+    model: str
+    model_type: str
+    mode: NotRequired[str]
+    completion_params: NotRequired[dict[str, Any]]
+    voice: NotRequired[str]
+    language: NotRequired[str]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class AgentToolAppSelection(TypedDict):
+    app_id: str
+    inputs: NotRequired[dict[str, Any]]
+    files: NotRequired[list[Any]]
+
+
+AgentToolParameterValue = RuntimeParameterValue | AgentToolModelSelection | AgentToolAppSelection
+
+
+def _check_selector_contents(value: object) -> None:
+    """Selector extensions are JSON data, never a source of credentials or trusted bindings."""
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            normalized = key.lower().replace("-", "").replace("_", "")
+            if normalized.endswith(
+                ("secret", "password", "apikey", "accesstoken", "refreshtoken", "privatekey")
+            ) or normalized in {
+                "authorization",
+                "credential",
+                "credentials",
+                "secretkey",
+                "secretcode",
+                "token",
+                "controlspaceid",
+            }:
+                raise ValueError("Tool selectors cannot contain secrets or workspace bindings")
+            _check_selector_contents(nested)
+    elif isinstance(value, list):
+        for entry in value:
+            _check_selector_contents(entry)
+
+
 class AgentSoulDifyToolConfig(BaseModel):
     """One Dify tool configured on Agent Soul.
 
@@ -702,7 +747,31 @@ class AgentSoulDifyToolConfig(BaseModel):
     # (see :meth:`_validate_provider_and_credentials`).
     name: str | None = Field(default=None, max_length=255)
     description: str | None = None
-    runtime_parameters: dict[str, RuntimeParameterValue] = Field(default_factory=dict)
+    runtime_parameters: dict[str, AgentToolParameterValue] = Field(default_factory=dict)
+
+    def resolved_provider_id(self) -> str:
+        return self.provider_id or f"{self.plugin_id}/{self.provider}"
+
+    def is_research_tool(self, operation: str | None) -> bool:
+        return (
+            self.provider_type == ToolProviderType.BUILT_IN
+            and self.resolved_provider_id() == "knowledge_fs"
+            and operation == "create_research_task"
+        )
+
+    @field_validator("runtime_parameters", mode="before")
+    @classmethod
+    def _normalize_selectors(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        normalized = dict(value)
+        for name, item in value.items():
+            if isinstance(item, dict):
+                _check_selector_contents(item)
+                marker = item.get("type")
+                if marker == ("app-selector" if "app_id" in item else "model-selector"):
+                    normalized[name] = {key: child for key, child in item.items() if key != "type"}
+        return normalized
 
     @model_validator(mode="before")
     @classmethod
@@ -732,6 +801,8 @@ class AgentSoulDifyToolConfig(BaseModel):
         """
         if not self.provider_id and not (self.plugin_id and self.provider):
             raise ValueError("Dify tool requires provider_id or plugin_id + provider")
+        if self.is_research_tool(self.tool_name) and isinstance(self.runtime_parameters.get("resource"), dict):
+            raise ValueError("Tool resource must come from an Agent Knowledge Base binding")
         if self.max_calls_per_run is not None and self.tool_name is None:
             raise ValueError(
                 "max_calls_per_run requires a concrete tool_name; provider-wide call limits are unsupported"

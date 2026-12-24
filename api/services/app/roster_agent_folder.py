@@ -84,6 +84,10 @@ class AgentDraftChecks(Protocol):
         """Raise InvalidComposerConfigError unless the caller may use every knowledge space the Agent asks for."""
         ...
 
+    def require_app_access(self, context: RequestContext, agent: AgentPackage) -> None:
+        """Raise InvalidComposerConfigError when a tool setting names an App outside the workspace."""
+        ...
+
 
 class AgentDraftSaves(Protocol):
     def save(
@@ -158,13 +162,16 @@ class RosterAgentFolder(FolderKind):
         return CheckedFolder(check, packed.package, state.token)
 
     def _agent_issues(self, context: RequestContext, agent: AgentPackage) -> list[FolderIssue]:
-        """Knowledge the caller may not use, and what the Agent still lacks."""
-        try:
-            self._checks.authorize_knowledge(context, agent)
-        except InvalidComposerConfigError as error:
-            refused = [FolderIssue(FolderIssueCode.KNOWLEDGE_REFUSED, error.description or "", APP_FILE)]
-        else:
-            refused = []
+        """Knowledge and Apps the caller may not use, and what the Agent still lacks."""
+        refused: list[FolderIssue] = []
+        for code, require_access in (
+            (FolderIssueCode.KNOWLEDGE_REFUSED, self._checks.authorize_knowledge),
+            (FolderIssueCode.DRAFT_REFUSED, self._checks.require_app_access),
+        ):
+            try:
+                require_access(context, agent)
+            except InvalidComposerConfigError as error:
+                refused.append(FolderIssue(code, error.description or "", APP_FILE))
         found = self._checks.draft_problems(
             context, agent, shared_skills={skill.name for skill in agent.workspace_skills}
         )

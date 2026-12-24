@@ -18,6 +18,7 @@ from services.agent.composer_candidates import soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.dsl_entities import AgentPackage, make_portable_agent_soul
 from services.agent.errors import InvalidComposerConfigError
+from services.agent.tool_validation import ToolCatalog, require_valid_tools, tool_validation_result, validate_tools
 from services.entities.agent_entities import (
     ComposerCandidatesResponse,
     ComposerSavePayload,
@@ -66,12 +67,14 @@ class AgentAppComposer:
         store: AgentAppComposerStore,
         authorize_knowledge: ComposerKnowledgeAuthorization,
         workspace_tools: ComposerWorkspaceTools,
+        tool_catalog: ToolCatalog,
         authorize_publication_bindings: ComposerKnowledgeAuthorization,
     ) -> None:
         """Accept a store that detaches results and integrations callable after it closes its session."""
         self._store = store
         self._authorize_knowledge = authorize_knowledge
         self._workspace_tools = workspace_tools
+        self._tool_catalog = tool_catalog
         self._authorize_publication_bindings = authorize_publication_bindings
 
     def get(self, context: RequestContext, agent_id: str) -> AgentComposerState:
@@ -91,6 +94,7 @@ class AgentAppComposer:
             raise ValueError("agent_soul is required")
         backfill_cli_tool_ids(soul)
         ComposerConfigValidator.validate_draft_save_payload(payload)
+        self._tool_catalog.require_app_access(context.active_workspace_id, soul)
         self._authorize_knowledge(tenant_id=context.active_workspace_id, account_id=context.account_id, soul=soul)
         validation = composer_validation_findings(payload)
         state = self._store.save_composer(
@@ -103,8 +107,14 @@ class AgentAppComposer:
         self.get(context, agent_id)
         ComposerConfigValidator.validate_publish_payload(payload)
         if payload.agent_soul is not None:
+            self._tool_catalog.require_app_access(context.active_workspace_id, payload.agent_soul)
             self._validate_datasets(context.active_workspace_id, payload.agent_soul)
-        return {"result": "success", "errors": [], **composer_validation_findings(payload)}
+        issues = (
+            validate_tools(context.active_workspace_id, payload.agent_soul, self._tool_catalog)
+            if payload.agent_soul
+            else []
+        )
+        return {**tool_validation_result(issues), **composer_validation_findings(payload)}
 
     def _validate_datasets(self, tenant_id: str, soul: AgentSoulConfig) -> None:
         """Reject missing or foreign datasets when validating or publishing a configuration."""
@@ -130,6 +140,7 @@ class AgentAppComposer:
                 version_note=version_note,
             )
         )
+        self._tool_catalog.require_app_access(tenant_id, soul)
         for rule in self._publication_rules(tenant_id, soul):
             rule()
         if source.knowledge_app_id is None and soul.knowledge.spaces:
@@ -147,11 +158,22 @@ class AgentAppComposer:
 
     def _publication_rules(self, tenant_id: str, soul: AgentSoulConfig) -> tuple[Callable[[], None], ...]:
         """What publishing needs beyond the configuration rules. Each raises its own error."""
-        return partial(_require_model, soul), partial(self._validate_datasets, tenant_id, soul)
+        return (
+            partial(_require_model, soul),
+            partial(self._validate_datasets, tenant_id, soul),
+            partial(self._require_valid_tools, tenant_id, soul),
+        )
+
+    def _require_valid_tools(self, tenant_id: str, soul: AgentSoulConfig) -> None:
+        require_valid_tools(validate_tools(tenant_id, soul, self._tool_catalog))
 
     def authorize_knowledge(self, context: RequestContext, agent: AgentPackage) -> None:
         """Raise InvalidComposerConfigError unless the caller may use every knowledge space the Agent asks for."""
         self._authorize_knowledge(tenant_id=context.active_workspace_id, account_id=context.account_id, soul=agent.soul)
+
+    def require_app_access(self, context: RequestContext, agent: AgentPackage) -> None:
+        """Raise InvalidComposerConfigError when a tool setting names an App outside the workspace."""
+        self._tool_catalog.require_app_access(context.active_workspace_id, agent.soul)
 
     def draft_problems(
         self, context: RequestContext, agent: AgentPackage, *, shared_skills: Collection[str]

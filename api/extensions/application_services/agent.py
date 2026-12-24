@@ -31,6 +31,7 @@ from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageR
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.agent.edited_agent_repository import EditedAgentRepository
 from repositories.agent.roster_directory_repository import RosterDirectoryRepository
+from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
@@ -76,6 +77,7 @@ from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
 from services.agent.statistics_service import AgentStatisticsService
+from services.agent.tool_catalog_gateway import AgentToolCatalog
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
@@ -226,6 +228,7 @@ def build_workflow_composer(
     return store, WorkflowComposer(
         store=store,
         workspace_tools=list_workspace_dify_tools,
+        tool_catalog=AgentToolCatalog(AgentToolCatalogRepository(database_client)),
         authorize_knowledge=knowledge.authorize,
         authorize_publication_bindings=authorize_bindings,
         prepare_app_creation=AppService.prepare_creation,
@@ -272,10 +275,12 @@ def build_agent_app_services(
     knowledge_authorization = build_agent_knowledge_authorization(
         database_client=database_client, store=knowledge_store
     )
+    tool_catalog = AgentToolCatalog(AgentToolCatalogRepository(database_client))
     composer = AgentAppComposer(
         store=apps,
         authorize_knowledge=knowledge_authorization.authorize,
         workspace_tools=list_workspace_dify_tools,
+        tool_catalog=tool_catalog,
         authorize_publication_bindings=knowledge_authorization.authorize_publication,
     )
     roster = SQLAlchemyAgentRosterRepository(session_factory=database_client)
@@ -336,6 +341,7 @@ def build_agent_app_services(
                         database_client, storage_type=StorageType(dify_config.STORAGE_TYPE)
                     ),
                     authorize_knowledge=knowledge_authorization.authorize,
+                    require_app_access=tool_catalog.require_app_access,
                     storage_backend=storage,
                     notify_updated=notify_agent_app_updated,
                 ),
@@ -347,7 +353,10 @@ def build_agent_app_services(
         build_session=AgentBuildSessionService(
             store=apps,
             collect_resources=enqueue_agent_resource_collection,
-            config=AgentBuildConfigGateway(knowledge=knowledge_authorization),
+            config=AgentBuildConfigGateway(
+                knowledge=knowledge_authorization,
+                tool_catalog=tool_catalog,
+            ),
             snapshots=AgentBuildSnapshotGateway(create_home_snapshot_client),
         ),
         sandbox=AgentAppSandboxService(
