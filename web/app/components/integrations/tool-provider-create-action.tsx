@@ -7,7 +7,6 @@ type ToolProviderCreateActionProps = {
   activeTab: ToolCategory
   hasCategoryCollections: boolean
   isCollectionListLoading: boolean
-  onCustomToolCreated: () => void
   onMCPProviderCreated: (providerId: string) => void
 }
 
@@ -15,7 +14,6 @@ const ToolProviderCreateAction = ({
   activeTab,
   hasCategoryCollections,
   isCollectionListLoading,
-  onCustomToolCreated,
   onMCPProviderCreated,
 }: ToolProviderCreateActionProps) => {
   if (activeTab === 'mcp')
@@ -26,7 +24,7 @@ const ToolProviderCreateAction = ({
     )
 
   if (activeTab === 'api' && !isCollectionListLoading && hasCategoryCollections)
-    return <NewCustomToolButton onRefreshData={onCustomToolCreated} />
+    return <NewCustomToolButton />
 
   return null
 }

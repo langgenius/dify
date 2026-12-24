@@ -365,7 +365,7 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 1
     }
   },
   "web/app/components/app/app-publisher/publisher-content/use-publish-controller.ts": {
@@ -2526,11 +2526,6 @@
       "count": 4
     }
   },
-  "web/app/components/integrations/tool-provider-list.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/main-nav/components/contact-support.tsx": {
     "eslint-react/use-state": {
       "count": 1
@@ -3184,7 +3179,7 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-floating-promises": {
       "count": 1
@@ -3231,19 +3226,6 @@
   "web/app/components/tools/mcp/modal.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/tools/provider/custom-create-card.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/tools/provider/detail.tsx": {
-    "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 4
     }
   },
   "web/app/components/tools/types.ts": {
@@ -3423,11 +3405,6 @@
   "web/app/components/workflow/block-selector/tool-browser.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/block-selector/tool-picker.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/block-selector/types.ts": {

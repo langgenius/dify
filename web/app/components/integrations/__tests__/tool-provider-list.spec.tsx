@@ -2,8 +2,9 @@ import type { ComponentProps } from 'react'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
@@ -218,7 +219,10 @@ const renderProviderList = ({
   pending = false,
   marketplace = false,
 }: RenderOptions = {}) => {
-  const { wrapper: Wrapper, queryClient } = createConsoleQueryWrapper({
+  // The app's client refreshes the catalog a write declares.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
+  const { wrapper: Wrapper } = createConsoleQueryWrapper({
+    queryClient,
     workspacePermissionKeys: permissions,
     systemFeatures: { enable_marketplace: marketplace, rbac_enabled: true },
   })
