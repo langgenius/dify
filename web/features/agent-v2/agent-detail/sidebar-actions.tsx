@@ -84,7 +84,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
             </IconButton>
           }
         />
-        <MenuContent align="end" className="w-max min-w-40">
+        <MenuContent align="end" className="min-w-40">
           {capabilities.canEdit && (
             <MenuItem className="gap-2" onClick={() => editDialog.open(null)}>
               <span aria-hidden className="i-ri-edit-line size-4 shrink-0 text-text-tertiary" />

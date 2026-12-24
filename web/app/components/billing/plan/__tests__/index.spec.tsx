@@ -1,14 +1,12 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { PlanComp } from '../index'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const getSubscription = vi.hoisted(() => vi.fn())
 

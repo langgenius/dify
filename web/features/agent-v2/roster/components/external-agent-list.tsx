@@ -235,7 +235,7 @@ function ExternalAgentReferences({ agent }: { agent: ExternalAgentListItem }) {
       >
         {count}
       </MenuTrigger>
-      <MenuContent align="start" className="w-66 max-w-[calc(100vw-2rem)]">
+      <MenuContent align="start" className="w-66">
         <MenuGroup>
           <MenuGroupLabel className="pt-2 pb-1.5 system-xs-medium wrap-anywhere normal-case">
             {label}

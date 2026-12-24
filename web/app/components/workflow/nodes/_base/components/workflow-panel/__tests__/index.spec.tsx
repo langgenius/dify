@@ -20,7 +20,7 @@ import {
   createNode,
   createNodeTracing,
 } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { fullWorkflowAccessControl } from '@/app/components/workflow/hooks-store/store'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
 import { useSingleRunAuthorization } from '@/app/components/workflow/hooks/use-single-run-authorization'
@@ -34,18 +34,19 @@ import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/que
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import BasePanel from '../index'
 
-const api = vi.hoisted(() => ({ run: vi.fn(), lastRun: vi.fn() }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ appId: 'app-1' }),
-    searchParams: () => new URLSearchParams(),
-    pathname: () => '/app/app-1/workflow',
-    navigation: () => ({ push: vi.fn(), replace: vi.fn() }),
-  })
+const testNavigation = createTestNavigation({
+  url: '/app/app-1/workflow',
+  params: { appId: 'app-1' },
 })
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  testNavigation,
+)
+
+const api = vi.hoisted(() => ({ run: vi.fn(), lastRun: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =

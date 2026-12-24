@@ -7,7 +7,10 @@ import { createStore, useStore } from 'zustand'
 import ChatWithHistory from '@/app/components/base/chat/chat-with-history'
 import { useChatWithHistoryContext } from '@/app/components/base/chat/chat-with-history/context'
 import { useChatWithHistory } from '@/app/components/base/chat/chat-with-history/hooks'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/app/components/base/chat/chat-with-history/hooks', () => ({
   useChatWithHistory: vi.fn(),
@@ -30,20 +33,6 @@ vi.mock('@/app/components/base/chat/chat-with-history/chat-wrapper', () => {
 vi.mock('@langgenius/dify-ui/use-media-query', () => ({
   useMediaQuery: vi.fn(),
 }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: vi.fn(() => ({
-      push: vi.fn(),
-      replace: vi.fn(),
-      prefetch: vi.fn(),
-    })),
-    pathname: vi.fn(() => '/'),
-    searchParams: vi.fn(() => new URLSearchParams()),
-    params: vi.fn(() => ({})),
-  })
-})
 
 type HookReturn = ReturnType<typeof useChatWithHistory>
 

@@ -7,7 +7,13 @@ import type { AgentPreviewChatController } from '../chat-conversation'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { notifyManager } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -20,8 +26,15 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AgentBuildChat } from '../build-chat'
 import { AgentPreviewChat } from '../preview-chat'
+
+const navigation = createTestNavigation({
+  url: '/agents/agent-1/configure',
+  params: { agentId: 'agent-1' },
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 const api = vi.hoisted(() => ({
@@ -36,13 +49,6 @@ const api = vi.hoisted(() => ({
   record: vi.fn<typeof import('@/app/components/base/voice-input/recorder').startVoiceRecorder>(),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error: api.error, dismiss: api.dismiss } }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({ agentId: 'agent-1' }),
-    pathname: () => '/agents/agent-1/configure',
-  })
-})
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })

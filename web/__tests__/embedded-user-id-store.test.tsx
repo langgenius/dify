@@ -1,24 +1,22 @@
 import { screen, waitFor } from '@testing-library/react'
-import { renderToString } from 'react-dom/server'
+import { renderToString as renderToStringWithoutRouter } from 'react-dom/server'
 import { useWebAppStore } from '@/context/web-app-context'
 import WebAppStoreProvider from '@/context/web-app-provider'
 import { AccessMode } from '@/models/access-control'
-import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryWrapper,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
-const navigationMocks = vi.hoisted(() => ({
-  usePathname: vi.fn(() => '/chatbot/sample-app'),
-  useSearchParams: vi.fn(() => new URLSearchParams()),
-}))
+const navigation = createTestNavigation({ url: '/chatbot/sample-app' })
+const renderToString = createRouterTestRenderer(renderToStringWithoutRouter, navigation)
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const webAppAccessModeQueryOptionsMock = vi.hoisted(() => vi.fn())
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: navigationMocks.usePathname,
-    searchParams: navigationMocks.useSearchParams,
-  })
-})
 
 vi.mock('@/service/share-queries', () => ({
   webAppAccessModeQueryOptions: (...args: unknown[]) => webAppAccessModeQueryOptionsMock(...args),
@@ -46,10 +44,7 @@ const initialWebAppStore = useWebAppStore.getInitialState()
 
 beforeEach(() => {
   mockGetProcessedSystemVariablesFromUrlParams.mockReset()
-  navigationMocks.usePathname.mockReset()
-  navigationMocks.usePathname.mockReturnValue('/chatbot/sample-app')
-  navigationMocks.useSearchParams.mockReset()
-  navigationMocks.useSearchParams.mockReturnValue(new URLSearchParams())
+  navigation.navigate('/chatbot/sample-app')
   webAppAccessModeQueryOptionsMock.mockReset()
   webAppAccessModeQueryOptionsMock.mockImplementation((code: string | null) => ({
     queryKey: ['webapp-access-mode', code],
@@ -63,8 +58,7 @@ describe('WebAppStoreProvider embedded user id handling', () => {
   it('parses share code from redirect_url during server render without window', () => {
     const params = new URLSearchParams()
     params.set('redirect_url', encodeURIComponent('/chatbot/redirected-app'))
-    navigationMocks.usePathname.mockReturnValue('/webapp-signin')
-    navigationMocks.useSearchParams.mockReturnValue(params)
+    navigation.navigate(`/webapp-signin?${params}`)
     const originalWindow = globalThis.window
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
@@ -93,8 +87,7 @@ describe('WebAppStoreProvider embedded user id handling', () => {
   it('does not derive a share code from an external redirect target', () => {
     const params = new URLSearchParams()
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
-    navigationMocks.usePathname.mockReturnValue('/webapp-signin')
-    navigationMocks.useSearchParams.mockReturnValue(params)
+    navigation.navigate(`/webapp-signin?${params}`)
     mockGetProcessedSystemVariablesFromUrlParams.mockResolvedValue({})
 
     renderWithConsoleQuery(
@@ -109,7 +102,7 @@ describe('WebAppStoreProvider embedded user id handling', () => {
   it.each(['/webapp-signin/check-code', '/console/webapp-signin/check-code'])(
     'does not derive a share code from the sign-in route %s',
     (pathname) => {
-      navigationMocks.usePathname.mockReturnValue(pathname)
+      navigation.navigate(pathname)
       mockGetProcessedSystemVariablesFromUrlParams.mockResolvedValue({})
 
       renderWithConsoleQuery(

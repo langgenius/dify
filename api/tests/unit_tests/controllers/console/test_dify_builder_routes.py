@@ -10,7 +10,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
-from pathlib import Path
 from types import FunctionType
 from typing import NamedTuple, NoReturn, Self, override
 
@@ -19,7 +18,7 @@ import pytest_mock
 from flask import Flask, Response, current_app, has_request_context
 from flask.testing import FlaskClient
 from flask_restx.model import SchemaModel
-from sqlalchemy import Engine, create_engine, event, select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session as OrmSession
 from sqlalchemy.orm import scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden, HTTPException
@@ -49,7 +48,6 @@ from extensions.ext_login import login_manager
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.base import Base, TypeBase
 from models.model import App, AppMode, DifySetup
 from services.dify_builder import wiring
 from services.dify_builder.repository import SqlDifyBuilderRepository
@@ -894,8 +892,27 @@ class _RequestSqlWorld(NamedTuple):
     teardown: list[tuple[bool, bool, bool]]
 
 
+@pytest.fixture(scope="module")
+def _dify_builder_request_sql_app() -> Flask:
+    app = Flask("dify-builder-request-sql")
+    app.config["TESTING"] = True
+    app.register_blueprint(console_bp)
+    login_manager.init_app(app)
+
+    @app.teardown_request
+    def _run_teardown_hooks(error: BaseException | None) -> None:
+        for hook in reversed(app.extensions.get("_teardown_hooks", ())):
+            hook(error)
+
+    return app
+
+
 @pytest.fixture
-def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[_RequestSqlWorld]:
+def request_sql_world(
+    _dify_builder_request_sql_app: Flask,
+    sqlite_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_RequestSqlWorld]:
     """The task control routes and their authenticated request SQL boundaries.
 
     ``db`` of the controller and the wiring is one real ``scoped_session`` over
@@ -905,9 +922,7 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     The Redis advance lease records whether the
     request-scoped session is in a transaction and how many connection transactions are open.
     """
-    engine = create_engine(f"sqlite:///{tmp_path / 'request-sql.sqlite3'}")
-    Base.metadata.create_all(engine)
-    TypeBase.metadata.create_all(engine)
+    engine = sqlite_engine
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     registry = scoped_session(factory)
     database = _RouteDatabase(session=registry, engine=engine)
@@ -993,13 +1008,10 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
         authorize_app_fn=wiring._authorize_app,
     )
     monkeypatch.setattr(mod, "build_service", lambda: service)
-    app = Flask("dify-builder-request-sql")
-    app.config["TESTING"] = True
-    app.register_blueprint(console_bp)
+    app = _dify_builder_request_sql_app
     # Use the incoming production composition: repositories own their short Sessions, and the
     # actual login request loader resolves the app-bound account identity before the guard.
     init_application_services(app)
-    login_manager.init_app(app)
     teardown: list[tuple[bool, bool, bool]] = []
 
     def capture(_error: BaseException | None) -> None:
@@ -1012,8 +1024,7 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
             teardown.append((False, False, False))
 
     # Teardown functions run in reverse registration order: capture, then remove (as the extension does).
-    app.teardown_request(lambda _error: registry.remove())
-    app.teardown_request(capture)
+    monkeypatch.setitem(app.extensions, "_teardown_hooks", (lambda _error: registry.remove(), capture))
     # Uncached: the real first ``_is_setup_completed`` must close its owned DifySetup read.
     setup_check = wraps_mod._is_setup_completed
     setup_check.reset_success()
@@ -1029,7 +1040,6 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
         setup_check.reset_success()
         witness.close()
         registry.remove()
-        engine.dispose()
 
 
 @pytest.mark.parametrize("operation", ["stop", "resume"])

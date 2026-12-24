@@ -11,19 +11,16 @@ import {
 } from '@/service/share'
 import { createDeferred } from '@/test/deferred'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { CONVERSATION_ID_INFO, TAB_CONVERSATION_ID_INFO } from '../../constants'
 import HeaderInMobile from '../header-in-mobile'
-import { conversation, renderChatHistory } from './chat-history-test-env'
+import {
+  conversation,
+  renderChatHistory as renderChatHistoryWithoutRouter,
+} from './chat-history-test-env'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-    pathname: () => '/',
-    searchParams: () => new URLSearchParams(),
-    params: () => ({}),
-  })
-})
+const renderChatHistory = createRouterTestRenderer(renderChatHistoryWithoutRouter)
+
 vi.mock('@/service/share', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/share')>()),
   fetchChatList: vi.fn(),

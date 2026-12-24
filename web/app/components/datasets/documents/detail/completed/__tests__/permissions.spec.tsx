@@ -14,16 +14,14 @@ import { ChunkingMode } from '@/models/datasets'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
   createConsoleQueryClient,
-  renderWithConsoleQuery as render,
+  renderWithConsoleQuery as renderWithoutRouter,
 } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { DocumentContext } from '../../context'
 import Completed from '../index'
 
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>())
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const childChunk: ChildChunkResponse = {
   id: 'child-1',

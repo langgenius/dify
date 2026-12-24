@@ -4,8 +4,12 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { WebsiteCrawlPreview } from '../website-crawl-preview'
+
+const navigation = createTestNavigation({ url: '/datasets/new/space-1/sources/new/website' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const clientMock = vi.hoisted(() => ({
   asyncImport: vi.fn(),
@@ -94,16 +98,6 @@ const crawlPreviewPageListApiResponse = vi.hoisted(
       next_cursor: response.nextCursor ?? null,
     }),
 )
-
-const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    pathname: () => '/datasets/new/space-1/sources/new/website',
-    navigation: () => routerMock,
-  })
-})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -237,7 +231,7 @@ describe('WebsiteCrawlPreview', () => {
       ],
     })
     clientMock.listSources.mockResolvedValue({ items: [] })
-    routerMock.push.mockReset()
+    navigation.router.push.mockReset()
   })
 
   afterEach(() => {
@@ -408,7 +402,7 @@ describe('WebsiteCrawlPreview', () => {
       clientMock.deleteSource.mock.calls[1]?.[0].headers['Idempotency-Key'],
     )
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
   })
 
@@ -437,7 +431,7 @@ describe('WebsiteCrawlPreview', () => {
       params: { control_space_id: 'space-1', source_id: 'source-1' },
       query: { documents: 'cascade' },
     })
-    expect(routerMock.push).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
     expect(screen.getByText('knowledgeSources.crawlFailedDescription')).toBeInTheDocument()
   })
 
@@ -503,7 +497,7 @@ describe('WebsiteCrawlPreview', () => {
 
     request.resolve(run('queued', { checkpoint: 'import' }))
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
   })
 
@@ -607,7 +601,7 @@ describe('WebsiteCrawlPreview', () => {
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSources.cancelAddSource' }))
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
@@ -633,7 +627,7 @@ describe('WebsiteCrawlPreview', () => {
       clientMock.deleteSource.mock.invocationCallOrder[0]!,
     )
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
   })
 
@@ -655,7 +649,7 @@ describe('WebsiteCrawlPreview', () => {
 
     await waitFor(() => expect(clientMock.cancel).toHaveBeenCalledOnce())
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
   })
 
@@ -677,7 +671,7 @@ describe('WebsiteCrawlPreview', () => {
     )
     await waitFor(() => expect(clientMock.cancel).toHaveBeenCalledOnce())
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
   })
 
@@ -693,7 +687,7 @@ describe('WebsiteCrawlPreview', () => {
     sourceRequest.resolve(source())
 
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
     expect(clientMock.startPreview).not.toHaveBeenCalled()
     expect(clientMock.cancel).not.toHaveBeenCalled()
@@ -718,7 +712,7 @@ describe('WebsiteCrawlPreview', () => {
     // The cancel failure carries its translated reason in place of the generic copy.
     expect(screen.getByText('requestErrors.code.knowledge_fs_space_not_found')).toBeInTheDocument()
     expect(screen.queryByText('knowledgeSources.crawlFailedDescription')).not.toBeInTheDocument()
-    expect(routerMock.push).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSources.cancelAddSource' }))
 
@@ -726,7 +720,7 @@ describe('WebsiteCrawlPreview', () => {
     expect(clientMock.cancel.mock.calls[0]?.[0].params.run_id).toBe('run-1')
     expect(clientMock.cancel.mock.calls[1]?.[0].params.run_id).toBe('run-1')
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
   })
 
@@ -749,7 +743,7 @@ describe('WebsiteCrawlPreview', () => {
 
     await waitFor(() => expect(clientMock.cancel).toHaveBeenCalledTimes(2))
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
   })
 
@@ -763,7 +757,7 @@ describe('WebsiteCrawlPreview', () => {
     await user.click(screen.getByRole('button', { name: 'knowledgeSources.cancelAddSource' }))
 
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
+      expect(navigation.router.push).toHaveBeenCalledWith('/datasets/new/space-1/sources'),
     )
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
@@ -1286,7 +1280,7 @@ describe('WebsiteCrawlPreview', () => {
     await user.click(screen.getByRole('button', { name: 'knowledgeSources.cancelAddSource' }))
 
     expect(screen.getByText('knowledgeSources.crawlFailedDescription')).toBeInTheDocument()
-    expect(routerMock.push).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   it('retries source creation after a definitive HTTP rejection', async () => {

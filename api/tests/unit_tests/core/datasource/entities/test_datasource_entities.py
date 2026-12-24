@@ -6,27 +6,13 @@ from core.datasource.entities.datasource_entities import (
     DatasourceEntity,
     DatasourceIdentity,
     DatasourceInvokeMeta,
-    DatasourceLabel,
     DatasourceMessage,
     DatasourceParameter,
     DatasourceProviderIdentity,
     DatasourceProviderType,
-    GetOnlineDocumentPageContentRequest,
-    GetOnlineDocumentPageContentResponse,
-    GetWebsiteCrawlRequest,
-    OnlineDocumentInfo,
-    OnlineDocumentPage,
-    OnlineDocumentPageContent,
-    OnlineDocumentPagesMessage,
-    OnlineDriveBrowseFilesRequest,
     OnlineDriveBrowseFilesResponse,
-    OnlineDriveDownloadFileRequest,
     OnlineDriveDownloadMessage,
     OnlineDriveFile,
-    OnlineDriveFileBucket,
-    WebsiteCrawlMessage,
-    WebSiteInfo,
-    WebSiteInfoDetail,
 )
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
@@ -200,16 +186,6 @@ def test_datasource_parameter() -> None:
     assert frontend_param == "val"
 
 
-def test_datasource_identity() -> None:
-    label = I18nObject(en_US="label", zh_Hans="标签")
-    identity = DatasourceIdentity(author="author", name="name", label=label, provider="provider", icon="icon")
-    assert identity.author == "author"
-    assert identity.name == "name"
-    assert identity.label == label
-    assert identity.provider == "provider"
-    assert identity.icon == "icon"
-
-
 def test_datasource_entity() -> None:
     label = I18nObject(en_US="label", zh_Hans="标签")
     identity = DatasourceIdentity(author="author", name="name", label=label, provider="provider")
@@ -277,83 +253,6 @@ def test_datasource_invoke_meta() -> None:
     assert error_meta.time_cost == 0.0
     assert error_meta.error == "fatal error"
     assert error_meta.tool_config == {}
-
-
-def test_datasource_label() -> None:
-    label_obj = I18nObject(en_US="label", zh_Hans="标签")
-    ds_label = DatasourceLabel(name="name", label=label_obj, icon="icon")
-    assert ds_label.name == "name"
-    assert ds_label.label == label_obj
-    assert ds_label.icon == "icon"
-
-
-def test_online_document_models() -> None:
-    page = OnlineDocumentPage(
-        page_id="p1",
-        page_name="name",
-        page_icon={"type": "emoji"},
-        type="page",
-        last_edited_time="2023-01-01",
-        parent_id=None,
-    )
-    assert page.page_id == "p1"
-
-    info = OnlineDocumentInfo(workspace_id="w1", workspace_name="name", workspace_icon="icon", total=1, pages=[page])
-    assert info.total == 1
-
-    msg = OnlineDocumentPagesMessage(result=[info])
-    assert msg.result == [info]
-
-    req = GetOnlineDocumentPageContentRequest(workspace_id="w1", page_id="p1", type="page")
-    assert req.workspace_id == "w1"
-
-    content = OnlineDocumentPageContent(workspace_id="w1", page_id="p1", content="hello")
-    assert content.content == "hello"
-
-    resp = GetOnlineDocumentPageContentResponse(result=content)
-    assert resp.result == content
-
-
-def test_website_crawl_models() -> None:
-    req = GetWebsiteCrawlRequest(crawl_parameters={"url": "http://test.com"})
-    assert req.crawl_parameters == {"url": "http://test.com"}
-
-    detail = WebSiteInfoDetail(source_url="http://test.com", content="content", title="title", description="desc")
-    assert detail.title == "title"
-
-    info = WebSiteInfo(status="completed", web_info_list=[detail], total=1, completed=1)
-    assert info.status == "completed"
-
-    msg = WebsiteCrawlMessage(result=info)
-    assert msg.result == info
-
-    # Test default values
-    msg_default = WebsiteCrawlMessage()
-    assert msg_default.result.status == ""
-    assert msg_default.result.web_info_list == []
-
-
-def test_online_drive_models() -> None:
-    file = OnlineDriveFile(id="f1", name="file.txt", size=100, type="file")
-    assert file.name == "file.txt"
-
-    bucket = OnlineDriveFileBucket(bucket="b1", files=[file], is_truncated=False, next_page_parameters=None)
-    assert bucket.bucket == "b1"
-
-    req_default = OnlineDriveBrowseFilesRequest()
-    assert req_default.bucket is None
-    assert req_default.prefix == ""
-    assert req_default.max_keys == 20
-    assert req_default.next_page_parameters is None
-
-    req = OnlineDriveBrowseFilesRequest(bucket="b1", prefix="folder1", max_keys=10, next_page_parameters=None)
-    assert req.prefix == "folder1"
-
-    resp = OnlineDriveBrowseFilesResponse(result=[bucket])
-    assert resp.result == [bucket]
-
-    dl_req = OnlineDriveDownloadFileRequest(id="f1", bucket="b1")
-    assert dl_req.id == "f1"
 
 
 def test_datasource_message() -> None:

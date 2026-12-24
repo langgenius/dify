@@ -1,10 +1,19 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { imageUpload } from '@/app/components/base/image-uploader/utils'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { createCroppedAvatarImage } from '../avatar-image'
 import AvatarWithEdit from '../AvatarWithEdit'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const mocks = vi.hoisted(() => ({
   imageUpload: vi.fn(),
@@ -15,13 +24,6 @@ vi.mock('@/config', () => ({
   API_PREFIX: '/console/api',
   DISABLE_UPLOAD_IMAGE_AS_ICON: false,
 }))
-
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    params: () => ({}),
-  })
-})
 
 vi.mock('@/service/base', () => ({
   request: mocks.request,

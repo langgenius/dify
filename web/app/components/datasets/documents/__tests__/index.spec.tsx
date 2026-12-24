@@ -9,26 +9,29 @@ import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Documents from '../index'
 
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/documents',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const api = vi.hoisted(() => ({
-  push: vi.fn(),
   documents: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.get>(),
   rename: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.byDocumentId.rename.post>(),
   status: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.status.byAction.batch.patch>(),
 }))
-vi.mock('react-router', async (importOriginal) => {
-  const { createRouterMock } = await import('@/test/router-mock')
-  return createRouterMock(await importOriginal<typeof import('react-router')>(), {
-    navigation: () => ({ push: api.push }),
-    pathname: () => '/datasets/dataset-1/documents',
-    params: () => ({ datasetId: 'dataset-1' }),
-    searchParams: () => new URLSearchParams(),
-  })
-})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -134,7 +137,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async ({ body }) => ({ ...documentList().data[1]!, name: body.name }))
   api.status.mockReset().mockResolvedValue({ result: 'success' })
-  api.push.mockReset()
+  navigation.router.push.mockReset()
 })
 afterEach(() => vi.useRealTimers())
 
@@ -177,7 +180,9 @@ it.each([
       currentDataset: createDatasetFixture({ ...dataset(), data_source_type, runtime_mode }),
     })
     await user.click(screen.getByRole('button', { name: `datasetDocuments.list.${action}` }))
-    expect(api.push).toHaveBeenCalledExactlyOnceWith(`/datasets/dataset-1/documents/${route}`)
+    expect(navigation.router.push).toHaveBeenCalledExactlyOnceWith(
+      `/datasets/dataset-1/documents/${route}`,
+    )
   },
 )
 
@@ -192,7 +197,7 @@ it('shows the upload empty state and navigates to document creation from its act
   const { user } = await setupEmptyDocuments({ data_source_type: 'upload_file' })
   expect(screen.getByText('datasetDocuments.list.empty.upload.tip')).toBeInTheDocument()
   await user.click(screen.getAllByRole('button', { name: 'datasetDocuments.list.addFile' }).at(-1)!)
-  expect(api.push).toHaveBeenCalledWith('/datasets/dataset-1/documents/create')
+  expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-1/documents/create')
 })
 
 it('waits for a search that follows an empty result instead of showing the empty state', async () => {
