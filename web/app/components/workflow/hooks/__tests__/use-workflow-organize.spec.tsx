@@ -3,6 +3,7 @@ import { act, waitFor } from '@testing-library/react'
 import { useReactFlow } from 'reactflow'
 import { createLoopNode, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowHook } from '../../__tests__/workflow-test-env'
+import { CUSTOM_NOTE_NODE } from '../../note-node/constants'
 import { useWorkflowOrganize } from '../use-workflow-organize'
 
 const { getLayoutForChildNodes, getLayoutByELK } = vi.hoisted(() => ({
@@ -90,5 +91,36 @@ describe('useWorkflowOrganize', () => {
     expect(result.current.flow.getViewport()).toEqual({ x: 40, y: 60, zoom: 1.2 })
     expect(store.getState().workflowHistory).toEqual(history)
     expect(doSyncWorkflowDraft).not.toHaveBeenCalled()
+  })
+
+  it('keeps canvas notes anchored near their nearest node without overlapping after organize', async () => {
+    const nodes = [
+      createNode({ id: 'top-node', position: { x: 400, y: 0 }, width: 240, height: 100 }),
+      createNode({
+        id: 'design-note',
+        type: CUSTOM_NOTE_NODE,
+        position: { x: 420, y: 10 },
+        width: 280,
+        height: 120,
+      }),
+    ]
+    getLayoutByELK.mockResolvedValue({
+      nodes: new Map([['top-node', { x: 800, y: 300, width: 240, height: 100, layer: 0 }]]),
+    })
+    const { result } = renderWorkflowFlowHook(
+      () => ({ ...useWorkflowOrganize(), flow: useReactFlow() }),
+      {
+        nodes,
+        historyStore: { nodes, edges: [] },
+        reactFlowProps: { fitView: false, defaultViewport: { x: 0, y: 0, zoom: 1 } },
+      },
+    )
+
+    await act(async () => result.current.handleLayout())
+
+    const note = result.current.flow.getNode('design-note')
+    const anchor = result.current.flow.getNode('top-node')
+    expect(note?.position.x).toBe(820)
+    expect((note?.position.y ?? 0) + 120).toBeLessThanOrEqual((anchor?.position.y ?? 0) - 32)
   })
 })

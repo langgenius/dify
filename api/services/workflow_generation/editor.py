@@ -78,7 +78,8 @@ _VAR_NAME = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
 _SPECIAL = {"sys", "env", "conversation", "rag"}
 _CONTAINERS = {"loop", "iteration"}
 _ENTRIES = {"loop-start", "iteration-start"}
-_CREATE = {"llm", "tool", "node", "answer", "end", "fail", "code"}
+_CREATE = {"llm", "tool", "node", "answer", "end", "fail", "code", "note"}
+_NOTE_THEMES = frozenset({"blue", "cyan", "green", "yellow", "pink", "violet"})
 _ENV_VAR_TYPES = {"string", "number"}
 _STATE_VAR_TYPES = {
     "string",
@@ -375,6 +376,60 @@ def sanitize_node_config(data: dict[str, Any]) -> dict[str, Any]:
     return compact
 
 
+def _note_lexical_json(title: str, body: str) -> tuple[str, int, int]:
+    """Build a valid Lexical editor JSON state and estimated dimensions for a Dify sticky note."""
+    paragraphs: list[dict[str, Any]] = []
+    visual_lines = 0
+
+    def add_line(text: str, *, bold: bool = False) -> None:
+        nonlocal visual_lines
+        children: list[dict[str, Any]] = []
+        if text:
+            children.append(
+                {
+                    "detail": 0,
+                    "format": 1 if bold else 0,
+                    "mode": "normal",
+                    "style": "",
+                    "text": text,
+                    "type": "text",
+                    "version": 1,
+                }
+            )
+        paragraphs.append(
+            {
+                "children": children,
+                "direction": "ltr",
+                "format": "",
+                "indent": 0,
+                "type": "paragraph",
+                "version": 1,
+                "textFormat": 1 if bold else 0,
+                "textStyle": "",
+            }
+        )
+        visual_lines += max(1, (len(text) + 27) // 28)
+
+    if title.strip():
+        add_line(title.strip(), bold=True)
+    for raw_line in body.strip().splitlines():
+        add_line(raw_line.rstrip())
+    if not paragraphs:
+        add_line("")
+    state = {
+        "root": {
+            "children": paragraphs,
+            "direction": "ltr",
+            "format": "",
+            "indent": 0,
+            "type": "root",
+            "version": 1,
+        }
+    }
+    height = max(120, min(420, 56 + visual_lines * 24))
+    return json.dumps(state, ensure_ascii=False), 300, height
+
+
 def _coerce_tool_literal(ptype: str, raw: str) -> Any:
     """Coerce a string tool input literal to its declared scalar parameter type."""
     if ptype == "number":
@@ -581,7 +636,7 @@ class DraftEditor:
 
         for producer_id in sorted(above):
             producer = self.nodes.get(producer_id)
-            if not producer or producer.id == scope_parent or producer.kind in _ENTRIES:
+            if not producer or producer.id == scope_parent or producer.kind in _ENTRIES | {"custom-note"}:
                 continue
             for out_name, out_type in outputs(producer).items():
                 variables.append(
@@ -652,7 +707,15 @@ class DraftEditor:
 
     def _create(self, op: FragmentOperation) -> None:
         """Allocate stable canvas IDs and native settings on the tentative draft only."""
-        raw_kind = op.node_type if op.kind == "node" else "code" if op.kind == "fail" else op.kind
+        raw_kind = (
+            op.node_type
+            if op.kind == "node"
+            else "code"
+            if op.kind == "fail"
+            else "custom-note"
+            if op.kind == "note"
+            else op.kind
+        )
         kind = {"agent-v2": "agent", "human-input-v2": "human-input"}.get(raw_kind, raw_kind)
         if op.id in self.nodes:
             existing = self.nodes[op.id]
@@ -663,10 +726,13 @@ class DraftEditor:
             )
         if op.id in self.aliases or op.id in _SPECIAL or op.id in self.deleted:
             raise EditError(f'Duplicate or reserved node alias: {op.id}. Choose a fresh alias or use kind="update".')
-        if (self.available and raw_kind not in self.available and kind not in self.available) or kind in _ENTRIES | {
-            "start-placeholder"
-        }:
+        if kind != "custom-note" and (
+            (self.available and raw_kind not in self.available and kind not in self.available)
+            or kind in _ENTRIES | {"start-placeholder"}
+        ):
             raise EditError(f"Unavailable node type: {raw_kind}")
+        if kind == "custom-note" and op.parent:
+            raise EditError("Canvas notes cannot be placed inside a container.")
         if kind == ("end" if self.chat else "answer"):
             raise EditError("Incompatible output node for this editor.")
         if kind == "start" and any(n.kind in {"start", "start-placeholder"} for n in self.nodes.values()):
@@ -705,7 +771,8 @@ class DraftEditor:
         else:
             data.update(self._shorthand(op))
         self.nodes[key] = DraftNode(id=key, parent=parent.id if parent else "", data=data)
-        self.placements.append(Placement(id=key, target=self.resolve(op.target), dx=op.dx, dy=op.dy))
+        dy = op.dy if (kind != "custom-note" or op.dx or op.dy) else -220
+        self.placements.append(Placement(id=key, target=self.resolve(op.target), dx=op.dx, dy=dy))
 
     def _shorthand(self, op: FragmentOperation) -> dict[str, Any]:
         """Convert built-in editing calls to native node settings; never execute generated code."""
@@ -808,6 +875,24 @@ class DraftEditor:
                     raise EditError("Tool input must be a declared non-secret tool parameter.")
             data["tool_parameters"] = {k: v for k, v in params.items() if v is not None}
             return data
+        if op.kind == "note":
+            body = op.prompt.strip()
+            if not body and not op.title.strip():
+                raise EditError("Canvas note requires text in prompt or title.")
+            text, width, height = _note_lexical_json(op.title, body)
+            raw_theme = str(op.config.get("theme") or "blue")
+            theme = raw_theme if raw_theme in _NOTE_THEMES else "blue"
+            return {
+                "type": "custom-note",
+                "title": "",
+                "desc": "",
+                "text": text,
+                "theme": theme,
+                "author": "Dify AI",
+                "showAuthor": True,
+                "width": width,
+                "height": height,
+            }
         if op.kind == "fail":
             self.failures.add(self.resolve(op.id))
             return {
@@ -1160,6 +1245,8 @@ class DraftEditor:
         source, target = self.nodes.get(edge.source), self.nodes.get(edge.target)
         if not source or not target:
             return f"Unknown node or alias: {edge.source if not source else edge.target}. Create it or bind_alias."
+        if source.kind == "custom-note" or target.kind == "custom-note":
+            return "Cannot link edges to or from a canvas note."
         handles = _handles(source) or ["source"]
         if source.data.get("error_strategy") == "fail-branch":
             handles = [*handles, "fail-branch"]
@@ -1210,6 +1297,8 @@ class DraftEditor:
                 outgoing[edge.source].append(edge)
         seen_end_outputs: dict[str, str] = {}
         for key, node in self.nodes.items():
+            if node.kind == "custom-note":
+                continue
             above = ancestors(key)
             if key in above:
                 yield f"Cycle through {key}. Unlink the back edge."

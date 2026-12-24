@@ -6,6 +6,7 @@ import {
   NODE_LAYOUT_HORIZONTAL_PADDING,
   NODE_LAYOUT_VERTICAL_PADDING,
 } from '../constants'
+import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { BlockEnum } from '../types'
 
 type ContainerSizeChange = {
@@ -92,6 +93,51 @@ const getAlignedYPosition = (
   return layerInfo.minY + layerInfo.maxHeight / 2 - layoutInfo.height / 2
 }
 
+const NOTE_CLEARANCE = 32
+const DEFAULT_NOTE_WIDTH = 240
+const DEFAULT_NOTE_HEIGHT = 88
+const DEFAULT_BLOCK_WIDTH = 244
+const DEFAULT_BLOCK_HEIGHT = 100
+
+type Box = {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+const nodeBox = (node: Node, fallbackWidth: number, fallbackHeight: number): Box => ({
+  x: node.position.x,
+  y: node.position.y,
+  width: Number(node.width ?? node.data.width ?? fallbackWidth) || fallbackWidth,
+  height: Number(node.height ?? node.data.height ?? fallbackHeight) || fallbackHeight,
+})
+
+const boxesOverlap = (a: Box, b: Box, gap = NOTE_CLEARANCE) =>
+  a.x < b.x + b.width + gap &&
+  a.x + a.width + gap > b.x &&
+  a.y < b.y + b.height + gap &&
+  a.y + a.height + gap > b.y
+
+const findNearestAnchor = (note: Node, candidates: Node[]): Node | undefined => {
+  const noteRect = nodeBox(note, DEFAULT_NOTE_WIDTH, DEFAULT_NOTE_HEIGHT)
+  const noteCx = noteRect.x + noteRect.width / 2
+  const noteCy = noteRect.y + noteRect.height / 2
+  let best: Node | undefined
+  let bestDist = Infinity
+  for (const candidate of candidates) {
+    const rect = nodeBox(candidate, DEFAULT_BLOCK_WIDTH, DEFAULT_BLOCK_HEIGHT)
+    const dx = noteCx - (rect.x + rect.width / 2)
+    const dy = noteCy - (rect.y + rect.height / 2)
+    const dist = dx * dx + dy * dy
+    if (dist < bestDist) {
+      bestDist = dist
+      best = candidate
+    }
+  }
+  return best
+}
+
 export const applyLayoutToNodes = ({
   nodes,
   layout,
@@ -104,6 +150,20 @@ export const applyLayoutToNodes = ({
   childLayoutsMap: Record<string, LayoutResult>
 }) => {
   const layerMap = createLayerMap(layout)
+  const topBlocksBefore = nodes.filter((n) => !n.parentId && n.type === CUSTOM_NODE)
+  const noteAnchors = new Map<string, { anchorId: string; dx: number; dy: number }>()
+  for (const node of nodes) {
+    if (!node.parentId && node.type === CUSTOM_NOTE_NODE) {
+      const anchor = findNearestAnchor(node, topBlocksBefore)
+      if (anchor) {
+        noteAnchors.set(node.id, {
+          anchorId: anchor.id,
+          dx: node.position.x - anchor.position.x,
+          dy: node.position.y - anchor.position.y,
+        })
+      }
+    }
+  }
 
   return produce(nodes, (draft) => {
     draft.forEach((node) => {
@@ -134,5 +194,29 @@ export const applyLayoutToNodes = ({
           }
         })
     })
+
+    const occupied: Box[] = draft
+      .filter((n) => !n.parentId && n.type === CUSTOM_NODE)
+      .map((n) => nodeBox(n, DEFAULT_BLOCK_WIDTH, DEFAULT_BLOCK_HEIGHT))
+    const byId = new Map(draft.map((n) => [n.id, n]))
+
+    for (const node of draft) {
+      if (node.parentId || node.type !== CUSTOM_NOTE_NODE) continue
+      const binding = noteAnchors.get(node.id)
+      const anchorAfter = binding ? byId.get(binding.anchorId) : undefined
+      const box = nodeBox(node, DEFAULT_NOTE_WIDTH, DEFAULT_NOTE_HEIGHT)
+      if (anchorAfter && binding) {
+        box.x = anchorAfter.position.x + binding.dx
+        box.y = anchorAfter.position.y + binding.dy
+      }
+      // Shift upward above any colliding top-level node or earlier note.
+      for (let guard = 0; guard < 16; guard++) {
+        const colliding = occupied.find((other) => boxesOverlap(box, other))
+        if (!colliding) break
+        box.y = colliding.y - box.height - NOTE_CLEARANCE
+      }
+      node.position = { x: box.x, y: box.y }
+      occupied.push(box)
+    }
   })
 }

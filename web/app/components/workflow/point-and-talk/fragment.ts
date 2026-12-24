@@ -33,6 +33,8 @@ import {
   NODE_WIDTH_X_OFFSET,
   X_OFFSET,
 } from '../constants'
+import { CUSTOM_NOTE_NODE } from '../note-node/constants'
+import { NoteTheme } from '../note-node/types'
 import {
   getNodeUsedVars,
   toNodeOutputVars,
@@ -1198,6 +1200,44 @@ export function renderChanges(
   for (const item of ordered) {
     const prior = current.get(item.id)
     const parent = item.parent ? current.get(item.parent) : undefined
+    if (item.data.type === CUSTOM_NOTE_NODE) {
+      check(!item.parent, 'Canvas notes cannot be placed inside a container')
+      const width = typeof item.data.width === 'number' ? item.data.width : 300
+      const height = typeof item.data.height === 'number' ? item.data.height : 160
+      const theme = Object.values(NoteTheme).find((t) => t === item.data.theme) ?? NoteTheme.blue
+      const placement = placements.get(item.id)
+      const anchor = current.get(placement?.target ?? '')?.position ?? origin
+      const position = prior
+        ? prior.position
+        : placeNode(
+            { x: anchor.x + (placement?.dx ?? 0), y: anchor.y + (placement?.dy ?? -220) },
+            width,
+            height,
+            [...current.values()],
+          )
+      const data = {
+        ...prior?.data,
+        title: '',
+        desc: '',
+        type: '' as BlockEnum,
+        text: typeof item.data.text === 'string' ? item.data.text : '',
+        theme,
+        author: typeof item.data.author === 'string' ? item.data.author : 'Dify AI',
+        showAuthor: item.data.showAuthor !== false,
+        width,
+        height,
+      }
+      const node = prior
+        ? { ...prior, position, data }
+        : generateNewNode({
+            id: item.id,
+            type: CUSTOM_NOTE_NODE,
+            position,
+            data,
+          }).newNode
+      current.set(item.id, node)
+      continue
+    }
     const type = Object.values(BlockEnum).find((t) => t === item.data.type)
     check(type && (!item.parent || parent), 'Unknown canvas type or parent')
     if (type === BlockEnum.LoopStart || type === BlockEnum.IterationStart) {
