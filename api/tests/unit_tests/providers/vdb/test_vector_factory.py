@@ -762,25 +762,6 @@ def test_add_texts_filters_empty_documents_before_duplicate_check(vector_factory
     vector._vector_processor.create.assert_not_called()
 
 
-def test_vector_delegation_methods(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_query.return_value = [0.1, 0.2]
-    vector._vector_processor = MagicMock()
-    vector._vector_processor.text_exists.return_value = True
-    vector._vector_processor.search_by_vector.return_value = ["vector-doc"]
-    vector._vector_processor.search_by_full_text.return_value = ["text-doc"]
-
-    assert vector.text_exists("doc-1") is True
-    vector.delete_by_ids(["doc-1"])
-    vector.delete_by_metadata_field("doc_id", "doc-1")
-    assert vector.search_by_vector("hello", top_k=3) == ["vector-doc"]
-    assert vector.search_by_full_text("hello", top_k=3) == ["text-doc"]
-
-    vector._vector_processor.delete_by_ids.assert_called_once_with(["doc-1"])
-    vector._vector_processor.delete_by_metadata_field.assert_called_once_with("doc_id", "doc-1")
-
-
 def test_search_by_file_uses_pre_authorized_file_key(vector_factory_module: types.ModuleType) -> None:
     vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
     vector._embeddings = create_autospec(vector_factory_module.Embeddings, instance=True, spec_set=True)

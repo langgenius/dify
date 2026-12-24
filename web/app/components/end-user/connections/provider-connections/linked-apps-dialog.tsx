@@ -11,13 +11,13 @@ import {
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useId, useSyncExternalStore } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getEndUserAppHref } from '@/app/components/end-user/app-link'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { getErrorMessage } from '@/utils/error-message'
 
 type Props = {
@@ -61,11 +61,7 @@ function LinkedAppItem({ app }: { app: ConsumerAppResponse }) {
 
 function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
   const { t } = useTranslation(['app', 'common'])
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const input = (cursor: string | undefined) => ({
     params: { connection_key: connection.key },
     query: { limit: 20, cursor },

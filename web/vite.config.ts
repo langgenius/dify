@@ -128,7 +128,7 @@ export default defineConfig(({ mode }) => {
           i18nAnalysisPlugin({
             adapters: [
               { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-              { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 0 },
+              { module: 'i18n/translation.ts', exportName: 'getTranslation', namespaceArgument: 0 },
               {
                 module: 'app/route-metadata.ts',
                 exportName: 'getRouteMetadata',

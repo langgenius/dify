@@ -1,6 +1,7 @@
 import type { Credential, CustomCollectionBackend, CustomParamSchema, Emoji } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import {
@@ -10,15 +11,12 @@ import {
   SheetClose,
   SheetContent,
   SheetFooter,
-  SheetHeader,
-  SheetHeaderCloseButton,
-  SheetTitle,
   SheetTrigger,
 } from '@langgenius/dify-ui/sheet'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { produce } from 'immer'
-import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -33,103 +31,53 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient } from '@/service/console'
 import { AuthHeaderPrefix, AuthType } from '../types'
 import { selectApiSchemaParameters } from '../utils/query-select'
-import ConfigCredentials from './config-credentials'
+import { ConfigCredentialsDialogContent } from './config-credentials'
 import { DeleteCustomToolDialog } from './delete-custom-tool-dialog'
 import GetSchema from './get-schema'
 import { TestApiContent } from './test-api'
 
-type Props = {
-  open?: boolean
-  payload: any
-  onHide: () => void
-  onAdd?: (payload: CustomCollectionBackend) => void
-  onRemoved?: () => void
-  onEdit?: (payload: CustomCollectionBackend) => void
-}
-// Add and Edit
-const EditCustomCollectionModal = ({
-  open = true,
-  payload,
-  onHide,
-  onAdd,
-  onEdit,
-  onRemoved,
-}: Props) => {
-  const { t } = useTranslation(['common', 'tools'])
-  const isAdd = !payload
-
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (!nextOpen) onHide()
-    },
-    [onHide],
-  )
-
-  return (
-    <Sheet open={open} modal disablePointerDismissal onOpenChange={handleOpenChange}>
-      <SheetContent className="w-160">
-        <SheetHeader>
-          <SheetTitle>
-            {t(($) => $[`createTool.${isAdd ? 'title' : 'editTitle'}`], { ns: 'tools' })}
-          </SheetTitle>
-          <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </SheetHeader>
-        <EditCustomCollectionModalContent
-          payload={payload}
-          onAdd={onAdd}
-          onEdit={onEdit}
-          onRemoved={onRemoved}
-        />
-      </SheetContent>
-    </Sheet>
-  )
+type CustomCollectionFormProps = {
+  /** The stored provider to edit. Without it the form creates one. */
+  payload?: CustomCollectionBackend
+  isSaving?: boolean
+  onSave: (payload: CustomCollectionBackend) => void
+  onDeleted?: () => void
 }
 
-function EditCustomCollectionModalContent({
+/** The body and footer of a sheet that creates or edits a custom tool. */
+export function CustomCollectionForm({
   payload,
-  onAdd,
-  onEdit,
-  onRemoved,
-}: Omit<Props, 'open' | 'onHide'>) {
+  isSaving,
+  onSave,
+  onDeleted,
+}: CustomCollectionFormProps) {
   const providerNameInputId = useId()
   const privacyPolicyInputId = useId()
   const customDisclaimerInputId = useId()
   const { t } = useTranslation(['common', 'tools'])
-  const isAdd = !payload
-  const isEdit = !!payload
 
-  const lastParsedSchemaRef = useRef<string | undefined>(isEdit ? payload.schema : undefined)
+  const lastParsedSchemaRef = useRef(payload?.schema)
   const [paramsSchemas, setParamsSchemas] = useState<CustomParamSchema[]>(payload?.tools || [])
   const [labels, setLabels] = useState<string[]>(payload?.labels || [])
   const [customCollection, setCustomCollection] = useState<CustomCollectionBackend>(
-    isAdd
-      ? {
-          provider: '',
-          credentials: {
-            auth_type: AuthType.none,
-            api_key_header: 'Authorization',
-            api_key_header_prefix: AuthHeaderPrefix.basic,
-          },
-          icon: {
-            content: '🕵️',
-            background: '#FEF7C3',
-          },
-          schema_type: '',
-          schema: '',
-        }
-      : payload,
+    payload ?? {
+      provider: '',
+      credentials: {
+        auth_type: AuthType.none,
+        api_key_header: 'Authorization',
+        api_key_header_prefix: AuthHeaderPrefix.basic,
+      },
+      icon: {
+        content: '🕵️',
+        background: '#FEF7C3',
+      },
+      schema_type: '',
+      schema: '',
+      privacy_policy: '',
+      custom_disclaimer: '',
+      labels: [],
+    },
   )
-
-  const originalProvider = isEdit ? payload.provider : ''
-  const [prevPayload, setPrevPayload] = useState(payload)
-  if (prevPayload !== payload) {
-    setPrevPayload(payload)
-    if (isEdit) {
-      setCustomCollection(payload)
-      setParamsSchemas(payload.tools || [])
-      setLabels(payload.labels || [])
-    }
-  }
 
   const emoji = customCollection.icon
   const setEmoji = (emoji: Emoji) => {
@@ -176,7 +124,7 @@ function EditCustomCollectionModalContent({
     })()
   }, [debouncedSchema])
 
-  const [credentialsModalShow, setCredentialsModalShow] = useState(false)
+  const [credentialsDialog] = useState(() => createDialogHandle())
   const credential = customCollection.credentials
   const setCredential = (credential: Credential) => {
     const newCollection = produce(customCollection, (draft) => {
@@ -223,15 +171,7 @@ function EditCustomCollectionModalContent({
       return
     }
 
-    if (isAdd) {
-      onAdd?.(postData)
-      return
-    }
-
-    onEdit?.({
-      ...postData,
-      original_provider: originalProvider,
-    })
+    onSave(payload ? { ...postData, original_provider: payload.provider } : postData)
   }
 
   const getPath = (url: string) => {
@@ -400,10 +340,9 @@ function EditCustomCollectionModalContent({
             <div className="py-2 system-sm-medium text-text-primary">
               {t(($) => $['createTool.authMethod.title'], { ns: 'tools' })}
             </div>
-            <button
-              type="button"
-              className="flex h-9 w-full items-center justify-between rounded-lg border-0 bg-components-input-bg-normal px-2.5 text-start outline-hidden focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-              onClick={() => setCredentialsModalShow(true)}
+            <DialogTrigger
+              handle={credentialsDialog}
+              className="flex h-9 w-full items-center justify-between rounded-lg border-0 bg-components-input-bg-normal px-2.5 text-start"
             >
               <div className="system-xs-regular text-text-primary">
                 {t(($) => $[`createTool.authMethod.types.${credential.auth_type}`], {
@@ -411,7 +350,7 @@ function EditCustomCollectionModalContent({
                 })}
               </div>
               <span aria-hidden className="i-ri-settings-2-line size-4 text-text-secondary" />
-            </button>
+            </DialogTrigger>
           </div>
 
           {/* Labels */}
@@ -473,24 +412,27 @@ function EditCustomCollectionModalContent({
           </div>
         </SheetBody>
         <SheetFooter>
-          {isEdit && onRemoved && (
-            <DeleteCustomToolDialog provider={payload.provider} onDeleted={onRemoved} />
+          {payload && onDeleted && (
+            <DeleteCustomToolDialog provider={payload.provider} onDeleted={onDeleted} />
           )}
           <SheetClose render={<Button />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </SheetClose>
-          <Button variant="primary" type="submit">
+          <Button variant="primary" type="submit" loading={isSaving}>
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
         </SheetFooter>
       </form>
-      <ConfigCredentials
-        open={credentialsModalShow}
-        credential={credential}
-        onChange={setCredential}
-        onHide={() => setCredentialsModalShow(false)}
-      />
-      <Sheet handle={testApiSheet} modal disablePointerDismissal>
+      <Dialog handle={credentialsDialog} disablePointerDismissal>
+        <ConfigCredentialsDialogContent
+          credential={credential}
+          onSave={(credential) => {
+            setCredential(credential)
+            credentialsDialog.close()
+          }}
+        />
+      </Dialog>
+      <Sheet handle={testApiSheet} disablePointerDismissal>
         {({ payload: testTool }) => (
           <SheetContent className="w-150">
             {testTool && <TestApiContent customCollection={customCollection} tool={testTool} />}
@@ -500,4 +442,3 @@ function EditCustomCollectionModalContent({
     </>
   )
 }
-export default memo(EditCustomCollectionModal)

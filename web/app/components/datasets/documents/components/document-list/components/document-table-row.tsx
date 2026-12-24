@@ -6,7 +6,6 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { pick } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
@@ -22,8 +21,7 @@ import {
 } from '@/app/components/datasets/documents/route-query'
 import StatusItem from '@/app/components/datasets/documents/status-item'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import useTimestamp from '@/hooks/use-timestamp'
 import { DataSourceType, isDocumentDisplayStatus } from '@/models/datasets'
 import { formatNumber } from '@/utils/format'
@@ -72,19 +70,10 @@ const DocumentTableRow = memo(
     const rowRef = useRef<HTMLTableRowElement>(null)
     const documentNameId = useId()
     const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-    const { data: currentUserId } = useSuspenseQuery({
-      ...userProfileQueryOptions(),
-      select: (data) => data.profile.id,
-    })
-    const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+    const permissionContext = useAtomValue(permissionContextAtom)
     const datasetACLCapabilities = useMemo(
-      () =>
-        getDatasetACLCapabilities(dataset?.permission_keys, {
-          currentUserId,
-          resourceMaintainer: dataset?.maintainer,
-          workspacePermissionKeys,
-        }),
-      [dataset?.maintainer, dataset?.permission_keys, currentUserId, workspacePermissionKeys],
+      () => getDatasetACLCapabilities(dataset, permissionContext),
+      [dataset, permissionContext],
     )
 
     const isFile = doc.data_source_type === DataSourceType.FILE

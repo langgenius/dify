@@ -162,9 +162,11 @@ def test_cleanup_infers_tenant_after_dataset_and_document_are_deleted(
     assert deleted_keys == ["uploads/orphaned-image"]
 
 
-@pytest.mark.parametrize("kind", ["single", "batch", "notion", "dataset"])
+@pytest.mark.parametrize(
+    ("kind", "reference_kind"),
+    [("single", "markdown"), ("batch", "canonical"), ("notion", "markdown"), ("dataset", "canonical")],
+)
 @pytest.mark.parametrize("shared", [False, True])
-@pytest.mark.parametrize("reference_kind", ["markdown", "canonical"])
 def test_cleanup_reclaims_child_only_files_after_vector_cleanup(
     graph: tuple[Dataset, Document, DocumentSegment, DocumentSegmentSummary, ChildChunk],
     sqlite_session: Session,

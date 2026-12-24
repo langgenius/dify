@@ -1,16 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { PropsWithChildren } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useWebAppStore } from '@/context/web-app-context'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { isWebAppAccountCallback } from '@/service/webapp/login'
 import { isWebAppQueryKey } from '@/service/webapp/webapp-query'
 import AccountLoginCallback from './account-login-callback'
-
-const getServerSession = () => 0
 
 const isWebAppSessionQueryKey = (queryKey: readonly unknown[]) =>
   isWebAppQueryKey(queryKey) ||
@@ -61,11 +59,7 @@ function SessionContent({ children, forceReset }: PropsWithChildren<{ forceReset
 export default function AuthSessionBoundary({ children }: PropsWithChildren) {
   const { pathname } = useLocation()
   const [params] = useSearchParams()
-  const session = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    getServerSession,
-  )
+  const session = useWebAppAuthSession()
   const [initialSession] = useState(session)
 
   return isWebAppAccountCallback(pathname, params) ? (

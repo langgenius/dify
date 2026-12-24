@@ -57,7 +57,9 @@ async function renderCollections(
           aria-label="Marketplace collections"
           style={{ height: 400, overflowY: 'auto' }}
         >
-          <PluginListDialogs>{content ?? <ListWithCollection {...props} />}</PluginListDialogs>
+          <PluginListDialogs canInstall={!!props.showInstallButton}>
+            {content ?? <ListWithCollection {...props} />}
+          </PluginListDialogs>
         </section>
       </UrlState>
     </ConsoleProvider>,

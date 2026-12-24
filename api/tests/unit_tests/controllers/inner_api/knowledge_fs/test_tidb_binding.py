@@ -52,8 +52,16 @@ def redis_commands(
     return emulator
 
 
+@pytest.fixture(scope="module")
+def _tidb_binding_app() -> Flask:
+    app = Flask(__name__)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def client(
+    _tidb_binding_app: Flask,
     sqlite_engine: Engine,
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
@@ -85,14 +93,16 @@ def client(
                 qdrant_endpoint="https://qdrant-gateway.test",
             )
         )
-    app = Flask(__name__)
-    app.extensions["knowledge_vectors"] = VectorRuntime(
-        embedding=_unexpected_lookup,
-        collection_name=_unexpected_lookup,
-        tidb=tidb.TidbBindingService(SQLAlchemyTidbBindingRepository(sessionmaker(sqlite_engine))),
+    monkeypatch.setitem(
+        _tidb_binding_app.extensions,
+        "knowledge_vectors",
+        VectorRuntime(
+            embedding=_unexpected_lookup,
+            collection_name=_unexpected_lookup,
+            tidb=tidb.TidbBindingService(SQLAlchemyTidbBindingRepository(sessionmaker(sqlite_engine))),
+        ),
     )
-    app.register_blueprint(bp)
-    return app.test_client()
+    return _tidb_binding_app.test_client()
 
 
 def envelope(**changes: object) -> dict[str, object]:

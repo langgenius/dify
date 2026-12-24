@@ -384,10 +384,8 @@ def sqlite_engine(_sqlite_session_factory: sessionmaker[Session]) -> Engine:
 
 @pytest.fixture
 def sqlite_session_factory(_sqlite_session_factory: sessionmaker[Session]) -> sessionmaker[Session]:
-    """Expose the shared SQLite session factory to tests."""
+    """Expose the shared SQLite session factory to tests (binds lazily on first DB access)."""
 
-    if isinstance(_sqlite_session_factory, _LazySqliteSessionMaker):
-        _sqlite_session_factory._ensure_bound()
     return _sqlite_session_factory
 
 

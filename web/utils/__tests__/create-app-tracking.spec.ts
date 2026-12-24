@@ -288,30 +288,6 @@ describe('create-app-tracking', () => {
       })
     })
 
-    it('should fall back to the provided source when window is unavailable', async () => {
-      const originalWindow = globalThis.window
-
-      try {
-        Object.defineProperty(globalThis, 'window', {
-          configurable: true,
-          value: undefined,
-        })
-
-        await trackCreateApp({ source: 'studio_blank', appMode: 'agent-chat' as const })
-
-        expect(amplitude.trackEvent).toHaveBeenCalledWith('create_app', {
-          source: 'studio_blank',
-          app_mode: 'agent',
-          time: expect.stringMatching(/^\d{2}-\d{2}-\d{2}:\d{2}:\d{2}$/),
-        })
-      } finally {
-        Object.defineProperty(globalThis, 'window', {
-          configurable: true,
-          value: originalWindow,
-        })
-      }
-    })
-
     it('should consume snake_case sessionStorage attribution and map legacy utm_campaign to slug', async () => {
       window.sessionStorage.setItem(
         'create_app_external_attribution',

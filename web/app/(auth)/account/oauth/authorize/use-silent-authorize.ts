@@ -37,12 +37,7 @@ async function flushAnalyticsBestEffort() {
 }
 
 export function buildReturnUrl(pathname: string, searchParams: URLSearchParams) {
-  const search = `?${searchParams.toString()}`
-  try {
-    return `${globalThis.location.origin}${pathname}${search}`
-  } catch {
-    return pathname + search
-  }
+  return `${globalThis.location.origin}${pathname}?${searchParams.toString()}`
 }
 
 export function buildOAuthCallbackUrl(redirectUri: string, code: string, state: string | null) {

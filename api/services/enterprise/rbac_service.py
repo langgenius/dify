@@ -528,13 +528,19 @@ class RBACService:
     class Catalog:
         @staticmethod
         def workspace(
-            tenant_id: str, account_id: str | None = None, *, language: str | None = None
+            tenant_id: str,
+            account_id: str | None = None,
+            *,
+            billing_enabled: bool | None = None,
+            language: str | None = None,
         ) -> PermissionCatalogResponse:
+            params = {"billing_enabled": billing_enabled} if billing_enabled is not None else None
             data = _inner_call(
                 "GET",
                 f"{_INNER_PREFIX}/role-permissions/catalog",
                 tenant_id=tenant_id,
                 account_id=account_id,
+                params=params,
                 language=language,
             )
             return PermissionCatalogResponse.model_validate(data or {})
@@ -566,13 +572,13 @@ class RBACService:
             tenant_id: str,
             account_id: str | None = None,
             include_owner: int | None = None,
-            biiling_enabled: bool | None = None,
+            billing_enabled: bool | None = None,
             *,
             options: ListOption | None = None,
             language: str | None = None,
         ) -> Paginated[RBACRole]:
             params = (options or ListOption()).to_params(
-                {"include_owner": include_owner, "biiling_enabled": biiling_enabled}
+                {"include_owner": include_owner, "billing_enabled": billing_enabled}
             )
             params["dataset_operator_enabled"] = dify_config.DATASET_OPERATOR_ENABLED
             data = _inner_call(

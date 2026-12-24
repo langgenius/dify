@@ -261,8 +261,6 @@ export const AgentStrategy = memo((props: AgentStrategyProps) => {
             formSchemas={formSchemas}
             value={values}
             onChange={onFormValueChange}
-            validating={false}
-            showOnVariableMap={{}}
             isEditMode={true}
             fieldLabelClassName="uppercase"
             override={override}

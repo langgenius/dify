@@ -16,7 +16,7 @@ if not hasattr(builtins, "MethodView"):
 
 class TestHealthCases:
     @staticmethod
-    @pytest.fixture
+    @pytest.fixture(scope="module")
     def app() -> Flask:
         app = Flask(__name__)
         app.config["TESTING"] = True

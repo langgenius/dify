@@ -51,6 +51,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.upgrade.marketplace.post': api.upgrade,
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.toolProvider.builtin.byProvider.credential.info.get': api.credentials,
       'workspaces.current.triggerProvider.byProvider.info.get': api.trigger,
       'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': api.subscriptions,
@@ -163,15 +164,17 @@ function triggerProvider(name: string) {
     ],
   })
 }
-const render = createNuqsTestRenderer((ui: ReactElement) => {
-  const queryClient = createConsoleQueryClient()
-  seedModelProviderQueries(queryClient)
-  return renderWithConsoleQuery(ui, {
-    queryClient,
-    workspacePermissionKeys: ['credential.use', 'credential.manage'],
-    systemFeatures: { enable_marketplace: true },
-  })
-})
+const render = createNuqsTestRenderer(
+  (ui: ReactElement, pluginPermissionKeys: string[] = ['plugin.model_config', 'plugin.delete']) => {
+    const queryClient = createConsoleQueryClient()
+    seedModelProviderQueries(queryClient)
+    return renderWithConsoleQuery(ui, {
+      queryClient,
+      workspacePermissionKeys: ['credential.use', 'credential.manage', ...pluginPermissionKeys],
+      systemFeatures: { enable_marketplace: true, rbac_enabled: true },
+    })
+  },
+)
 const onUpdate = vi.fn()
 function Panel({
   detail: initial = createPluginDetail(),
@@ -329,7 +332,7 @@ const openPanelMenu = async (user: ReturnType<typeof userEvent.setup>) => {
 
 it('hides update while allowing removal when only delete permission is granted', async () => {
   const user = userEvent.setup()
-  render(<Panel canUpdatePlugin={false} canDeletePlugin />)
+  render(<Panel />, ['plugin.delete'])
   expect(
     screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' }),
   ).not.toBeInTheDocument()
@@ -341,7 +344,7 @@ it('hides update while allowing removal when only delete permission is granted',
 
 it('allows update while hiding removal when only update permission is granted', async () => {
   const user = userEvent.setup()
-  render(<Panel canUpdatePlugin canDeletePlugin={false} />)
+  render(<Panel />, ['plugin.model_config'])
   expect(
     screen.getByRole('button', { name: 'plugin.detailPanel.operation.update' }),
   ).toBeInTheDocument()

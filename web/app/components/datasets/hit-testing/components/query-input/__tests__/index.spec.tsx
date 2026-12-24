@@ -11,7 +11,6 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { expectLoadingButton } from '@/test/button'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
 import { RETRIEVE_METHOD } from '@/types/app'
 import QueryInput from '../index'
 
@@ -103,7 +102,6 @@ describe('QueryInput', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     defaultProps = makeDefaultProps()
-    mockFixtureImageFetch()
     vi.mocked(fileUpload).mockImplementation(({ file, onSuccessCallback }) =>
       onSuccessCallback(uploadResponse(file)),
     )
