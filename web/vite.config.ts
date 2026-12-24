@@ -152,8 +152,14 @@ export default defineConfig(({ mode }) => {
     ...(!isTest
       ? {
           optimizeDeps: {
-            // Keep skipToken shared by the unbundled React Query and oRPC clients.
-            exclude: ['@tanstack/react-query', '@tanstack/query-core'],
+            exclude: [
+              // Keep skipToken shared by the unbundled React Query and oRPC clients.
+              '@tanstack/react-query',
+              '@tanstack/query-core',
+              // Its WASM file imports the JS glue by path. Pre-bundling inlines a second copy of the
+              // glue, and only that copy gets the WASM memory.
+              'loro-crdt',
+            ],
           },
           server: {
             port: 3000,
