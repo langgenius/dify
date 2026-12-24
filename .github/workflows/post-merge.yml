@@ -93,6 +93,7 @@ jobs:
               - 'packages/contracts/generated/api/console/apps/**'
               - 'packages/contracts/generated/api/console/datasets/**'
               - 'packages/contracts/generated/api/console/orpc.gen.ts'
+              - 'packages/contracts/generated/api/console/routes.gen.ts'
               - 'packages/contracts/generated/api/console/workspaces/**'
               - 'packages/contracts/generated/api/service/**'
               - 'web/features/agent-v2/**'

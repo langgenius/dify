@@ -1,14 +1,8 @@
+import { useParams } from 'react-router'
 import Main from '@/app/components/explore/installed-app'
 
-export type IInstalledAppProps = {
-  params?: Promise<{
-    appId: string
-  }>
-}
-
-// Using Next.js page convention for async server components
-async function InstalledApp({ params }: IInstalledAppProps) {
-  const { appId } = await (params ?? Promise.reject(new Error('Missing params')))
+function InstalledApp() {
+  const { appId = '' } = useParams<{ appId: string }>()
   return <Main id={appId} />
 }
 

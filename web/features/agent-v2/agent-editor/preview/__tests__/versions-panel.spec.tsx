@@ -92,7 +92,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': () => new Promise(() => {}),
-      'agent.byAgentId.versions.get': async () => ({ data: versions }),
+      'agent.byAgentId.versions.get': async ({ params }: { params: { agent_id: string } }) => ({
+        data: params.agent_id === 'agent-1' ? versions : [],
+      }),
       'agent.byAgentId.versions.byVersionId.restore.post': exportState.restoreVersion,
     }),
   }
@@ -318,6 +320,24 @@ describe('AgentPreviewVersionsPanel', () => {
   })
 
   describe('Version selection', () => {
+    it('offers no draft to select while the versions of an unpublished agent load', async () => {
+      render(
+        <AgentPreviewVersionsPanel
+          agentId="unpublished-agent"
+          onSelectVersion={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      )
+
+      expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /currentDraft/ })).not.toBeInTheDocument()
+
+      expect(
+        await screen.findByText('agentV2.agentDetail.versionHistory.empty'),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+    })
+
     it('should notify the selected version when a version row is clicked', async () => {
       const user = userEvent.setup()
       const handleSelectVersion = vi.fn()

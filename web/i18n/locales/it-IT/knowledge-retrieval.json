@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Qualità",
   "retrievalTest.queryImages": "Immagini della query",
   "retrievalTest.queryPlaceholder": "Inserisci una query per provare il recupero…",
+  "retrievalTest.recordCount": "Segmenti recuperati ({{count}})",
   "retrievalTest.recordSummary": "{{count}} segmenti in {{duration}}",
   "retrievalTest.records": "Cronologia",
   "retrievalTest.removeImage": "Rimuovi {{name}}",

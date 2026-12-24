@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsTaskFailureMessageKey } from '../../../knowledge-fs-task-error'
 import type { BackgroundTask } from '../../models'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
@@ -7,9 +5,9 @@ import { useMutation } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { KnowledgeTaskFailure } from '@/features/new-rag/components/knowledge-task-failure'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -261,7 +259,7 @@ export function DocumentTaskRow({
         <Link
           aria-label={`${recoveryLabel} · ${actionTarget}`}
           className={buttonVariants({ size: 'sm' })}
-          href={recoveryPath}
+          to={recoveryPath}
         >
           {recoveryLabel}
         </Link>

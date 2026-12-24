@@ -1,4 +1,3 @@
-'use client'
 import type { CustomRunFormProps } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useCallback } from 'react'

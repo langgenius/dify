@@ -37,7 +37,7 @@ export const normalAgentSoulConfig: AgentSoulConfig = {
 }
 
 export const publishOnlyAgentModel: AgentModelSelection = {
-  name: 'gpt-5-nano',
+  name: 'gpt-6-luna',
   provider: 'openai',
 }
 

@@ -13,10 +13,20 @@ import { consoleQuery } from '@/service/console'
 import { marketplaceQuery } from '@/service/marketplace'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createTrialAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
 import { Apps } from '../index'
+
+const navigation = createTestNavigation({ url: '/apps' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   detail: vi.fn<typeof consoleClient.explore.apps.byAppId.get>(),
@@ -26,16 +36,8 @@ const api = vi.hoisted(() => ({
   dependencies: vi.fn<typeof consoleClient.apps.imports.byAppId.checkDependencies.get>(),
   dsl: vi.fn<typeof fetchMarketplaceTemplateDSL>(),
   track: vi.fn<typeof trackEvent>(),
-  push: vi.fn(),
-  replace: vi.fn(),
+  urlUpdate: vi.fn(),
   params: new URLSearchParams(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push, replace: api.replace }),
-  useParams: () => ({}),
-  usePathname: () => '/apps',
-  useSearchParams: () => api.params,
 }))
 vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
@@ -121,8 +123,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   api.params = new URLSearchParams()
-  api.push.mockReset()
-  api.replace.mockReset()
+  navigation.router.push.mockReset()
+  navigation.router.replace.mockReset()
   api.track.mockReset()
   api.dsl.mockReset().mockResolvedValue('marketplace-dsl')
   api.detail.mockReset().mockResolvedValue(detail)
@@ -159,7 +161,7 @@ async function setup({
   )
   await act(async () =>
     renderWithConsoleQuery(
-      <NuqsTestingAdapter hasMemory searchParams={api.params}>
+      <NuqsTestingAdapter hasMemory searchParams={api.params} onUrlUpdate={api.urlUpdate}>
         <Apps />
         <AppToaster timeout={0} />
       </NuqsTestingAdapter>,
@@ -208,7 +210,9 @@ it('imports fresh canonical detail through the real list and form, then checks d
     '',
   )
   await submit(user)
-  await waitFor(() => expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/app/created-app/configuration'),
+  )
   expect(api.detail).toHaveBeenCalledExactlyOnceWith({ params: { app_id: 'canonical-template' } })
   expect(api.import).toHaveBeenCalledWith({
     body: expect.objectContaining({
@@ -253,7 +257,7 @@ it('tracks creation through the real preview and closes it after submission', as
   await submit(user)
   await waitFor(() => expectCreateEvent('studio_template_preview'))
   expect(screen.queryByRole('dialog', { name: 'Sample App' })).not.toBeInTheDocument()
-  expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration')
+  expect(navigation.router.push).toHaveBeenCalledWith('/app/created-app/configuration')
 })
 
 it('shows a detail error once without importing or navigating, and preserves the submitted form', async () => {
@@ -269,7 +273,7 @@ it('shows a detail error once without importing or navigating, and preserves the
   )
   expect(api.detail).toHaveBeenCalledOnce()
   expect(api.import).not.toHaveBeenCalled()
-  expect(api.push).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   expectNoCreateEvent()
 })
 
@@ -288,9 +292,11 @@ it('waits for version confirmation before importing and tracking preview creatio
   const dialog = await screen.findByRole('alertdialog')
   expect(within(dialog).getByText('0.8.0')).toBeInTheDocument()
   expectNoCreateEvent()
-  expect(api.push).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   await user.click(within(dialog).getByRole('button', { name: 'app.newApp.Confirm' }))
-  await waitFor(() => expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/app/created-app/configuration'),
+  )
   expect(api.confirm).toHaveBeenCalledExactlyOnceWith({ params: { import_id: 'import-1' } })
   expectCreateEvent('studio_template_preview')
 })
@@ -301,7 +307,7 @@ async function expectImportFailureWithoutNavigation(error?: string) {
   await openCreate(user, true)
   await submit(user)
   expect(await screen.findAllByText('app.newApp.appCreateFailed')).toHaveLength(1)
-  expect(api.push).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   expectNoCreateEvent()
 }
 
@@ -350,7 +356,9 @@ it('imports a real marketplace download, retains attribution, and removes only i
   await user.click(
     within(dialog).getByRole('button', { name: 'app.marketplace.template.importConfirm' }),
   )
-  await waitFor(() => expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/app/created-app/configuration'),
+  )
   expect(api.dsl).toHaveBeenCalledExactlyOnceWith('tpl-42')
   expect(api.import).toHaveBeenCalledWith({
     body: { mode: 'yaml-content', yaml_content: 'marketplace-dsl', list_mode: 'all' },
@@ -360,5 +368,9 @@ it('imports a real marketplace download, retains attribution, and removes only i
     'create_app',
     expect.objectContaining({ utm_source: 'newsletter' }),
   )
-  expect(api.replace).toHaveBeenCalledWith('?category=chat', { scroll: false })
+  await waitFor(() =>
+    expect(api.urlUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ queryString: '?category=chat' }),
+    ),
+  )
 })

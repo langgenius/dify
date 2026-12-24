@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from enum import StrEnum
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -611,6 +612,8 @@ def test_webapp_statistics_use_account_timezone(harness: Harness, sqlite_engine:
                 from_source=ConversationFromSource.CONSOLE,
                 message_tokens=3,
                 answer_tokens=4,
+                total_price=Decimal("0.003"),
+                provider_response_latency=1.25,
                 created_at=datetime(2026, 1, 1, 20, tzinfo=UTC),
             )
         )
@@ -630,12 +633,42 @@ def test_webapp_statistics_use_account_timezone(harness: Harness, sqlite_engine:
     event.listen(sqlite_engine, "checkout", install_function)
     try:
         with config_overrides_context(DB_TYPE="mysql"):
-            response = harness.client.get(
-                f"/console/api/agent/{agent_id}/statistics/summary?source=webapp", headers=harness.headers
+            url = f"/console/api/agent/{agent_id}/statistics/summary"
+            response = harness.client.get(url, query_string={"source": "webapp"}, headers=harness.headers)
+            empty = harness.client.get(
+                url, query_string={"source": "webapp", "start": "2026-01-03 00:00"}, headers=harness.headers
             )
         assert response.status_code == HTTPStatus.OK
         body = response.get_json()
-        assert body["summary"]["total_messages"] == 1
-        assert body["charts"]["daily_messages"] == [{"date": "2026-01-02", "message_count": 1}]
+        assert body["source"] == "webapp"
+        assert body["summary"] == {
+            "total_messages": 1,
+            "total_conversations": 1,
+            "total_end_users": 0,
+            "total_tokens": 7,
+            "total_price": "0.003",
+            "currency": "USD",
+            "average_session_interactions": 1,
+            "average_response_time": 1250,
+            "tokens_per_second": 3.2,
+            "user_satisfaction_rate": 0,
+        }
+        day = "2026-01-02"
+        assert body["charts"] == {
+            "daily_messages": [{"date": day, "message_count": 1}],
+            "daily_conversations": [{"date": day, "conversation_count": 1}],
+            "daily_end_users": [{"date": day, "terminal_count": 0}],
+            "token_usage": [{"date": day, "token_count": 7, "total_price": "0.003", "currency": "USD"}],
+            "average_session_interactions": [{"date": day, "interactions": 1}],
+            "average_response_time": [{"date": day, "latency": 1250}],
+            "tokens_per_second": [{"date": day, "tps": 3.2}],
+            "user_satisfaction_rate": [{"date": day, "rate": 0}],
+        }
+        assert empty.status_code == HTTPStatus.OK
+        empty_body = empty.get_json()
+        assert empty_body["summary"]["total_messages"] == 0
+        assert empty_body["summary"]["total_price"] == "0"
+        assert empty_body["summary"]["tokens_per_second"] == 0
+        assert empty_body["charts"] == dict.fromkeys(body["charts"], [])
     finally:
         event.remove(sqlite_engine, "checkout", install_function)

@@ -6,16 +6,24 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetInfo from '..'
 import ActionsMenu from '../actions-menu'
 
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
+
 let mockDataset: ReturnType<typeof createDatasetFixture>
-const mockPush = vi.fn()
-const mockReplace = vi.fn()
 const datasetListKey = consoleQuery.datasets.get.queryKey({
   input: { query: { page: 1, limit: 20 } },
 })
@@ -115,13 +123,6 @@ const createDataset = (overrides: Partial<DatasetDetailWithPartialMembersRespons
     ],
     ...overrides,
   })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-    replace: mockReplace,
-  }),
-}))
 
 vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
@@ -343,7 +344,7 @@ describe('ActionsMenu', () => {
       })
       expect(queryClient.getQueryData(datasetListKey)).toMatchObject({ data: [], total: 0 })
       expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(true)
-      expect(mockReplace).toHaveBeenCalledWith('/datasets')
+      expect(testNavigation.router.replace).toHaveBeenCalledWith('/datasets')
     })
 
     it('should navigate to dataset access config when resource access is clicked', async () => {
@@ -360,7 +361,7 @@ describe('ActionsMenu', () => {
       await user.click(screen.getByText('navigation.settings.resourceAccess'))
 
       // Assert
-      expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-1/access-config')
+      expect(testNavigation.router.push).toHaveBeenCalledWith('/datasets/dataset-1/access-config')
     })
   })
 })

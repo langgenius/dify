@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'

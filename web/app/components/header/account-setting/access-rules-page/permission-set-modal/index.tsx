@@ -1,4 +1,3 @@
-'use client'
 import type { AccessPolicyResourceType } from '@/models/access-control'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -81,7 +80,7 @@ const PermissionSetModalBody = ({
   }
 
   return (
-    <DialogContent className="h-[85dvh] w-140" backdropProps={{ forceRender: true }}>
+    <DialogContent className="h-[85dvh] w-140">
       <form
         className="contents"
         onSubmit={(event) => {

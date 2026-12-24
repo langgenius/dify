@@ -10,17 +10,14 @@ import userEvent from '@testing-library/user-event'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { APP_PAGE_LIMIT } from '@/config'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import WorkflowAppLogList from '../list'
 import { createLogRun } from './run-fixture'
 
-const mockRouterPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-  }),
-}))
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({
@@ -112,7 +109,7 @@ describe('WorkflowAppLogList', () => {
   const defaultOnRefresh = vi.fn()
 
   describe('Rendering', () => {
-    it('spans all workflow columns with the loading row', () => {
+    it('fills every workflow column of the loading rows', () => {
       render(
         <WorkflowAppLogList
           logs={undefined}
@@ -121,8 +118,11 @@ describe('WorkflowAppLogList', () => {
         />,
       )
 
-      const loadingRow = screen.getByRole('row', { busy: true })
-      expect(within(loadingRow).getByRole('cell')).toHaveAttribute('colspan', '6')
+      const loadingRows = within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', {
+        hidden: true,
+      })
+      expect(loadingRows).toHaveLength(APP_PAGE_LIMIT)
+      expect(within(loadingRows[0]!).getAllByRole('cell', { hidden: true })).toHaveLength(6)
     })
 
     it('should render loading state when appDetail is undefined', () => {
@@ -284,7 +284,7 @@ describe('WorkflowAppLogList', () => {
     })
   })
 
-  describe('Drawer', () => {
+  describe('Sheet', () => {
     it.each(['keyboard', 'row'])(
       'restores focus to the selected log after %s opening and refresh',
       async (opening) => {
@@ -328,6 +328,32 @@ describe('WorkflowAppLogList', () => {
         expect(onRefresh).toHaveBeenCalledTimes(1)
       },
     )
+
+    it('focuses the header close button on open and refreshes on close', async () => {
+      const user = userEvent.setup()
+      const onRefresh = vi.fn()
+      const logs = createMockLogsResponse([createMockWorkflowLog({ id: 'log-1', created_at: 100 })])
+
+      render(<WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={onRefresh} />)
+
+      const trigger = screen.getByRole('button', { name: 'formatted-100' })
+      await user.click(screen.getByRole('row', { name: /formatted-100/ }))
+      const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.workflowTitle' })
+      expect(
+        within(dialog).getByRole('button', { name: 'appLog.runDetail.testWithParams' }),
+      ).toBeInTheDocument()
+      const closeButton = within(dialog).getByRole('button', { name: 'common.operation.close' })
+      await waitFor(() => {
+        expect(closeButton).toHaveFocus()
+      })
+
+      await user.click(closeButton)
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(trigger).toHaveFocus()
+      })
+      expect(onRefresh).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('Replay Functionality', () => {
@@ -354,7 +380,7 @@ describe('WorkflowAppLogList', () => {
       const replayButton = screen.getByRole('button', { name: 'appLog.runDetail.testWithParams' })
       await user.click(replayButton)
 
-      expect(mockRouterPush).toHaveBeenCalledWith(
+      expect(navigation.router.push).toHaveBeenCalledWith(
         '/app/test-app-id/workflow?replayRunId=run-to-replay',
       )
     })
@@ -381,7 +407,9 @@ describe('WorkflowAppLogList', () => {
 
       const replayButton = screen.getByRole('button', { name: 'appLog.runDetail.testWithParams' })
       await user.click(replayButton)
-      expect(mockRouterPush).toHaveBeenCalledWith('/app/test-app-id/workflow?replayRunId=debug-run')
+      expect(navigation.router.push).toHaveBeenCalledWith(
+        '/app/test-app-id/workflow?replayRunId=debug-run',
+      )
     })
 
     it('should not show replay for webhook triggers', async () => {

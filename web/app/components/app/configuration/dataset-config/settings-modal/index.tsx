@@ -3,13 +3,20 @@ import type { AccountWithRoleResponse } from '@dify/contracts/api/console/worksp
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { Input } from '@langgenius/dify-ui/input'
+import {
+  SheetBody,
+  SheetClose,
+  SheetFooter,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
 import { useQueryState } from 'nuqs'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import {
@@ -35,17 +42,13 @@ import { RetrievalChangeTip, RetrievalSection } from './retrieval-section'
 
 type SettingsModalProps = {
   currentDataset: DatasetDetailWithPartialMembersResponse
-  onCancel: () => void
+  onCancel?: () => void
   onSave: (newDataset: DatasetDetailWithPartialMembersResponse) => void
 }
 
-const rowClass = `
-  flex justify-between py-4 flex-wrap gap-y-2
-`
+const rowClass = 'flex flex-wrap justify-between gap-y-2 py-4'
 
-const labelClass = `
-  flex w-[168px] shrink-0
-`
+const labelClass = 'flex w-42 shrink-0'
 
 const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps) => {
   const { data: embeddingModelList = [] } = useQuery(
@@ -62,7 +65,6 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
   )
   const { t } = useTranslation(['datasetSettings', 'appDebug', 'common'])
   const docLink = useDocLink()
-  const ref = useRef(null)
   const nameInputId = useId()
   const isExternal = currentDataset.provider === 'external'
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
@@ -223,32 +225,15 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
   ])
 
   return (
-    <div
-      className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
-      style={{
-        height: 'calc(100vh - 72px)',
-      }}
-      ref={ref}
-    >
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">
-        <div className="flex flex-col text-base font-semibold text-text-primary">
-          <DrawerTitle className="leading-6">
-            {t(($) => $.title, { ns: 'datasetSettings' })}
-          </DrawerTitle>
-        </div>
-        <div className="flex items-center">
-          <button
-            type="button"
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            onClick={onCancel}
-            className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          >
-            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
-          </button>
-        </div>
-      </div>
-      {/* Body */}
-      <div className="overflow-y-auto border-b border-divider-regular p-6 pt-5 pb-17">
+    <>
+      <SheetHeader>
+        <SheetTitle>{t(($) => $.title, { ns: 'datasetSettings' })}</SheetTitle>
+        <SheetHeaderCloseButton
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+          onClick={onCancel}
+        />
+      </SheetHeader>
+      <SheetBody>
         <div className={cn(rowClass, 'items-center')}>
           <div className={labelClass}>
             <label htmlFor={nameInputId} className="system-sm-semibold text-text-secondary">
@@ -256,10 +241,11 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
             </label>
           </div>
           <Input
+            size="lg"
             id={nameInputId}
             value={localeCurrentDataset.name}
             onValueChange={(value) => handleValueChange('name', value)}
-            className="block h-9"
+            className="block"
             placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' })}
           />
         </div>
@@ -373,22 +359,21 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
             docLink={docLink}
           />
         )}
-      </div>
+      </SheetBody>
       <RetrievalChangeTip
         visible={isRetrievalChanged && !isHideChangedTip}
         message={t(($) => $['datasetConfig.retrieveChangeTip'], { ns: 'appDebug' })}
         onDismiss={() => setIsHideChangedTip(true)}
       />
-
-      <div className="sticky bottom-0 z-5 flex w-full justify-end border-t border-divider-regular bg-background-section px-6 py-4">
-        <Button onClick={onCancel} className="me-2">
+      <SheetFooter>
+        <SheetClose render={<Button onClick={onCancel} />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </Button>
+        </SheetClose>
         <Button variant="primary" disabled={loading} onClick={handleSave}>
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
-      </div>
-    </div>
+      </SheetFooter>
+    </>
   )
 }
 

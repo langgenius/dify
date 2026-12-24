@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ReactNode, RefObject } from 'react'
 import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'

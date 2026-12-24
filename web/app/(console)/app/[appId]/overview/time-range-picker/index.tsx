@@ -1,4 +1,3 @@
-'use client'
 import type { Dayjs } from 'dayjs'
 import type {
   PeriodParams,

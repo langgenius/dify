@@ -1,7 +1,7 @@
 import { Suspense } from 'react'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import WebAppsSection from '../web-apps-section'
 
 async function renderSection(permissions = ['app_library.access']) {

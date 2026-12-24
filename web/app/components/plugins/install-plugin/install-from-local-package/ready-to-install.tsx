@@ -1,4 +1,3 @@
-'use client'
 import type { PluginCategoryEnum, PluginDeclaration } from '../../types'
 import { memo, useCallback } from 'react'
 import { InstallStep } from '../../types'

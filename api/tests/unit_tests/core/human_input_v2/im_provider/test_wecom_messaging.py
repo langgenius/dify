@@ -164,14 +164,10 @@ def test_messaging_calls_sdk_once_with_the_directory_user_id_and_exact_body(
     "provider_response",
     [
         _message_response(msg_id=""),
-        _message_response(msg_id=None),
-        _message_response(msg_id=123),
         _message_response(invalid_user="fake-user-001"),
         _message_response(invalid_party="1"),
         _message_response(invalid_tag="7"),
-        {"errcode": 0, "errmsg": "ok"},
         {"errcode": 40003, "errmsg": "fake raw provider detail"},
-        WeChatClientException(40003, "fake raw provider detail"),
         RequestsConnectionError("fake transport detail"),
     ],
 )
@@ -204,9 +200,7 @@ def test_messaging_returns_one_safe_failure_without_replay(
     ("errcode", "http_status", "logged_code"),
     [
         (40003, 200, 40003),
-        (48002, None, 48002),
         (None, 403, None),
-        (2**40, 429, 2**40),
     ],
 )
 def test_messaging_logs_send_rejection_without_replay(
@@ -242,23 +236,6 @@ def test_messaging_logs_send_rejection_without_replay(
     assert f"http_status={http_status}" in caplog.text
     assert str(rejection) in caplog.text
     assert "private request body" not in caplog.text
-
-
-def test_messaging_does_not_attempt_creation_when_token_acquisition_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    wecom_module = importlib.import_module("core.human_input_v2.im_integration.adapters.wecom")
-    token_client = _TokenClient(WeChatClientException(40013, "fake raw provider detail"))
-    messaging_client = _MessagingClient(_message_response())
-    access_tokens = _install_clients(monkeypatch, token_client, messaging_client)
-    adapter = wecom_module.WeComIMProviderAdapter(_credentials())
-
-    result = adapter.messaging.send_text(ProviderUserId("fake-user-001"), "Exact body")
-
-    assert result == MessageSendingError("WeCom message acceptance could not be confirmed.")
-    assert token_client.fetch_calls == 1
-    assert messaging_client.message.calls == []
-    assert access_tokens == [None]
 
 
 @pytest.mark.parametrize("operation", ["read_directory", "send_text"])

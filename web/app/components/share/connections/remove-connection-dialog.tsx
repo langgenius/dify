@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AlertDialogActions,
   AlertDialogContentProps,
@@ -70,11 +68,7 @@ export default function RemoveConnectionDialog({
         onOpenChange(nextOpen, details)
       }}
     >
-      <AlertDialogContent
-        className="w-130"
-        finalFocus={finalFocus}
-        backdropProps={{ forceRender: true }}
-      >
+      <AlertDialogContent className="w-130" finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t(($) => $['endUser.disconnectConnectionTitle'], { ns: 'app' })}

@@ -35,12 +35,3 @@ export const getRedirectionPath = (
 
   return '/apps'
 }
-
-export const getRedirection = (
-  app: AppRedirectionTarget,
-  redirectionFunc: (href: string) => void,
-  maintainerPermissionOptions?: ResourceMaintainerPermissionOptions,
-) => {
-  const redirectionPath = getRedirectionPath(app, maintainerPermissionOptions)
-  redirectionFunc(redirectionPath)
-}

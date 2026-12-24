@@ -87,6 +87,7 @@ const Recipient = ({ data, onChange }: Props) => {
               value={data.items}
               email={userProfileEmail}
               list={accounts}
+              labelId={titleId}
               onSelect={handleMemberSelect}
             />
           </div>

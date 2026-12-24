@@ -33,8 +33,17 @@ def account_config(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(scope="module")
+def _account_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def client(
+    _account_app: Flask,
     account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -44,10 +53,7 @@ def client(
         session.add(make_account(account_id=str(uuid4()), name="Other Account", email="other@example.com"))
     monkeypatch.setattr(account, "application_services", lambda: account_application_services)
     monkeypatch.setattr(account_admission, "application_services", lambda: account_application_services)
-    app = Flask(__name__)
-    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-    app.register_blueprint(bp)
-    with app.test_client() as client:
+    with _account_app.test_client() as client:
         client.set_cookie(COOKIE_NAME_WEBAPP_ACCESS_TOKEN, PassportService().issue(webapp_login_claims()))
         client.environ_base["HTTP_ORIGIN"] = "http://localhost"
         yield client

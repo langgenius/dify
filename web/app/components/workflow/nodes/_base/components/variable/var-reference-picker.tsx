@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { FormInputSchema } from '../form-input-item.helpers'
 import type { HoverPopup } from './var-reference-picker.trigger'
@@ -259,9 +257,9 @@ const VarReferencePicker = ({
       const workflowContainer = document.getElementById('workflow-container')
       const { clientWidth, clientHeight } = workflowContainer!
       const { setViewport } = reactflow
-      const { transform } = store.getState()
+      const { transform, nodeInternals } = store.getState()
       const zoom = transform[2]
-      const position = currentNode!.position
+      const { position } = nodeInternals.get(nodeId) ?? currentNode!
       setViewport({
         x: (clientWidth - 400 - currentNode!.width! * zoom) / 2 - position.x * zoom,
         y: (clientHeight - currentNode!.height! * zoom) / 2 - position.y * zoom,

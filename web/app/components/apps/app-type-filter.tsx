@@ -1,5 +1,3 @@
-'use client'
-
 import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { AppListUrlQuery } from './query-params'
 import { cn } from '@langgenius/dify-ui/cn'

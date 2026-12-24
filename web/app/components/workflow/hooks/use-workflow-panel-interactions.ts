@@ -14,9 +14,17 @@ export const useWorkflowInteractions = () => {
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
 
   const handleCancelDebugAndPreviewPanel = useCallback(() => {
+    // Explicitly closing the preview discards its run, even if the editor stays mounted.
+    workflowStore.getState().debugPreviewController.abort()
     workflowStore.setState({
+      debugPreviewController: new AbortController(),
       showDebugAndPreviewPanel: false,
       workflowRunningData: undefined,
+      isListening: false,
+      listeningTriggerType: null,
+      listeningTriggerNodeId: null,
+      listeningTriggerNodeIds: [],
+      listeningTriggerIsAll: false,
     })
     handleNodeCancelRunningStatus()
     handleEdgeCancelRunningStatus()

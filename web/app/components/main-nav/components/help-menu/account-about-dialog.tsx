@@ -1,4 +1,3 @@
-'use client'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { LangGeniusVersionInfo } from '@/context/app-context-types'
@@ -14,8 +13,8 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
-import Link from '@/next/link'
 
 type AccountAboutDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   langGeniusVersionInfo: LangGeniusVersionInfo
@@ -52,7 +51,7 @@ export default function AccountAboutDialog({
             <div className="text-text-accent">
               {isNonCloudEdition && (
                 <Link
-                  href="https://github.com/langgenius/dify/blob/main/LICENSE"
+                  to="https://github.com/langgenius/dify/blob/main/LICENSE"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
@@ -63,7 +62,7 @@ export default function AccountAboutDialog({
               {deploymentEdition === 'CLOUD' && (
                 <>
                   <Link
-                    href="https://dify.ai/privacy"
+                    to="https://dify.ai/privacy"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
@@ -72,7 +71,7 @@ export default function AccountAboutDialog({
                   </Link>
                   ,&nbsp;
                   <Link
-                    href="https://dify.ai/terms"
+                    to="https://dify.ai/terms"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
@@ -97,7 +96,7 @@ export default function AccountAboutDialog({
                 })}
           </div>
           <Link
-            href="https://github.com/langgenius/dify/releases"
+            to="https://github.com/langgenius/dify/releases"
             target="_blank"
             rel="noopener noreferrer"
             className={buttonVariants({ size: 'sm' })}
@@ -106,7 +105,7 @@ export default function AccountAboutDialog({
           </Link>
           {!isLatest && deploymentEdition === 'CLOUD' && (
             <Link
-              href={langGeniusVersionInfo.release_notes}
+              to={langGeniusVersionInfo.release_notes}
               target="_blank"
               rel="noopener noreferrer"
               className={buttonVariants({ variant: 'primary', size: 'sm' })}

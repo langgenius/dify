@@ -1,5 +1,3 @@
-'use client'
-
 import type { HotkeyPlatform } from '@tanstack/react-hotkeys'
 import type { ReactNode } from 'react'
 import { HotkeysProvider as TanStackHotkeysProvider } from '@tanstack/react-hotkeys'

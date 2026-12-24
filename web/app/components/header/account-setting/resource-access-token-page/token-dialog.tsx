@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { SubmitEvent } from 'react'
 import type { DialogState, ResourceCandidate } from './types'
@@ -119,7 +117,7 @@ export default function ResourceAccessTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-168 overflow-hidden">
+      <DialogContent className="w-168 overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {isEdit

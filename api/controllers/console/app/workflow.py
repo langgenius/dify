@@ -56,7 +56,7 @@ from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpErr
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.helper.trace_id_helper import get_external_trace_id
 from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
@@ -1184,17 +1184,15 @@ class PublishedWorkflowApi(Resource):
     @account_initialization_required
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
+    @with_session(write=False)
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, app_model: App):
+    def get(self, session: Session, app_model: App):
         """
         Get published workflow
         """
-        # fetch published workflow by app_model
-        workflow_service = WorkflowService()
-        session = db.session()
+        # App admission, workflow lookup and response serialization share the same read-only session.
+        workflow_service = WorkflowService(session_maker=sessionmaker_for(session))
         workflow = workflow_service.get_published_workflow(app_model=app_model, session=session)
-
-        # return workflow, if not found, return None
         if workflow is None:
             return None
 

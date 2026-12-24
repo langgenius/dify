@@ -2,23 +2,22 @@ import type { ComponentProps, ReactNode } from 'react'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { zAppAgentModePayload } from '@dify/contracts/api/console/apps/zod.gen'
-import { render as rtlRender, screen, waitFor } from '@testing-library/react'
+import { render as rtlRenderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { InputVarType } from '@/app/components/workflow/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import AppInputsForm from '../app-inputs-form'
+
+const navigation = createTestNavigation({ url: '/app/agent-app/configuration' })
+const rtlRender = createRouterTestRenderer(rtlRenderWithoutRouter, navigation)
 
 const render = (ui: ReactNode) => rtlRender(ui, { wrapper: createConsoleQueryWrapper().wrapper })
 
 const mockFileUpload = vi.hoisted(() => vi.fn<typeof fileUpload>())
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/app/agent-app/configuration',
-}))
 
 vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),

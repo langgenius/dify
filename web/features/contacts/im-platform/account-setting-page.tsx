@@ -1,5 +1,3 @@
-'use client'
-
 import { useMemo } from 'react'
 import { ContactsImPlatformRuntimeProvider } from './composition'
 import { ContactsImPlatformManagementSurface } from './management-surface'
