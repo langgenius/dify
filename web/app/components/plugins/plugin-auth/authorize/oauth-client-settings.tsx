@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useForm, useSelector } from '@tanstack/react-form'
 import { useMutation } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
@@ -61,8 +61,9 @@ function OAuthClientSettingsSession({
 }: OAuthClientSettingsProps) {
   const { t } = useTranslation(['common', 'plugin'])
   const formRef = useRef<FormRefObject>(null)
+  const [savedValues] = useState(editValues)
   const defaultValues =
-    editValues ??
+    savedValues ??
     Object.fromEntries(
       schemas.filter((schema) => schema.default).map((schema) => [schema.name, schema.default]),
     )
@@ -113,7 +114,6 @@ function OAuthClientSettingsSession({
     if (isPending) return
     const result = formRef.current?.getFormValues({
       needCheckValidatedValues: true,
-      needTransformWhenSecretFieldIsPristine: true,
     })
     if (!result?.isCheckValidated) return
     const { __oauth_client__, ...clientParams } = result.values
@@ -146,6 +146,7 @@ function OAuthClientSettingsSession({
         <AuthForm
           formFromProps={form}
           ref={formRef}
+          savedValues={savedValues}
           formSchemas={schemas}
           defaultValues={defaultValues}
           disabled={disabled}

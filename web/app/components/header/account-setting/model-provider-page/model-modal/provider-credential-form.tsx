@@ -78,7 +78,12 @@ export function ProviderCredentialForm({ payload }: { payload: ProviderCredentia
     <>
       <DialogBody>
         {isReady ? (
-          <CredentialFields {...fields} id={formId} onSubmit={handleSubmit} />
+          <CredentialFields
+            {...fields}
+            id={formId}
+            savedCredentials={saved}
+            onSubmit={handleSubmit}
+          />
         ) : savedQuery.isError ? (
           <CredentialLoadError error={savedQuery.error} onRetry={() => void savedQuery.refetch()} />
         ) : (

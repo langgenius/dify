@@ -100,7 +100,7 @@ const renderModal = (oauthConfig: TriggerOAuthConfig | null = config) => {
     </Dialog>,
     { queryClient },
   )
-  return { ...view, onOpenChange, showOAuthCreateModal }
+  return { ...view, queryClient, onOpenChange, showOAuthCreateModal }
 }
 beforeEach(() => {
   requests.configure.mockResolvedValue({})
@@ -216,4 +216,60 @@ it('offers a retry instead of empty settings when the configuration cannot be lo
   expect(screen.queryByRole('button', { name: 'plugin.auth.saveOnly' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
   expect(await screen.findByRole('textbox', { name: /Client ID/ })).toHaveValue('existing-id')
+})
+
+const saveClient = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole('button', { name: 'plugin.auth.saveOnly' }))
+
+it('keeps the saved secret when its mask changes on the server while the settings are open', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderModal()
+  const id = screen.getByRole('textbox', { name: /Client ID/ })
+  await user.clear(id)
+  await user.type(id, 'new-id')
+  act(() => {
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.get.queryKey({
+        input: { params: { provider: 'provider-a' } },
+      }),
+      { ...config, params: { client_id: 'other-id', client_secret: 'rotated-secret' } } as never,
+    )
+  })
+  await saveClient(user)
+  await waitFor(() =>
+    expect(requests.configure).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'provider-a' },
+      body: {
+        enabled: true,
+        client_params: { client_id: 'new-id', client_secret: '[__HIDDEN__]' },
+      },
+    }),
+  )
+})
+
+it('restores every saved secret and never asks to restore one that was not saved', async () => {
+  const user = userEvent.setup()
+  renderModal({
+    ...config,
+    params: { client_id: 'existing-id', client_secret: '', signing_key: 'si****ey' } as never,
+    oauth_client_schema: [
+      field('client_id', 'Client ID', FormTypeEnum.textInput),
+      { ...field('client_secret', 'Client Secret', FormTypeEnum.secretInput), required: false },
+      field('signing_key', 'Signing key', FormTypeEnum.secretInput),
+    ],
+  })
+  await saveClient(user)
+  await waitFor(() =>
+    expect(requests.configure).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'provider-a' },
+      body: {
+        enabled: true,
+        client_params: {
+          client_id: 'existing-id',
+          client_secret: '',
+          signing_key: '[__HIDDEN__]',
+        },
+      },
+    }),
+  )
 })

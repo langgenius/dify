@@ -16,6 +16,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dif
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
@@ -36,10 +37,12 @@ export function ApiBasedExtensionDialogContent(props: ApiBasedExtensionDialogCon
 }
 
 function ApiBasedExtensionForm({
-  apiBasedExtension,
+  apiBasedExtension: currentExtension,
   onSaved,
 }: ApiBasedExtensionDialogContentProps) {
   const { t } = useTranslation(['common'])
+  // A refetch replaces the open dialog's extension, but the fields keep what they started from.
+  const [apiBasedExtension] = useState(currentExtension)
   const docLink = useDocLink()
   const createApiBasedExtensionMutation = useMutation(
     consoleQuery.apiBasedExtension.post.mutationOptions(),

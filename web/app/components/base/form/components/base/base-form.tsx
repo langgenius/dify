@@ -20,6 +20,13 @@ export type BaseFormProps = {
   id?: string
   formSchemas?: FormSchema[]
   defaultValues?: Record<string, any>
+  /**
+   * The values the server returned for the record being edited, with its secrets masked.
+   * `getFormValues` then sends unchanged secrets as the placeholder the server restores them from.
+   * The form keeps the ones it started from, so a refetch cannot make a mask look like an edit. Omit
+   * it when creating, and for an endpoint that does not restore secrets.
+   */
+  savedValues?: Record<string, unknown> | null
   formClassName?: string
   ref?: FormRef
   disabled?: boolean
@@ -39,6 +46,7 @@ const BaseForm = ({
   id,
   formSchemas = EMPTY_FORM_SCHEMAS,
   defaultValues,
+  savedValues,
   formClassName,
   fieldClassName,
   labelClassName,
@@ -63,8 +71,9 @@ const BaseForm = ({
       {} as Record<string, any>,
     )
   }, [defaultValues, formSchemas])
+  const [session] = useState({ savedValues, defaultValues: initialDefaultValues })
   const formFromHook = useForm({
-    defaultValues: initialDefaultValues,
+    defaultValues: session.savedValues ? session.defaultValues : initialDefaultValues,
   })
   const form: any = formFromProps || formFromHook
   const formElementRef = useRef<HTMLFormElement>(null)
@@ -85,7 +94,12 @@ const BaseForm = ({
     },
     [form],
   )
-  const { getFormValues } = useGetFormValues(form, formSchemas, focusInvalidField)
+  const { getFormValues } = useGetFormValues(
+    form,
+    formSchemas,
+    focusInvalidField,
+    session.savedValues ?? undefined,
+  )
   const { getValidators } = useGetValidators()
 
   const [fieldStates, setFieldStates] = useState<Record<string, FieldState>>({})

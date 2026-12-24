@@ -376,3 +376,34 @@ it.each<{
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true))
 })
+
+it('keeps the saved key when its mask changes on the server while a credential is renamed', async () => {
+  requests.providerGet.mockResolvedValue({ credentials: { api_key: 'ab****yz' } })
+  const user = userEvent.setup()
+  const { queryClient } = renderModal({
+    type: 'provider-credential',
+    provider: createCredentialProvider(),
+    credential,
+  })
+  const name = await screen.findByRole('textbox', { name: /authorizationName/ })
+  await user.clear(name)
+  await user.type(name, 'Renamed')
+  requests.providerGet.mockResolvedValue({ credentials: { api_key: 'cd****wx' } })
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey: consoleQuery.workspaces.current.modelProviders.byProvider.credentials.get.key(),
+    }),
+  )
+  expect(requests.providerGet).toHaveBeenCalledTimes(2)
+  await press(user, 'common.operation.save')
+  await waitFor(() =>
+    expect(requests.providerPut).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'openai' },
+      body: {
+        credential_id: credential.credential_id,
+        name: 'Renamed',
+        credentials: { api_key: '[__HIDDEN__]' },
+      },
+    }),
+  )
+})

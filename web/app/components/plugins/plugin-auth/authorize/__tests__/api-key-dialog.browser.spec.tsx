@@ -236,3 +236,48 @@ it('edits the second credential when it is opened while the dialog of the first 
     body: expect.objectContaining({ credential_id: 'second', name: 'Second key' }),
   })
 })
+
+it('keeps the saved secret when only the name of an API key is edited', async () => {
+  await setup(
+    <Authorized
+      pluginPayload={pluginPayload}
+      credentials={[{ ...credential('first', 'First key'), credentials: { api_key: 'ab****yz' } }]}
+    />,
+  )
+  await page.getByRole('button', { name: /plugin.auth.authorization/ }).click()
+  await page.getByRole('button', { name: 'common.operation.edit' }).click()
+  await expect.element(secretInput()).toHaveValue('ab****yz')
+  await nameInput().fill('Renamed key')
+  await save().click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(api().update.post).toHaveBeenCalledExactlyOnceWith({
+    params: { provider: 'test-provider' },
+    body: {
+      credential_id: 'first',
+      name: 'Renamed key',
+      credentials: { api_key: '[__HIDDEN__]' },
+    },
+  })
+})
+
+it('creates an API key with the default secret of its schema', async () => {
+  api().credential.schema.byCredentialType.get.mockImplementation(() => [
+    {
+      name: 'api_key',
+      label: { en_US: 'API Key' },
+      type: 'secret-input',
+      required: true,
+      default: 'schema-default',
+    },
+  ])
+  await setup(<AddApiKeyButton pluginPayload={pluginPayload} buttonText="Add key" />)
+  await openAddDialog()
+  await expect.element(secretInput()).toHaveValue('schema-default')
+  await save().click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(api().add.post).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      body: expect.objectContaining({ credentials: { api_key: 'schema-default' } }),
+    }),
+  )
+})

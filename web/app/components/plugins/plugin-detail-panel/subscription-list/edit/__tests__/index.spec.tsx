@@ -131,3 +131,39 @@ it('preserves unchanged hidden credentials and leaves the dialog open if saving 
   await user.click(save())
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
 })
+
+it('keeps a saved secret property when its mask changes on the server while editing', async () => {
+  const user = userEvent.setup()
+  const secretDetail = createTriggerPluginDetail({
+    subscription_schema: [
+      createSchema('channel', 'Channel', FormTypeEnum.textInput),
+      createSchema('webhook_secret', 'Webhook secret', FormTypeEnum.secretInput),
+    ],
+  })
+  const modal = (secretMask: string) => (
+    <EditModal
+      pluginDetail={secretDetail}
+      onClose={vi.fn()}
+      subscription={{
+        ...subscription,
+        credential_type: TriggerCredentialType.Unauthorized,
+        properties: { channel: 'releases', webhook_secret: secretMask },
+      }}
+    />
+  )
+  const { rerender } = renderWithConsoleQuery(modal('ab****yz'))
+  const channel = screen.getByRole('textbox', { name: /Channel/ })
+  await user.clear(channel)
+  await user.type(channel, 'updates')
+  rerender(modal('cd****wx'))
+  await user.click(save())
+  await waitFor(() =>
+    expect(requests.update).toHaveBeenCalledExactlyOnceWith({
+      params: { subscription_id: 'subscription-1' },
+      body: {
+        name: 'Original',
+        properties: { channel: 'updates', webhook_secret: '[__HIDDEN__]' },
+      },
+    }),
+  )
+})
