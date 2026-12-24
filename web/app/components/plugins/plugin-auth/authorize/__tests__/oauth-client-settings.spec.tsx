@@ -186,7 +186,7 @@ it('preserves the required manual setup guidance when there is no system OAuth c
   expect(guidance.compareDocumentPosition(clientId) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
-it('keeps the saved secret when its mask changes on the server while the settings are open', async () => {
+it('keeps the saved secret when an edit to it is undone and its mask changes on the server', async () => {
   const user = userEvent.setup()
   const secretSchemas: FormSchema[] = [
     ...schemas,
@@ -212,7 +212,10 @@ it('keeps the saved secret when its mask changes on the server while the setting
   const clientId = screen.getByRole('textbox', { name: /Client ID/ })
   await user.clear(clientId)
   await user.type(clientId, 'new-id')
+  const secret = screen.getByLabelText(/Client secret/)
+  await user.type(secret, 'x{Backspace}')
   rerender(settings('cd****wx'))
+  expect(secret).toHaveValue('ab****yz')
   await user.click(screen.getByRole('button', { name: 'plugin.auth.saveOnly' }))
   await waitFor(() =>
     expect(commands.save).toHaveBeenCalledExactlyOnceWith({
@@ -220,4 +223,23 @@ it('keeps the saved secret when its mask changes on the server while the setting
       enable_oauth_custom_client: true,
     }),
   )
+})
+
+it('follows a refreshed client until the settings are edited', async () => {
+  const user = userEvent.setup()
+  const settings = (clientId: string) => (
+    <OAuthClientSettings
+      pluginPayload={payload}
+      schemas={schemas}
+      editValues={{ __oauth_client__: 'custom', client_id: clientId }}
+    />
+  )
+  const { rerender } = render(settings('stale-id'))
+  const clientId = screen.getByRole('textbox', { name: /Client ID/ })
+  expect(clientId).toHaveValue('stale-id')
+  rerender(settings('current-id'))
+  await waitFor(() => expect(clientId).toHaveValue('current-id'))
+  await user.type(clientId, '-edited')
+  rerender(settings('later-id'))
+  expect(clientId).toHaveValue('current-id-edited')
 })

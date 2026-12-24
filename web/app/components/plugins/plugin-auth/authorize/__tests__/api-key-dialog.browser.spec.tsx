@@ -237,7 +237,7 @@ it('edits the second credential when it is opened while the dialog of the first 
   })
 })
 
-it('keeps the saved secret when only the name of an API key is edited', async () => {
+it('keeps the saved secret when an edit to it is undone while an API key is renamed', async () => {
   await setup(
     <Authorized
       pluginPayload={pluginPayload}
@@ -247,6 +247,8 @@ it('keeps the saved secret when only the name of an API key is edited', async ()
   await page.getByRole('button', { name: /plugin.auth.authorization/ }).click()
   await page.getByRole('button', { name: 'common.operation.edit' }).click()
   await expect.element(secretInput()).toHaveValue('ab****yz')
+  await secretInput().fill('ab****yz-typo')
+  await secretInput().fill('ab****yz')
   await nameInput().fill('Renamed key')
   await save().click()
   await expect.element(dialog()).not.toBeInTheDocument()

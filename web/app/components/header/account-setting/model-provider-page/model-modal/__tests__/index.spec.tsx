@@ -377,7 +377,7 @@ it.each<{
   await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true))
 })
 
-it('keeps the saved key when its mask changes on the server while a credential is renamed', async () => {
+it('keeps the saved key when an edit to it is undone and its mask changes on the server', async () => {
   requests.providerGet.mockResolvedValue({ credentials: { api_key: 'ab****yz' } })
   const user = userEvent.setup()
   const { queryClient } = renderModal({
@@ -388,6 +388,8 @@ it('keeps the saved key when its mask changes on the server while a credential i
   const name = await screen.findByRole('textbox', { name: /authorizationName/ })
   await user.clear(name)
   await user.type(name, 'Renamed')
+  const key = screen.getByLabelText(/API key/)
+  await user.type(key, 'x{Backspace}')
   requests.providerGet.mockResolvedValue({ credentials: { api_key: 'cd****wx' } })
   await act(() =>
     queryClient.invalidateQueries({
@@ -395,6 +397,7 @@ it('keeps the saved key when its mask changes on the server while a credential i
     }),
   )
   expect(requests.providerGet).toHaveBeenCalledTimes(2)
+  expect(key).toHaveValue('ab****yz')
   await press(user, 'common.operation.save')
   await waitFor(() =>
     expect(requests.providerPut).toHaveBeenCalledExactlyOnceWith({
@@ -406,4 +409,34 @@ it('keeps the saved key when its mask changes on the server while a credential i
       },
     }),
   )
+})
+
+it('starts editing from a read made after opening, not from an earlier one', async () => {
+  const user = userEvent.setup()
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
+  renderCredentialComponent(<ProviderModels />, { queryClient })
+  const { credentials } = consoleQuery.workspaces.current.modelProviders.byProvider
+  // A refresh still running for the closed dialog keeps the earlier read in the cache.
+  const refresh = createDeferred<{ credentials: Record<string, string> }>()
+  const options = credentials.get.queryOptions({
+    input: { params: { provider: 'openai' }, query: { credential_id: credential.credential_id } },
+  })
+  queryClient.setQueryData(options.queryKey, { credentials: { api_key: 'stale-mask' } })
+  requests.providerGet.mockReturnValueOnce(refresh.promise)
+  act(() =>
+    modelCredentialDialog.openWithPayload({
+      type: 'provider-credential',
+      provider: createCredentialProvider(),
+      credential,
+    }),
+  )
+  expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+  expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument()
+  await act(async () => refresh.resolve({ credentials: { api_key: 'current-mask' } }))
+  expect(await screen.findByLabelText(/API key/)).toHaveValue('current-mask')
+
+  requests.providerGet.mockRejectedValueOnce(new Error('offline'))
+  await act(() => queryClient.invalidateQueries({ queryKey: options.queryKey }))
+  expect(screen.getByLabelText(/API key/)).toHaveValue('current-mask')
+  await press(user, 'common.operation.cancel')
 })

@@ -9,6 +9,7 @@ import type {
 } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useForm, useSelector } from '@tanstack/react-form'
+import { isEqual } from 'es-toolkit/predicate'
 import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useGetFormValues } from '@/app/components/base/form/hooks/use-get-form-values'
 import { useGetValidators } from '@/app/components/base/form/hooks/use-get-validators'
@@ -23,8 +24,8 @@ export type BaseFormProps = {
   /**
    * The values the server returned for the record being edited, with its secrets masked.
    * `getFormValues` then sends unchanged secrets as the placeholder the server restores them from.
-   * The form keeps the ones it started from, so a refetch cannot make a mask look like an edit. Omit
-   * it when creating, and for an endpoint that does not restore secrets.
+   * Once the form is touched it ignores newer ones, so a refetch cannot make a mask look like an
+   * edit. Omit it when creating, and for an endpoint that does not restore secrets.
    */
   savedValues?: Record<string, unknown> | null
   formClassName?: string
@@ -71,12 +72,16 @@ const BaseForm = ({
       {} as Record<string, any>,
     )
   }, [defaultValues, formSchemas])
-  const [session] = useState({ savedValues, defaultValues: initialDefaultValues })
   const formFromHook = useForm({
-    defaultValues: session.savedValues ? session.defaultValues : initialDefaultValues,
+    defaultValues: initialDefaultValues,
   })
   const form: any = formFromProps || formFromHook
   const formElementRef = useRef<HTMLFormElement>(null)
+  // An untouched form takes over new default values and a touched one keeps its own, so the saved
+  // values it compares with do the same.
+  const isTouched = useSelector(form.store, (s: { isTouched: boolean }) => s.isTouched)
+  const [baseline, setBaseline] = useState(savedValues)
+  if (!isTouched && !isEqual(baseline, savedValues)) setBaseline(savedValues)
   const focusInvalidField = useCallback(
     (name: string) => {
       form.setFieldMeta(name, (meta: AnyFieldApi['state']['meta']) => ({
@@ -98,7 +103,7 @@ const BaseForm = ({
     form,
     formSchemas,
     focusInvalidField,
-    session.savedValues ?? undefined,
+    baseline ?? undefined,
   )
   const { getValidators } = useGetValidators()
 

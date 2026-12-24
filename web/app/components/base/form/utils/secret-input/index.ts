@@ -10,8 +10,8 @@ const KEEP_SAVED_SECRET = '[__HIDDEN__]'
  *
  * The server returns saved secrets masked, so a mask must never be sent back as a value. Whether a
  * secret changed is a fact of the editing session: it did not while nobody has edited it, whether or
- * not its field was ever shown, or once it reads as it did at the start again. `savedValues` are
- * therefore the ones the form started from, not the latest the server returned. A secret they do not
+ * not its field was ever shown, or once it reads as it did before the edit again. `savedValues` are
+ * therefore the ones the edit started from, not the latest the server returned. A secret they do not
  * hold is sent as it is, since the placeholder would stand for nothing.
  */
 export function getValuesKeepingSavedSecrets(

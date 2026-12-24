@@ -31,7 +31,7 @@ type ApiBasedExtensionDialogContentProps = {
 export function ApiBasedExtensionDialogContent(props: ApiBasedExtensionDialogContentProps) {
   return (
     <DialogContent className="w-160">
-      <ApiBasedExtensionForm {...props} />
+      <ApiBasedExtensionForm key={props.apiBasedExtension?.id} {...props} />
     </DialogContent>
   )
 }

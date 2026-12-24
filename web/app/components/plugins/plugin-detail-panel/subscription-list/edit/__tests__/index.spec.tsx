@@ -132,7 +132,7 @@ it('preserves unchanged hidden credentials and leaves the dialog open if saving 
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
 })
 
-it('keeps a saved secret property when its mask changes on the server while editing', async () => {
+it('keeps a saved secret property when an edit to it is undone and its mask changes on the server', async () => {
   const user = userEvent.setup()
   const secretDetail = createTriggerPluginDetail({
     subscription_schema: [
@@ -155,7 +155,10 @@ it('keeps a saved secret property when its mask changes on the server while edit
   const channel = screen.getByRole('textbox', { name: /Channel/ })
   await user.clear(channel)
   await user.type(channel, 'updates')
+  const secret = screen.getByLabelText(/Webhook secret/)
+  await user.type(secret, 'x{Backspace}')
   rerender(modal('cd****wx'))
+  expect(secret).toHaveValue('ab****yz')
   await user.click(save())
   await waitFor(() =>
     expect(requests.update).toHaveBeenCalledExactlyOnceWith({
