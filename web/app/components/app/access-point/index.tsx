@@ -13,9 +13,10 @@ import { useTranslation } from 'react-i18next'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
-import { deploymentEditionAtom } from '@/features/system-features/state'
+import { appDeployEnabledAtom } from '@/features/system-features/state'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { consoleQuery } from '@/service/console'
+import { supportsAppDeploy } from '@/utils/app-redirection'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { BuiltInAccessPoints } from './built-in-access-points'
 import { DeployedEnvironmentAccessPoints } from './deployed-environment-access-points'
@@ -185,24 +186,21 @@ export default function AccessPoint({ appId }: AccessPointProps) {
       userProfileQueryOptions(),
     ],
   })
-  const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const deployEnabled = supportsAppDeploy(appDetail.mode, useAtomValue(appDeployEnabledAtom))
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const capabilities = getAppACLCapabilities(appDetail?.permission_keys, {
     currentUserId: userProfile.profile.id,
     resourceMaintainer: appDetail?.maintainer,
     workspacePermissionKeys,
   })
-  const showEnvironmentTabs =
-    deploymentEdition === 'ENTERPRISE' &&
-    (appDetail?.mode === 'workflow' || appDetail?.mode === 'advanced-chat') &&
-    capabilities.canViewAccessPoint
+  const showEnvironmentTabs = deployEnabled && capabilities.canViewAccessPoint
 
   return (
     <AccessPointStateBoundary appId={appId} environmentQueryEnabled={showEnvironmentTabs}>
       <AccessPointContent
         appId={appId}
         canViewLayout={capabilities.canViewLayout}
-        canDeploy={capabilities.canDeploy}
+        canDeploy={deployEnabled && capabilities.canDeploy}
         canManageAccessPoint={capabilities.canManageAccessPoint}
         canReleaseAndVersion={capabilities.canReleaseAndVersion}
         showEnvironmentTabs={showEnvironmentTabs}

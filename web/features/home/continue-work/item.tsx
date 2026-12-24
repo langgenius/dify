@@ -76,6 +76,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
     resourceMaintainer: app.maintainer,
     workspacePermissionKeys,
     isRbacEnabled,
+    isAppDeployEnabled: systemFeatures.enable_app_deploy,
   })
 
   const showPreviewOnlyAccessWarning = () => {

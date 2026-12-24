@@ -81,16 +81,21 @@ const renderAccessPoint = ({
   environments = appEnvironments,
   searchParams = '',
   edition = 'ENTERPRISE',
+  enableAppDeploy = edition === 'ENTERPRISE',
 }: {
   environments?: AppEnvironment[]
   searchParams?: string
   edition?: DeploymentEdition
+  enableAppDeploy?: boolean
 } = {}) => {
   const queryClient = createTestQueryClient()
   seedAccessPointQueries(queryClient, 'app-1', ['staging', 'canary'])
   seedAccountProfileQuery(queryClient, mockConsoleState.userProfile)
   seedCurrentWorkspaceQuery(queryClient)
-  seedSystemFeatures(queryClient, { deployment_edition: edition })
+  seedSystemFeatures(queryClient, {
+    deployment_edition: edition,
+    enable_app_deploy: enableAppDeploy,
+  })
   if (edition === 'CLOUD') {
     seedNetworkAccessGroups(queryClient, { groups: [createNetworkAccessGroupFixture()] })
     seedAppNetworkAccessGroup(queryClient, 'app-1')
@@ -234,6 +239,14 @@ describe('AccessPoint', () => {
 
     expect(screen.getByRole('tab', { name: 'Built-in' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('tab', { name: 'Quality Assurance' })).not.toBeInTheDocument()
+    expect(screen.queryByText('https://canary.api.example.com/v1')).not.toBeInTheDocument()
+  })
+
+  it('keeps built-in Access Point available without deployment support even with cached environments', () => {
+    appPermissionKeys = [AppACLPermission.AccessPointView, AppACLPermission.Deploy]
+    renderAccessPoint({ enableAppDeploy: false, searchParams: '?environment=canary' })
+    expect(screen.getByRole('region', { name: 'common.appMenus.accessPoint' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     expect(screen.queryByText('https://canary.api.example.com/v1')).not.toBeInTheDocument()
   })
 

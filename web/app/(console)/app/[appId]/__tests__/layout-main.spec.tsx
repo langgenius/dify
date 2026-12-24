@@ -27,7 +27,10 @@ let resolvePermissions: (() => void) | undefined
 
 const render = (
   ui: ReactElement,
-  { cachedAppDetail }: { cachedAppDetail?: AppDetailWithSite } = {},
+  {
+    cachedAppDetail,
+    enableAppDeploy = false,
+  }: { cachedAppDetail?: AppDetailWithSite; enableAppDeploy?: boolean } = {},
 ) => {
   const queryClient = createConsoleQueryClient()
   if (cachedAppDetail) seedAppDetail(queryClient, cachedAppDetail)
@@ -38,6 +41,7 @@ const render = (
     workspacePermissionKeys: permissionsPending ? null : [],
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      enable_app_deploy: enableAppDeploy,
     },
   })
 }
@@ -366,11 +370,26 @@ describe('AppDetailLayout', () => {
       <AppDetailLayout appId="app-1">
         <div>App page content</div>
       </AppDetailLayout>,
+      { enableAppDeploy: true },
     )
 
     await waitFor(() => {
       expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/workflow')
     })
+    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+  })
+
+  it('falls back to Access Point when deployment is disabled despite deploy permission', async () => {
+    navigation.navigate('/app/app-1/deploy/')
+    mockAppResponse.mockResolvedValue(
+      createAppDetail({
+        permission_keys: [AppACLPermission.Deploy, AppACLPermission.AccessPointView],
+      }),
+    )
+    render(<AppDetailLayout appId="app-1">App page content</AppDetailLayout>)
+    await waitFor(() =>
+      expect(navigation.router.replace).toHaveBeenCalledWith('/app/app-1/access-point'),
+    )
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 
@@ -384,6 +403,7 @@ describe('AppDetailLayout', () => {
       <AppDetailLayout appId="app-1">
         <div>App page content</div>
       </AppDetailLayout>,
+      { enableAppDeploy: true },
     )
 
     await waitForAppContent()

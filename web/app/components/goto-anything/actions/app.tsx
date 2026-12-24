@@ -5,14 +5,6 @@ import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 
-function getAppPath(app: AppPartial) {
-  return getRedirectionPath({
-    id: app.id,
-    mode: app.mode,
-    permission_keys: app.permission_keys,
-  })
-}
-
 const appIcon = (app: AppPartial) => (
   <div className="relative shrink-0">
     <AppIcon size="large" icon={app} />
@@ -24,13 +16,16 @@ const appIcon = (app: AppPartial) => (
   </div>
 )
 
-function getAppResults(apps: AppPartial[]): AppSearchResult[] {
+function getAppResults(apps: AppPartial[], isAppDeployEnabled: boolean): AppSearchResult[] {
   return apps.map((app) => ({
     id: app.id,
     title: app.name,
     description: app.description ?? undefined,
     type: 'app' as const,
-    path: getAppPath(app),
+    path: getRedirectionPath(
+      { id: app.id, mode: app.mode, permission_keys: app.permission_keys },
+      { isAppDeployEnabled },
+    ),
     icon: appIcon(app),
     data: app,
   }))
@@ -44,7 +39,11 @@ export const appAction: ActionItem = {
   source: 'remote',
 }
 
-export function appSearchQueryOptions(searchTerm: string, options: SearchQueryOptions = {}) {
+export function appSearchQueryOptions(
+  searchTerm: string,
+  isAppDeployEnabled: boolean,
+  options: SearchQueryOptions = {},
+) {
   return consoleQuery.apps.get.queryOptions({
     input: {
       query: {
@@ -54,6 +53,6 @@ export function appSearchQueryOptions(searchTerm: string, options: SearchQueryOp
     },
     retry: false,
     ...options,
-    select: (response) => getAppResults(response.data),
+    select: (response) => getAppResults(response.data, isAppDeployEnabled),
   })
 }

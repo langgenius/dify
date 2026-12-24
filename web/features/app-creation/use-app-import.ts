@@ -145,6 +145,7 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
         resourceMaintainer: profile.id,
         workspacePermissionKeys,
         isRbacEnabled: systemFeatures.rbac_enabled,
+        isAppDeployEnabled: systemFeatures.enable_app_deploy,
       }),
     )
   }

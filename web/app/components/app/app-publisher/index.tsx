@@ -6,7 +6,9 @@ import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { appDeployEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { supportsAppDeploy } from '@/utils/app-redirection'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { PublisherContent } from './publisher-content'
 import { appPublisherOpenAtom, AppPublisherStateBoundary } from './state'
@@ -44,7 +46,7 @@ function AppPublisherContent(props: AppPublisherProps) {
     workspacePermissionKeys,
   })
   const supportsMultiEnvironment =
-    (appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat') && canDeploy
+    supportsAppDeploy(appDetail.mode, useAtomValue(appDeployEnabledAtom)) && canDeploy
 
   return (
     <AppPublisherStateBoundary

@@ -126,6 +126,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
               resourceMaintainer: app.maintainer,
               workspacePermissionKeys,
               isRbacEnabled: systemFeatures.rbac_enabled,
+              isAppDeployEnabled: systemFeatures.enable_app_deploy,
             }),
           )
         },

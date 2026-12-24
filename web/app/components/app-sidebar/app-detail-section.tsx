@@ -27,6 +27,7 @@ import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
+import { supportsAppDeploy } from '@/utils/app-redirection'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { AppInfoView } from './app-info'
 import { AppInfoHeader } from './app-info/app-info-header'
@@ -137,6 +138,8 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures?.rbac_enabled
   const appDetail = detailQuery.data
+  const deployEnabled =
+    appDetail && supportsAppDeploy(appDetail.mode, systemFeatures?.enable_app_deploy)
 
   const appACLCapabilities = useMemo(() => {
     if (!appDetail || !currentUserId) return null
@@ -191,7 +194,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             },
           ]
         : []),
-      ...(isWorkflowApp && appACLCapabilities.canDeploy
+      ...(deployEnabled && appACLCapabilities.canDeploy
         ? [
             {
               id: 'deploy' as const,
@@ -247,7 +250,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           ]
         : []),
     ]
-  }, [appACLCapabilities, appDetail, isEvaluationVisible, systemFeatures, t])
+  }, [appACLCapabilities, appDetail, deployEnabled, isEvaluationVisible, systemFeatures, t])
 
   const getTabQueries = (tabId: AppDetailTabId): PrefetchQuery[] => {
     if (!appDetail || !systemFeatures || !appACLCapabilities) return []
@@ -285,9 +288,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
         return [
           consoleQuery.apps.byAppId.server.get.queryOptions({ input }),
-          ...(isWorkflowApp && systemFeatures.deployment_edition === 'ENTERPRISE'
-            ? [deploymentService.listAppEnvironments.queryOptions({ input })]
-            : []),
+          ...(deployEnabled ? [deploymentService.listAppEnvironments.queryOptions({ input })] : []),
           ...(isWorkflowApp && canReadWorkflow ? [appWorkflowQueryOptions(resolvedAppId)] : []),
           ...(appDetail.mode === 'workflow'
             ? [consoleQuery.apps.byAppId.triggers.get.queryOptions({ input })]
@@ -295,7 +296,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
         ]
       }
       case 'deploy':
-        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return []
+        if (!deployEnabled || !appACLCapabilities.canDeploy) return []
         return [
           appWorkflowQueryOptions(resolvedAppId),
           deploymentService.listAppEnvironments.queryOptions({ input }),

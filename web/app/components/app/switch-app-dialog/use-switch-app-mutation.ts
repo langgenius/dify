@@ -18,10 +18,7 @@ type SwitchAppVariables = {
 export function useSwitchAppMutation() {
   const { t } = useTranslation(['app'])
   const navigate = useNavigate()
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (data) => data.rbac_enabled,
-  })
+  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const conversion = useMutation(
     consoleQuery.apps.byAppId.convertToWorkflow.post.mutationOptions({
       meta: { errorToast: false },
@@ -59,7 +56,10 @@ export function useSwitchAppMutation() {
                   mode: sourceApp.mode === 'completion' ? 'workflow' : 'advanced-chat',
                   permission_keys,
                 },
-                { isRbacEnabled },
+                {
+                  isRbacEnabled: systemFeatures.rbac_enabled,
+                  isAppDeployEnabled: systemFeatures.enable_app_deploy,
+                },
               )
               void navigate(path, { replace: removed })
             }

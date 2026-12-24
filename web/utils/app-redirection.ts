@@ -9,14 +9,18 @@ export type AppRedirectionTarget = {
   bound_agent_id?: string | null
 }
 
-export const getRedirectionPath = (
-  app: AppRedirectionTarget,
-  maintainerPermissionOptions?: ResourceMaintainerPermissionOptions,
-) => {
+export type AppRedirectionOptions = ResourceMaintainerPermissionOptions & {
+  isAppDeployEnabled?: boolean
+}
+
+export const supportsAppDeploy = (mode: AppPartial['mode'], enabled?: boolean) =>
+  enabled === true && (mode === 'workflow' || mode === 'advanced-chat')
+
+export const getRedirectionPath = (app: AppRedirectionTarget, options?: AppRedirectionOptions) => {
   if (app.mode === 'agent')
     return app.bound_agent_id ? `/agents/${app.bound_agent_id}/configure` : '/agents'
 
-  const appACLCapabilities = getAppACLCapabilities(app.permission_keys, maintainerPermissionOptions)
+  const appACLCapabilities = getAppACLCapabilities(app.permission_keys, options)
 
   if (appACLCapabilities.canAccessLayout) {
     if (app.mode === 'workflow' || app.mode === 'advanced-chat') return `/app/${app.id}/workflow`
@@ -29,7 +33,8 @@ export const getRedirectionPath = (
 
   if (appACLCapabilities.canAccessConfig) return `/app/${app.id}/access-config`
 
-  if (app.mode === 'workflow' && appACLCapabilities.canDeploy) return `/app/${app.id}/deploy`
+  if (supportsAppDeploy(app.mode, options?.isAppDeployEnabled) && appACLCapabilities.canDeploy)
+    return `/app/${app.id}/deploy`
 
   if (appACLCapabilities.canViewAccessPoint) return `/app/${app.id}/access-point`
 

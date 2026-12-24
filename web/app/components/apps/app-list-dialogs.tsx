@@ -149,6 +149,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                             resourceMaintainer: newApp.maintainer ?? undefined,
                             workspacePermissionKeys,
                             isRbacEnabled: systemFeatures.rbac_enabled,
+                            isAppDeployEnabled: systemFeatures.enable_app_deploy,
                           }),
                         )
                       },

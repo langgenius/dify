@@ -37,10 +37,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
   const duplicatePreparingRef = useRef(false)
   const { t } = useTranslation(['app'])
   const navigate = useNavigate()
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (data) => data.rbac_enabled,
-  })
+  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const edit = useMutation(
     consoleQuery.apps.byAppId.put.mutationOptions({
       meta: { errorToast: false },
@@ -179,7 +176,13 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
                       return
                     }
                     handles.duplicate.close()
-                    void navigate(getRedirectionPath(app, { isRbacEnabled }), { replace: true })
+                    void navigate(
+                      getRedirectionPath(app, {
+                        isRbacEnabled: systemFeatures.rbac_enabled,
+                        isAppDeployEnabled: systemFeatures.enable_app_deploy,
+                      }),
+                      { replace: true },
+                    )
                   },
                 },
               )

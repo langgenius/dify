@@ -23,12 +23,14 @@ async function renderSection({
   mode = 'chat',
   permissions = [],
   rbacEnabled = true,
+  enableAppDeploy = true,
   evaluation = 'unavailable',
   publishedWorkflow = false,
 }: {
   mode?: AppDetailWithSite['mode']
   permissions?: string[]
   rbacEnabled?: boolean
+  enableAppDeploy?: boolean
   evaluation?: 'enabled' | 'upgrade' | 'unavailable'
   publishedWorkflow?: boolean
 } = {}) {
@@ -36,7 +38,8 @@ async function renderSection({
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
   seedSystemFeatures(queryClient, {
     rbac_enabled: rbacEnabled,
-    enable_app_deploy: false,
+    deployment_edition: 'ENTERPRISE',
+    enable_app_deploy: enableAppDeploy,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluation === 'enabled',
@@ -172,6 +175,29 @@ describe('AppDetailSection', () => {
       .element(screen.getByRole('link', { name: 'common.appMenus.annotations' }))
       .not.toBeInTheDocument()
   })
+
+  it.each([
+    { enabled: false, deployPermission: true },
+    { enabled: true, deployPermission: false },
+  ])(
+    'keeps Access Point without Deploy (enabled: $enabled, permission: $deployPermission)',
+    async ({ enabled, deployPermission }) => {
+      const screen = await renderSection({
+        mode: 'advanced-chat',
+        enableAppDeploy: enabled,
+        permissions: [
+          AppACLPermission.AccessPointView,
+          ...(deployPermission ? [AppACLPermission.Deploy] : []),
+        ],
+      })
+      await expect
+        .element(screen.getByRole('link', { name: 'common.appMenus.accessPoint' }))
+        .toBeVisible()
+      await expect
+        .element(screen.getByRole('link', { name: 'common.appMenus.deploy' }))
+        .not.toBeInTheDocument()
+    },
+  )
 
   it('does not grant destinations from an unrelated permission or app mode', async () => {
     const screen = await renderSection({

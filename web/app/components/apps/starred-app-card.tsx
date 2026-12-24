@@ -71,6 +71,7 @@ export const StarredAppCard = memo(
       resourceMaintainer: app.maintainer,
       workspacePermissionKeys,
       isRbacEnabled,
+      isAppDeployEnabled: systemFeatures.enable_app_deploy,
     })
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
