@@ -402,8 +402,6 @@ export function triggerSubscriptionsQueryOptions(provider: string | undefined, e
       input: provider ? { params: { provider } } : skipToken,
       select: normalizeTriggerSubscriptions,
       enabled,
-      // The lists, the trigger node and the delete dialog show a failed read themselves.
-      meta: { errorToast: false },
     },
   )
 }
