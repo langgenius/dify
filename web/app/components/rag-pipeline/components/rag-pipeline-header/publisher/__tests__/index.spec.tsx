@@ -7,7 +7,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createElement, isValidElement } from 'react'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import codeDefault from '@/app/components/workflow/nodes/code/default'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { DataSourceClassification } from '@/app/components/workflow/nodes/data-source/types'
@@ -31,10 +31,20 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { DatasetACLPermission } from '@/utils/permission'
 import { createRagPipelineSliceSlice } from '../../../../store'
 import RagPipelineMain from '../../../rag-pipeline-main'
+
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/pipeline',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   save: vi.fn<
@@ -73,13 +83,6 @@ vi.mock('react-i18next', async () => {
     ),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/datasets/dataset-1/pipeline',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =

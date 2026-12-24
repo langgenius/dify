@@ -1,3 +1,5 @@
+import { getErrorMessage } from './error-message'
+
 /**
  * Parse plugin error message from nested error structure
  * Extracts the real error message from PluginInvokeError JSON string
@@ -10,7 +12,8 @@
  * @returns Parsed error message
  */
 export const parsePluginErrorMessage = (error: any): string => {
-  const rawMessage = error?.message || error?.toString() || 'Unknown error'
+  const rawMessage =
+    getErrorMessage(error) || error?.message || error?.toString() || 'Unknown error'
 
   // Try to extract nested JSON from PluginInvokeError
   // Use greedy match .+ to capture the complete JSON object with nested braces

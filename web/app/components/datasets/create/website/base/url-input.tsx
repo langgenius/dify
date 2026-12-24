@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { LogCustomDateRange } from './log-time-range'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'

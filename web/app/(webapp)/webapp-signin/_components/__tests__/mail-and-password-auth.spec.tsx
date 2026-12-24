@@ -1,19 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import MailAndPasswordAuth from '../mail-and-password-auth'
 
-const replaceMock = vi.fn()
+const navigation = createTestNavigation({
+  url: `/webapp-signin?redirect_url=${encodeURIComponent('/chatbot/test-app')}`,
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
 const webAppLoginMock = vi.fn()
 const fetchAccessTokenMock = vi.fn()
 const toastErrorMock = vi.fn()
-const searchParams = new URLSearchParams({
-  redirect_url: encodeURIComponent('/chatbot/test-app'),
-})
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: replaceMock }),
-  useSearchParams: () => searchParams,
-}))
+const onEmailChange = vi.fn()
 
 vi.mock('@/context/web-app-context', () => ({
   useWebAppStore: (selector: (state: { embeddedUserId: string }) => unknown) =>
@@ -51,7 +49,7 @@ describe('MailAndPasswordAuth', () => {
 
   it('submits from the password field through the native form', async () => {
     const user = userEvent.setup()
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup />)
 
     const emailInput = screen.getByRole('textbox', { name: 'login.email' })
     const passwordInput = screen.getByLabelText('login.password', { exact: true })
@@ -84,13 +82,13 @@ describe('MailAndPasswordAuth', () => {
 
   it('stores the tokens and redirects after a successful login', async () => {
     const user = userEvent.setup()
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup />)
 
     await user.type(screen.getByRole('textbox', { name: 'login.email' }), 'user@example.com')
     await user.type(screen.getByLabelText('login.password', { exact: true }), 'valid-password')
     await user.click(screen.getByRole('button', { name: 'login.signBtn' }))
 
-    await waitFor(() => expect(replaceMock).toHaveBeenCalled())
+    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalled())
     expect(localStorage.getItem('access_token')).toBe('login-token')
     expect(fetchAccessTokenMock).toHaveBeenCalledWith({
       appCode: 'test-app',
@@ -105,7 +103,7 @@ describe('MailAndPasswordAuth', () => {
       code: 'authentication_failed',
       message: 'Invalid email or password.',
     })
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup />)
 
     await user.type(screen.getByRole('textbox', { name: 'login.email' }), 'user@example.com')
     await user.type(screen.getByLabelText('login.password', { exact: true }), 'wrong-password')
@@ -114,29 +112,18 @@ describe('MailAndPasswordAuth', () => {
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith('Invalid email or password.'))
     expect(localStorage.getItem('access_token')).toBeNull()
     expect(fetchAccessTokenMock).not.toHaveBeenCalled()
-    expect(replaceMock).not.toHaveBeenCalled()
-  })
-
-  it('initializes the email from the login link', () => {
-    searchParams.set('email', 'linked@example.com')
-    try {
-      render(<MailAndPasswordAuth isEmailSetup />)
-      expect(screen.getByRole('textbox', { name: 'login.email' })).toHaveValue('linked@example.com')
-      expect(screen.getByRole('button', { name: 'login.signBtn' })).toBeEnabled()
-    } finally {
-      searchParams.delete('email')
-    }
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('shows forgot password as plain text when email is not set up', () => {
-    render(<MailAndPasswordAuth isEmailSetup={false} />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup={false} />)
     expect(screen.queryByRole('link', { name: 'login.forget' })).not.toBeInTheDocument()
     expect(screen.getByText('login.forget')).toBeVisible()
   })
 
   it('submits native autofill values without input events', async () => {
     const user = userEvent.setup()
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup />)
     const submit = screen.getByRole('button', { name: 'login.signBtn' })
     expect(submit).toBeEnabled()
     const email = screen.getByRole<HTMLInputElement>('textbox', { name: 'login.email' })
@@ -161,7 +148,7 @@ describe('MailAndPasswordAuth', () => {
     ['user@example.com', '   ', 'login.error.passwordEmpty'],
   ])('validates credentials inline: %s / %s', async (email, password, error) => {
     const user = userEvent.setup()
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup />)
     if (email) await user.type(screen.getByRole('textbox', { name: 'login.email' }), email)
     if (password)
       await user.type(screen.getByLabelText('login.password', { exact: true }), password)
@@ -172,7 +159,7 @@ describe('MailAndPasswordAuth', () => {
 
   it('preserves native autofilled values when toggling password visibility', async () => {
     const user = userEvent.setup()
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup />)
     const email = screen.getByRole<HTMLInputElement>('textbox', { name: 'login.email' })
     const password = screen.getByLabelText<HTMLInputElement>('login.password', { exact: true })
     email.value = 'autofill@example.com'
@@ -191,7 +178,7 @@ describe('MailAndPasswordAuth', () => {
         rejectLogin = reject
       }),
     )
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup />)
     await user.type(screen.getByRole('textbox', { name: 'login.email' }), 'user@example.com')
     await user.type(screen.getByLabelText('login.password', { exact: true }), 'valid-password')
     const submit = screen.getByRole('button', { name: 'login.signBtn' })
@@ -205,7 +192,7 @@ describe('MailAndPasswordAuth', () => {
 
   it('toggles password visibility with a constant action name', async () => {
     const user = userEvent.setup()
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={onEmailChange} isEmailSetup />)
 
     const passwordInput = screen.getByLabelText('login.password')
     expect(passwordInput).toHaveAttribute('type', 'password')

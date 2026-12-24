@@ -11,9 +11,12 @@ import { IndexingType } from '@/models/datasets'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render as renderWithConsoleState } from '@/test/console/render'
+import { render as renderWithConsoleStateWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { RETRIEVE_METHOD } from '@/types/app'
 import EmbeddingProcess from '../index'
+
+const renderWithConsoleState = createRouterTestRenderer(renderWithConsoleStateWithoutRouter)
 
 // Mock provider context
 let deploymentEdition: 'CLOUD' | 'COMMUNITY' = 'COMMUNITY'

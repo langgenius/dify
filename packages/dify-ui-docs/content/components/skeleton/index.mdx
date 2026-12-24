@@ -1,0 +1,47 @@
+---
+title: Skeleton
+description: A placeholder that keeps the place of content while it loads.
+---
+
+import { SkeletonHeroDemo } from './demos/hero'
+import { SkeletonMatchContentDemo } from './demos/match-content'
+
+<Demo preview={<SkeletonHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Use it when the size is known**: Show a skeleton for a first load that fills a known layout. Keep the previous content on screen while it refreshes, and use `Spinner` when the size is unknown.
+- **Keep the layout still**: Give the skeleton the same container, padding, gap and number of rows as the content, so nothing moves when the content arrives.
+- **Announce a wait once**: Skeletons are hidden from assistive technology, and one inside content that is already on screen needs nothing more. When a skeleton stands in for a whole view, wrap it in one `role="status"` with a localized name.
+
+## Anatomy
+
+```tsx
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+```
+
+```tsx
+<Skeleton />
+<SkeletonText />
+```
+
+Skeletons own their color and motion. What depends on the content is yours: its size, shape and place.
+
+- `Skeleton` stands in for a shape. Pass its size and radius.
+- `SkeletonText` stands in for one line of text. Pass the typography class of that line, which sets the height, and a width.
+
+## Examples
+
+### Match the content
+
+Both states use the same row, so switching between them moves nothing.
+
+<Demo preview={<SkeletonMatchContentDemo />}>
+  <include meta='title="match-content.tsx"'>./demos/match-content.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="skeleton" />

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DifyBuilderAgentMessageEventData } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { DifyBuilderStreamingTurn } from '../types'
 import type { ScheduledFrame } from './streaming-text'

@@ -2,8 +2,8 @@
 
 The ``auth:token:{hash}`` entry is shared with the enterprise Go server, which reads and writes the
 same key. A positive entry is trusted only when it states that the row has no grant (a required
-``grant_id`` key set to null); any other entry, the Go server's included, is read from the
-database. Only rows with no grant are cached, so the cache never vouches for a grant.
+``grant_id`` key set to null) and when the row was created; any other entry, the Go server's
+included, is read from the database. Only rows with no grant are cached, so the cache never vouches for a grant.
 """
 
 from __future__ import annotations
@@ -57,6 +57,8 @@ class _CachedRow(TypedDict):
     account_id: str | None
     client_id: NotRequired[str | None]
     token_id: str
+    # Required: an entry written before it was cached is read as a miss.
+    created_at: str
     expires_at: str | None
     # Required so an entry that does not state its grant binding (the enterprise Go server's, or
     # one written before grant-bound rows) fails validation and is read as a miss.
@@ -73,6 +75,7 @@ def _to_cache(stored: StoredToken) -> _CachedRow:
         "account_id": stored.account_id,
         "client_id": stored.client_id,
         "token_id": stored.token_id,
+        "created_at": stored.created_at.isoformat(),
         "expires_at": stored.expires_at.isoformat() if stored.expires_at else None,
         "grant_id": None,
     }
@@ -86,6 +89,7 @@ def _from_cache(data: _CachedRow) -> StoredToken:
         subject_email=data["subject_email"],
         subject_issuer=data["subject_issuer"],
         client_id=data.get("client_id"),
+        created_at=datetime.fromisoformat(data["created_at"]),
         expires_at=datetime.fromisoformat(data["expires_at"]) if data["expires_at"] else None,
         grant=None,
     )
@@ -252,6 +256,7 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
                 subject_email=row.subject_email,
                 subject_issuer=row.subject_issuer,
                 client_id=row.client_id,
+                created_at=ensure_aware_utc(row.created_at),
                 expires_at=expires_at,
                 grant=None if grant is None else _stored_grant(grant),
             )

@@ -1,4 +1,3 @@
-'use client'
 import type { CheckboxProps } from '@langgenius/dify-ui/checkbox'
 import type { Plugin, VersionProps } from '../../../types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'

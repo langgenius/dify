@@ -1,29 +1,40 @@
 import type { TurnstileApi, TurnstileRenderOptions } from '../turnstile'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import MailAndCodeAuth from '../mail-and-code-auth'
 
+const navigation = createTestNavigation({ url: '/signin' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const mocks = vi.hoisted(() => ({
-  push: vi.fn(),
   remove: vi.fn<TurnstileApi['remove']>(),
   render: vi.fn<TurnstileApi['render']>(),
   reset: vi.fn<TurnstileApi['reset']>(),
   sendEMailLoginCode: vi.fn(),
-  searchParams: new URLSearchParams(),
   turnstileSiteKey: 'site-key-for-tests',
 }))
 
 let turnstileOptions: TurnstileRenderOptions | undefined
 
+function MailAndCodeAuthHost() {
+  const [email, setEmail] = useState('')
+  return <MailAndCodeAuth email={email} onEmailChange={setEmail} isInvite={false} />
+}
+
 const renderMailAndCodeAuth = (deploymentEdition: 'CLOUD' | 'COMMUNITY' = 'CLOUD') =>
-  renderWithConsoleQuery(<MailAndCodeAuth isInvite={false} />, {
+  renderWithConsoleQuery(<MailAndCodeAuthHost />, {
     systemFeatures: { deployment_edition: deploymentEdition },
   })
 
-vi.mock('@/next/script', async () => {
+vi.mock('@/app/components/base/script', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react')
 
   function ScriptMock({ onReady }: { onReady?: () => void }) {
@@ -34,14 +45,9 @@ vi.mock('@/next/script', async () => {
   }
 
   return {
-    default: ScriptMock,
+    Script: ScriptMock,
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => mocks.searchParams,
-}))
 
 vi.mock('@/config', async () => {
   const actual = await vi.importActual<typeof import('@/config')>('@/config')
@@ -70,7 +76,7 @@ describe('MailAndCodeAuth', () => {
     localStorage.removeItem(COUNT_DOWN_KEY)
     turnstileOptions = undefined
     mocks.turnstileSiteKey = 'site-key-for-tests'
-    mocks.searchParams = new URLSearchParams()
+    navigation.navigate('?')
     mocks.render.mockImplementation((_container: HTMLElement, options: TurnstileRenderOptions) => {
       turnstileOptions = options
       return 'widget-id'
@@ -91,17 +97,17 @@ describe('MailAndCodeAuth', () => {
       is_end_user: '1',
       redirect_url: 'https://app.example/chat/my-webapp',
     }
-    mocks.searchParams = new URLSearchParams(target)
+    navigation.navigate(`?${new URLSearchParams(target)}`)
     renderMailAndCodeAuth('COMMUNITY')
 
     await user.type(screen.getByRole('textbox', { name: 'login.email' }), 'account@example.com')
     await user.click(screen.getByRole('button', { name: 'login.signup.verifyMail' }))
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledOnce())
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledOnce())
     expect(mocks.sendEMailLoginCode).toHaveBeenCalledWith({
       body: { email: 'account@example.com', language: 'en-US', mode: 'end_user' },
     })
-    const destination = new URL(mocks.push.mock.calls[0]![0], window.location.origin)
+    const destination = new URL(navigation.router.push.mock.calls[0]![0], window.location.origin)
     expect(destination.pathname).toBe('/signin/check-code')
     for (const [key, value] of Object.entries(target))
       expect(destination.searchParams.get(key)).toBe(value)
@@ -165,7 +171,7 @@ describe('MailAndCodeAuth', () => {
       })
     })
     expect(localStorage.getItem(COUNT_DOWN_KEY)).toBe(String(COUNT_DOWN_TIME_MS))
-    const destination = new URL(mocks.push.mock.calls[0]![0], 'https://dify.test')
+    const destination = new URL(navigation.router.push.mock.calls[0]![0], 'https://dify.test')
     expect(destination.pathname).toBe('/signin/check-code')
     expect(decodeURIComponent(destination.searchParams.get('email')!)).toBe('user@example.com')
   })
@@ -218,7 +224,9 @@ describe('MailAndCodeAuth', () => {
         },
       })
     })
-    expect(mocks.push).toHaveBeenCalledWith(expect.stringContaining('/signin/check-code?'))
+    expect(navigation.router.push).toHaveBeenCalledWith(
+      expect.stringContaining('/signin/check-code?'),
+    )
   })
 
   it('keeps non-SaaS email-code login independent of Turnstile', async () => {

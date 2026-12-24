@@ -24,27 +24,24 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('../../install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: vi.fn() }),
 }))
+const marketplaceHref = 'https://marketplace.dify.ai/plugins/tool'
 const renderMenu = (
   props: Partial<ComponentProps<typeof InstallPluginMenu>> = {},
   systemFeatures: ConsoleQueryTestOptions['systemFeatures'] = { enable_marketplace: true },
 ) => {
-  const onSwitchToMarketplaceTab = vi.fn()
   const { wrapper: UrlProvider } = createNuqsTestWrapper()
-  return {
-    ...renderWithConsoleQuery(
-      <UrlProvider>
-        <InstallPluginMenu onSwitchToMarketplaceTab={onSwitchToMarketplaceTab} {...props} />
-      </UrlProvider>,
-      {
-        systemFeatures,
-        features: {
-          plugin_github_install_enabled: true,
-          plugin_local_package_install_enabled: true,
-        },
+  return renderWithConsoleQuery(
+    <UrlProvider>
+      <InstallPluginMenu marketplaceHref={marketplaceHref} {...props} />
+    </UrlProvider>,
+    {
+      systemFeatures,
+      features: {
+        plugin_github_install_enabled: true,
+        plugin_local_package_install_enabled: true,
       },
-    ),
-    onSwitchToMarketplaceTab,
-  }
+    },
+  )
 }
 const openMenu = async (
   user: ReturnType<typeof userEvent.setup>,
@@ -53,19 +50,21 @@ const openMenu = async (
   await user.click(screen.getByRole('button', { name }))
 }
 
-it('offers all enabled installation sources and switches to the marketplace', async () => {
+it('offers all enabled installation sources and links to the marketplace', async () => {
   const user = userEvent.setup()
-  const { onSwitchToMarketplaceTab } = renderMenu({ triggerLabel: 'Install' })
+  renderMenu({ triggerLabel: 'Install' })
   await openMenu(user, 'Install')
   expect(screen.getByRole('menuitem', { name: 'plugin.source.github' })).toBeInTheDocument()
   expect(screen.getByRole('menuitem', { name: 'plugin.source.local' })).toBeInTheDocument()
-  await user.click(screen.getByRole('menuitem', { name: 'plugin.source.marketplace' }))
-  expect(onSwitchToMarketplaceTab).toHaveBeenCalledOnce()
+  const marketplace = screen.getByRole('menuitem', { name: 'plugin.source.marketplace' })
+  expect(marketplace).toHaveAttribute('href', marketplaceHref)
+  expect(marketplace).toHaveAttribute('target', '_blank')
+  expect(marketplace).toHaveAttribute('rel', 'noopener noreferrer')
 })
 
 it('prevents opening the menu or selecting a file while installation is disabled', async () => {
   const user = userEvent.setup()
-  const { container, onSwitchToMarketplaceTab } = renderMenu({ disabled: true })
+  const { container } = renderMenu({ disabled: true })
   const trigger = screen.getByRole('button', { name: 'plugin.installPlugin' })
   expect(trigger).toBeDisabled()
   await user.click(trigger)
@@ -75,7 +74,6 @@ it('prevents opening the menu or selecting a file while installation is disabled
   await user.upload(input, new File(['content'], 'plugin.difypkg'))
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(onSwitchToMarketplaceTab).not.toHaveBeenCalled()
   expect(upload).not.toHaveBeenCalled()
 })
 
@@ -116,6 +114,7 @@ it('passes the selected file to the real installer and permits selecting the sam
   await openMenu(user)
   await user.click(screen.getByRole('menuitem', { name: 'plugin.source.local' }))
   expect(filePicker).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
   filePicker.mockRestore()
   await user.upload(input, file)
   await screen.findByRole('dialog', { name: 'plugin.installModal.uploadFailed' })

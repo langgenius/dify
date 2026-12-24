@@ -17,7 +17,7 @@ import { PasswordFieldStatesDemo } from './demos/states'
 - Set `autoComplete` on `PasswordFieldInput` to `current-password` for an existing password or `new-password` for a password being set, so password managers fill or suggest the right value.
 - Give `PasswordFieldToggle` an `aria-label` that stays the same in both states; `aria-pressed` reports whether the value is revealed.
 - Keep `PasswordField` for the user's own password on this site, not for other secrets: the browser treats its value as that password, fills the saved one in and offers to save whatever is typed.
-- Set `size` on `PasswordFieldGroup` (`sm`, `md`, or `lg`; `md` by default). `PasswordFieldInput` and `PasswordFieldToggle` inherit it from the group.
+- Set `size` on `PasswordFieldGroup`; the parts inside follow it.
 - Ask for a new password once. The reveal toggle lets the user check what they typed, so a second "confirm password" input is unnecessary.
 
 ## Anatomy

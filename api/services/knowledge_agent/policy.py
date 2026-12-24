@@ -49,6 +49,19 @@ class KnowledgeAgentAccessPolicy:
         if not self.workspace_enabled(tenant_id):
             raise AgentAccessDisabledError()
 
+    def require_open_to_agents(self, *, tenant_id: str, account_id: str, control_space_id: str) -> None:
+        """Refuse an agent acting as the member while the workspace or this knowledge base has agents turned off.
+
+        A blocked base the member cannot read is not refused here, so the refusal never reveals that it exists; the
+        read itself answers that it was not found.
+        """
+        self.require_workspace_enabled(tenant_id)
+        asked = [control_space_id]
+        if not self._spaces.blocked(tenant_id=tenant_id, control_space_ids=asked):
+            return
+        if self._spaces.readable(tenant_id=tenant_id, account_id=account_id, control_space_ids=asked):
+            raise KnowledgeBasesBlockedError({"knowledge_base_ids": asked})
+
     def blocked_knowledge_bases(self, *, tenant_id: str, account_id: str) -> list[str]:
         """Knowledge bases the member can read whose managers turned personal agents off, sorted.
 

@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "İstifadəyə yararlı versiya yaradılmazdan əvvəl sənədin emalı uğursuz oldu. Tapşırığı yenidən cəhd edin; xəta davam edərsə, administratorla əlaqə saxlayın.",
   "taskFailure.documentSourceMissing": "Orijinal fayl artıq əlçatan deyil. Sənədi yenidən yükləyin.",
   "taskFailure.embeddingDimension": "Embedding modelinin vektor ölçüsü artıq bu Agent bilik bazasının indeksinə uyğun gəlmir. Əvvəlki embedding modelini bərpa edin və ya yeni model üçün indeksi yenidən qurun.",
+  "taskFailure.embeddingModelChanged": "Sənəd emal olunarkən embedding modeli dəyişdirildi. Vektorları cari modellə yenidən yaratmaq üçün təkrar cəhd edin.",
   "taskFailure.failedAtStage": "{{stage}} mərhələsində uğursuz oldu",
   "taskFailure.internal": "Daxili Agent bilik bazası xətası bu tapşırığı dayandırdı. Yenidən cəhd edin; xəta davam edərsə, administratorla əlaqə saxlayın.",
   "taskFailure.invalid": "Tapşırığın giriş məlumatlarını emal etmək mümkün olmadı. Faylı və ya parametrləri nəzərdən keçirin və yenidən cəhd edin.",

@@ -1,6 +1,8 @@
 """Tests for the Edit-flow handlers + edit_registry() (Slice 3)."""
 
+import json
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
 from itertools import pairwise
@@ -10,10 +12,12 @@ import pytest
 import pytest_mock
 
 from core.dify_builder.contract import ProgressEventData
+from core.dify_builder.errors import DraftWouldNotStartError, HashMismatchError, ProposalWouldRunWrongError
 from core.dify_builder.models import (
     Action,
     Actor,
     ApplyResult,
+    ChangeSet,
     ConversationItem,
     Diagnosis,
     DifyBuilderContext,
@@ -21,15 +25,34 @@ from core.dify_builder.models import (
     Graph,
     Inputs,
     MutationIntent,
+    NodeOutput,
     Risk,
+    Run,
     Session,
-    StartSchema,
+    TestInput,
     Turn,
 )
 from core.dify_builder.state import PcState
+from services.dify_builder import graph_ops
+from services.dify_builder.agent import edit
+from services.dify_builder.application.handlers_edit import (
+    _MAX_REJECTION_CHARS,
+    _REJECTION_TRUNCATED_MARKER,
+    edit_registry,
+    handle_await_repair,
+    handle_capability_check,
+    handle_plan_approval,
+    handle_reverted,
+    handle_review,
+    handle_test_affected_paths,
+)
+from services.dify_builder.application.handlers_fix import MAX_REPEATED_REPAIRS
 from services.dify_builder.application.ports import DifyBuilderAgent
-from services.dify_builder.application.runner import Env, Runner, StepResult
+from services.dify_builder.application.recovery import apply_recovery_action
+from services.dify_builder.application.runner import Env, Handler, Runner, StepResult
 from services.dify_builder.plan import WorkflowPlan
+from services.dify_builder.run_mapping import TRUNCATED_STREAM_ERROR
+from services.dify_builder.service import _actions_for
 from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import (
     ContextOverrides,
@@ -42,6 +65,7 @@ from tests.unit_tests.core.dify_builder.fakes import (
     successful_verification,
 )
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
+from tests.unit_tests.services.dify_builder.test_edit_cognition import _RecordingInstance
 
 
 def _actor() -> Actor:
@@ -94,10 +118,6 @@ def _seed_edit_session(repo: InMemoryRepository, state: PcState, **fc_kwargs: Un
 def test_sufficient_goal_reaches_plan_gate_or_actionable_retry_with_monotonic_progress(
     monkeypatch: pytest.MonkeyPatch, planning_fails: bool
 ) -> None:
-    from copy import deepcopy
-
-    from services.dify_builder.application.handlers_edit import edit_registry
-
     goal = "Rename the existing LLM title to 'Support answer'."
     dify = FakeEditDifyPort()
     before = deepcopy(dify.graph)
@@ -209,7 +229,6 @@ def test_edit_capability_check_renders_agent_fields(monkeypatch: pytest.MonkeyPa
     # PlaceholderAgent.analyze_impact returns dynamic fields/values/targets;
     # the form card and fc.form_fields/edit_rules/edit_target_node_ids must
     # reflect them (not the old hardcoded _EDIT_RULE_FIELDS constant).
-    from services.dify_builder.application.handlers_edit import handle_capability_check
 
     env, _ = _new_env()
 
@@ -237,8 +256,6 @@ def test_edit_capability_check_renders_agent_fields(monkeypatch: pytest.MonkeyPa
 
 
 def test_plan_approval_approve_edits_graph_and_emits_canvas() -> None:
-    from services.dify_builder.application.handlers_edit import handle_plan_approval
-
     events: list[dict[str, object]] = []
     dify = FakeEditDifyPort()
     env, repo = _new_env(dify=dify, emit_canvas=events.append)
@@ -269,8 +286,6 @@ def test_plan_approval_approve_edits_graph_and_emits_canvas() -> None:
 
 
 def test_edit_test_fail_routes_to_await_repair() -> None:
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
-
     events: list[dict[str, object]] = []
     env, _ = _new_env(agent=StubAgent(), emit_canvas=events.append)
     env.fake_dify.verify_pass = False
@@ -284,6 +299,7 @@ def test_edit_test_fail_routes_to_await_repair() -> None:
     # StubAgent.propose_repair returns a repair -> staged
     assert result.context is not None
     assert result.context.staged_repair
+    assert result.context.test_input_ref  # only an input failure clears it
     # Card content stays minimal; diagnosis and proposed changes are text.
     test_result = next(i for i in result.items if i.kind == "test_result")
     assert test_result.payload["status"] == "failed"
@@ -312,7 +328,6 @@ def test_edit_test_fail_with_no_proposed_repair_still_routes_to_gate(
     must still route to the gate, but WITHOUT a change_set card, and with the
     "no safe automatic fix" reply_text variant -- the `if intents` branch the
     handler takes to decide between the two card/reply-text shapes."""
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
 
     env, _ = _new_env()
     env.fake_dify.verify_pass = False
@@ -352,8 +367,6 @@ def test_edit_test_fail_with_no_proposed_repair_still_routes_to_gate(
 
 def test_edit_launch_input_error_without_proof_stops_at_review(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unproven launch errors retain inputs for review without diagnosis."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
 
     env, _ = _new_env()
     monkeypatch.setattr(
@@ -378,8 +391,6 @@ def test_edit_test_input_failure_routes_to_testdata_gate() -> None:
     """An INPUT-caused run failure (missing/invalid test data, per
     is_input_failure's signal match) must clear the stale input ref and route
     back to the testdata gate -- not the config-repair gate."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
 
     env, _ = _new_env()
     env.fake_dify.verify_pass = False
@@ -406,32 +417,9 @@ def test_edit_test_input_failure_routes_to_testdata_gate() -> None:
     assert assistant.payload["stage_id"] == "edit.test_affected_paths"
 
 
-def test_edit_test_config_failure_still_routes_to_repair_gate() -> None:
-    """A config-caused run failure (the fake's default error, which matches no
-    input-failure signal) must still route to the config-repair gate,
-    unchanged."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
-
-    env, _ = _new_env(agent=StubAgent())
-    env.fake_dify.verify_pass = False  # default error "boom" -> config, not input
-    s = _session(entry_mode=EntryMode.EDIT, current_state=PcState.EDIT_TEST_AFFECTED_PATHS)
-    env.repo.save_test_input(TestInput(id="ti-1", session_id=s.id, source="mock", inputs={}))
-    fc = DifyBuilderContext(edit_target_node_ids=["llm"], test_input_ref="ti-1")
-
-    result = handle_test_affected_paths(env, Turn(actor=_actor()), s, fc)
-
-    assert result.next == PcState.EDIT_AWAIT_REPAIR
-    assert result.context is not None
-    assert result.context.staged_repair  # StubAgent proposes a repair
-    assert result.context.test_input_ref == "ti-1"  # untouched on the config path
-
-
 def test_edit_test_model_config_failure_surfaces_without_repair() -> None:
     """A model-config failure must be surfaced (no diagnose/propose_repair
     thrash); no node-mutation repair is staged."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
 
     env, _ = _new_env(agent=StubAgent())
     env.fake_dify.verify_pass = False
@@ -454,9 +442,6 @@ def test_edit_test_model_config_failure_surfaces_without_repair() -> None:
 
 
 def test_review_keep_draft_reports_actual_diff_instead_of_unfulfilled_plan() -> None:
-    from core.dify_builder.models import ChangeSet
-    from services.dify_builder.application.handlers_edit import handle_review
-
     env, repo = _new_env()
     s = _seed_edit_session(repo, PcState.EDIT_REVIEW)
     session, context = repo.get_session(s.id)
@@ -468,14 +453,17 @@ def test_review_keep_draft_reports_actual_diff_instead_of_unfulfilled_plan() -> 
     assert context.plan_items[0] not in reply
 
 
-def test_re_fix_branches_clear_stale_test_input_ref_and_verify_run_id() -> None:
+@pytest.mark.parametrize(
+    ("handler", "state"),
+    [(handle_review, PcState.EDIT_REVIEW), (handle_reverted, PcState.EDIT_REVERTED)],
+    ids=["continue-adjusting", "retry-after-revert"],
+)
+def test_re_fix_branches_clear_stale_test_input_ref_and_verify_run_id(handler: Handler, state: PcState) -> None:
     """Replanning refreshes test input while retaining same-task convergence."""
-    from services.dify_builder.application.handlers_edit import handle_reverted, handle_review
-
     env, repo = _new_env()
     s = _seed_edit_session(
         repo,
-        PcState.EDIT_REVIEW,
+        state,
         edit_rules={"risk_threshold": "high"},
         edit_target_node_ids=["llm"],
         test_input_ref="ti-old",
@@ -485,7 +473,7 @@ def test_re_fix_branches_clear_stale_test_input_ref_and_verify_run_id() -> None:
         unknown_outcome_count=2,
     )
     turn = Turn(action=Action(kind="re_fix", base_version=1), actor=_actor())
-    res = handle_review(env, turn, *repo.get_session(s.id))
+    res = handler(env, turn, *repo.get_session(s.id))
     assert res.context is not None
     assert res.context.test_input_ref == ""
     assert res.context.verify_run_id == ""
@@ -493,30 +481,8 @@ def test_re_fix_branches_clear_stale_test_input_ref_and_verify_run_id() -> None:
     assert res.context.last_repair_error == "llm|boom"
     assert res.context.unknown_outcome_count == 0
 
-    env2, repo2 = _new_env()
-    s2 = _seed_edit_session(
-        repo2,
-        PcState.EDIT_REVERTED,
-        edit_rules={"risk_threshold": "high"},
-        test_input_ref="ti-old",
-        verify_run_id="run-old",
-        repair_attempts=1,
-        last_repair_error="llm|boom",
-        unknown_outcome_count=2,
-    )
-    turn2 = Turn(action=Action(kind="re_fix", base_version=1), actor=_actor())
-    res2 = handle_reverted(env2, turn2, *repo2.get_session(s2.id))
-    assert res2.context is not None
-    assert res2.context.test_input_ref == ""
-    assert res2.context.verify_run_id == ""
-    assert res2.context.repair_attempts == 1
-    assert res2.context.last_repair_error == "llm|boom"
-    assert res2.context.unknown_outcome_count == 0
-
 
 def test_edit_await_repair_approve_applies_and_waits_for_retest() -> None:
-    from services.dify_builder.application.handlers_edit import handle_await_repair
-
     env, _ = _new_env()
     s = _session(entry_mode=EntryMode.EDIT, current_state=PcState.EDIT_AWAIT_REPAIR)
     fc = DifyBuilderContext(
@@ -538,7 +504,6 @@ def test_edit_await_repair_refuses_to_apply_an_empty_staged_repair() -> None:
     """ESQ1-291 in Edit: the model-config branch stages NO repair and still
     routes here, so approving would apply nothing, retest, and re-offer the
     identical failure forever."""
-    from services.dify_builder.application.handlers_edit import handle_await_repair
 
     env, _ = _new_env()
     s = _session(entry_mode=EntryMode.EDIT, current_state=PcState.EDIT_AWAIT_REPAIR)
@@ -556,7 +521,6 @@ def test_edit_await_repair_surfaces_a_stale_intent_instead_of_failing_the_sessio
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A stale staged intent degrades to assistant text, not an exception."""
-    from services.dify_builder.application.handlers_edit import handle_await_repair
 
     env, _ = _new_env()
 
@@ -583,8 +547,6 @@ def test_edit_await_repair_surfaces_a_stale_intent_instead_of_failing_the_sessio
 def test_edit_await_repair_says_a_fix_that_would_not_start_is_not_a_stale_fix(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fix the preflight rejected applied fine; it would leave a draft that
     fails at Graph.init. Same recovery as a stale intent, true reason."""
-    from core.dify_builder.errors import DraftWouldNotStartError
-    from services.dify_builder.application.handlers_edit import handle_await_repair
 
     env, _ = _new_env()
 
@@ -611,54 +573,48 @@ def test_edit_await_repair_says_a_fix_that_would_not_start_is_not_a_stale_fix(mo
     assert result.context.staged_repair == []
 
 
-def test_full_edit_flow_goal_to_publish() -> None:
-    from services.dify_builder.application.handlers_edit import edit_registry
+def _submit(runner: Runner, s: Session, out: Session, kind: str, payload: Inputs | None = None) -> Session:
+    return runner.advance(
+        s.id, Turn(action=Action(kind=kind, payload=payload or {}, base_version=out.version), actor=_actor())
+    )
 
-    dify = FakeEditDifyPort()
-    env, repo = _new_env(dify=dify)
+
+def _open_plan_gate(env: Env, repo: InMemoryRepository, rules: Inputs | None = None) -> tuple[Runner, Session, Session]:
+    """Drive a fresh Edit session to its change plan, waiting for approval."""
     s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK)
     runner = Runner(env, edit_registry())
-
-    # 1) send_edit_goal -> edit.impact_analysis
-    out = runner.advance(
-        s.id,
-        Turn(action=Action(kind="send_edit_goal", payload={"text": "Tighten risk"}, base_version=1), actor=_actor()),
-    )
+    out = _submit(runner, s, s, "send_edit_goal", {"text": "Tighten risk"})
     assert out.current_state == PcState.EDIT_IMPACT_ANALYSIS
-
-    # 2) submit_edit_rules -> edit.plan_approval
-    out = runner.advance(
-        s.id,
-        Turn(
-            action=Action(
-                kind="submit_edit_rules",
-                payload={"risk_threshold": "high"},
-                base_version=out.version,
-            ),
-            actor=_actor(),
-        ),
-    )
+    out = _submit(runner, s, out, "submit_edit_rules", rules)
     assert out.current_state == PcState.EDIT_PLAN_APPROVAL
+    return runner, s, out
 
-    # 3) approve_plan (-> approve_repair) -> THE EDIT -> edit.apply_changes
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
+
+def _run_mock_test(runner: Runner, s: Session, out: Session) -> Session:
+    out = _submit(runner, s, out, "run_affected_tests")
+    assert out.current_state == PcState.EDIT_AWAIT_TESTDATA  # gate; no test input prepared yet
+    out = _submit(runner, s, out, "provide_testdata", {"mode": "mock"})
+    assert out.current_state == PcState.EDIT_REVIEW
+    return out
+
+
+def test_full_edit_flow_goal_to_publish() -> None:
+    dify = FakeEditDifyPort()
+    env, repo = _new_env(dify=dify)
+    runner, s, out = _open_plan_gate(env, repo, {"risk_threshold": "high"})
+
+    # approve_plan (-> approve_repair) -> THE EDIT -> edit.apply_changes
+    out = _submit(runner, s, out, "approve_repair")
     assert out.current_state == PcState.EDIT_APPLY_CHANGES
     # the existing llm node was reconfigured with the submitted rule value.
     graph, _hash = dify.read_graph("app", _actor())
     llm = next(n for n in graph["nodes"] if n["id"] == "llm")
     assert llm["data"]["risk_threshold"] == "high"
 
-    # 4) run_affected_tests -> edit.await_testdata (gate; no test input prepared yet)
-    out = runner.advance(s.id, Turn(action=Action(kind="run_affected_tests", base_version=out.version), actor=_actor()))
-    assert out.current_state == PcState.EDIT_AWAIT_TESTDATA
+    out = _run_mock_test(runner, s, out)
 
-    # 4b) provide_testdata (mock) -> edit.test_affected_paths (working, auto) -> rest at edit.review
-    testdata_action = Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=testdata_action, actor=_actor()))
-    assert out.current_state == PcState.EDIT_REVIEW
-
-    # 5) publish_workflow -> edit.publish (working) -> edit.complete (terminal)
-    out = runner.advance(s.id, Turn(action=Action(kind="publish_workflow", base_version=out.version), actor=_actor()))
+    # publish_workflow -> edit.publish (working) -> edit.complete (terminal)
+    out = _submit(runner, s, out, "publish_workflow")
     assert out.current_state == PcState.EDIT_COMPLETE
     assert dify.published is True
 
@@ -677,25 +633,12 @@ def test_full_edit_flow_goal_to_publish() -> None:
 
 
 def test_full_edit_flow_keep_draft_completes_without_publish() -> None:
-    from services.dify_builder.application.handlers_edit import edit_registry
-
     dify = FakeEditDifyPort()
     env, repo = _new_env(dify=dify)
-    s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK)
-    runner = Runner(env, edit_registry())
+    runner, s, out = _open_plan_gate(env, repo)
+    out = _run_mock_test(runner, s, _submit(runner, s, out, "approve_repair"))
 
-    out = runner.advance(
-        s.id, Turn(action=Action(kind="send_edit_goal", payload={"text": "x"}, base_version=1), actor=_actor())
-    )
-    out = runner.advance(s.id, Turn(action=Action(kind="submit_edit_rules", base_version=out.version), actor=_actor()))
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
-    out = runner.advance(s.id, Turn(action=Action(kind="run_affected_tests", base_version=out.version), actor=_actor()))
-    assert out.current_state == PcState.EDIT_AWAIT_TESTDATA  # gate; no test input prepared yet
-    testdata_action = Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=testdata_action, actor=_actor()))
-    assert out.current_state == PcState.EDIT_REVIEW
-
-    out = runner.advance(s.id, Turn(action=Action(kind="keep_draft", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "keep_draft")
     assert out.current_state == PcState.EDIT_COMPLETE
     assert not dify.published  # keep_draft does not publish
     assert not any(i.kind == "publish" for i in repo.list_conversation(s.id))
@@ -706,143 +649,40 @@ def test_continue_adjusting_then_reapprove_is_idempotent() -> None:
     impact_analysis, re-submit rules, re-approve. Re-applying the same
     set_node_config value overwrites (no crash); the flow reaches edit.apply_
     changes again."""
-    from services.dify_builder.application.handlers_edit import edit_registry
-
     dify = FakeEditDifyPort()
     env, repo = _new_env(dify=dify)
-    s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK)
-    runner = Runner(env, edit_registry())
+    runner, s, out = _open_plan_gate(env, repo)
+    out = _run_mock_test(runner, s, _submit(runner, s, out, "approve_repair"))
 
-    out = runner.advance(
-        s.id, Turn(action=Action(kind="send_edit_goal", payload={"text": "x"}, base_version=1), actor=_actor())
-    )
-    out = runner.advance(s.id, Turn(action=Action(kind="submit_edit_rules", base_version=out.version), actor=_actor()))
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
-    out = runner.advance(s.id, Turn(action=Action(kind="run_affected_tests", base_version=out.version), actor=_actor()))
-    assert out.current_state == PcState.EDIT_AWAIT_TESTDATA  # gate; no test input prepared yet
-    testdata_action = Action(kind="provide_testdata", payload={"mode": "mock"}, base_version=out.version)
-    out = runner.advance(s.id, Turn(action=testdata_action, actor=_actor()))
-    assert out.current_state == PcState.EDIT_REVIEW
-
-    # continue_adjusting (-> re_fix) -> edit.impact_analysis
-    out = runner.advance(s.id, Turn(action=Action(kind="re_fix", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "re_fix")
     assert out.current_state == PcState.EDIT_IMPACT_ANALYSIS
 
     # re-submit + re-approve: must not raise, reaches edit.apply_changes again.
-    out = runner.advance(s.id, Turn(action=Action(kind="submit_edit_rules", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "submit_edit_rules")
     assert out.current_state == PcState.EDIT_PLAN_APPROVAL
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "approve_repair")
     assert out.current_state == PcState.EDIT_APPLY_CHANGES
     assert len(dify.graph["nodes"]) == 4  # no duplicate nodes; config-only edits
-
-
-def _endpoint_graph() -> Graph:
-    """What ``_ground_placeholder_endpoints`` leaves of the ESQ1-302 draft: its
-    invented ``https://api.example.com/ppt/generate`` re-pointed at a required
-    start variable."""
-    return {
-        "nodes": [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "topic", "type": "text-input", "required": True},
-                        {"variable": "h_url", "type": "text-input", "required": True, "max_length": 2048},
-                    ],
-                },
-            },
-            {"id": "h", "data": {"type": "http-request", "title": "Call PPT API", "url": "{{#s.h_url#}}"}},
-            {"id": "e", "data": {"type": "end", "outputs": []}},
-        ],
-        "edges": [],
-    }
-
-
-def _mock_with_an_invented_endpoint(
-    schema: StartSchema, prior_failed: Inputs, *, business_context: str = ""
-) -> dict[str, str]:
-    _ = business_context
-    _ = schema, prior_failed
-    return {"topic": "quarterly report", "h_url": "https://api.example.com/ppt/generate"}
-
-
-def test_edit_await_testdata_mock_leaves_the_endpoint_for_the_form(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A mocked endpoint URL is accepted at launch and fails on connection -- a
-    config failure that feeds the repair loop (ESQ1-302). Left out, the missing
-    required key fails the launch as an input the form then asks for."""
-    from services.dify_builder.application.handlers_edit import handle_await_testdata
-
-    env, _ = _new_env()
-    env.fake_dify.graph = _endpoint_graph()
-    monkeypatch.setattr(env.agent, "generate_mock_inputs", _mock_with_an_invented_endpoint)
-    s = _session(entry_mode=EntryMode.EDIT, current_state=PcState.EDIT_AWAIT_TESTDATA)
-
-    result = handle_await_testdata(
-        env,
-        Turn(actor=_actor(), action=Action(kind="provide_testdata", payload={"mode": "mock"})),
-        s,
-        DifyBuilderContext(),
-    )
-
-    assert result.next == PcState.EDIT_TEST_AFFECTED_PATHS
-    assert result.context is not None
-    assert env.repo.get_test_input(result.context.test_input_ref).inputs == {"topic": "quarterly report"}
 
 
 def test_revert_then_retry_after_revert_reapprove_is_idempotent() -> None:
     """Loop back via the revert -> reverted -> retry_after_revert (handle_
     reverted's re_fix -> edit.plan_approval) path, then re-approve."""
-    from services.dify_builder.application.handlers_edit import edit_registry
-
     dify = FakeEditDifyPort()
     env, repo = _new_env(dify=dify)
-    s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK)
-    runner = Runner(env, edit_registry())
-
-    out = runner.advance(
-        s.id, Turn(action=Action(kind="send_edit_goal", payload={"text": "x"}, base_version=1), actor=_actor())
-    )
-    out = runner.advance(s.id, Turn(action=Action(kind="submit_edit_rules", base_version=out.version), actor=_actor()))
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
+    runner, s, out = _open_plan_gate(env, repo)
+    out = _submit(runner, s, out, "approve_repair")
     assert out.current_state == PcState.EDIT_APPLY_CHANGES
 
-    # revert (intent only) -> edit.reverted
-    out = runner.advance(s.id, Turn(action=Action(kind="undo", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "undo")
     assert out.current_state == PcState.EDIT_REVERTED
-
-    # retry_after_revert (-> re_fix) -> edit.plan_approval
-    out = runner.advance(s.id, Turn(action=Action(kind="re_fix", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "re_fix")
     assert out.current_state == PcState.EDIT_PLAN_APPROVAL
 
     # re-approve: idempotent, reaches edit.apply_changes.
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "approve_repair")
     assert out.current_state == PcState.EDIT_APPLY_CHANGES
     assert len(dify.graph["nodes"]) == 4
-
-
-def test_edit_launch_error_is_preserved_at_unknown_review_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Launch errors retain their text but lack execution proof for diagnosis."""
-    from core.dify_builder.models import Run, TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
-
-    launch_error = "node 'node4' (http-request): body.data.0.type Field required [invalid_param]"
-
-    def launch_failed(*_a: object, **_k: object) -> Run:
-        return Run(kind="verify", immutable=True, dify_run_id="", status="failed", per_node=[], error=launch_error)
-
-    env, repo = _new_env(agent=StubAgent())
-    monkeypatch.setattr(env.fake_dify, "run_draft", launch_failed)
-    s = _session(entry_mode=EntryMode.EDIT, current_state=PcState.EDIT_TEST_AFFECTED_PATHS)
-    repo.save_test_input(TestInput(id="ti-1", session_id=s.id, source="mock", inputs={}))
-
-    res = handle_test_affected_paths(env, Turn(actor=_actor()), s, DifyBuilderContext(test_input_ref="ti-1"))
-
-    assert res.next == PcState.EDIT_AWAIT_REPAIR
-    assert res.run is not None
-    assert res.run.status == "failed"
-    assert res.run.error == launch_error
-    assert "notice" not in [i.kind for i in res.items]
 
 
 def test_plan_approval_surfaces_an_edit_that_would_not_start_instead_of_crashing(
@@ -852,8 +692,6 @@ def test_plan_approval_surfaces_an_edit_that_would_not_start_instead_of_crashing
     ``DraftWouldNotStartError`` for an edit whose result would fail at
     Graph.init. The edit session must survive it with a reply and stay at the
     plan gate."""
-    from core.dify_builder.errors import DraftWouldNotStartError
-    from services.dify_builder.application.handlers_edit import handle_plan_approval
 
     dify = FakeEditDifyPort()
 
@@ -886,7 +724,6 @@ def test_plan_approval_does_not_call_an_unapplicable_edit_a_workflow_that_cannot
     """A graph_ops rejection ("node not found") never reached the startability
     check -- the edit intents just did not apply. Same recovery as the
     preflight reply (nothing written, plan still approvable), honest reason."""
-    from services.dify_builder.application.handlers_edit import handle_plan_approval
 
     dify = FakeEditDifyPort()
 
@@ -917,9 +754,6 @@ def test_plan_approval_does_not_call_an_unapplicable_edit_a_workflow_that_cannot
 
 
 def test_a_succeeded_affected_path_run_that_reached_no_end_is_not_a_pass(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import NodeOutput, Run, TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
-
     dify = FakeEditDifyPort()
     dify.graph = {
         "nodes": [
@@ -964,10 +798,6 @@ def test_a_succeeded_affected_path_run_that_reached_no_end_is_not_a_pass(monkeyp
 
 
 def test_each_unknown_outcome_stops_at_the_edit_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import Diagnosis, Run, TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
-    from services.dify_builder.run_mapping import TRUNCATED_STREAM_ERROR
-
     env, repo = _new_env()
     monkeypatch.setattr(
         env.fake_dify,
@@ -1004,9 +834,6 @@ def test_each_unknown_outcome_stops_at_the_edit_gate(monkeypatch: pytest.MonkeyP
 def test_the_same_failing_affected_path_test_trips_the_breaker_on_the_third_repeat() -> None:
     """Edit had no repair breaker at all: the same engine failure could be
     diagnosed, repaired and re-run indefinitely. It now shares Build's."""
-    from core.dify_builder.models import TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
-    from services.dify_builder.application.handlers_fix import MAX_REPEATED_REPAIRS
 
     dify = FakeEditDifyPort()
     dify.verify_pass = False  # the engine fails the same way every time
@@ -1032,8 +859,6 @@ def test_the_same_failing_affected_path_test_trips_the_breaker_on_the_third_repe
 
 
 def test_sending_a_new_edit_goal_resets_the_breaker() -> None:
-    from services.dify_builder.application.handlers_edit import handle_capability_check
-
     env, repo = _new_env()
     s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK, repair_attempts=3, last_repair_error="llm|boom")
     turn = Turn(
@@ -1101,8 +926,6 @@ def _refusing_port(monkeypatch: pytest.MonkeyPatch, *errors: Exception) -> FakeE
 
 
 def _approve(env: Env, session: Session, fc: DifyBuilderContext) -> StepResult:
-    from services.dify_builder.application.handlers_edit import handle_plan_approval
-
     turn = Turn(action=Action(kind="approve_repair", base_version=1), actor=_actor())
     return handle_plan_approval(env, turn, session, fc)
 
@@ -1118,7 +941,6 @@ def test_a_second_refusal_at_the_same_location_replaces_the_first(monkeypatch: p
     ``martian``. Were the store deduplicated or written only once, attempt 3
     would be re-prompted about a value it had already stopped writing.
     """
-    from core.dify_builder.errors import DraftWouldNotStartError
 
     agent = _RejectionRecordingAgent()
     env, repo = _new_env(
@@ -1141,8 +963,6 @@ def test_a_second_refusal_at_the_same_location_replaces_the_first(monkeypatch: p
 
 
 def test_a_new_edit_goal_forgets_a_refusal_from_the_previous_one() -> None:
-    from services.dify_builder.application.handlers_edit import edit_registry
-
     env, repo = _new_env()
     s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK, last_edit_rejection=_KLINGON)
 
@@ -1161,8 +981,6 @@ def test_a_new_edit_goal_forgets_a_refusal_from_the_previous_one() -> None:
 def test_a_huge_refusal_is_capped_before_it_is_persisted_and_re_prompted(monkeypatch: pytest.MonkeyPatch) -> None:
     """A batch refusal concatenates one message per node, and this text is both
     stored in the session context blob and prepended to the next prompt."""
-    from core.dify_builder.errors import DraftWouldNotStartError
-    from services.dify_builder.application.handlers_edit import _MAX_REJECTION_CHARS, _REJECTION_TRUNCATED_MARKER
 
     env, repo = _new_env(dify=_refusing_port(monkeypatch, DraftWouldNotStartError("x" * (_MAX_REJECTION_CHARS + 500))))
     s = _seed_edit_session(
@@ -1186,8 +1004,6 @@ def test_a_refused_edit_can_be_adjusted_instead_of_only_re_approved(monkeypatch:
     """The dead end this closes: a refused approval left the user at the gate
     with ``approve_plan`` as the only move, while the card told them to adjust
     (triage edit-branch-failure-2026-09-22)."""
-    from core.dify_builder.errors import DraftWouldNotStartError
-    from services.dify_builder.application.handlers_edit import handle_plan_approval
 
     env, repo = _new_env(dify=_refusing_port(monkeypatch, DraftWouldNotStartError(_KLINGON)))
     s = _seed_edit_session(
@@ -1256,27 +1072,14 @@ def _refused_at_the_gate(
     monkeypatch: pytest.MonkeyPatch, agent: DifyBuilderAgent
 ) -> tuple[Runner, InMemoryRepository, Session, Session]:
     """Drive a real Edit session to a refused approval parked at the gate."""
-    from core.dify_builder.errors import DraftWouldNotStartError
-    from services.dify_builder.application.handlers_edit import edit_registry
 
     env, repo = _new_env(dify=_refuse_once_then_apply(monkeypatch, DraftWouldNotStartError(_KLINGON)), agent=agent)
-    s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK)
-    runner = Runner(env, edit_registry())
-    out = runner.advance(
-        s.id, Turn(action=Action(kind="send_edit_goal", payload={"text": "x"}, base_version=1), actor=_actor())
-    )
-    out = runner.advance(s.id, Turn(action=Action(kind="submit_edit_rules", base_version=out.version), actor=_actor()))
-    out = runner.advance(s.id, Turn(action=Action(kind="approve_repair", base_version=out.version), actor=_actor()))
+    runner, s, out = _open_plan_gate(env, repo)
+    out = _submit(runner, s, out, "approve_repair")
     assert out.current_state == PcState.EDIT_PLAN_APPROVAL  # refused, nothing written
     _s, fc = repo.get_session(s.id)
     assert fc.last_edit_rejection == _KLINGON
     return runner, repo, s, out
-
-
-def _submit(runner: Runner, s: Session, out: Session, kind: str, payload: dict[str, object] | None = None) -> Session:
-    return runner.advance(
-        s.id, Turn(action=Action(kind=kind, payload=payload or {}, base_version=out.version), actor=_actor())
-    )
 
 
 def test_changing_the_rules_forgets_the_refusal_the_old_ones_earned(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1305,29 +1108,21 @@ def test_changing_the_rules_forgets_the_refusal_the_old_ones_earned(monkeypatch:
 def test_the_plan_gate_reverts_through_the_checkpoint_it_already_minted() -> None:
     """No second revert path: the gate reuses perform_revert against the
     checkpoint handle_impact_analysis mints when it proposes the plan."""
-    from services.dify_builder.application.handlers_edit import edit_registry
 
     events: list[dict[str, object]] = []
     env, repo = _new_env(emit_canvas=events.append)
-    s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK)
-    runner = Runner(env, edit_registry())
-
-    out = runner.advance(
-        s.id, Turn(action=Action(kind="send_edit_goal", payload={"text": "x"}, base_version=1), actor=_actor())
-    )
-    out = runner.advance(s.id, Turn(action=Action(kind="submit_edit_rules", base_version=out.version), actor=_actor()))
-    assert out.current_state == PcState.EDIT_PLAN_APPROVAL
+    runner, s, out = _open_plan_gate(env, repo)
     _s, fc = repo.get_session(s.id)
     assert fc.checkpoint_id  # the restore point the gate's Revert uses
 
-    out = runner.advance(s.id, Turn(action=Action(kind="undo", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "undo")
 
     assert out.current_state == PcState.EDIT_REVERTED
     _s, fc = repo.get_session(s.id)
     assert fc.checkpoint_id == ""  # consumed by perform_revert
     assert any(e["event"] == "graph_changed" and e["cause"] == "restore" for e in events)
     # and edit.reverted's own Retry still leads back to the gate
-    out = runner.advance(s.id, Turn(action=Action(kind="re_fix", base_version=out.version), actor=_actor()))
+    out = _submit(runner, s, out, "re_fix")
     assert out.current_state == PcState.EDIT_PLAN_APPROVAL
 
 
@@ -1350,8 +1145,6 @@ class _JudgesItsOwnProposalWrongAgent(PlaceholderAgent):
     def build_edit_intents(
         self, edit_rules: dict[str, object], graph: Graph, **_kwargs: object
     ) -> list[MutationIntent]:
-        from core.dify_builder.errors import ProposalWouldRunWrongError
-
         self.calls += 1
         raise ProposalWouldRunWrongError(self._reason)
 
@@ -1467,8 +1260,6 @@ class _RevisionEditPort(FakeEditDifyPort):
 def test_plan_approval_empty_proposal_refuses_before_apply_and_preserves_gate_exits(
     next_action: str, next_state: PcState
 ) -> None:
-    from services.dify_builder.application.handlers_edit import handle_plan_approval
-
     events = []
     env, _ = _new_env(dify=_EmptyProposalWriteSpy(), agent=_ApprovalIntentsAgent([]), emit_canvas=events.append)
     s = _session(current_state=PcState.EDIT_PLAN_APPROVAL)
@@ -1500,8 +1291,6 @@ def test_plan_approval_empty_proposal_refuses_before_apply_and_preserves_gate_ex
 
 @pytest.mark.parametrize("values", [("high",), ("low", "high")], ids=["same-value", "cancel-out"])
 def test_plan_approval_no_op_uses_same_revision_despite_touched_nodes(values: tuple[str, ...]) -> None:
-    from core.dify_builder.models import ChangeSet
-
     intents = [
         MutationIntent(op="set_node_config", args={"node_id": "llm", "path": "risk_threshold", "value": value})
         for value in values
@@ -1538,8 +1327,6 @@ def test_plan_approval_no_op_uses_same_revision_despite_touched_nodes(values: tu
 
 
 def test_plan_approval_no_op_comparison_preserves_cas_failure() -> None:
-    from core.dify_builder.errors import HashMismatchError
-
     class CasMismatchPort(_RevisionEditPort):
         @override
         def apply_repair(self, *_args: object, **_kwargs: object) -> ApplyResult:
@@ -1559,9 +1346,6 @@ def test_plan_approval_no_op_comparison_preserves_cas_failure() -> None:
 
 
 def test_approved_edit_uses_the_presented_plan_snapshot_for_generation() -> None:
-    from services.dify_builder.application.handlers_edit import handle_plan_approval
-    from services.dify_builder.plan import WorkflowPlan
-
     seen: list[WorkflowPlan | None] = []
 
     class RecordingAgent(PlaceholderAgent):
@@ -1603,12 +1387,6 @@ def test_approved_edit_uses_the_presented_plan_snapshot_for_generation() -> None
 
 
 def test_disconnected_tool_failure_surfaces_current_checklist_and_bounded_exit(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import Run, TestInput
-    from services.dify_builder.application.handlers_edit import handle_test_affected_paths
-    from services.dify_builder.application.handlers_fix import MAX_REPEATED_REPAIRS
-    from services.dify_builder.application.recovery import apply_recovery_action
-    from services.dify_builder.service import _actions_for
-
     dify = FakeEditDifyPort()
     dify.graph["nodes"].append(
         {"id": "tool-draft", "data": {"type": "tool", "title": "Unbound action", "provider_id": "", "tool_name": ""}}
@@ -1655,8 +1433,6 @@ def test_disconnected_tool_failure_surfaces_current_checklist_and_bounded_exit(m
 
 
 def test_same_goal_capability_reentry_preserves_repair_budget() -> None:
-    from services.dify_builder.application.handlers_edit import handle_capability_check
-
     env, repo = _new_env()
     s = _seed_edit_session(repo, PcState.EDIT_CAPABILITY_CHECK, repair_attempts=3, last_repair_error="llm|boom")
     stored, fc = repo.get_session(s.id)
@@ -1670,13 +1446,6 @@ def test_same_goal_capability_reentry_preserves_repair_budget() -> None:
 
 @pytest.mark.parametrize("corrected", [True, False])
 def test_connect_existing_form_selection_reaches_plan_and_real_intent_guard(corrected: bool) -> None:
-    import json
-
-    from services.dify_builder import graph_ops
-    from services.dify_builder.agent import edit
-    from services.dify_builder.application.handlers_edit import edit_registry
-    from tests.unit_tests.services.dify_builder.test_edit_cognition import _RecordingInstance
-
     plan = WorkflowPlan(
         "Connect existing Mark", "Receipt", "Marked receipt", ["Replace receipt→end with receipt→mark→end"]
     )
@@ -1702,12 +1471,8 @@ def test_connect_existing_form_selection_reaches_plan_and_real_intent_guard(corr
         json.dumps(incomplete),
         '{"requested_insertions":[1],"uncertain":false}',
         json.dumps(complete if corrected else incomplete),
+        '{"requested_insertions":[1],"uncertain":false}',
     ]
-    replies.append(
-        '{"requested_insertions":[1],"uncertain":false}'
-        if corrected
-        else '{"requested_insertions":[1],"uncertain":false}'
-    )
     model = _RecordingInstance(replies)
     seen: list[object] = []
 

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConditionMetricOptionGroup, EvaluationResourceProps } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import {

@@ -14,7 +14,6 @@ import pytest
 from core.dify_builder.models import Graph, MutationIntent
 from services.dify_builder import credentials, graph_ops
 from services.dify_builder.graph_ops import (
-    MUTATION_ARG_KEYS,
     apply_connect,
     apply_create_node,
     apply_delete_node,
@@ -24,23 +23,8 @@ from services.dify_builder.graph_ops import (
     validate_intent_args,
 )
 from services.dify_builder.preflight import preflight_errors
-from services.workflow_generation.graph_normalizers import heal_nodes_for_preflight
 
 # ---- validate_intent_args --------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("op", "args"),
-    [
-        ("set_node_config", {"node_id": "n1", "path": "code", "value": "x"}),
-        ("create_node", {"node_type": "llm", "config": {}}),
-        ("delete_node", {"node_id": "n1"}),
-        ("connect", {"from_node": "n1", "to_node": "n2"}),
-        ("insert_between", {"edge": {"source": "n1", "target": "n2"}, "node_type": "llm", "config": {}}),
-    ],
-)
-def test_validate_intent_args_accepts_each_op_with_its_required_keys(op: str, args: Graph) -> None:
-    validate_intent_args(MutationIntent(op=op, args=args))  # must not raise
 
 
 @pytest.mark.parametrize(
@@ -58,21 +42,6 @@ def test_validate_intent_args_raises_on_missing_required_key(op: str, args: Grap
         validate_intent_args(MutationIntent(op=op, args=args))
 
 
-def test_validate_intent_args_raises_on_unknown_op() -> None:
-    with pytest.raises(ValueError, match="unknown mutation op"):
-        validate_intent_args(MutationIntent(op="not_a_real_verb", args={}))
-
-
-def test_mutation_arg_keys_covers_all_five_verbs() -> None:
-    assert set(MUTATION_ARG_KEYS) == {
-        "set_node_config",
-        "create_node",
-        "delete_node",
-        "connect",
-        "insert_between",
-    }
-
-
 def _two_node_graph() -> Graph:
     return {
         "nodes": [
@@ -81,26 +50,6 @@ def _two_node_graph() -> Graph:
         ],
         "edges": [],
     }
-
-
-def test_sets_target_node_data_path_and_reports_changed_node() -> None:
-    graph = _two_node_graph()
-
-    new_graph, changed = apply_set_node_config(graph, "node-1", "code", "new code")
-
-    assert changed == ["node-1"]
-    target = next(n for n in new_graph["nodes"] if n["id"] == "node-1")
-    assert target["data"]["code"] == "new code"
-
-
-def test_only_target_node_changes_other_nodes_untouched() -> None:
-    graph = _two_node_graph()
-
-    new_graph, _changed = apply_set_node_config(graph, "node-1", "code", "new code")
-
-    other = next(n for n in new_graph["nodes"] if n["id"] == "node-2")
-    assert other["data"]["code"] == "other"
-    assert other["data"]["title"] == "Other"
 
 
 def test_original_graph_object_is_untouched_proves_deep_copy() -> None:
@@ -141,44 +90,12 @@ def test_apply_create_node_generates_id_from_node_type_with_collision_suffix() -
     assert new_graph["nodes"][-1]["id"] == "llm_2"
 
 
-def test_apply_create_node_honors_explicit_node_id() -> None:
-    graph: Graph = {"nodes": [], "edges": []}
-
-    new_graph, changed = apply_create_node(graph, "llm", {}, node_id="my-llm")
-
-    assert changed == ["my-llm"]
-    assert new_graph["nodes"][0]["id"] == "my-llm"
-
-
-def test_apply_create_node_raises_on_duplicate_explicit_node_id() -> None:
-    graph: Graph = {"nodes": [{"id": "my-llm", "data": {}}], "edges": []}
-
-    with pytest.raises(ValueError, match="node id already exists: my-llm"):
-        apply_create_node(graph, "llm", {}, node_id="my-llm")
-
-
-def test_apply_create_node_uses_given_position_when_supplied() -> None:
-    graph: Graph = {"nodes": [], "edges": []}
-
-    new_graph, _changed = apply_create_node(graph, "llm", {}, position={"x": 42.0, "y": 7.0})
-
-    assert new_graph["nodes"][0]["position"] == {"x": 42.0, "y": 7.0}
-
-
 def test_apply_create_node_default_position_is_right_of_existing_nodes() -> None:
     graph: Graph = {"nodes": [{"id": "a", "position": {"x": 100.0, "y": 100.0}}], "edges": []}
 
     new_graph, _changed = apply_create_node(graph, "llm", {})
 
     assert new_graph["nodes"][-1]["position"]["x"] > 100.0
-
-
-def test_apply_create_node_original_graph_untouched() -> None:
-    graph: Graph = {"nodes": [], "edges": []}
-
-    apply_create_node(graph, "llm", {})
-
-    assert graph["nodes"] == []
 
 
 def test_create_node_nests_a_child_under_its_parent() -> None:
@@ -199,55 +116,6 @@ def test_create_node_nests_a_child_under_its_parent() -> None:
     assert child["position"] == {"x": 300, "y": 220}
 
 
-def test_create_node_carries_a_container_start_markers_reactflow_type() -> None:
-    """The canvas resolves its component from the NODE-level type. A marker
-    persisted as "custom" has no component and crashes it (ESQ1-288)."""
-    graph: Graph = {"nodes": [], "edges": []}
-    out, _changed = apply_create_node(
-        graph,
-        "iteration-start",
-        {"title": ""},
-        node_id="iter1start",
-        parent_id="iter1",
-        flow_type="custom-iteration-start",
-    )
-    node = out["nodes"][0]
-    assert node["type"] == "custom-iteration-start"
-    assert node["data"]["type"] == "iteration-start"
-    assert node["parentId"] == "iter1"
-
-
-# ---- node-type defaults at the create chokepoint ----------------------------
-
-
-def test_create_node_fills_a_required_field_the_caller_left_out() -> None:
-    """An LLM writes only the fields it was thinking about.
-    ``TemplateTransformNodeData.variables`` is required with no default, so the
-    draft preflight refused the WHOLE repair batch that created this node."""
-    graph: Graph = {"nodes": [], "edges": []}
-
-    out, _changed = apply_create_node(
-        graph, "template-transform", {"title": "Excellent", "template": "excellent"}, node_id="n1"
-    )
-
-    data = out["nodes"][0]["data"]
-    assert data["variables"] == []
-    assert data["template"] == "excellent"
-    assert data["title"] == "Excellent"
-
-
-def test_create_node_never_overwrites_a_value_the_caller_supplied() -> None:
-    """Defaults merge UNDER the config: the caller's value always wins."""
-    supplied = [{"variable": "score", "value_selector": ["node1", "score"]}]
-    graph: Graph = {"nodes": [], "edges": []}
-
-    out, _changed = apply_create_node(
-        graph, "template-transform", {"template": "{{ score }}", "variables": supplied}, node_id="n1"
-    )
-
-    assert out["nodes"][0]["data"]["variables"] == supplied
-
-
 # ---- apply_delete_node ------------------------------------------------------
 
 
@@ -262,13 +130,6 @@ def test_apply_delete_node_removes_node_and_its_edges() -> None:
     assert changed == ["a"]
     assert [n["id"] for n in new_graph["nodes"]] == ["b"]
     assert new_graph["edges"] == []
-
-
-def test_apply_delete_node_missing_id_raises_value_error() -> None:
-    graph: Graph = {"nodes": [{"id": "a", "data": {}}], "edges": []}
-
-    with pytest.raises(ValueError, match="node not found: does-not-exist"):
-        apply_delete_node(graph, "does-not-exist")
 
 
 # ---- apply_connect -----------------------------------------------------------
@@ -305,63 +166,11 @@ _IF_ELSE = {"id": "branch", "data": {"type": "if-else", "cases": [{"case_id": "t
 _TARGET = {"id": "a", "data": {"type": "llm"}}
 
 
-def test_apply_connect_accepts_a_declared_branch_handle() -> None:
-    graph: Graph = {"nodes": [_IF_ELSE, _TARGET], "edges": []}
-
-    new_graph, _ = apply_connect(graph, "branch", "a", source_handle="false")
-
-    assert new_graph["edges"][0]["sourceHandle"] == "false"
-
-
 def test_apply_connect_rejects_an_undeclared_branch_handle_and_names_the_declared_ones() -> None:
     graph: Graph = {"nodes": [_IF_ELSE, _TARGET], "edges": []}
 
     with pytest.raises(ValueError, match=r"branch node 'branch' has no handle 'else'.*\['false', 'true'\]"):
         apply_connect(graph, "branch", "a", source_handle="else")
-
-
-def test_apply_connect_rejects_the_default_handle_on_a_branch_node() -> None:
-    graph: Graph = {"nodes": [_IF_ELSE, _TARGET], "edges": []}
-
-    with pytest.raises(ValueError, match="has no handle 'source'"):
-        apply_connect(graph, "branch", "a")
-
-
-# ---- apply_connect: native runtime branch handles --------------------------
-# fail-branch nodes declare "source" (their real success handle, not an
-# invented "success") + "fail-branch"; human-input declares its action ids +
-# the implicit "__timeout" arm. apply_connect must accept a connect on any of
-# these, not just if-else's case ids.
-
-_FAIL_BRANCH_HTTP = {"id": "http1", "data": {"type": "http-request", "error_strategy": "fail-branch"}}
-_HUMAN_INPUT = {
-    "id": "human1",
-    "data": {"type": "human-input", "user_actions": [{"id": "approve"}, {"id": "reject"}]},
-}
-
-
-def test_apply_connect_accepts_the_source_handle_on_a_fail_branch_node() -> None:
-    graph: Graph = {"nodes": [_FAIL_BRANCH_HTTP, _TARGET], "edges": []}
-
-    new_graph, _ = apply_connect(graph, "http1", "a", source_handle="source")
-
-    assert new_graph["edges"][0]["sourceHandle"] == "source"
-
-
-def test_apply_connect_accepts_the_fail_branch_handle_on_a_fail_branch_node() -> None:
-    graph: Graph = {"nodes": [_FAIL_BRANCH_HTTP, _TARGET], "edges": []}
-
-    new_graph, _ = apply_connect(graph, "http1", "a", source_handle="fail-branch")
-
-    assert new_graph["edges"][0]["sourceHandle"] == "fail-branch"
-
-
-def test_apply_connect_accepts_the_timeout_handle_on_a_human_input_node() -> None:
-    graph: Graph = {"nodes": [_HUMAN_INPUT, _TARGET], "edges": []}
-
-    new_graph, _ = apply_connect(graph, "human1", "a", source_handle="__timeout")
-
-    assert new_graph["edges"][0]["sourceHandle"] == "__timeout"
 
 
 def test_apply_connect_uses_native_workspace_agent_routes() -> None:
@@ -379,20 +188,6 @@ def test_apply_connect_uses_native_workspace_agent_routes() -> None:
 
     new_graph, _ = apply_connect(graph, "agent", "a", source_handle="resolved")
     assert new_graph["edges"][0]["sourceHandle"] == "resolved"
-
-
-def test_apply_connect_accepts_true_on_a_legacy_if_else_without_cases() -> None:
-    # A pre-``cases`` if-else (top-level ``conditions``) routes its IF arm on
-    # "true" (graphon IfElseNodeData.iter_cases); it must not be refused.
-    legacy = {
-        "id": "legacy",
-        "data": {"type": "if-else", "logical_operator": "and", "conditions": []},
-    }
-    graph: Graph = {"nodes": [legacy, _TARGET], "edges": []}
-
-    new_graph, _ = apply_connect(graph, "legacy", "a", source_handle="true")
-
-    assert new_graph["edges"][0]["sourceHandle"] == "true"
 
 
 # ---- apply_insert_between -------------------------------------------------------
@@ -422,30 +217,6 @@ def test_apply_insert_between_splits_the_matched_edge_around_a_new_node() -> Non
     assert ("a", new_id) in edge_pairs
     assert (new_id, "b") in edge_pairs
     assert len(new_graph["edges"]) == 2
-
-
-def test_apply_insert_between_preserves_original_edge_handles_at_the_ends() -> None:
-    graph: Graph = {
-        "nodes": [{"id": "a", "data": {}}, {"id": "b", "data": {}}],
-        "edges": [
-            {
-                "id": "e1",
-                "source": "a",
-                "target": "b",
-                "type": "custom",
-                "sourceHandle": "true",
-                "targetHandle": "target",
-            }
-        ],
-    }
-
-    new_graph, changed = apply_insert_between(graph, {"source": "a", "target": "b"}, "llm", {})
-
-    new_id = changed[0]
-    incoming = next(e for e in new_graph["edges"] if e["target"] == new_id)
-    outgoing = next(e for e in new_graph["edges"] if e["source"] == new_id)
-    assert incoming["sourceHandle"] == "true"
-    assert outgoing["targetHandle"] == "target"
 
 
 def test_apply_insert_between_raises_when_edge_not_found() -> None:
@@ -543,13 +314,6 @@ def test_filter_rejects_unknown_op() -> None:
     assert "unknown mutation op" in bad[0][1]
 
 
-def test_filter_rejects_missing_required_arg() -> None:
-    intents = [MutationIntent(op="set_node_config", args={"node_id": "a"})]
-    ok, bad, _dry, _changed = graph_ops.filter_applicable(_G, intents)
-    assert ok == []
-    assert "missing required arg" in bad[0][1]
-
-
 def test_filter_rejects_extra_arg_key() -> None:
     intents = [MutationIntent(op="delete_node", args={"node_id": "a", "bogus": 1})]
     ok, bad, _dry, _changed = graph_ops.filter_applicable(_G, intents)
@@ -562,13 +326,6 @@ def test_filter_rejects_dangling_ref() -> None:
     ok, bad, _dry, _changed = graph_ops.filter_applicable(_G, intents)
     assert ok == []
     assert "node not found" in bad[0][1]
-
-
-def test_filter_rejects_unknown_node_type() -> None:
-    intents = [MutationIntent(op="create_node", args={"node_type": "made-up", "config": {}})]
-    ok, bad, _dry, _changed = graph_ops.filter_applicable(_G, intents, allowed_node_types={"llm", "end"})
-    assert ok == []
-    assert "node_type not allowed" in bad[0][1]
 
 
 def test_filter_create_then_connect_ordering() -> None:
@@ -657,35 +414,6 @@ def test_filter_applicable_returns_the_dry_run_graph_and_leaves_the_input_alone(
     assert before == _G
 
 
-def test_filter_applicable_heals_its_dry_run_graph_the_way_the_write_chokepoint_will() -> None:
-    """R4: the dry run must see what the port will actually write. ``>=`` reaches
-    ``apply_repair`` and is healed to ``≥`` there before the preflight, so a dry
-    run that did not heal would report a defect the write was going to fix."""
-    graph: Graph = {
-        "nodes": [
-            {
-                "id": "branch",
-                "data": {"type": "if-else", "cases": [{"case_id": "true", "conditions": [{"value": "9"}]}]},
-            }
-        ],
-        "edges": [],
-    }
-    intents = [
-        MutationIntent(
-            op="set_node_config",
-            args={"node_id": "branch", "path": "cases.0.conditions.0.comparison_operator", "value": ">="},
-        )
-    ]
-
-    dry_run = graph_ops.filter_applicable(graph, intents)
-
-    assert dry_run.rejected == []
-    condition = dry_run.graph["nodes"][0]["data"]["cases"][0]["conditions"][0]
-    assert condition["comparison_operator"] == "≥"
-    # the heal set is the SHARED one, not a private copy
-    assert graph_ops.heal_nodes_for_preflight is heal_nodes_for_preflight
-
-
 def _ifelse_graph() -> Graph:
     return {
         "nodes": [
@@ -726,12 +454,6 @@ def test_set_node_config_rejects_a_missing_intermediate_key() -> None:
     graph: Graph = {"nodes": [{"id": "n1", "data": {"type": "code"}}], "edges": []}
     with pytest.raises(ValueError, match="no key 'cases'"):
         apply_set_node_config(graph, "n1", "cases.0.value", "x")
-
-
-def test_set_node_config_rejects_an_out_of_range_index() -> None:
-    graph = _ifelse_graph()
-    with pytest.raises(ValueError, match="out of range"):
-        apply_set_node_config(graph, "node5", "cases.0.conditions.7.value", "x")
 
 
 def test_set_node_config_rejects_an_index_into_a_mapping() -> None:

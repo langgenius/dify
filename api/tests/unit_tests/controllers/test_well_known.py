@@ -20,8 +20,16 @@ from tests.helpers.unit.knowledge_agent import (
 )
 
 
+@pytest.fixture(scope="module")
+def _well_known_app() -> Flask:
+    root = Flask(__name__)
+    root.register_blueprint(well_known.bp)
+    return root
+
+
 @pytest.fixture
 def client(
+    _well_known_app: Flask,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
@@ -36,9 +44,7 @@ def client(
         SERVICE_API_URL="https://dify.test",
         CONSOLE_WEB_URL="https://cloud.dify.test",
     )
-    root = Flask(__name__)
-    root.register_blueprint(well_known.bp)
-    return root.test_client()
+    return _well_known_app.test_client()
 
 
 @pytest.mark.parametrize(

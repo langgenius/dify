@@ -1,5 +1,3 @@
-'use client'
-
 import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 import type { ActionItem, SearchResult } from './actions/types'
@@ -28,13 +26,13 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
 import { selectWorkflowNode } from '@/app/components/workflow/utils/node-navigation'
 import { useGetLanguage } from '@/context/i18n'
 import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { useMarketplace, useMarketplacePluginSearch } from '@/features/marketplace/client'
-import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isImeComposing } from '@/utils/ime'
 import { createActions, getActionSearchTerm, matchAction } from './actions'
@@ -184,8 +182,8 @@ type SearchSessionProps = {
 
 export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: SearchSessionProps) {
   const { t } = useTranslation(['app', 'common', 'skill', 'modelProvider', 'agentRoster'])
-  const pathname = usePathname()
-  const router = useRouter()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const defaultLocale = useGetLanguage()
   const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
   const { data: enableSkill } = useQuery(
@@ -463,7 +461,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
         if (result.metadata?.nodeId) selectWorkflowNode(result.metadata.nodeId, true)
         break
       default:
-        if (result.path) router.push(result.path)
+        if (result.path) void navigate(result.path)
     }
   }
 

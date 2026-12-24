@@ -308,12 +308,23 @@ _PERMISSION_PATH = "/webapp/permission"
 _SSO_PATH = "/sso/workspace/last-update-time"
 
 
+_AUDIO_APP: Flask | None = None
+
+
+def _get_audio_app() -> Flask:
+    global _AUDIO_APP
+    if _AUDIO_APP is None:
+        flask = Flask(__name__)
+        flask.register_blueprint(bp)
+        _AUDIO_APP = flask
+    return _AUDIO_APP
+
+
 def _audio_app(
     web_app: App, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch, *, enterprise: bool
 ) -> Flask:
-    flask = Flask(__name__)
-    flask.extensions["application_services"] = application_service_graph
-    flask.register_blueprint(bp)
+    flask = _get_audio_app()
+    monkeypatch.setitem(flask.extensions, "application_services", application_service_graph)
     monkeypatch.setattr(application_service_graph.webapp_access, "_webapp_auth_enabled", enterprise)
     monkeypatch.setattr(wraps, "extract_webapp_passport", lambda _code, _request: "passport")
     monkeypatch.setattr(

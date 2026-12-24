@@ -1,8 +1,11 @@
 import type { CreatorProfileViewModel } from '../model'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToStaticMarkup as renderToStaticMarkupWithoutRouter } from 'react-dom/server'
 import { describe, expect, it } from 'vite-plus/test'
+import { createRouterTestRenderer } from '@/test/navigation'
 import CreatorProfileView from '../view'
+
+const renderToStaticMarkup = createRouterTestRenderer(renderToStaticMarkupWithoutRouter)
 
 const profile: CreatorProfileViewModel = {
   profile: {

@@ -1,5 +1,3 @@
-'use client'
-
 import type { MouseEvent } from 'react'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 // oxlint-disable-next-line no-restricted-imports -- Mobile navigation uses a swipeable gesture drawer and triggers the mobile GotoAnything bottom sheet.
@@ -18,8 +16,8 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { gotoAnythingDrawerHandle } from '@/app/components/goto-anything/handles'
-import { usePathname } from '@/next/navigation'
 import { MainNavFooter, MainNavLogo, MainNavPanel } from '.'
 
 function isPlainLinkClick(event: MouseEvent) {
@@ -33,7 +31,7 @@ function isPlainLinkClick(event: MouseEvent) {
 export function MainNavMobileBar() {
   const { t } = useTranslation(['common', 'app'])
   const direction = useDirection()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const [openedOn, setOpenedOn] = useState<{ pathname: string } | null>(null)
   const isAtLeastMd = useMediaQuery('(width >= 48rem)', {})
   if (isAtLeastMd && openedOn) setOpenedOn(null)

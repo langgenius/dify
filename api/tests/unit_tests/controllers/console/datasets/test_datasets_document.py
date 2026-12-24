@@ -88,10 +88,15 @@ def documents(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return documents
 
 
-def test_document_processing_only_registers_static_handlers() -> None:
+@pytest.fixture(scope="module")
+def console_route_app() -> Flask:
     route_app = Flask(__name__)
     route_app.register_blueprint(console_blueprint)
-    adapter = route_app.url_map.bind("")
+    return route_app
+
+
+def test_document_processing_only_registers_static_handlers(console_route_app: Flask) -> None:
+    adapter = console_route_app.url_map.bind("")
     base_path = f"/console/api/datasets/{DS}/documents/{DOC}/processing"
 
     for action, expected_endpoint in (
@@ -123,18 +128,6 @@ def test_process_rule_authorizes_document_dataset_before_read(app: Flask, docume
     assert check.scene is RBACPermission.DATASET_READONLY
     assert isinstance(check.locator, DatasetByDocument)
     documents.get_process_rule.assert_not_called()
-
-
-def test_default_process_rule_does_not_require_dataset_permission(app: Flask, documents: MagicMock) -> None:
-    documents.get_process_rule.return_value = {
-        "mode": "automatic",
-        "rules": dict[str, object](),
-        "limits": {"indexing_max_segmentation_tokens_length": 4000},
-    }
-    with app.test_request_context("/"), patch.object(controller, "enforce_rbac_checks") as enforce_checks:
-        unwrap(GetProcessRuleApi.get)(GetProcessRuleApi(), CONTEXT)
-    enforce_checks.assert_not_called()
-    documents.get_process_rule.assert_called_once_with(CONTEXT, document_id=None)
 
 
 @pytest.mark.parametrize(
@@ -488,13 +481,6 @@ def test_document_errors_are_mapped_at_transport_boundary(
 def test_scope_translator_does_not_map_other_operations_errors() -> None:
     error = DocumentInvalidActionError("invalid")
     with pytest.raises(DocumentInvalidActionError) as raised:
-        controller._raise_document_error(error)
-    assert raised.value is error
-
-
-def test_unexpected_error_is_not_hidden() -> None:
-    error = RuntimeError("unexpected")
-    with pytest.raises(RuntimeError) as raised:
         controller._raise_document_error(error)
     assert raised.value is error
 

@@ -1,5 +1,3 @@
-'use client'
-
 import { useEffect, useEffectEvent } from 'react'
 import { createContext, useContextSelector } from 'use-context-selector'
 

@@ -1,4 +1,3 @@
-'use client'
 import type { SegmentImportResult } from '@dify/contracts/api/console/datasets/types.gen'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { cn } from '@langgenius/dify-ui/cn'

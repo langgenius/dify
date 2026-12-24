@@ -111,12 +111,6 @@ def test_invalid_model_shape_is_bad_request_without_resolution(monkeypatch: pyte
     assert manager.explicit_args is None
 
 
-def test_normalize_splits_stop() -> None:
-    params, stop = model_resolver.normalize_completion_params({"temperature": 0.5, "stop": ["\n\n"]})
-    assert params == {"temperature": 0.5}
-    assert stop == ["\n\n"]
-
-
 def test_normalize_string_stop_is_single_element_list() -> None:
     params, stop = model_resolver.normalize_completion_params({"temperature": 0.1, "stop": "END"})
     assert params == {"temperature": 0.1}

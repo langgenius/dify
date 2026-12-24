@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps, MouseEvent } from 'react'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'

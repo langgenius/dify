@@ -131,6 +131,7 @@ export function AgentLogDetailPanel({
             <Chat
               config={
                 {
+                  questionEditEnable: false,
                   show_thoughts: { enabled: true },
                   supportAnnotation: true,
                   supportFeedback: log.source?.type === 'webapp',

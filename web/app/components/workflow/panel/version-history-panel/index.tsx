@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -31,7 +29,6 @@ import {
 } from '@/service/workflow-queries'
 import { getErrorMessage } from '@/utils/error-message'
 import { useHooksStore } from '../../hooks-store/store'
-import { useDSL } from '../../hooks/use-DSL'
 import { useWorkflowRefreshDraft } from '../../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
 import { useStore, useWorkflowStore } from '../../store/workflow'
@@ -43,18 +40,18 @@ import {
 import DeleteConfirmModal from './delete-confirm-modal'
 import Empty from './empty'
 import Filter from './filter'
-import Loading from './loading'
 import RestoreConfirmModal from './restore-confirm-modal'
 import { useVersionMutations } from './use-version-mutations'
-import VersionHistoryItem from './version-history-item'
+import VersionHistoryItem, { VersionHistoryItemSkeleton } from './version-history-item'
 
 const HISTORY_PER_PAGE = 10
 
 export type VersionHistoryPanelProps = {
   latestVersionId?: string
+  onExportDSL?: (workflowId: string) => void
 }
 
-export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProps) => {
+export const VersionHistoryPanel = ({ latestVersionId, onExportDSL }: VersionHistoryPanelProps) => {
   const [filterValue, setFilterValue] = useState<WorkflowVersionFilterOptions>(
     WorkflowVersionFilterOptions.all,
   )
@@ -75,7 +72,6 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   const workflowStore = useWorkflowStore()
   const { handleRestoreFromPublishedWorkflow, handleLoadBackupDraft } = useWorkflowRun()
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
-  const { handleExportDSL } = useDSL()
   const setShowWorkflowVersionHistoryPanel = useStore((s) => s.setShowWorkflowVersionHistoryPanel)
   const currentVersion = useStore((s) => s.currentVersion)
   const setCurrentVersion = useStore((s) => s.setCurrentVersion)
@@ -193,7 +189,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
             break
           }
           if (!canImportExportDSL) return
-          handleExportDSL?.(false, item.id)
+          onExportDSL?.(item.id)
           break
       }
     },
@@ -204,7 +200,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
       restoreUpgradeDialog,
       canImportExportDSL,
       t,
-      handleExportDSL,
+      onExportDSL,
     ],
   )
 
@@ -395,7 +391,20 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
       <div className="flex h-0 flex-1 flex-col">
         <div className="flex-1 overflow-y-auto px-3 py-2">
           {isFetching && !versionHistory?.pages?.length ? (
-            <Loading />
+            <div
+              role="status"
+              aria-label={t(($) => $.loading, { ns: 'common' })}
+              className="relative w-full overflow-y-hidden"
+            >
+              <div className="absolute inset-s-0 top-0 z-10 size-full bg-dataset-chunk-list-mask-bg" />
+              {Array.from({ length: 8 }, (_, index) => (
+                <VersionHistoryItemSkeleton
+                  key={index}
+                  isDraft={index === 0}
+                  isLast={index === 7}
+                />
+              ))}
+            </div>
           ) : (
             <>
               {versionHistory?.pages?.map((page, pageNumber) =>
@@ -410,7 +419,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
                       latestVersionId={latestVersionId || ''}
                       onClick={handleVersionClick}
                       handleClickActionMenuItem={handleClickActionMenuItem.bind(null, item)}
-                      canImportExportDSL={canImportExportDSL}
+                      canImportExportDSL={canImportExportDSL && Boolean(onExportDSL)}
                       isLast={isLast}
                     />
                   )

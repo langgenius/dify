@@ -1,4 +1,3 @@
-'use client'
 import type { Credential, CustomCollectionBackend, CustomParamSchema, Emoji } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -35,6 +34,7 @@ import { consoleClient } from '@/service/console'
 import { AuthHeaderPrefix, AuthType } from '../types'
 import { selectApiSchemaParameters } from '../utils/query-select'
 import ConfigCredentials from './config-credentials'
+import { DeleteCustomToolDialog } from './delete-custom-tool-dialog'
 import GetSchema from './get-schema'
 import { TestApiContent } from './test-api'
 
@@ -43,7 +43,7 @@ type Props = {
   payload: any
   onHide: () => void
   onAdd?: (payload: CustomCollectionBackend) => void
-  onRemove?: () => void
+  onRemoved?: () => void
   onEdit?: (payload: CustomCollectionBackend) => void
 }
 // Add and Edit
@@ -53,7 +53,7 @@ const EditCustomCollectionModal = ({
   onHide,
   onAdd,
   onEdit,
-  onRemove,
+  onRemoved,
 }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
   const isAdd = !payload
@@ -78,7 +78,7 @@ const EditCustomCollectionModal = ({
           payload={payload}
           onAdd={onAdd}
           onEdit={onEdit}
-          onRemove={onRemove}
+          onRemoved={onRemoved}
         />
       </SheetContent>
     </Sheet>
@@ -89,7 +89,7 @@ function EditCustomCollectionModalContent({
   payload,
   onAdd,
   onEdit,
-  onRemove,
+  onRemoved,
 }: Omit<Props, 'open' | 'onHide'>) {
   const providerNameInputId = useId()
   const privacyPolicyInputId = useId()
@@ -473,10 +473,8 @@ function EditCustomCollectionModalContent({
           </div>
         </SheetBody>
         <SheetFooter>
-          {isEdit && (
-            <Button variant="primary" tone="destructive" className="me-auto" onClick={onRemove}>
-              {t(($) => $['operation.delete'], { ns: 'common' })}
-            </Button>
+          {isEdit && onRemoved && (
+            <DeleteCustomToolDialog provider={payload.provider} onDeleted={onRemoved} />
           )}
           <SheetClose render={<Button />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}

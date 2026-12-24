@@ -62,6 +62,7 @@ export const namespaces = [
   'knowledgeSpace',
   'oauth',
   'permission',
+  'permissionDescriptions',
   'permissionKeys',
   'pipeline',
   'plugin',

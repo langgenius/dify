@@ -1,4 +1,3 @@
-'use client'
 import type { ActivePluginType } from '../constants'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'

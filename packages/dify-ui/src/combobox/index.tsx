@@ -50,7 +50,6 @@ function Combobox<Value, Multiple extends boolean | undefined = false, Item = Va
 }
 
 const createComboboxItems = BaseCombobox.createItems
-const ComboboxRow = BaseCombobox.Row
 const useComboboxFilter = BaseCombobox.useFilter
 const useComboboxFilteredItems = BaseCombobox.useFilteredItems
 
@@ -99,8 +98,6 @@ type ComboboxCollectionProps<Item = unknown> = Omit<BaseCombobox.Collection.Prop
 function ComboboxCollection<Item = unknown>(props: ComboboxCollectionProps<Item>) {
   return <BaseCombobox.Collection {...props} />
 }
-
-type ComboboxRowProps = BaseCombobox.Row.Props
 
 // The popup is limited to the available height and lays its parts out in a column, so a status
 // sharing it with the list leaves the list to shrink. The popup scrolls only when nothing can.
@@ -368,22 +365,17 @@ function ComboboxItemText({ className, ...props }: ComboboxItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
 
-function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIndicatorProps) {
+type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'>
+
+function ComboboxItemIndicator({ className, ...props }: ComboboxItemIndicatorProps) {
   return (
     <BaseCombobox.ItemIndicator
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      {children ?? <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden="true" />}
+      <span className="i-dify-ui-ri-check-line size-4" aria-hidden />
     </BaseCombobox.ItemIndicator>
   )
-}
-
-type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'> & {
-  /**
-   * The indicator content. Renders a check icon when omitted.
-   */
-  children?: React.ReactNode
 }
 
 type ComboboxGroupLabelProps = BaseCombobox.GroupLabel.Props
@@ -558,7 +550,6 @@ export {
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
-  ComboboxRow,
   ComboboxSeparator,
   ComboboxStatus,
   ComboboxTrigger,
@@ -594,7 +585,6 @@ export type {
   ComboboxPortalProps,
   ComboboxPositionerProps,
   ComboboxProps,
-  ComboboxRowProps,
   ComboboxSeparatorProps,
   ComboboxStatusProps,
   ComboboxTriggerProps,

@@ -40,7 +40,6 @@ from core.entities.provider_configuration import (
 from core.entities.provider_entities import (
     CustomConfiguration,
     CustomProviderConfiguration,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
@@ -51,6 +50,7 @@ from core.plugin.entities.plugin_daemon import PluginDaemonBasicResponse, Plugin
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.plugin_service import PluginService
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelPropertyKey, ModelType
