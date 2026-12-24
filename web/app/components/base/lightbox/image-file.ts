@@ -69,8 +69,7 @@ export async function downloadImage(src: string, name: string | undefined) {
 }
 
 export function openImageInNewTab(src: string, alt: string) {
-  if (!URL.canParse(src, window.location.href)) return
-  const { protocol } = new URL(src, window.location.href)
+  const protocol = URL.parse(src, window.location.href)?.protocol
   if (protocol === 'http:' || protocol === 'https:') {
     window.open(src, '_blank', 'noopener')
     return

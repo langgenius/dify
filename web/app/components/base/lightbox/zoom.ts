@@ -1,3 +1,5 @@
+import { clamp } from 'es-toolkit/math'
+
 export type Point = { x: number; y: number }
 export type Size = { width: number; height: number }
 
@@ -29,5 +31,5 @@ export function isStrip(natural: Size, fitWidth: number) {
 
 export function getWheelFactor({ deltaY, deltaMode }: Pick<WheelEvent, 'deltaY' | 'deltaMode'>) {
   const pixels = deltaMode === 0 ? deltaY : deltaY * LINE_HEIGHT
-  return Math.exp(-Math.min(30, Math.max(-30, pixels)) * 0.01)
+  return Math.exp(-clamp(pixels, -30, 30) * 0.01)
 }

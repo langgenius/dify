@@ -1,5 +1,6 @@
 import type { MouseEvent, PointerEvent, RefObject } from 'react'
 import type { Point, Size } from './zoom'
+import { clamp } from 'es-toolkit/math'
 import { isEqual } from 'es-toolkit/predicate'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { getFitWidth, getMaxScale, getPresetScale, getWheelFactor, isStrip } from './zoom'
@@ -81,7 +82,7 @@ export function useImageZoom(popupRef: RefObject<HTMLElement | null>, imageKey: 
     const { scroller, image, natural, fitWidth } = current
     const anchor = point ?? getCenter(scroller)
     const max = getMaxScale(natural, fitWidth)
-    const clamped = Math.min(max, Math.max(1, target))
+    const clamped = clamp(target, 1, max)
     // Snap only on the way out: a gentle pinch starts with steps smaller than this.
     const next = target < current.scale && clamped < 1.01 ? 1 : clamped
     if (next === current.scale) return

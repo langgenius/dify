@@ -38,8 +38,7 @@ export function LightboxViewer() {
   // Without the source: a refetch that only signs the URL again keeps the element and its zoom.
   const imageKey = `${attempt}:${item?.value}`
   if (settled && settled.imageKey !== imageKey) setSettled(null)
-  const loadResult = settled
-  const result = item?.src ? loadResult : { size: null }
+  const result = item?.src ? settled : { size: null }
   const zoom = useImageZoom(popupRef, imageKey)
   const { scrollerRef, imageRef } = zoom
 
@@ -132,7 +131,7 @@ export function LightboxViewer() {
               )}
               onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
                 setSettled({ imageKey, size: { width, height } })
-                if (!loadResult) zoom.openStrip()
+                if (!settled) zoom.openStrip()
                 for (const neighbour of [previous, next])
                   if (neighbour) new Image().src = neighbour.src
               }}
