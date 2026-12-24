@@ -229,7 +229,7 @@ def _handles(node: DraftNode) -> list[str]:
         handles = [str(c.get("case_id", "")) for c in node.data.get("cases") or []] + ["false"]
     elif node.kind == "question-classifier":
         handles = [str(c.get("id", "")) for c in node.data.get("classes") or []]
-    elif node.kind == "human-input":
+    elif node.kind in {"human-input", "human-input-v2"}:
         actions = [str(a.get("id", "")) for a in node.data.get("user_actions") or [] if isinstance(a, dict)]
         handles = [*actions, "__timeout"] if actions else list(node.handles)
     else:
@@ -607,11 +607,14 @@ class DraftEditor:
 
     def _create(self, op: FragmentOperation) -> None:
         """Allocate stable canvas IDs and native settings on the tentative draft only."""
-        kind = op.node_type if op.kind == "node" else "code" if op.kind == "fail" else op.kind
+        raw_kind = op.node_type if op.kind == "node" else "code" if op.kind == "fail" else op.kind
+        kind = {"agent-v2": "agent", "human-input-v2": "human-input"}.get(raw_kind, raw_kind)
         if op.id in self.nodes or op.id in self.aliases or op.id in _SPECIAL or op.id in self.deleted:
             raise EditError(f"Duplicate or reserved node alias: {op.id}")
-        if (self.available and kind not in self.available) or kind in _ENTRIES | {"start-placeholder"}:
-            raise EditError(f"Unavailable node type: {kind}")
+        if (self.available and raw_kind not in self.available and kind not in self.available) or kind in _ENTRIES | {
+            "start-placeholder"
+        }:
+            raise EditError(f"Unavailable node type: {raw_kind}")
         if kind == ("end" if self.chat else "answer"):
             raise EditError("Incompatible output node for this editor.")
         if kind == "start" and any(n.kind in {"start", "start-placeholder"} for n in self.nodes.values()):
@@ -628,6 +631,8 @@ class DraftEditor:
         self.created.add(key)
         data = deepcopy(self.defaults(kind)) if op.kind == "node" else {}
         data.update(type=kind, title=op.title or op.tool or kind.upper(), desc="")
+        if raw_kind != kind:
+            data["version"] = "2"
         if kind in {"llm", "question-classifier", "parameter-extractor"}:
             data["model"] = deepcopy(self.model)
         if kind == "llm":
@@ -656,11 +661,17 @@ class DraftEditor:
         selectors: dict[str, list[str]] = {}
         variables = []
         for item in op.inputs:
-            if not item.name or item.name in values or "{{" in item.value or (item.source and item.value):
+            exact_token = _TOKEN.fullmatch(item.value.strip()) if not item.source and item.value else None
+            if (
+                not item.name
+                or item.name in values
+                or ("{{" in item.value and exact_token is None)
+                or (item.source and item.value)
+            ):
                 raise EditError("Use distinct input names and either a literal or a selector.")
-            if item.source:
-                path = [item.source, *item.output.split(".")]
-                if len(path) > 8 or not all(re.fullmatch(r"[\w-]+", part) for part in path):
+            if item.source or exact_token is not None:
+                path = [item.source, *item.output.split(".")] if item.source else exact_token[1].split(".")
+                if len(path) < 2 or len(path) > 8 or not all(re.fullmatch(r"[\w-]+", part) for part in path):
                     raise EditError("Use source=node and output=field or structured_output.field.")
                 variables.append({"variable": item.name, "value_selector": path})
                 selectors[item.name] = path
@@ -762,9 +773,38 @@ class DraftEditor:
                 "code": op.code,
                 "outputs": {k: {**v, "children": None} for k, v in fields.items()},
             }
+        if op.kind == "answer":
+            if op.prompt:
+                remaining = values.copy()
+
+                def _sub_answer(match: re.Match[str]) -> str:
+                    name = match[1].strip()
+                    if name in values:
+                        remaining.pop(name, None)
+                        return values[name]
+                    if not _TOKEN.fullmatch(match[0]):
+                        raise EditError("Use a declared input or {{#node.output#}}.")
+                    for k, v in values.items():
+                        if v == match[0]:
+                            remaining.pop(k, None)
+                    return match[0]
+
+                text = re.sub(r"\{\{(.*?)\}\}", _sub_answer, op.prompt)
+                if "{{" in _TOKEN.sub("", text):
+                    raise EditError("Malformed answer selector.")
+                parts = [text, *remaining.values()]
+                answer_text = "\n".join(part for part in parts if part)
+            else:
+                answer_text = "\n".join(v for v in values.values() if v)
+            if not answer_text:
+                raise EditError("Answer output requires a binding or prompt text.")
+            return {"answer": answer_text}
         if not variables:
-            raise EditError("Output requires a binding.")
-        return {"outputs": variables} if op.kind == "end" else {"answer": "\n".join(values.values())}
+            raise EditError(
+                "End output requires a binding in inputs, "
+                'e.g. [{"name":"result","source":"<node_id>","output":"text"}].'
+            )
+        return {"outputs": variables}
 
     def _edit(self, op: FragmentOperation) -> None:
         """Apply one non-creation call to a tentative graph or reject the whole group."""
@@ -826,19 +866,27 @@ class DraftEditor:
             if node.kind not in {"start", "start-placeholder"}:
                 raise EditError("Input requires the existing Start.")
             node.data["type"] = "start"
+            start_types = {
+                "string": "paragraph",
+                "number": "number",
+                "integer": "number",
+                "boolean": "checkbox",
+                "object": "json_object",
+            }
             for field in op.fields:
-                if field.type != "string" or field.name in outputs(node):
-                    raise EditError("Start inputs must be new string fields.")
-                node.data.setdefault("variables", []).append(
-                    {
-                        "variable": field.name,
-                        "label": field.name,
-                        "type": "paragraph",
-                        "required": True,
-                        "max_length": 4096,
-                        "options": [],
-                    }
-                )
+                var_type = start_types.get(field.type)
+                if var_type is None or field.name in outputs(node):
+                    raise EditError("Start inputs must be new string, number, integer, boolean or object fields.")
+                entry: dict[str, Any] = {
+                    "variable": field.name,
+                    "label": field.name,
+                    "type": var_type,
+                    "required": True,
+                    "options": [],
+                }
+                if var_type == "paragraph":
+                    entry["max_length"] = 4096
+                node.data.setdefault("variables", []).append(entry)
         elif op.kind == "update":
             if node.kind != op.node_type:
                 raise EditError("Update target type mismatch.")
@@ -991,10 +1039,27 @@ class DraftEditor:
                 for e in self.links
             )
         )
+
+        def _normalize_selector(path: list[str]) -> list[str]:
+            owner = self.resolve(path[0])
+            rest = path[1:]
+            producer = self.nodes.get(owner)
+            if (
+                producer is not None
+                and producer.kind == "llm"
+                and producer.data.get("structured_output_enabled")
+                and rest
+                and rest[0] not in {"text", "structured_output", "reasoning_content", "usage", "finish_reason", "files"}
+            ):
+                props = (producer.data.get("structured_output") or {}).get("schema", {}).get("properties", {})
+                if isinstance(props, dict) and rest[0] in props:
+                    return [owner, "structured_output", *rest]
+            return [owner, *rest]
+
         for key in self.created | self.edited:
             if key in self.nodes:
                 node = self.nodes[key]
-                node.data = _selectors(node.data, lambda p: [self.resolve(p[0]), *p[1:]])
+                node.data = _selectors(node.data, _normalize_selector)
         for node in self.nodes.values():
             if node.kind == "iteration" and node.id in self.created | self.edited:
                 for name, field in [("iterator_selector", "iterator_input_type"), ("output_selector", "output_type")]:
@@ -1080,7 +1145,7 @@ class DraftEditor:
                     yield f"Invalid automatic entry for {key}."
                 elif not outgoing[entry.id]:
                     yield f"{key}: connect the automatic entry to the first child."
-            if node.kind in {"if-else", "question-classifier", "human-input"}:
+            if node.kind in {"if-else", "question-classifier", "human-input", "human-input-v2"}:
                 handles = _handles(node)
                 if node.kind in {"if-else", "question-classifier"} and (
                     not handles or not all(handles) or len(handles) != len(set(handles))

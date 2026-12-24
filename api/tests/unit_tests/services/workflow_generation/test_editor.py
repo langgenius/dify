@@ -56,7 +56,7 @@ def editor() -> DraftEditor:
         (Op(kind="bind_alias", id="a", target="missing"), "fresh"),
         (Op(kind="unlink", id="s", target="missing"), "missing connection"),
         (Op(kind="delete", id="missing"), "Unknown node"),
-        (Op(kind="input", id="s", fields=[FragmentField(name="x", type="number")]), "new string"),
+        (Op(kind="input", id="s", fields=[FragmentField(name="x", type="array[string]")]), "Start inputs must be new"),
         (Op(kind="replace_variable_reference", id="s", config={"old": "x", "new": []}), "two variable"),
         (Op(kind="replace_variable_reference", id="s", config={}), "Invalid node settings"),
     ],

@@ -1807,7 +1807,7 @@ def test_inspect_node_include_config_redacts_secrets_and_preserves_editable_fiel
             assert replies[1]["config"]["method"] == "post"
             assert "authorization" not in replies[1]["config"]
             assert "headers" not in replies[1]["config"]
-            yield tool_chunk(("final_result", "{}"))
+            yield tool_chunk(("final_result", '{"clarification":"Config inspected."}'))
 
     frames = [
         event
@@ -1967,7 +1967,7 @@ def test_search_nodes_and_list_available_variables_across_scopes() -> None:
             it_vars = {(tuple(v["selector"]), v["type"]) for v in replies[2]["variables"]}
             assert (("it", "item"), "any") in it_vars
             assert (("it", "index"), "number") in it_vars
-            yield tool_chunk(("final_result", "{}"))
+            yield tool_chunk(("final_result", '{"clarification":"Variables inspected."}'))
 
     frames = [
         event
@@ -2064,3 +2064,110 @@ def test_bind_typed_tool_parameters_and_report_credential_requirement(monkeypatc
     assert tool_nodes[-1].data["tool_parameters"]["points"] == {"type": "constant", "value": 5}
     assert tool_nodes[-1].data["tool_parameters"]["urgent"] == {"type": "constant", "value": True}
     assert tool_nodes[-1].data["tool_configurations"]["priority"] == {"type": "constant", "value": "High"}
+
+
+# spec: workflow-point-and-talk/reject-invalid-edits
+def test_empty_final_result_prompts_repair_instead_of_empty_plan() -> None:
+    """Calling final_result({}) with zero edits triggers an in-turn repair instead of returning an empty plan."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": [{"variable": "q", "type": "string"}]}},
+                {"id": "e", "data": {"type": "end", "outputs": [{"variable": "out", "value_selector": ["s", "q"]}]}},
+            ],
+            "links": [{"source": "s", "target": "e"}],
+        }
+    )
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        if turns == 1:
+            yield tool_chunk(("final_result", "{}"))
+        else:
+            replies = [
+                json.loads(m.content)
+                for m in messages
+                if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+            ]
+            assert "No edits were emitted yet" in replies[-1]["error"]
+            yield tool_chunk(
+                (
+                    "emit_operation",
+                    json.dumps(
+                        {
+                            "kind": "input",
+                            "id": "s",
+                            "fields": [
+                                {"name": "amount_usd", "type": "number"},
+                                {"name": "urgent", "type": "boolean"},
+                            ],
+                        }
+                    ),
+                ),
+                ("final_result", "{}"),
+            )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(
+            ScriptedModel(invoke), "tenant", "Add amount_usd and urgent to Start", "{}", draft=draft
+        )
+        if isinstance(event, tuple)
+    ]
+    assert turns == 2
+    assert frames[-1][1]
+    start_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.id == "s"]
+    var_types = {v["variable"]: v["type"] for v in start_nodes[-1].data["variables"]}
+    assert var_types["amount_usd"] == "number"
+    assert var_types["urgent"] == "checkbox"
+
+
+# spec: workflow-point-and-talk/bind-variables-inside-a-prompt
+def test_structured_output_selector_shorthand_and_end_token_are_normalized() -> None:
+    """Short LLM structured field selectors and {{#node.field#}} End values normalize cleanly."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [{"id": "s", "data": {"type": "start", "variables": [{"variable": "q", "type": "string"}]}}],
+            "links": [],
+        }
+    )
+
+    def invoke(*_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        yield tool_chunk(
+            (
+                "apply_edits",
+                json.dumps(
+                    {
+                        "operations": [
+                            {
+                                "kind": "llm",
+                                "id": "screen",
+                                "prompt": "Check {{q}}",
+                                "inputs": [{"name": "q", "source": "s", "output": "q"}],
+                                "fields": [{"name": "risk_level", "type": "string"}],
+                            },
+                            {
+                                "kind": "end",
+                                "id": "done",
+                                "inputs": [{"name": "risk", "value": "{{#screen.risk_level#}}"}],
+                            },
+                            {"kind": "link", "id": "s", "target": "screen"},
+                            {"kind": "link", "id": "screen", "target": "done"},
+                        ]
+                    }
+                ),
+            ),
+            ("final_result", "{}"),
+        )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(ScriptedModel(invoke), "tenant", "Screen risk", "{}", draft=draft)
+        if isinstance(event, tuple)
+    ]
+    assert frames[-1][1]
+    end_nodes = [n for plan, _ in frames if plan.changes for n in plan.changes.nodes if n.kind == "end"]
+    selector = end_nodes[-1].data["outputs"][0]["value_selector"]
+    assert selector[1:] == ["structured_output", "risk_level"]
