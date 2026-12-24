@@ -23,7 +23,7 @@ export function PermissionSetList({
   resourceType,
   editorHandle,
   viewerHandle,
-  addedId,
+  savedId,
   onDuplicate,
   onDelete,
 }: {
@@ -31,7 +31,7 @@ export function PermissionSetList({
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
-  addedId?: string
+  savedId?: string
   onDuplicate: (policy: AccessPolicy) => void
   onDelete: (policy: AccessPolicy) => void
 }) {
@@ -53,7 +53,7 @@ export function PermissionSetList({
               resourceType={resourceType}
               editorHandle={editorHandle}
               viewerHandle={viewerHandle}
-              isAdded={policy.id === addedId}
+              isLastSaved={policy.id === savedId}
               onDuplicate={() => onDuplicate(policy)}
               onDelete={() => onDelete(policy)}
             />
@@ -67,7 +67,7 @@ function PermissionSetRow({
   policy,
   roles,
   resourceType,
-  isAdded,
+  isLastSaved,
   editorHandle,
   viewerHandle,
   onDuplicate,
@@ -77,7 +77,7 @@ function PermissionSetRow({
   resourceType: RbacResourceType
   editorHandle: SheetHandle<PermissionSetEditorTarget>
   viewerHandle: SheetHandle<PermissionSetViewerTarget>
-  isAdded: boolean
+  isLastSaved: boolean
   onDuplicate: () => void
   onDelete: () => void
 }) {
@@ -88,7 +88,7 @@ function PermissionSetRow({
 
   return (
     <li
-      ref={isAdded ? scrollIntoView : undefined}
+      ref={isLastSaved ? scrollIntoView : undefined}
       className="relative flex items-center gap-4 border-b border-divider-subtle px-3 py-3 hover:bg-state-base-hover-subtle has-data-popup-open:bg-state-base-hover-subtle"
     >
       {policy.is_builtin ? (

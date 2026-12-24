@@ -7,17 +7,13 @@ import type { AccessLevelDefinition } from './access-levels'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useId, useRef } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocale } from '#i18n'
 import { getAccessLevelNameKey } from './access-levels'
-import { PERMISSION_REQUIREMENTS } from './permission-requirements'
 import { getPermissionDescription, getPermissionName } from './permission-text'
 
 export type PermissionSelection = {
   keys: ReadonlySet<string>
-  /** Permissions the owner of the selection can hold. A permission set holds no workspace ones. */
-  grantableKeys: ReadonlySet<string>
   /** Omitted when the permissions can only be read. */
   onKeysChange?: (keys: ReadonlySet<string>) => void
   /** Permissions held through an assigned permission set, by its name. They cannot be cleared here. */
@@ -44,7 +40,6 @@ export function PermissionChecklist({
   resourceType,
   levels = NO_LEVELS,
   isFiltered = false,
-  requiredKey,
   className,
   ...selection
 }: PermissionSelection & {
@@ -53,12 +48,9 @@ export function PermissionChecklist({
   levels?: AccessLevelDefinition[]
   /** Whether a search left out some permissions. A group cannot be toggled as a whole then. */
   isFiltered?: boolean
-  /** A permission that the selection as a whole needs. */
-  requiredKey?: string
   className?: string
 }) {
   const { t } = useTranslation(['permission'])
-  const containerRef = useRef<HTMLDivElement>(null)
   const levelOf = (key: string) => levels.find((definition) => definition.keys.has(key))?.level
   const sections: PermissionSection[] = resourceType
     ? [
@@ -79,31 +71,17 @@ export function PermissionChecklist({
     : [{ id: 'all', permissions }]
 
   return (
-    <div ref={containerRef} tabIndex={-1} className={cn('outline-hidden', className)}>
-      <div className="flex flex-col gap-4">
-        {sections.map(
-          (section) =>
-            section.permissions.length > 0 && (
-              <PermissionGroup
-                key={section.id}
-                section={section}
-                canToggle={!isFiltered && section.permissions.length > 1}
-                {...selection}
-              />
-            ),
-        )}
-      </div>
-      {selection.onKeysChange && (
-        <MissingRequirements
-          permissions={permissions}
-          requiredKey={requiredKey}
-          {...selection}
-          onKeysChange={(keys) => {
-            selection.onKeysChange?.(keys)
-            // The button that was used goes away with the requirement.
-            containerRef.current?.focus({ preventScroll: true })
-          }}
-        />
+    <div className={cn('flex flex-col gap-4', className)}>
+      {sections.map(
+        (section) =>
+          section.permissions.length > 0 && (
+            <PermissionGroup
+              key={section.id}
+              section={section}
+              canToggle={!isFiltered && section.permissions.length > 1}
+              {...selection}
+            />
+          ),
       )}
     </div>
   )
@@ -124,6 +102,8 @@ function PermissionGroup({
       </section>
     )
 
+  const canToggleAny = canToggle && permissions.some(({ key }) => !defaultSetPermissions.has(key))
+
   return (
     <CheckboxGroup
       aria-labelledby={title && `${id}-title`}
@@ -141,30 +121,32 @@ function PermissionGroup({
         onKeysChange(nextKeys)
       }}
     >
-      {title && (
-        <div className="mb-0.5 flex items-center gap-2 px-2 py-1">
-          {canToggle && (
+      {title &&
+        (canToggle ? (
+          <label
+            className={cn(
+              'mb-0.5 flex w-fit items-center gap-2 rounded-lg px-2 py-1 system-sm-semibold text-text-secondary',
+              canToggleAny && 'cursor-pointer hover:bg-state-base-hover',
+            )}
+          >
             <Checkbox
               parent
-              id={`${id}-parent`}
-              disabled={permissions.every(({ key }) => defaultSetPermissions.has(key))}
+              aria-labelledby={`${id}-title`}
+              disabled={!canToggleAny}
               onKeyDown={preventEnterSubmit}
             />
-          )}
-          <label
+            <span id={`${id}-title`}>{title}</span>
+          </label>
+        ) : (
+          // In line with the titles of the groups that have a checkbox.
+          <p
             id={`${id}-title`}
-            htmlFor={canToggle ? `${id}-parent` : undefined}
-            className="system-sm-semibold text-text-secondary"
+            className="mb-0.5 py-1 ps-8 pe-2 system-sm-semibold text-text-secondary"
           >
             {title}
-          </label>
-        </div>
-      )}
-      <PermissionItems
-        permissions={permissions}
-        isNested={title !== undefined && canToggle}
-        {...selection}
-      />
+          </p>
+        ))}
+      <PermissionItems permissions={permissions} isNested={title !== undefined} {...selection} />
     </CheckboxGroup>
   )
 }
@@ -233,7 +215,7 @@ function PermissionItem({
       <label
         htmlFor={id}
         className={cn(
-          'col-start-2 system-sm-medium text-text-secondary after:absolute after:inset-0',
+          'col-start-2 system-sm-regular text-text-secondary after:absolute after:inset-0',
           !defaultSetName && 'cursor-pointer',
         )}
       >
@@ -247,71 +229,12 @@ function PermissionItem({
         className="relative col-start-1 row-start-1"
         onKeyDown={preventEnterSubmit}
       />
-      <p id={`${id}-description`} className="col-start-2 system-xs-regular text-text-tertiary">
-        {defaultSetName === undefined
-          ? description
-          : t(($) => $['checklist.fromSet'], { name: defaultSetName })}
-      </p>
+      <div id={`${id}-description`} className="col-start-2 system-xs-regular text-text-tertiary">
+        <p>{description}</p>
+        {defaultSetName !== undefined && (
+          <p>{t(($) => $['checklist.fromSet'], { name: defaultSetName })}</p>
+        )}
+      </div>
     </li>
-  )
-}
-
-/**
- * Names what the selection still needs to be of full use. It follows the list, so that a click does
- * not move the checkboxes under the pointer.
- */
-function MissingRequirements({
-  permissions,
-  requiredKey,
-  keys,
-  grantableKeys,
-  onKeysChange,
-  defaultSetPermissions = NO_DEFAULT_PERMISSIONS,
-}: PermissionSelection & { permissions: PermissionCatalogItem[]; requiredKey?: string }) {
-  const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
-  const locale = useLocale()
-  const isHeld = (key: string) => keys.has(key) || defaultSetPermissions.has(key)
-  const isMissing = (key: string) => grantableKeys.has(key) && !isHeld(key)
-  const dependents = new Map<string, string[]>()
-  if (requiredKey && isMissing(requiredKey)) dependents.set(requiredKey, [])
-  for (const { key, name } of permissions) {
-    const required = PERMISSION_REQUIREMENTS[key]
-    if (!required || !isHeld(key) || !isMissing(required)) continue
-    dependents.set(required, [...(dependents.get(required) ?? []), getPermissionName(t, key, name)])
-  }
-
-  return (
-    // Always in the page, so that the first requirement is announced too.
-    <div role="status">
-      {dependents.size > 0 && (
-        <ul className="mt-4 px-2 system-xs-regular text-text-warning">
-          {[...dependents].map(([required, names]) => (
-            <li key={required}>
-              {names.length > 0 && (
-                <>
-                  <span className="system-xs-medium">
-                    {new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(
-                      names,
-                    )}
-                  </span>
-                  {' · '}
-                </>
-              )}
-              {t(($) => $['checklist.requires'], { permission: getPermissionName(t, required) })}{' '}
-              {/* Managing roles is control over every permission, so it is only granted by choosing it. */}
-              {required !== 'workspace.role.manage' && (
-                <button
-                  type="button"
-                  className="rounded-sm system-xs-medium text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                  onClick={() => onKeysChange?.(new Set([...keys, required]))}
-                >
-                  {t(($) => $['checklist.grantRequired'])}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   )
 }

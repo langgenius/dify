@@ -1,6 +1,7 @@
 import type { RoleUpsertRequest } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ComponentProps, ReactNode } from 'react'
 import type { EditorRefs } from './editor-sheet'
+import type { MissingRequirement } from './permission-requirements'
 import { Button } from '@langgenius/dify-ui/button'
 import { Form } from '@langgenius/dify-ui/form'
 import {
@@ -18,6 +19,7 @@ import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { NameFields } from './name-fields'
 import { PermissionChanges } from './permission-changes'
 import { getPermissionChanges } from './permission-diff'
+import { RequirementHint } from './requirement-hint'
 
 const NO_KEYS: readonly string[] = []
 
@@ -27,6 +29,7 @@ export function EditorForm({
   title,
   description,
   impact,
+  findRequirement,
   error,
   isSaving,
   onSave,
@@ -45,6 +48,8 @@ export function EditorForm({
     description: string
     /** Who or what the changed permissions affect. */
     impact?: string
+    /** Finds a permission that the draft still needs. */
+    findRequirement: (keys: ReadonlySet<string>) => MissingRequirement | undefined
     error: unknown
     isSaving: boolean
     onSave: (body: Required<RoleUpsertRequest>) => void
@@ -60,6 +65,7 @@ export function EditorForm({
   const [keys, setKeys] = useState<ReadonlySet<string>>(() => new Set(savedKeys))
   const errorMessage = useRequestErrorMessage(error)
   const changes = getPermissionChanges(savedKeys, keys)
+  const requirement = findRequirement(keys)
   const isDirty =
     changes.length > 0 ||
     fields.name !== savedFields.name ||
@@ -93,13 +99,27 @@ export function EditorForm({
         {children(keys, setKeys)}
       </SheetBody>
       <SheetFooter>
-        {errorMessage ? (
-          <p role="alert" className="me-auto system-xs-regular text-text-destructive">
-            {errorMessage}
-          </p>
-        ) : (
-          saved && changes.length > 0 && <PermissionChanges changes={changes} impact={impact} />
-        )}
+        <div className="me-auto min-w-0">
+          {errorMessage ? (
+            <p role="alert" className="system-xs-regular text-text-destructive">
+              {errorMessage}
+            </p>
+          ) : (
+            <>
+              {saved && changes.length > 0 && (
+                <PermissionChanges
+                  changes={changes}
+                  impact={impact}
+                  isSummary={requirement !== undefined}
+                />
+              )}
+              <RequirementHint
+                requirement={requirement}
+                onGrant={(key) => setKeys(new Set([...keys, key]))}
+              />
+            </>
+          )}
+        </div>
         <SheetClose render={<Button />} disabled={isSaving}>
           {t(($) => $['operation.cancel'])}
         </SheetClose>

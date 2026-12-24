@@ -42,16 +42,13 @@ export function PermissionEditor({
   roleId,
   keys,
   onKeysChange,
-}: Omit<PermissionSelection, 'defaultSetPermissions' | 'grantableKeys'> & { roleId?: string }) {
+}: Omit<PermissionSelection, 'defaultSetPermissions'> & { roleId?: string }) {
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: catalog } = useSuspenseQuery(roleCatalogOptions())
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
   const areas = catalog.groups ?? []
-  const grantableKeys = new Set(
-    areas.flatMap((group) => group.permissions?.map(({ key }) => key) ?? []),
-  )
   const groups = [
     ...areas.filter(({ group_key }) => isResourceType(group_key)),
     ...areas.filter(({ group_key }) => !isResourceType(group_key)),
@@ -91,7 +88,6 @@ export function PermissionEditor({
               group,
               matches: query ? matches : undefined,
               keys,
-              grantableKeys,
               onKeysChange,
             }
             return isResourceType(key) ? (
@@ -160,8 +156,6 @@ function PermissionArea({
       .map(({ key, name }) => getPermissionName(t, key, name)),
   )
 
-  const needsPreview = held.some(({ key }) => levelIndex(key) >= 0)
-
   return (
     <Collapsible open={isExpanded || matches !== undefined} onOpenChange={setIsExpanded}>
       <CollapsibleTrigger
@@ -179,7 +173,7 @@ function PermissionArea({
                 access={getResourceAccess(
                   levels,
                   group.permissions.map(({ key }) => key),
-                  new Set(held.map(({ key }) => key)),
+                  new Set([...keys, ...(defaultSetPermissions?.keys() ?? [])]),
                 )}
                 resourceType={resourceType}
                 className="shrink-0 system-xs-regular text-text-secondary"
@@ -208,7 +202,6 @@ function PermissionArea({
           isFiltered={matches !== undefined}
           resourceType={resourceType}
           levels={levels}
-          requiredKey={needsPreview ? `${resourceType}.acl.preview` : undefined}
           className="border-t border-divider-subtle bg-background-section px-2 py-3 sm:ps-9"
           {...selection}
         />

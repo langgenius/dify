@@ -200,8 +200,22 @@ it('names a needed permission without moving the list, and grants it on request'
   await grant.click()
   await expect.element(sheet.getByRole('checkbox', permission('app.acl.preview'))).toBeChecked()
   await expect.element(grant).not.toBeInTheDocument()
-  expect(document.activeElement?.contains(edit.element())).toBe(true)
-  expect(document.activeElement?.getAttribute('role')).not.toBe('dialog')
+  await expect.element(sheet.getByRole('status')).toHaveFocus()
+})
+
+it('keeps the needed permission in sight while the list is scrolled', async () => {
+  const { screen } = await renderPage()
+  const sheet = await openRole(screen, 'Support')
+  await sheet.getByRole('button', { name: /^permission.group.app/ }).click()
+  await sheet.getByRole('button', { name: /^permission.group.dataset/ }).click()
+  await sheet.getByRole('checkbox', permission('app.acl.edit')).click()
+  await sheet.getByRole('checkbox', permission('dataset.acl.delete')).click()
+  const hint = sheet.getByRole('status')
+  await expect.element(hint).toBeInViewport()
+  await expect.element(hint).toMatchTextContent(/requires:.*dataset\.acl\.preview/)
+
+  await sheet.getByRole('button', { name: 'permission.checklist.grantRequired' }).click()
+  await expect.element(hint).toMatchTextContent(/requires:.*app\.acl\.preview/)
 })
 
 it('leaves granting role management to its own checkbox', async () => {

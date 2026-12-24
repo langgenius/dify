@@ -30,13 +30,13 @@ import { scrollIntoView } from './scroll-into-view'
 export function RoleList({
   editorHandle,
   viewerHandle,
-  addedId,
+  savedId,
   onDuplicate,
   onDelete,
 }: {
   editorHandle: SheetHandle<RoleEditorTarget>
   viewerHandle: SheetHandle<RbacRole>
-  addedId?: string
+  savedId?: string
   onDuplicate: (role: RbacRole) => void
   onDelete: (role: RbacRole) => void
 }) {
@@ -69,7 +69,7 @@ export function RoleList({
                   key={role.id}
                   role={role}
                   memberCount={members && getRoleMembers(members, role.id).length}
-                  isAdded={role.id === addedId}
+                  isLastSaved={role.id === savedId}
                   editorHandle={editorHandle}
                   viewerHandle={viewerHandle}
                   onDuplicate={() => onDuplicate(role)}
@@ -87,7 +87,7 @@ export function RoleList({
 function RoleRow({
   role,
   memberCount,
-  isAdded,
+  isLastSaved,
   editorHandle,
   viewerHandle,
   onDuplicate,
@@ -96,7 +96,7 @@ function RoleRow({
   role: RbacRole
   /** Unknown until the members have loaded. */
   memberCount?: number
-  isAdded: boolean
+  isLastSaved: boolean
   editorHandle: SheetHandle<RoleEditorTarget>
   viewerHandle: SheetHandle<RbacRole>
   onDuplicate: () => void
@@ -113,7 +113,7 @@ function RoleRow({
 
   return (
     <tr
-      ref={isAdded ? scrollIntoView : undefined}
+      ref={isLastSaved ? scrollIntoView : undefined}
       className="relative border-b border-divider-subtle hover:bg-state-base-hover-subtle has-data-popup-open:bg-state-base-hover-subtle"
     >
       <th scope="row" aria-labelledby={nameId} className="py-3 ps-3 pe-4 text-start font-normal">

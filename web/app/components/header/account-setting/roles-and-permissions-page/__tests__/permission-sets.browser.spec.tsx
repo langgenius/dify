@@ -290,3 +290,21 @@ it('shows the next permission set after one whose permissions failed to load', a
   const sheet = screen.getByRole('dialog', { name: 'dataset full' })
   await expect.element(sheet.getByText(/^permissionKeys.dataset.acl.edit/)).toBeVisible()
 })
+
+it('scrolls to a new permission set that lands below the fold', async () => {
+  data.sets.agent.push(
+    ...Array.from({ length: 8 }, (_, index) =>
+      permissionSet('agent', { index: 60 + index, name: `Agent set ${index}` }),
+    ),
+  )
+  const screen = await renderSets()
+  await screen.getByRole('button', { name: 'permission.accessRule.newPermissionSet' }).click()
+  await screen.getByRole('menuitem', { name: 'permission.group.agent' }).click()
+  const sheet = screen.getByRole('dialog')
+  await sheet.getByRole('textbox', { name: 'permission.permissionSet.nameLabel' }).fill('Runners')
+  await sheet.getByRole('button', { name: 'common.operation.create' }).click()
+  await expect.element(sheet).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('button', { name: 'Runners', exact: true }))
+    .toBeInViewport()
+})
