@@ -1,5 +1,6 @@
 import type { PermissionCatalogItem } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -26,27 +27,102 @@ const NO_DEFAULT_PERMISSIONS: ReadonlyMap<string, string> = new Map()
 
 export function PermissionChecklist({
   sections,
+  canToggleSections = true,
   className,
   ...selection
-}: PermissionSelection & { sections: PermissionSection[]; className?: string }) {
+}: PermissionSelection & {
+  sections: PermissionSection[]
+  /** Off while a section lists only some of its permissions. */
+  canToggleSections?: boolean
+  className?: string
+}) {
   return (
     <div className={cn('flex flex-col gap-4', className)}>
       {sections.map(
         (section) =>
           section.permissions.length > 0 && (
-            <section key={section.id}>
-              {section.title && (
-                <h4 className="mb-1 px-2 system-xs-semibold text-text-tertiary">{section.title}</h4>
-              )}
-              <ul className="grid gap-x-4 sm:grid-cols-2">
-                {section.permissions.map((permission) => (
-                  <PermissionItem key={permission.key} permission={permission} {...selection} />
-                ))}
-              </ul>
-            </section>
+            <PermissionGroup
+              key={section.id}
+              section={section}
+              canToggle={canToggleSections && section.permissions.length > 1}
+              {...selection}
+            />
           ),
       )}
     </div>
+  )
+}
+
+function PermissionGroup({
+  section: { title, permissions },
+  canToggle,
+  ...selection
+}: PermissionSelection & { section: PermissionSection; canToggle: boolean }) {
+  const id = useId()
+  const { keys, onKeysChange, defaultSetPermissions = NO_DEFAULT_PERMISSIONS } = selection
+  if (!onKeysChange)
+    return (
+      <section>
+        {title && <h4 className="mb-1 px-2 system-xs-semibold text-text-tertiary">{title}</h4>}
+        <PermissionItems permissions={permissions} isNested={false} {...selection} />
+      </section>
+    )
+
+  return (
+    <CheckboxGroup
+      aria-labelledby={title && `${id}-title`}
+      value={permissions.flatMap(({ key }) =>
+        keys.has(key) || defaultSetPermissions.has(key) ? [key] : [],
+      )}
+      allValues={permissions.map(({ key }) => key)}
+      onValueChange={(checkedKeys) => {
+        const nextKeys = new Set(keys)
+        for (const { key } of permissions) {
+          if (defaultSetPermissions.has(key)) continue
+          if (checkedKeys.includes(key)) nextKeys.add(key)
+          else nextKeys.delete(key)
+        }
+        onKeysChange(nextKeys)
+      }}
+    >
+      {title && (
+        <div className="mb-0.5 flex items-center gap-2 px-2 py-1">
+          {canToggle && (
+            <Checkbox
+              parent
+              id={`${id}-parent`}
+              disabled={permissions.every(({ key }) => defaultSetPermissions.has(key))}
+            />
+          )}
+          <label
+            id={`${id}-title`}
+            htmlFor={canToggle ? `${id}-parent` : undefined}
+            className="system-sm-semibold text-text-secondary"
+          >
+            {title}
+          </label>
+        </div>
+      )}
+      <PermissionItems
+        permissions={permissions}
+        isNested={title !== undefined && canToggle}
+        {...selection}
+      />
+    </CheckboxGroup>
+  )
+}
+
+function PermissionItems({
+  permissions,
+  isNested,
+  ...selection
+}: PermissionSelection & { permissions: PermissionCatalogItem[]; isNested: boolean }) {
+  return (
+    <ul className={cn('grid gap-x-4 sm:grid-cols-2', isNested && 'ps-6')}>
+      {permissions.map((permission) => (
+        <PermissionItem key={permission.key} permission={permission} {...selection} />
+      ))}
+    </ul>
   )
 }
 
@@ -117,16 +193,10 @@ function PermissionItem({
         </label>
         <Checkbox
           id={id}
-          checked={granted}
+          value={permission.key}
           disabled={defaultSetName !== undefined}
           aria-describedby={`${id}-description`}
           className="relative col-start-1 row-start-1"
-          onCheckedChange={(checked) => {
-            const nextKeys = new Set(keys)
-            if (checked) nextKeys.add(permission.key)
-            else nextKeys.delete(permission.key)
-            onKeysChange(nextKeys)
-          }}
         />
         <p id={`${id}-description`} className="col-start-2 system-xs-regular text-text-tertiary">
           {defaultSetName === undefined
@@ -135,17 +205,38 @@ function PermissionItem({
         </p>
       </div>
       {isRequirementMissing && (
-        <p className="ms-8 me-2 mb-1.5 system-xs-regular text-text-warning">
-          {t(($) => $['checklist.requires'], { permission: getPermissionName(t, requiredKey) })}{' '}
-          <button
-            type="button"
-            className="rounded-sm system-xs-medium text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-            onClick={() => onKeysChange(new Set([...keys, requiredKey]))}
-          >
-            {t(($) => $['checklist.grantRequired'])}
-          </button>
-        </p>
+        <MissingRequirement
+          name={getPermissionName(t, requiredKey)}
+          onGrant={() => onKeysChange(new Set([...keys, requiredKey]))}
+          className="ms-8 me-2 mb-1.5"
+        />
       )}
     </li>
+  )
+}
+
+/** Names a permission that others need, next to the action that grants it. */
+export function MissingRequirement({
+  name,
+  onGrant,
+  className,
+}: {
+  name: string
+  onGrant: () => void
+  className?: string
+}) {
+  const { t } = useTranslation(['permission'])
+
+  return (
+    <p className={cn('system-xs-regular text-text-warning', className)}>
+      {t(($) => $['checklist.requires'], { permission: name })}{' '}
+      <button
+        type="button"
+        className="rounded-sm system-xs-medium text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+        onClick={onGrant}
+      >
+        {t(($) => $['checklist.grantRequired'])}
+      </button>
+    </p>
   )
 }

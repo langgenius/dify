@@ -199,12 +199,18 @@ export function workspaceApi(data: () => ReturnType<typeof createWorkspaceData>)
                   item('ip_policy.view'),
                   item('ip_policy.manage'),
                   item('customization.manage'),
+                  item('billing.manage'),
+                  item('billing.subscription.manage'),
                 ],
               },
               {
                 group_key: 'app',
                 group_name: 'Apps',
-                permissions: [item('app.create_and_management'), ...resourceKeys.app.map(item)],
+                permissions: [
+                  item('app.create_and_management'),
+                  item('app.acl.monitor'),
+                  ...resourceKeys.app.map(item),
+                ],
               },
               {
                 group_key: 'dataset',

@@ -1,4 +1,4 @@
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createWorkspaceData, customRole, renderPage, workspaceApi } from './page-fixture'
 
@@ -65,8 +65,10 @@ it('creates a role from an access level and keeps the draft when saving fails', 
   expect(roles().post).not.toHaveBeenCalled()
 
   await name.fill('  Reviewer  ')
-  await sheet.getByRole('combobox', { name: /level.selectLabel.*group.app/ }).click()
-  await screen.getByRole('option', { name: /permission.level.edit/ }).click()
+  await sheet.getByRole('button', { name: /^permission.group.app/ }).click()
+  await sheet.getByRole('checkbox', permission('app.acl.edit')).click()
+  await sheet.getByRole('button', { name: 'permission.checklist.grantRequired' }).click()
+  await expect.element(sheet.getByRole('checkbox', permission('app.acl.preview'))).toBeChecked()
   const pending = hold(roles().post)
   await create.click()
   await pending.arrived
@@ -84,7 +86,7 @@ it('creates a role from an access level and keeps the draft when saving fails', 
       body: {
         name: 'Reviewer',
         description: '',
-        permission_keys: ['app.acl.preview', 'app.acl.edit'],
+        permission_keys: ['app.acl.edit', 'app.acl.preview'],
       },
     }),
   )
@@ -116,8 +118,16 @@ it('starts a role from everything another role can do', async () => {
   const { screen } = await renderPage()
   await screen.getByRole('button', { name: 'permission.role.addRole' }).click()
   const sheet = screen.getByRole('dialog', { name: 'permission.role.modal.create.title' })
-  await sheet.getByRole('combobox', { name: 'permission.startFrom.label' }).click()
-  await screen.getByRole('option', { name: 'Editor' }).click()
+  await sheet.getByRole('button', { name: 'permission.startFrom.action' }).click()
+  await screen.getByRole('menuitem', { name: 'Support' }).click()
+  await sheet.getByRole('button', { name: 'permission.startFrom.action' }).click()
+  await screen.getByRole('menuitem', { name: 'Editor' }).click()
+  const confirm = screen.getByRole('alertdialog')
+  await expect
+    .element(confirm)
+    .toMatchTextContent('permission.startFrom.confirmDescription:{"name":"Editor"}')
+  await confirm.getByRole('button', { name: 'common.operation.confirm' }).click()
+  await expect.element(confirm).not.toBeInTheDocument()
   await sheet.getByRole('textbox', { name: 'permission.role.modal.nameLabel' }).fill('Writer')
   await sheet.getByRole('button', { name: 'common.operation.create' }).click()
   await expect.element(sheet).not.toBeInTheDocument()
@@ -227,6 +237,7 @@ it.each([
 
 it('duplicates a role without members at once', async () => {
   data.members = []
+  const pending = hold(roles().byRoleId.copy.post)
   const { screen } = await renderPage()
   await expect
     .element(
@@ -237,6 +248,9 @@ it('duplicates a role without members at once', async () => {
     )
     .toHaveTextContent('0')
   await openMenu(screen, 'Support', 'permission.common.duplicateAction')
+  await pending.arrived
+  await openMenu(screen, 'Support', 'permission.common.duplicateAction')
+  pending.release()
   await expect
     .element(screen.getByRole('button', { name: 'Support copy', exact: true }))
     .toBeVisible()
@@ -287,7 +301,9 @@ it('does not state a member count it could not load', async () => {
   await openMenu(screen, 'Support', 'permission.common.duplicateAction')
   const dialog = screen.getByRole('alertdialog')
   await expect
-    .element(dialog.getByRole('heading', { name: 'permission.role.copyMembersTitle' }))
+    .element(
+      dialog.getByRole('heading', { name: 'permission.role.duplicateTitle:{"name":"Support"}' }),
+    )
     .toBeVisible()
   await expect
     .element(dialog.getByText(/permission.role.copyMembersDescription/))
@@ -307,30 +323,84 @@ it('does not state a member count it could not load', async () => {
   await expect.element(sheet.getByRole('button', { name: 'common.operation.retry' })).toBeVisible()
 })
 
-it('offers only the levels that a default permission set does not already exceed', async () => {
-  data.sets.dataset[1]!.roles = [
-    { binding_id: customRole.id, role_id: customRole.id, role_name: customRole.name },
-  ]
+it('toggles a group at once and keeps what a default permission set grants', async () => {
+  const roles = [{ binding_id: customRole.id, role_id: customRole.id, role_name: customRole.name }]
+  data.sets.app[1]!.roles = roles
+  data.sets.app[2]!.policy.permission_keys = ['app.acl.preview', 'app.acl.monitor']
+  data.sets.app[1]!.policy.permission_keys = ['app.acl.preview', 'app.acl.edit']
   const { screen } = await renderPage()
   const sheet = await openRole(screen, 'Support')
-  await sheet.getByRole('combobox', { name: /level.selectLabel.*group.dataset/ }).click()
+  await sheet.getByRole('button', { name: /^permission.group.app/ }).click()
+  const group = sheet.getByRole('checkbox', { name: 'permission.level.view' })
+  const preview = sheet.getByRole('checkbox', permission('app.acl.preview'))
+  const monitor = sheet.getByRole('checkbox', permission('app.acl.monitor'))
+  await expect.element(preview).toBeChecked()
+  await expect.element(preview).toHaveAttribute('aria-disabled', 'true')
+  await expect.element(group).toHaveAttribute('aria-checked', 'mixed')
+
+  await group.click()
+  await expect.element(monitor).toBeChecked()
+  await group.click()
+  await expect.element(monitor).not.toBeChecked()
+  await expect.element(preview).toBeChecked()
+  await group.click()
+  await expect.element(monitor).toBeChecked()
+  await sheet.getByRole('button', { name: 'common.operation.save' }).click()
+  await expect.element(sheet).not.toBeInTheDocument()
+  expect(fake.console.workspaces.current.rbac.roles.byRoleId.put).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      body: expect.objectContaining({
+        permission_keys: ['workspace.member.manage', 'app.acl.monitor'],
+      }),
+    }),
+  )
+})
+
+it('keeps the list usable beside a system role and hands over to the editor', async () => {
+  await page.viewport(1280, 800)
+  data.roles.splice(1, 0, { ...data.roles[0]!, id: customRole.tenant_id!, name: 'Viewer' })
+  const { screen } = await renderPage()
+  await screen.getByRole('button', { name: 'Editor', exact: true }).click()
+  await expect.element(screen.getByRole('dialog', { name: 'Editor' })).toBeVisible()
+  await screen
+    .getByRole('button', { name: 'Viewer', exact: true })
+    .click({ position: { x: 20, y: 20 } })
+  await expect.element(screen.getByRole('dialog', { name: 'Viewer' })).toBeVisible()
+  await expect.element(screen.getByRole('dialog', { name: 'Editor' })).not.toBeInTheDocument()
+
+  await screen
+    .getByRole('button', { name: 'Support', exact: true })
+    .click({ position: { x: 20, y: 20 } })
+  const editor = screen.getByRole('dialog', { name: 'Support' })
+  await expect.element(editor).toBeVisible()
+  await expect.element(screen.getByRole('dialog', { name: 'Viewer' })).not.toBeInTheDocument()
+  await expect.poll(() => editor.element().contains(document.activeElement)).toBe(true)
+})
+
+it('shows access for a role that can only create apps', async () => {
+  data.roles = [{ ...customRole, permission_keys: ['app.create_and_management'] }]
+  const { screen } = await renderPage()
   await expect
-    .element(screen.getByRole('option', { name: /permission.level.none/ }))
-    .toHaveAttribute('aria-disabled', 'true')
-  await expect
-    .element(screen.getByRole('option', { name: /permission.level.preview/ }))
-    .toHaveAttribute('aria-disabled', 'true')
-  await screen.getByRole('option', { name: /permission.level.full/ }).click()
-  await expect
-    .element(sheet.getByRole('combobox', { name: /level.selectLabel.*group.dataset/ }))
-    .toHaveTextContent('permission.level.full')
+    .element(
+      screen
+        .getByRole('row', { name: /^Support/ })
+        .getByRole('cell')
+        .nth(0),
+    )
+    .toHaveTextContent('permission.level.custom+1')
 })
 
 it.each([
   {
     title: 'names members, roles and billing first and counts the rest',
-    keys: ['customization.manage', 'billing.manage', 'workspace.member.manage', 'ip_policy.view'],
-    text: 'navigation.settings.members & navigation.settings.billing +1',
+    keys: [
+      'customization.manage',
+      'billing.subscription.manage',
+      'workspace.member.manage',
+      'workspace.role.manage',
+      'ip_policy.view',
+    ],
+    text: 'navigation.settings.memberspermission.role.tabnavigation.settings.billing+1',
   },
   {
     title: 'names another area when it is the only one',
@@ -340,12 +410,12 @@ it.each([
   {
     title: 'says when a role manages nothing',
     keys: ['ip_policy.view'],
-    text: 'permission.level.none—',
+    text: 'permission.role.managesNothing—',
   },
   {
     title: 'leaves out permissions that Enterprise hides',
     keys: ['ip_policy.manage'],
-    text: 'permission.level.none—',
+    text: 'permission.role.managesNothing—',
   },
 ])('$title', async ({ keys, text }) => {
   data.roles = [{ ...customRole, permission_keys: keys }]

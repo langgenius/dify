@@ -3,9 +3,10 @@ import type { SheetHandle } from '@langgenius/dify-ui/sheet'
 import type { RefObject } from 'react'
 import type { RoleEditorTarget } from './role-editor'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,7 +23,6 @@ import {
   RESOURCE_TYPES,
 } from './access-levels'
 import { DeleteRoleDialog } from './delete-role-dialog'
-import { DuplicateRoleDialog } from './duplicate-role-dialog'
 import { ItemMenu } from './item-menu'
 import { getPermissionName } from './permission-text'
 import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
@@ -30,19 +30,19 @@ import { ROLE_TABLE_COLUMNS, RoleTable } from './role-table'
 
 export function RoleList({
   editorHandle,
+  viewerHandle,
   addRoleRef,
+  onDuplicate,
 }: {
   editorHandle: SheetHandle<RoleEditorTarget>
+  viewerHandle: SheetHandle<RbacRole>
   addRoleRef: RefObject<HTMLButtonElement | null>
+  onDuplicate: (role: RbacRole) => void
 }) {
   const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data: roleList } = useSuspenseQuery(roleListOptions(language))
   const { data: members } = useQuery(memberListOptions(language))
-  const [duplicateHandle] = useState(() => createAlertDialogHandle<RbacRole>())
-  const duplication = useMutation(
-    consoleQuery.workspaces.current.rbac.roles.byRoleId.copy.post.mutationOptions(),
-  )
   const [deleteHandle] = useState(() => createAlertDialogHandle<RbacRole>())
   const roles = roleList.data ?? []
 
@@ -65,34 +65,26 @@ export function RoleList({
                     {t(($) => $[`role.groups.${group}`])}
                   </th>
                 </tr>
-                {groupRoles.map((role) => {
-                  const memberCount = members?.accounts.filter((member) =>
-                    member.roles?.some(({ id }) => id === role.id),
-                  ).length
-                  return (
-                    <RoleRow
-                      key={role.id}
-                      role={role}
-                      memberCount={memberCount}
-                      editorHandle={editorHandle}
-                      onDuplicate={() => {
-                        if (memberCount === 0)
-                          duplication.mutate({
-                            params: { role_id: role.id },
-                            body: { copy_member: false },
-                          })
-                        else duplicateHandle.openWithPayload(role)
-                      }}
-                      onDelete={() => deleteHandle.openWithPayload(role)}
-                    />
-                  )
-                })}
+                {groupRoles.map((role) => (
+                  <RoleRow
+                    key={role.id}
+                    role={role}
+                    memberCount={
+                      members?.accounts.filter((member) =>
+                        member.roles?.some(({ id }) => id === role.id),
+                      ).length
+                    }
+                    editorHandle={editorHandle}
+                    viewerHandle={viewerHandle}
+                    onDuplicate={() => onDuplicate(role)}
+                    onDelete={() => deleteHandle.openWithPayload(role)}
+                  />
+                ))}
               </tbody>
             )
           )
         })}
       </RoleTable>
-      <DuplicateRoleDialog handle={duplicateHandle} />
       <DeleteRoleDialog handle={deleteHandle} fallbackFocusRef={addRoleRef} />
     </>
   )
@@ -102,6 +94,7 @@ function RoleRow({
   role,
   memberCount,
   editorHandle,
+  viewerHandle,
   onDuplicate,
   onDelete,
 }: {
@@ -109,6 +102,7 @@ function RoleRow({
   /** Unknown until the members have loaded. */
   memberCount?: number
   editorHandle: SheetHandle<RoleEditorTarget>
+  viewerHandle: SheetHandle<RbacRole>
   onDuplicate: () => void
   onDelete: () => void
 }) {
@@ -116,15 +110,28 @@ function RoleRow({
   const nameId = useId()
 
   return (
-    <tr className="relative border-b border-divider-subtle hover:bg-state-base-hover-subtle">
+    <tr className="relative border-b border-divider-subtle hover:bg-state-base-hover-subtle has-data-popup-open:bg-state-base-hover-subtle">
       <th scope="row" aria-labelledby={nameId} className="py-3 ps-3 pe-4 text-start font-normal">
-        <SheetTrigger<RoleEditorTarget>
-          handle={editorHandle}
-          payload={{ role }}
-          aria-labelledby={nameId}
-          className="absolute inset-0 rounded-lg -outline-offset-2"
-        />
-        <span id={nameId} className="block truncate system-sm-semibold text-text-primary">
+        {role.is_builtin ? (
+          <SheetTrigger<RbacRole>
+            handle={viewerHandle}
+            payload={role}
+            aria-labelledby={nameId}
+            className="absolute inset-0 rounded-lg -outline-offset-2"
+          />
+        ) : (
+          <SheetTrigger<RoleEditorTarget>
+            handle={editorHandle}
+            payload={{ role }}
+            aria-labelledby={nameId}
+            className="absolute inset-0 rounded-lg -outline-offset-2"
+          />
+        )}
+        <span
+          id={nameId}
+          aria-hidden
+          className="block truncate system-sm-semibold text-text-primary"
+        >
           {role.name}
         </span>
         <p className="mt-0.5 line-clamp-2 system-xs-regular text-text-tertiary">
@@ -147,14 +154,19 @@ function RoleRow({
       >
         {memberCount}
       </td>
-      <td className="relative pe-3 text-end">
-        <ItemMenu
-          name={role.name}
-          isBuiltin={role.is_builtin ?? false}
-          onOpen={() => editorHandle.openWithPayload({ role })}
-          onDuplicate={onDuplicate}
-          onDelete={onDelete}
-        />
+      <td className="pe-3 text-end">
+        <span className="relative">
+          <ItemMenu
+            name={role.name}
+            isBuiltin={role.is_builtin ?? false}
+            onOpen={() => {
+              if (role.is_builtin) viewerHandle.openWithPayload(role)
+              else editorHandle.openWithPayload({ role })
+            }}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        </span>
       </td>
     </tr>
   )
@@ -170,11 +182,21 @@ function RoleResourceAccess({
 }) {
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
+  const { data: catalog } = useSuspenseQuery(
+    consoleQuery.workspaces.current.rbac.rolePermissions.catalog.get.queryOptions({ input: {} }),
+  )
   const matrix = data.items ?? []
   const access = getResourceAccess(
     getAccessLevels(resourceType, matrix),
     new Set([...(role.permission_keys ?? []), ...getDefaultSetPermissions(role.id, matrix).keys()]),
   )
+  // Permissions such as creating apps belong to no level, but a role with only those has access.
+  if (!access.level)
+    access.extraKeys = (
+      catalog.groups?.find(({ group_key }) => group_key === resourceType)?.permissions ?? []
+    ).flatMap(({ key }) =>
+      role.permission_keys?.includes(key) || access.extraKeys.includes(key) ? [key] : [],
+    )
 
   return <AccessLevelLabel access={access} resourceType={resourceType} className="flex" />
 }
@@ -183,11 +205,19 @@ function RoleResourceAccess({
 function ManagedAreas({ keys }: { keys: readonly string[] }) {
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
   const { t: tNavigation } = useTranslation(['navigation'])
-  const locale = useLocale()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: catalog } = useSuspenseQuery(
     consoleQuery.workspaces.current.rbac.rolePermissions.catalog.get.queryOptions({ input: {} }),
   )
+  const held = (catalog.groups ?? [])
+    .filter(({ group_key }) => !RESOURCE_TYPES.some((resourceType) => resourceType === group_key))
+    .flatMap((group) => group.permissions ?? [])
+    .filter(
+      ({ key }) =>
+        key.endsWith('.manage') &&
+        keys.includes(key) &&
+        isWorkspacePermissionVisible(key, deploymentEdition),
+    )
   const sensitiveAreas = [
     { name: tNavigation(($) => $['settings.members']), keys: ['workspace.member.manage'] },
     { name: t(($) => $['role.tab']), keys: ['workspace.role.manage'] },
@@ -195,37 +225,30 @@ function ManagedAreas({ keys }: { keys: readonly string[] }) {
       name: tNavigation(($) => $['settings.billing']),
       keys: ['billing.manage', 'billing.subscription.manage'],
     },
-  ]
-  const sensitiveNames = sensitiveAreas.flatMap((area) =>
-    area.keys.some((key) => keys.includes(key)) ? [area.name] : [],
-  )
-  const otherNames = (catalog.groups ?? [])
-    .filter(({ group_key }) => !RESOURCE_TYPES.some((resourceType) => resourceType === group_key))
-    .flatMap((group) => group.permissions ?? [])
-    .filter(
-      ({ key }) =>
-        key.endsWith('.manage') &&
-        keys.includes(key) &&
-        isWorkspacePermissionVisible(key, deploymentEdition) &&
-        !sensitiveAreas.some((area) => area.keys.includes(key)),
-    )
-    .map(({ key, name }) => getPermissionName(t, key, name))
-  const names = [...sensitiveNames, ...otherNames]
-  if (names.length === 0)
+  ].filter((area) => held.some(({ key }) => area.keys.includes(key)))
+  const others = held.filter(({ key }) => !sensitiveAreas.some((area) => area.keys.includes(key)))
+  const [firstOther] = others
+  if (sensitiveAreas.length === 0 && !firstOther)
     return (
       <span className="text-text-tertiary">
-        <span className="sr-only">{t(($) => $['level.none'])}</span>
+        <span className="sr-only">{t(($) => $['role.managesNothing'])}</span>
         <span aria-hidden>—</span>
       </span>
     )
 
-  const visibleNames = names.slice(0, sensitiveNames.length || 1)
-  const hiddenCount = names.length - visibleNames.length
+  const names: string[] = sensitiveAreas.map(({ name }) => name)
+  if (names.length === 0 && firstOther)
+    names.push(getPermissionName(t, firstOther.key, firstOther.name))
+  const hiddenCount = sensitiveAreas.length > 0 ? others.length : others.length - 1
 
   return (
-    <>
-      {new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(visibleNames)}
-      {hiddenCount > 0 && <span className="text-text-tertiary tabular-nums"> +{hiddenCount}</span>}
-    </>
+    <span className="flex flex-wrap gap-1">
+      {names.map((name) => (
+        <Badge key={name} className="max-w-full">
+          <span className="truncate">{name}</span>
+        </Badge>
+      ))}
+      {hiddenCount > 0 && <Badge>+{hiddenCount}</Badge>}
+    </span>
   )
 }

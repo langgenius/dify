@@ -25,12 +25,14 @@ export type EditorRefs = {
 
 /**
  * The one sheet a list opens its items in. The draft lives in the content, so it ends with the
- * session; every way to close passes through the root, which keeps an unsaved or saving draft.
+ * session. The root cancels a close that would lose an unsaved or saving draft, and reports only the
+ * changes that go through to `onOpenChange`.
  */
 export function EditorSheet<Payload>({
   handle,
+  onOpenChange,
   children,
-}: {
+}: Pick<SheetProps<Payload>, 'onOpenChange'> & {
   handle: SheetHandle<Payload>
   children: (payload: Payload, refs: EditorRefs) => ReactNode
 }) {
@@ -38,18 +40,17 @@ export function EditorSheet<Payload>({
   const closeStateRef = useRef<{ isDirty: boolean; isSaving: boolean }>(null)
   const initialFocusRef = useRef<HTMLInputElement>(null)
   const [discardHandle] = useState(() => createAlertDialogHandle())
-  const onOpenChange: SheetProps<Payload>['onOpenChange'] = (open, details) => {
+  const handleOpenChange: SheetProps<Payload>['onOpenChange'] = (open, eventDetails) => {
     const state = closeStateRef.current
-    if (open || details.reason === 'imperative-action' || !state) return
-    if (state.isSaving) details.cancel()
-    else if (state.isDirty) {
-      details.cancel()
-      discardHandle.open(null)
+    if (!open && eventDetails.reason !== 'imperative-action' && state) {
+      if (state.isSaving || state.isDirty) eventDetails.cancel()
+      if (state.isDirty && !state.isSaving) discardHandle.open(null)
     }
+    if (!eventDetails.isCanceled) onOpenChange?.(open, eventDetails)
   }
 
   return (
-    <Sheet<Payload> handle={handle} onOpenChange={onOpenChange}>
+    <Sheet<Payload> handle={handle} onOpenChange={handleOpenChange}>
       {({ payload }) => (
         <SheetContent className="w-180" initialFocus={() => initialFocusRef.current ?? true}>
           {payload !== undefined && children(payload, { closeStateRef, initialFocusRef })}

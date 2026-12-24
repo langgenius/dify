@@ -3,20 +3,10 @@ import type {
   PermissionCatalogItem,
   RbacResourceType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { AccessLevel, AccessLevelDefinition, ResourceAccess } from './access-levels'
+import type { AccessLevelDefinition } from './access-levels'
 import type { PermissionSection, PermissionSelection } from './permission-checklist'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import {
-  Select,
-  SelectContent,
-  SelectIcon,
-  SelectItem,
-  SelectItemIndicator,
-  SelectItemText,
-  SelectTrigger,
-  SelectValue,
-} from '@langgenius/dify-ui/select'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
@@ -27,15 +17,13 @@ import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { isWorkspacePermissionVisible } from '../workspace-permission-visibility'
-import { AccessLevelLabel } from './access-level-label'
 import {
   getAccessLevelNameKey,
   getAccessLevels,
   getDefaultSetPermissions,
-  getResourceAccess,
   RESOURCE_TYPES,
 } from './access-levels'
-import { PermissionChecklist } from './permission-checklist'
+import { MissingRequirement, PermissionChecklist } from './permission-checklist'
 import {
   getPermissionDescription,
   getPermissionGroupName,
@@ -103,7 +91,6 @@ export function PermissionEditor({
         }}
         aria-label={t(($) => $['permissionList.search'])}
         placeholder={t(($) => $['permissionList.search'])}
-        className="sm:w-70"
       />
       {groups.length === 0 ? (
         <p className="py-10 text-center system-sm-regular text-text-tertiary">
@@ -174,100 +161,91 @@ function PermissionArea({
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
   const locale = useLocale()
   const [isExpanded, setIsExpanded] = useState(false)
-  const { keys, onKeysChange, defaultSetPermissions } = selection
-  const heldKeys = new Set([...keys, ...(defaultSetPermissions?.keys() ?? [])])
-  const held = group.permissions.filter(({ key }) => heldKeys.has(key))
-  const access = resourceType && getResourceAccess(levels, heldKeys)
-  const currentLevel = levels.find(({ level }) => level === access?.level)
-  const heldBeyondLevel = new Intl.ListFormat(locale, {
-    style: 'short',
-    type: 'conjunction',
-  }).format(
-    held
-      .filter(({ key }) => !currentLevel?.keys.has(key))
+  const { keys, grantableKeys, onKeysChange, defaultSetPermissions } = selection
+  const held = group.permissions.filter(
+    ({ key }) => keys.has(key) || defaultSetPermissions?.has(key),
+  )
+  const levelIndex = (key: string) => levels.findIndex((level) => level.keys.has(key))
+  // The summary is cut to two lines, so what gives the most control comes first.
+  const summary = new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(
+    [...held]
+      .sort((a, b) => levelIndex(b.key) - levelIndex(a.key))
       .map(({ key, name }) => getPermissionName(t, key, name)),
   )
-  const summary = [currentLevel?.description, heldBeyondLevel].filter(Boolean).join(' ')
-  const name = getPermissionGroupName(t, group.group_key, group.group_name)
+  const previewKey = resourceType && `${resourceType}.acl.preview`
+  const isPreviewMissing =
+    previewKey &&
+    grantableKeys.has(previewKey) &&
+    held.some(({ key }) => levelIndex(key) >= 0) &&
+    !held.some(({ key }) => key === previewKey)
 
   return (
     <Collapsible open={isExpanded || matches !== undefined} onOpenChange={setIsExpanded}>
-      <div className="relative px-4 py-3 has-[>button:hover]:bg-state-base-hover-subtle">
-        <CollapsibleTrigger
-          disabled={matches !== undefined}
-          className="group/area flex min-h-0 w-full min-w-0 items-start justify-start gap-3 rounded-lg text-start after:absolute after:inset-0 hover:bg-transparent sm:items-center"
-        >
+      <CollapsibleTrigger
+        disabled={matches !== undefined}
+        className="group/area flex min-h-0 w-full min-w-0 items-center justify-start gap-3 rounded-none px-4 py-3 text-start -outline-offset-2 hover:not-data-disabled:bg-state-base-hover-subtle"
+      >
+        <span
+          aria-hidden
+          className={cn(
+            'size-4 shrink-0 self-start text-text-tertiary',
+            GROUP_ICONS[group.group_key] ?? 'i-ri-shield-user-line',
+          )}
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="system-sm-semibold text-text-primary">
+            {getPermissionGroupName(t, group.group_key, group.group_name)}
+          </span>
+          <span className="line-clamp-2 system-xs-regular text-text-tertiary">
+            {summary || t(($) => $['level.none'])}
+          </span>
+        </span>
+        <span className="flex w-14 shrink-0 items-center justify-end gap-1 system-xs-regular text-text-tertiary tabular-nums">
+          {held.length}/{group.permissions.length}
           <span
             aria-hidden
             className={cn(
-              'size-4 shrink-0 self-start text-text-tertiary',
-              GROUP_ICONS[group.group_key] ?? 'i-ri-shield-user-line',
+              'i-ri-arrow-down-s-line size-4 transition-transform group-data-panel-open/area:rotate-180 motion-reduce:transition-none',
+              matches && 'invisible',
             )}
           />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="system-sm-semibold text-text-primary">{name}</span>
-            <span className="line-clamp-2 system-xs-regular text-text-tertiary">
-              {summary || t(($) => $['level.none'])}
-            </span>
-          </span>
-          {resourceType && <span aria-hidden className="hidden w-36 shrink-0 sm:block" />}
-          <span className="flex w-14 shrink-0 items-center justify-end gap-1 system-xs-regular text-text-tertiary tabular-nums">
-            {held.length}/{group.permissions.length}
-            <span
-              aria-hidden
-              className={cn(
-                'i-ri-arrow-down-s-line size-4 transition-transform group-data-panel-open/area:rotate-180 motion-reduce:transition-none',
-                matches && 'invisible',
-              )}
-            />
-          </span>
-        </CollapsibleTrigger>
-        {resourceType && access && (
-          <div className="relative ms-7 mt-2 w-36 sm:absolute sm:inset-e-21 sm:top-1/2 sm:ms-0 sm:mt-0 sm:-translate-y-1/2">
-            {onKeysChange ? (
-              <AccessLevelSelect
-                name={name}
-                resourceType={resourceType}
-                levels={levels}
-                access={access}
-                defaultKeys={new Set(defaultSetPermissions?.keys())}
-                keys={keys}
-                onKeysChange={onKeysChange}
-              />
-            ) : (
-              <AccessLevelLabel
-                access={access}
-                resourceType={resourceType}
-                className="system-sm-medium text-text-secondary"
-              />
-            )}
-          </div>
-        )}
-      </div>
+        </span>
+      </CollapsibleTrigger>
       <CollapsiblePanel hiddenUntilFound>
-        <PermissionSections
-          permissions={matches ?? group.permissions}
-          resourceType={resourceType}
-          levels={levels}
-          className="border-t border-divider-subtle bg-background-section px-2 py-3 sm:ps-9"
-          {...selection}
-        />
+        <div className="flex flex-col gap-3 border-t border-divider-subtle bg-background-section px-2 py-3 sm:ps-9">
+          {isPreviewMissing && onKeysChange && (
+            <MissingRequirement
+              name={getPermissionName(t, previewKey)}
+              onGrant={() => onKeysChange(new Set([...keys, previewKey]))}
+              className="px-2"
+            />
+          )}
+          <PermissionSections
+            permissions={matches ?? group.permissions}
+            isFiltered={matches !== undefined}
+            resourceType={resourceType}
+            levels={levels}
+            {...selection}
+          />
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   )
 }
 
-/** Lists the permissions of an area in the order its access levels add them. */
+/** Groups the permissions of an area by the access level that first includes them. */
 export function PermissionSections({
   permissions,
   resourceType,
   levels,
+  isFiltered = false,
   className,
   ...selection
 }: PermissionSelection & {
   permissions: PermissionCatalogItem[]
   resourceType?: RbacResourceType
   levels: AccessLevelDefinition[]
+  isFiltered?: boolean
   className?: string
 }) {
   const { t } = useTranslation(['permission'])
@@ -281,79 +259,21 @@ export function PermissionSections({
         },
         ...levels.map(({ level }) => ({
           id: level,
-          title: t(($) => $[getAccessLevelNameKey(resourceType, level)]),
+          title:
+            level === 'full'
+              ? t(($) => $['checklist.manage'])
+              : t(($) => $[getAccessLevelNameKey(resourceType, level)]),
           permissions: permissions.filter(({ key }) => levelOf(key) === level),
         })),
       ]
     : [{ id: 'all', permissions }]
 
-  return <PermissionChecklist sections={sections} className={className} {...selection} />
-}
-
-function AccessLevelSelect({
-  name,
-  resourceType,
-  levels,
-  access,
-  defaultKeys,
-  keys,
-  onKeysChange,
-}: Required<Pick<PermissionSelection, 'keys' | 'onKeysChange'>> & {
-  name: string
-  resourceType: RbacResourceType
-  levels: AccessLevelDefinition[]
-  access: ResourceAccess
-  /** Held through the role's default sets, so no choice here can take them away. */
-  defaultKeys: ReadonlySet<string>
-}) {
-  const { t } = useTranslation(['permission'])
-  const isCustom = !access.level && access.extraKeys.length > 0
-
   return (
-    <Select<AccessLevel | 'none'>
-      value={isCustom ? null : (access.level ?? 'none')}
-      onValueChange={(level) => {
-        if (!level) return
-        const nextKeys = new Set(keys)
-        for (const key of levels.at(-1)?.keys ?? []) nextKeys.delete(key)
-        for (const key of levels.find((item) => item.level === level)?.keys ?? []) nextKeys.add(key)
-        onKeysChange(nextKeys)
-      }}
-    >
-      <SelectTrigger aria-label={t(($) => $['level.selectLabel'], { name })}>
-        <SelectValue>
-          <AccessLevelLabel access={access} resourceType={resourceType} />
-        </SelectValue>
-        <SelectIcon />
-      </SelectTrigger>
-      <SelectContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
-        <SelectItem<'none'>
-          value="none"
-          disabled={[...defaultKeys].some((key) => levels.at(-1)?.keys.has(key))}
-          className="h-auto items-start py-2"
-        >
-          <SelectItemText>
-            <AccessLevelLabel access={{ level: null, extraKeys: [] }} resourceType={resourceType} />
-          </SelectItemText>
-          <SelectItemIndicator />
-        </SelectItem>
-        {levels.map(({ level, keys: levelKeys, description }) => (
-          <SelectItem<AccessLevel>
-            key={level}
-            value={level}
-            disabled={
-              getResourceAccess(levels, new Set([...defaultKeys, ...levelKeys])).level !== level
-            }
-            className="h-auto items-start py-2"
-          >
-            <SelectItemText className="flex flex-col gap-0.5 whitespace-normal">
-              <AccessLevelLabel access={{ level, extraKeys: [] }} resourceType={resourceType} />
-              <span className="ps-5.5 system-xs-regular text-text-tertiary">{description}</span>
-            </SelectItemText>
-            <SelectItemIndicator />
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <PermissionChecklist
+      sections={sections}
+      canToggleSections={!isFiltered}
+      className={className}
+      {...selection}
+    />
   )
 }

@@ -1,7 +1,6 @@
 import type { RbacRole } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { EditorRefs } from './editor-sheet'
 import type { NameFieldsValue } from './name-fields'
-import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { Form } from '@langgenius/dify-ui/form'
 import {
@@ -13,7 +12,6 @@ import {
   SheetHeaderCloseButton,
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
-import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useImperativeHandle, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,17 +20,17 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
-import { getAvatarInitial } from '@/utils/avatar'
 import { getDefaultSetPermissions, RESOURCE_TYPES } from './access-levels'
+import { FillPermissionsMenu } from './fill-permissions-menu'
 import { NameFields } from './name-fields'
 import { PermissionChanges } from './permission-changes'
 import { getPermissionChanges } from './permission-diff'
 import { PermissionEditor } from './permission-editor'
 import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
+import { RoleDetails } from './role-details'
 import { SettingsBoundary } from './settings-boundary'
-import { StartFromSelect } from './start-from-select'
 
-/** The role to open, or none to create one. */
+/** The role to edit, or none to create one. */
 export type RoleEditorTarget = { role?: RbacRole }
 
 const EMPTY_KEYS: readonly string[] = []
@@ -44,7 +42,6 @@ export function RoleEditor({
   onSaved,
 }: RoleEditorTarget & EditorRefs & { onSaved: () => void }) {
   const { t } = useTranslation(['common', 'permission'])
-  const isReadOnly = role?.is_builtin ?? false
   const savedKeys = role?.permission_keys ?? EMPTY_KEYS
   const [fields, setFields] = useState<NameFieldsValue>({
     name: role?.name ?? '',
@@ -89,93 +86,60 @@ export function RoleEditor({
           {role ? role.name : t(($) => $['role.modal.create.title'], { ns: 'permission' })}
         </SheetTitle>
         <SheetDescription>
-          {isReadOnly
-            ? [role?.description, t(($) => $['role.builtinHint'], { ns: 'permission' })]
-                .filter(Boolean)
-                .join(' ')
-            : role
-              ? t(($) => $['role.modal.edit.description'], { ns: 'permission' })
-              : t(($) => $['role.modal.create.description'], { ns: 'permission' })}
+          {role
+            ? t(($) => $['role.modal.edit.description'], { ns: 'permission' })
+            : t(($) => $['role.modal.create.description'], { ns: 'permission' })}
         </SheetDescription>
         <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </SheetHeader>
       <SheetBody className="flex flex-col gap-4">
-        {!isReadOnly && (
-          <NameFields
-            nameInputRef={role ? undefined : initialFocusRef}
-            value={fields}
-            onValueChange={setFields}
-            label={t(($) => $['role.modal.nameLabel'], { ns: 'permission' })}
-            placeholder={t(($) => $['role.modal.namePlaceholder'], { ns: 'permission' })}
-            descriptionPlaceholder={t(($) => $['role.modal.descriptionPlaceholder'], {
-              ns: 'permission',
-            })}
-          />
-        )}
+        <NameFields
+          nameInputRef={role ? undefined : initialFocusRef}
+          value={fields}
+          onValueChange={setFields}
+          label={t(($) => $['role.modal.nameLabel'], { ns: 'permission' })}
+          placeholder={t(($) => $['role.modal.namePlaceholder'], { ns: 'permission' })}
+          descriptionPlaceholder={t(($) => $['role.modal.descriptionPlaceholder'], {
+            ns: 'permission',
+          })}
+        />
         {role ? (
-          <Tabs defaultValue="permissions">
-            <TabsList className="mb-3 border-b border-divider-subtle">
-              <TabsTab value="permissions">
-                {t(($) => $['permissionSet.permissions'], { ns: 'permission' })}
-              </TabsTab>
-              <TabsTab value="members">
-                {t(($) => $['role.columns.members'], { ns: 'permission' })}
-                {members && <span className="ms-1 tabular-nums">{members.length}</span>}
-              </TabsTab>
-              <TabsIndicator />
-            </TabsList>
-            <TabsPanel value="permissions">
-              <SettingsBoundary fallback={<LoadingPlaceholder className="py-10" />}>
-                <PermissionEditor
-                  roleId={role.id}
-                  keys={keys}
-                  onKeysChange={isReadOnly ? undefined : setKeys}
-                />
-              </SettingsBoundary>
-            </TabsPanel>
-            <TabsPanel value="members">
-              <SettingsBoundary fallback={<LoadingPlaceholder className="py-10" />}>
-                <RoleMembers role={role} />
-              </SettingsBoundary>
-            </TabsPanel>
-          </Tabs>
+          <RoleDetails role={role} keys={keys} onKeysChange={setKeys} />
         ) : (
           <SettingsBoundary fallback={<LoadingPlaceholder className="py-10" />}>
             <NewRolePermissions keys={keys} onKeysChange={setKeys} />
           </SettingsBoundary>
         )}
       </SheetBody>
-      {!isReadOnly && (
-        <SheetFooter>
-          {errorMessage ? (
-            <p role="alert" className="me-auto system-xs-regular text-text-destructive">
-              {errorMessage}
-            </p>
-          ) : (
-            role &&
-            changes.length > 0 && (
-              <PermissionChanges
-                changes={changes}
-                impact={
-                  members &&
-                  t(($) => $['changes.affectedMembers'], {
-                    ns: 'permission',
-                    count: members.length,
-                  })
-                }
-              />
-            )
-          )}
-          <SheetClose render={<Button />} disabled={isSaving}>
-            {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </SheetClose>
-          <Button type="submit" variant="primary" disabled={role && !isDirty} loading={isSaving}>
-            {role
-              ? t(($) => $['operation.save'], { ns: 'common' })
-              : t(($) => $['operation.create'], { ns: 'common' })}
-          </Button>
-        </SheetFooter>
-      )}
+      <SheetFooter>
+        {errorMessage ? (
+          <p role="alert" className="me-auto system-xs-regular text-text-destructive">
+            {errorMessage}
+          </p>
+        ) : (
+          role &&
+          changes.length > 0 && (
+            <PermissionChanges
+              changes={changes}
+              impact={
+                members &&
+                t(($) => $['changes.affectedMembers'], {
+                  ns: 'permission',
+                  count: members.length,
+                })
+              }
+            />
+          )
+        )}
+        <SheetClose render={<Button />} disabled={isSaving}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </SheetClose>
+        <Button type="submit" variant="primary" disabled={role && !isDirty} loading={isSaving}>
+          {role
+            ? t(($) => $['operation.save'], { ns: 'common' })
+            : t(($) => $['operation.create'], { ns: 'common' })}
+        </Button>
+      </SheetFooter>
     </Form>
   )
 }
@@ -187,6 +151,7 @@ function NewRolePermissions({
   keys: ReadonlySet<string>
   onKeysChange: (keys: ReadonlySet<string>) => void
 }) {
+  const { t } = useTranslation(['permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
   const client = useQueryClient()
   const { data } = useSuspenseQuery(roleListOptions(language))
@@ -194,64 +159,25 @@ function NewRolePermissions({
 
   return (
     <>
-      <StartFromSelect
-        options={roles}
-        onSelect={(role) => {
-          const defaultKeys = RESOURCE_TYPES.flatMap((resourceType) => {
-            const sets = client.getQueryData(
-              permissionSetListOptions(resourceType, language).queryKey,
-            )
-            return role ? [...getDefaultSetPermissions(role.id, sets?.items ?? []).keys()] : []
-          })
-          onKeysChange(new Set([...(role?.permission_keys ?? []), ...defaultKeys]))
-        }}
-      />
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="system-md-semibold text-text-primary">
+          {t(($) => $['permissionSet.permissions'])}
+        </h3>
+        <FillPermissionsMenu
+          sources={roles}
+          hasSelection={keys.size > 0}
+          onFill={(role) => {
+            const defaultKeys = RESOURCE_TYPES.flatMap((resourceType) => {
+              const sets = client.getQueryData(
+                permissionSetListOptions(resourceType, language).queryKey,
+              )
+              return [...getDefaultSetPermissions(role.id, sets?.items ?? []).keys()]
+            })
+            onKeysChange(new Set([...(role.permission_keys ?? []), ...defaultKeys]))
+          }}
+        />
+      </div>
       <PermissionEditor keys={keys} onKeysChange={onKeysChange} />
-    </>
-  )
-}
-
-function RoleMembers({ role }: { role: RbacRole }) {
-  const { t } = useTranslation(['permission'])
-  const locale = useLocale()
-  const { data } = useSuspenseQuery(memberListOptions(getAccessControlTemplateLanguage(locale)))
-  const members = data.accounts.filter((member) => member.roles?.some(({ id }) => id === role.id))
-
-  return (
-    <>
-      <p className="system-xs-regular text-text-tertiary">{t(($) => $['role.membersHint'])}</p>
-      <ul className="mt-2">
-        {members.map((member) => {
-          const otherRoles = member.roles?.filter(({ id }) => id !== role.id) ?? []
-          return (
-            <li
-              key={member.id}
-              className="flex items-center gap-3 border-b border-divider-subtle py-2.5"
-            >
-              <Avatar aria-hidden="true">
-                <AvatarFallback>{getAvatarInitial(member.name)}</AvatarFallback>
-                <AvatarImage src={member.avatar_url || undefined} alt="" />
-              </Avatar>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate system-sm-medium text-text-secondary">{member.name}</span>
-                <span className="truncate system-xs-regular text-text-tertiary">
-                  {member.email}
-                </span>
-              </span>
-              {otherRoles.length > 0 && (
-                <span className="max-w-1/2 truncate system-xs-regular text-text-tertiary">
-                  {t(($) => $['role.otherRoles'], {
-                    roles: new Intl.ListFormat(locale, {
-                      style: 'short',
-                      type: 'conjunction',
-                    }).format(otherRoles.map(({ name }) => name)),
-                  })}
-                </span>
-              )}
-            </li>
-          )
-        })}
-      </ul>
     </>
   )
 }

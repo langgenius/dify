@@ -1,12 +1,18 @@
-import type { RbacResourceType } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  AccessPolicy,
+  RbacResourceType,
+  RbacRole,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccountSettingTab } from '../constants'
 import type { PermissionSetEditorTarget } from './permission-set-editor'
+import type { PermissionSetViewerTarget } from './permission-set-viewer'
 import type { RoleEditorTarget } from './role-editor'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { createSheetHandle } from '@langgenius/dify-ui/sheet'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { usePrefetchQuery } from '@tanstack/react-query'
+import { useMutation, usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -16,14 +22,18 @@ import { getAccessControlTemplateLanguage, getDocLanguage } from '@/i18n/languag
 import { consoleQuery } from '@/service/console'
 import { ACCOUNT_SETTING_TAB } from '../constants'
 import { RESOURCE_TYPES } from './access-levels'
+import { DuplicateRoleDialog } from './duplicate-role-dialog'
 import { EditorSheet } from './editor-sheet'
 import { PermissionSetEditor } from './permission-set-editor'
 import { PermissionSetList, PermissionSetListSkeleton } from './permission-set-list'
+import { PermissionSetViewer } from './permission-set-viewer'
 import { memberListOptions, permissionSetListOptions, roleListOptions } from './queries'
 import { RoleEditor } from './role-editor'
 import { RoleList } from './role-list'
 import { RoleTableSkeleton } from './role-table-skeleton'
+import { RoleViewer } from './role-viewer'
 import { SettingsBoundary } from './settings-boundary'
+import { ViewerSheet } from './viewer-sheet'
 
 type RolesAndPermissionsTab = Extract<AccountSettingTab, 'permission-set' | 'roles-and-permissions'>
 
@@ -71,6 +81,20 @@ function RolesPanel() {
   const { t } = useTranslation(['permission'])
   const locale = useLocale()
   const [editorHandle] = useState(() => createSheetHandle<RoleEditorTarget>())
+  const [viewerHandle] = useState(() => createSheetHandle<RbacRole>())
+  const [duplicateHandle] = useState(() => createAlertDialogHandle<RbacRole>())
+  const { data: members } = useQuery(memberListOptions(getAccessControlTemplateLanguage(locale)))
+  const duplication = useMutation(
+    consoleQuery.workspaces.current.rbac.roles.byRoleId.copy.post.mutationOptions(),
+  )
+  const duplicateRole = (role: RbacRole) => {
+    if (duplication.isPending) return
+    const hasNoMembers =
+      members && !members.accounts.some(({ roles }) => roles?.some(({ id }) => id === role.id))
+    if (hasNoMembers)
+      duplication.mutate({ params: { role_id: role.id }, body: { copy_member: false } })
+    else duplicateHandle.openWithPayload(role)
+  }
   const addRoleRef = useRef<HTMLButtonElement>(null)
 
   return (
@@ -99,9 +123,30 @@ function RolesPanel() {
         </Button>
       </div>
       <SettingsBoundary fallback={<RoleTableSkeleton />}>
-        <RoleList editorHandle={editorHandle} addRoleRef={addRoleRef} />
+        <RoleList
+          editorHandle={editorHandle}
+          viewerHandle={viewerHandle}
+          addRoleRef={addRoleRef}
+          onDuplicate={duplicateRole}
+        />
       </SettingsBoundary>
-      <EditorSheet handle={editorHandle}>
+      <ViewerSheet handle={viewerHandle}>
+        {(role) => (
+          <RoleViewer
+            key={role.id}
+            role={role}
+            isDuplicating={duplication.isPending}
+            onDuplicate={() => duplicateRole(role)}
+          />
+        )}
+      </ViewerSheet>
+      <DuplicateRoleDialog handle={duplicateHandle} />
+      <EditorSheet
+        handle={editorHandle}
+        onOpenChange={(open) => {
+          if (open) viewerHandle.close()
+        }}
+      >
         {(target, refs) => (
           <RoleEditor {...target} {...refs} onSaved={() => editorHandle.close()} />
         )}
@@ -113,7 +158,16 @@ function RolesPanel() {
 function PermissionSetsPanel() {
   const { t } = useTranslation(['permission'])
   const [resourceType, setResourceType] = useState<RbacResourceType>('app')
+  const language = getAccessControlTemplateLanguage(useLocale())
   const [editorHandle] = useState(() => createSheetHandle<PermissionSetEditorTarget>())
+  const [viewerHandle] = useState(() => createSheetHandle<PermissionSetViewerTarget>())
+  const duplication = useMutation(
+    consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.copy.post.mutationOptions(),
+  )
+  const duplicateSet = (policy: AccessPolicy) => {
+    if (duplication.isPending) return
+    duplication.mutate({ params: { policy_id: policy.id }, query: { language } })
+  }
   const addSetRef = useRef<HTMLButtonElement>(null)
 
   return (
@@ -149,10 +203,27 @@ function PermissionSetsPanel() {
         <PermissionSetList
           resourceType={resourceType}
           editorHandle={editorHandle}
+          viewerHandle={viewerHandle}
           addSetRef={addSetRef}
+          onDuplicate={duplicateSet}
         />
       </SettingsBoundary>
-      <EditorSheet handle={editorHandle}>
+      <ViewerSheet handle={viewerHandle}>
+        {(target) => (
+          <PermissionSetViewer
+            key={target.policy.id}
+            {...target}
+            isDuplicating={duplication.isPending}
+            onDuplicate={() => duplicateSet(target.policy)}
+          />
+        )}
+      </ViewerSheet>
+      <EditorSheet
+        handle={editorHandle}
+        onOpenChange={(open) => {
+          if (open) viewerHandle.close()
+        }}
+      >
         {(target, refs) => (
           <PermissionSetEditor {...target} {...refs} onSaved={() => editorHandle.close()} />
         )}
