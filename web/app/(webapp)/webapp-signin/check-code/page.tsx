@@ -1,9 +1,9 @@
-'use client'
 import type { SubmitEvent } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import {
   navigateAfterWebAppLogin,
@@ -14,7 +14,6 @@ import Countdown from '@/app/components/signin/countdown'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { fetchAccessToken } from '@/service/share'
 import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
@@ -25,8 +24,8 @@ import { basePath } from '@/utils/var'
 
 export default function CheckCode() {
   const { t } = useTranslation(['login'])
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const email = decodeURIComponent(searchParams.get('email') as string)
   const token = decodeURIComponent(searchParams.get('token') as string)
   const [code, setCode] = useState('')
@@ -37,13 +36,13 @@ export default function CheckCode() {
 
   useEffect(() => {
     if (!resolveWebAppLoginRedirect(redirectUrl, window.location.origin))
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
-  }, [redirectUrl, router])
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
+  }, [redirectUrl, navigate])
 
   const verify = async () => {
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     if (!loginRedirect) {
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
     try {
@@ -72,7 +71,7 @@ export default function CheckCode() {
           userId: embeddedUserId || undefined,
         })
         setWebAppPassport(loginRedirect.address, access_token, 'authenticated')
-        navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
+        navigateAfterWebAppLogin(loginRedirect, navigate, basePath)
       }
     } catch (error) {
       reportRequestError(error)
@@ -89,7 +88,7 @@ export default function CheckCode() {
   const resendCode = async () => {
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     if (!loginRedirect) {
-      replaceLoginRedirect(getClientLoginFallback(), router.replace, basePath)
+      replaceLoginRedirect(getClientLoginFallback(), navigate, basePath)
       return
     }
     try {
@@ -100,7 +99,7 @@ export default function CheckCode() {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(ret.data))
         params.set('redirect_url', loginRedirect.target.href)
-        router.replace(`/webapp-signin/check-code?${params.toString()}`)
+        void navigate(`/webapp-signin/check-code?${params.toString()}`, { replace: true })
       }
     } catch (error) {
       reportRequestError(error)
@@ -156,7 +155,7 @@ export default function CheckCode() {
       </div>
       <button
         type="button"
-        onClick={() => router.back()}
+        onClick={() => void navigate(-1)}
         className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="inline-block rounded-full p-1">

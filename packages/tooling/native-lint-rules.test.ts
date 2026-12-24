@@ -154,15 +154,6 @@ it('preserves dist and node_modules import restrictions across web, service, the
       ])
     }
 
-    for (const file of [
-      'packages/openapi-content-mapper/test/runtime.test.mjs',
-      'packages/openapi-content-mapper/integration/compare.mjs',
-    ]) {
-      expect(test.lint(source, file).map((d) => [d.code, d.labels[0]!.span.line])).toEqual([
-        ['eslint(no-restricted-imports)', 2],
-      ])
-    }
-
     expect(test.lint(source, 'packages/dev-proxy/bin/dev-proxy.js')).toEqual([])
   } finally {
     test.close()
@@ -183,7 +174,7 @@ it('blocks CommonJS require paths into node_modules and local dist in .cjs files
         "const g = require('../dist/helper')",
         'void a; void b; void c; void d; void e; void f; void g',
       ].join('\n'),
-      'packages/openapi-content-mapper/vscode/extension.cjs',
+      'packages/example/src/extension.cjs',
     )
     expect(
       blocked.map((d) => [d.code, d.labels[0]!.span.line] as const).sort((a, b) => a[1] - b[1]),
@@ -199,7 +190,7 @@ it('blocks CommonJS require paths into node_modules and local dist in .cjs files
         "const helper = require('../dist-utils/foo')",
         'void fs; void pdfjs; void ajv; void helper',
       ].join('\n'),
-      'packages/openapi-content-mapper/vscode/allowed.cjs',
+      'packages/example/src/allowed.cjs',
     )
     expect(allowed).toEqual([])
 

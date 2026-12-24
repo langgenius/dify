@@ -10,8 +10,15 @@ import {
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
-import { render as renderWithConsoleState } from '@/test/console/render'
+import { render as renderWithConsoleStateWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+
+const navigation = createTestNavigation({ url: '/billing' })
+const renderWithConsoleState = createRouterTestRenderer(
+  renderWithConsoleStateWithoutRouter,
+  navigation,
+)
 
 function PricingEntry() {
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
@@ -65,13 +72,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-// ─── Navigation mocks ───────────────────────────────────────────────────────
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/billing',
-  useSearchParams: () => new URLSearchParams(),
-}))
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const setupContexts = (

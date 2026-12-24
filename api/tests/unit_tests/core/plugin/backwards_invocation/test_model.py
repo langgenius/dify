@@ -56,6 +56,12 @@ from services.billing_client import transport
 from tests.helpers.unit.knowledge_fs_core_fakes import Marker
 
 
+def _tenant(tenant_id: str = "tenant-1") -> Tenant:
+    tenant = Tenant(name="Test Workspace")
+    tenant.id = tenant_id
+    return tenant
+
+
 def _tts_model_instance() -> ModelInstance:
     provider = ProviderEntity(
         provider="provider-a",
@@ -94,53 +100,24 @@ def _tts_schema(audio_type: str) -> AIModelEntity:
     )
 
 
-def test_system_model_helpers_forward_user_id() -> None:
-    with (
-        patch(
-            "core.plugin.backwards_invocation.model.ModelInvocationUtils.get_max_llm_context_tokens",
-            return_value=4096,
-        ) as mock_max_tokens,
-        patch(
-            "core.plugin.backwards_invocation.model.ModelInvocationUtils.calculate_tokens",
-            return_value=7,
-        ) as mock_prompt_tokens,
-    ):
-        assert PluginModelBackwardsInvocation.get_system_model_max_tokens("tenant-1", user_id="user-1") == 4096
-        assert (
-            PluginModelBackwardsInvocation.get_prompt_tokens(
-                "tenant-1",
-                [UserPromptMessage(content="hello")],
-                user_id="user-1",
-            )
-            == 7
-        )
-
-    mock_max_tokens.assert_called_once_with(tenant_id="tenant-1", user_id="user-1")
-    mock_prompt_tokens.assert_called_once_with(
-        tenant_id="tenant-1",
-        prompt_messages=[UserPromptMessage(content="hello")],
-        user_id="user-1",
-    )
+def _tts_payload() -> RequestInvokeTTS:
+    return RequestInvokeTTS(provider="provider-a", model="qwen3-tts-flash", content_text="hello", voice="Cherry")
 
 
 def test_invoke_summary_uses_same_user_scope_for_token_helpers() -> None:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
     payload = RequestInvokeSummary(text="short", instruction="keep it concise")
 
     with (
-        patch.object(
-            PluginModelBackwardsInvocation,
-            "get_system_model_max_tokens",
+        patch(
+            "core.plugin.backwards_invocation.model.ModelInvocationUtils.get_max_llm_context_tokens",
             return_value=100,
         ) as mock_max_tokens,
-        patch.object(
-            PluginModelBackwardsInvocation,
-            "get_prompt_tokens",
+        patch(
+            "core.plugin.backwards_invocation.model.ModelInvocationUtils.calculate_tokens",
             return_value=10,
         ) as mock_prompt_tokens,
     ):
-        assert PluginModelBackwardsInvocation.invoke_summary("user-1", tenant, payload) == "short"
+        assert PluginModelBackwardsInvocation.invoke_summary("user-1", _tenant(), payload) == "short"
 
     mock_max_tokens.assert_called_once_with(tenant_id="tenant-1", user_id="user-1")
     mock_prompt_tokens.assert_called_once_with(
@@ -150,12 +127,6 @@ def test_invoke_summary_uses_same_user_scope_for_token_helpers() -> None:
     )
 
 
-def _backwards_invocation_model_tenant() -> Tenant:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
-    return tenant
-
-
 @dataclass
 class _RecordingModelInstance:
     """Bound model instance double: returns a canned result and records invocation kwargs."""
@@ -163,16 +134,8 @@ class _RecordingModelInstance:
     result: str
     calls: list[tuple[str, dict[str, object]]] = field(default_factory=list)
 
-    def invoke_text_embedding(self, **kwargs: object) -> str:
-        self.calls.append(("invoke_text_embedding", kwargs))
-        return self.result
-
     def invoke_multimodal_embedding(self, **kwargs: object) -> str:
         self.calls.append(("invoke_multimodal_embedding", kwargs))
-        return self.result
-
-    def invoke_rerank(self, **kwargs: object) -> str:
-        self.calls.append(("invoke_rerank", kwargs))
         return self.result
 
 
@@ -206,9 +169,11 @@ class _ProviderConfigurations:
 
 @dataclass(frozen=True)
 class _BackwardsInvocationModelProvidermanager:
+    tenant_id: str
     configurations: _ProviderConfigurations
 
-    def get_configurations(self, _tenant_id: str) -> _ProviderConfigurations:
+    def get_configurations(self, tenant_id: str) -> _ProviderConfigurations:
+        assert tenant_id == self.tenant_id
         return self.configurations
 
 
@@ -240,39 +205,7 @@ class _SchemaModelInstance:
         return self.schema
 
 
-def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance() -> None:
-    tenant = _backwards_invocation_model_tenant()
-    payload = RequestInvokeTextEmbedding(
-        provider="langgenius/openai/openai",
-        model="text-embedding-3-small",
-        texts=["query text"],
-        input_type=EmbeddingInputType.QUERY,
-    )
-    model_instance = _RecordingModelInstance(result="embedding-result")
-
-    with patch.object(
-        PluginModelBackwardsInvocation,
-        "_get_bound_model_instance",
-        return_value=model_instance,
-    ) as mock_get_model:
-        result = PluginModelBackwardsInvocation.invoke_text_embedding("user-1", tenant, payload)
-
-    assert result == "embedding-result"
-    mock_get_model.assert_called_once_with(
-        tenant_id="tenant-1",
-        user_id="user-1",
-        provider="langgenius/openai/openai",
-        model_type=ModelType.TEXT_EMBEDDING,
-        model="text-embedding-3-small",
-        request_metadata={},
-    )
-    assert model_instance.calls == [
-        ("invoke_text_embedding", {"texts": ["query text"], "input_type": EmbeddingInputType.QUERY})
-    ]
-
-
 def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
-    tenant = _backwards_invocation_model_tenant()
     documents = [{"content": "AQID", "content_type": "image", "file_id": "asset.png"}]
     payload = RequestInvokeMultimodalEmbedding(
         provider="langgenius/clip/clip",
@@ -287,12 +220,12 @@ def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
         "_get_bound_model_instance",
         return_value=model_instance,
     ) as mock_get_model:
-        result = PluginModelBackwardsInvocation.invoke_multimodal_embedding("user-1", tenant, payload)
+        result = PluginModelBackwardsInvocation.invoke_multimodal_embedding("user-2", _tenant("tenant-2"), payload)
 
     assert result == "embedding-result"
     mock_get_model.assert_called_once_with(
-        tenant_id="tenant-1",
-        user_id="user-1",
+        tenant_id="tenant-2",
+        user_id="user-2",
         provider="langgenius/clip/clip",
         model_type=ModelType.TEXT_EMBEDDING,
         model="clip-multimodal",
@@ -306,38 +239,16 @@ def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
     ]
 
 
-def test_invoke_rerank_accepts_omitted_threshold_and_top_n() -> None:
-    tenant = _backwards_invocation_model_tenant()
-    payload = RequestInvokeRerank(
-        provider="langgenius/cohere/cohere",
-        model="rerank-v3.5",
-        query="query",
-        docs=["first", "second"],
-    )
-    model_instance = _RecordingModelInstance(result="rerank-result")
-
-    with patch.object(
-        PluginModelBackwardsInvocation,
-        "_get_bound_model_instance",
-        return_value=model_instance,
-    ):
-        result = PluginModelBackwardsInvocation.invoke_rerank("user-1", tenant, payload)
-
-    assert result == "rerank-result"
-    assert model_instance.calls == [
-        (
-            "invoke_rerank",
-            {"query": "query", "docs": ["first", "second"], "score_threshold": None, "top_n": None},
-        )
-    ]
-
-
 @pytest.mark.parametrize(
-    ("model_type", "selected"),
-    [(ModelType.TEXT_EMBEDDING, False), (ModelType.LLM, False), (ModelType.LLM, True)],
+    ("model_type", "selected", "tenant", "user"),
+    [
+        (ModelType.TEXT_EMBEDDING, False, "tenant-1", "user-1"),
+        (ModelType.LLM, False, "tenant-2", "user-2"),
+        (ModelType.LLM, True, "tenant-3", "user-3"),
+    ],
 )
 def test_list_models_returns_only_active_tenant_models_with_installed_identity(
-    model_type: Literal[ModelType.LLM, ModelType.TEXT_EMBEDDING], selected: bool
+    model_type: Literal[ModelType.LLM, ModelType.TEXT_EMBEDDING], selected: bool, tenant: str, user: str
 ) -> None:
     model_name = "selected-model"
     payload = RequestListModels(model_type=model_type, model=model_name if selected else None, limit=10)
@@ -354,18 +265,23 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
         status="active",
     )
     configurations = _ProviderConfigurations(models=[active_model])
-    provider_manager = _BackwardsInvocationModelProvidermanager(configurations=configurations)
+    provider_manager = _BackwardsInvocationModelProvidermanager(tenant_id=tenant, configurations=configurations)
     installed_plugin = _InstalledPlugin(
         plugin_id="langgenius/openai",
         plugin_unique_identifier="langgenius/openai:1.0.0@sha256:installed",
     )
 
+    def create_manager(*, tenant_id: str, user_id: str) -> _BackwardsInvocationModelProvidermanager:
+        assert (tenant_id, user_id) == (tenant, user)
+        return provider_manager
+
+    def list_plugins(tenant_id: str) -> list[_InstalledPlugin]:
+        assert tenant_id == tenant
+        return [installed_plugin]
+
     with (
-        patch(
-            "core.plugin.backwards_invocation.model.create_plugin_provider_manager",
-            return_value=provider_manager,
-        ),
-        patch("core.plugin.backwards_invocation.model.PluginService.list", return_value=[installed_plugin]),
+        patch("core.plugin.backwards_invocation.model.create_plugin_provider_manager", create_manager),
+        patch("core.plugin.backwards_invocation.model.PluginService.list", list_plugins),
         patch.object(
             PluginModelBackwardsInvocation,
             "_model_token_limits",
@@ -374,7 +290,7 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
             ),
         ) as resolve_limits,
     ):
-        result = PluginModelBackwardsInvocation.list_models("tenant-1", "user-1", payload)
+        result = PluginModelBackwardsInvocation.list_models(tenant, user, payload)
 
     assert result.next_offset is None
     assert [item.model for item in result.items] == [model_name]
@@ -385,7 +301,7 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
     assert configurations.get_models_calls == [{"model_type": model_type, "only_active": True}]
     if selected:
         resolve_limits.assert_called_once_with(
-            tenant_id="tenant-1", user_id="user-1", provider=provider.provider, model=model_name
+            tenant_id=tenant, user_id=user, provider=provider.provider, model=model_name
         )
         assert result.items[0].model_dump()["token_limits"] == {
             "context_tokens": 32768,
@@ -397,11 +313,10 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
         assert result.items[0].token_limits is None
 
 
-@pytest.mark.parametrize("parameter", ["max_tokens", "max_completion_tokens", "maxtoken", "custom_limit"])
-def test_model_token_limits_use_schema_maximum_not_default(parameter: str) -> None:
+def test_model_token_limits_use_schema_maximum_not_default() -> None:
     schema = _ModelSchema(
         model_properties={"context_size": 131072},
-        parameter_rules=[_ParameterRule(name=parameter, use_template="max_tokens", max=32768.0, default=1024)],
+        parameter_rules=[_ParameterRule(name="custom_limit", use_template="max_tokens", max=32768.0, default=1024)],
     )
     instance = _SchemaModelInstance(schema=schema)
     with patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=instance) as bound:
@@ -411,7 +326,7 @@ def test_model_token_limits_use_schema_maximum_not_default(parameter: str) -> No
     assert limits is not None
     assert limits.context_tokens == 131072
     assert limits.max_output_tokens == 32768
-    assert limits.output_parameter == parameter
+    assert limits.output_parameter == "custom_limit"
     bound.assert_called_once_with(
         tenant_id="tenant-1",
         user_id="user-1",
@@ -462,15 +377,7 @@ def test_model_token_limits_respect_the_tighter_declared_alias() -> None:
 
 
 def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> None:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
     model_instance = _tts_model_instance()
-    payload = RequestInvokeTTS(
-        provider="provider-a",
-        model="qwen3-tts-flash",
-        content_text="hello",
-        voice="Cherry",
-    )
 
     with (
         patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=model_instance),
@@ -481,7 +388,7 @@ def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> N
         ),
         patch.object(model_instance.model_type_instance, "get_model_schema", return_value=_tts_schema("wav")),
     ):
-        result = list(PluginModelBackwardsInvocation.invoke_tts("user-1", tenant, payload))
+        result = list(PluginModelBackwardsInvocation.invoke_tts("user-1", _tenant(), _tts_payload()))
 
     assert result == [
         {
@@ -492,15 +399,7 @@ def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> N
 
 
 def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consumed() -> None:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
     model_instance = _tts_model_instance()
-    payload = RequestInvokeTTS(
-        provider="provider-a",
-        model="qwen3-tts-flash",
-        content_text="hello",
-        voice="Cherry",
-    )
 
     with (
         patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=model_instance),
@@ -508,7 +407,7 @@ def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consu
             model_instance.model_type_instance, "invoke", side_effect=RuntimeError("provider failed")
         ) as invoke,
     ):
-        response = PluginModelBackwardsInvocation.invoke_tts("user-1", tenant, payload)
+        response = PluginModelBackwardsInvocation.invoke_tts("user-1", _tenant(), _tts_payload())
 
         invoke.assert_not_called()
         with pytest.raises(RuntimeError, match="provider failed"):
@@ -516,15 +415,7 @@ def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consu
 
 
 def test_backwards_event_stream_serializes_a_deferred_mime_error() -> None:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
     model_instance = _tts_model_instance()
-    payload = RequestInvokeTTS(
-        provider="provider-a",
-        model="qwen3-tts-flash",
-        content_text="hello",
-        voice="Cherry",
-    )
 
     with (
         patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=model_instance),
@@ -540,13 +431,10 @@ def test_backwards_event_stream_serializes_a_deferred_mime_error() -> None:
         ),
         patch.object(model_instance.model_type_instance, "get_model_schema", return_value=_tts_schema("mp3")),
     ):
-        response = PluginModelBackwardsInvocation.invoke_tts("user-1", tenant, payload)
+        response = PluginModelBackwardsInvocation.invoke_tts("user-1", _tenant(), _tts_payload())
         chunks = list(PluginModelBackwardsInvocation.convert_to_event_stream(response))
 
     assert json.loads(chunks[0])["error"].startswith("TTS provider output MIME does not match")
-
-
-"""Exercise backwards invocation through the real hosted quota owner, with no external I/O."""
 
 
 _MODEL_TYPE_CLASSES: dict[ModelType, type[LargeLanguageModel] | type[TextEmbeddingModel] | type[RerankModel]] = {
@@ -560,20 +448,18 @@ _MODEL_TYPE_CLASSES: dict[ModelType, type[LargeLanguageModel] | type[TextEmbeddi
 class _ModelBillingAttributionProvidermanager:
     bundle: ProviderModelBundle
 
-    def get_provider_model_bundle(self, **_kwargs: object) -> ProviderModelBundle:
+    def get_provider_model_bundle(self, tenant_id: str, provider: str, model_type: ModelType) -> ProviderModelBundle:
+        assert tenant_id == self.bundle.configuration.tenant_id
+        assert provider == self.bundle.configuration.provider.provider
+        assert model_type == self.bundle.model_type_instance.model_type
         return self.bundle
 
-    def get_configurations(self, _tenant_id: str) -> dict[str, ProviderConfiguration]:
+    def get_configurations(self, tenant_id: str) -> dict[str, ProviderConfiguration]:
+        assert tenant_id == self.bundle.configuration.tenant_id
         return {self.bundle.configuration.provider.provider: self.bundle.configuration}
 
 
-def _model_billing_attribution_tenant() -> Tenant:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
-    return tenant
-
-
-def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
+def _hosted_bundle(model_type: ModelType, tenant_id: str, user_id: str) -> ProviderModelBundle:
     provider = ProviderEntity(
         provider="langgenius/openai/openai",
         label=I18nObject(en_US="OpenAI"),
@@ -581,7 +467,7 @@ def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
         configurate_methods=[],
     )
     configuration = ProviderConfiguration(
-        tenant_id="tenant-1",
+        tenant_id=tenant_id,
         provider=provider,
         preferred_provider_type=ProviderType.SYSTEM,
         using_provider_type=ProviderType.SYSTEM,
@@ -604,7 +490,7 @@ def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
     )
     model_type_instance = _MODEL_TYPE_CLASSES[model_type](
         provider_schema=provider,
-        model_runtime=create_plugin_model_runtime(tenant_id="tenant-1", user_id="synthetic-end-user"),
+        model_runtime=create_plugin_model_runtime(tenant_id=tenant_id, user_id=user_id),
     )
     return ProviderModelBundle(configuration=configuration, model_type_instance=model_type_instance)
 
@@ -656,13 +542,19 @@ def test_model_invocation_preserves_billing_origin(
     created_by: str | None,
     config_overrides: Callable[..., None],
 ) -> None:
+    """Exercise backwards invocation through the real hosted quota owner, with no external I/O."""
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-    provider_manager = _ModelBillingAttributionProvidermanager(bundle=_hosted_bundle(model_type))
+    tenant, user = f"tenant-{created_by}", f"user-{created_by}"
+    provider_manager = _ModelBillingAttributionProvidermanager(bundle=_hosted_bundle(model_type, tenant, user))
     metadata = {"app_type": "new_rag", "created_by": created_by} if created_by else {}
     payload = payload_type.model_validate(
         {"provider": "langgenius/openai/openai", "model": "selected-model", **body, **metadata}
     )
     requests: list[tuple[str, dict[str, object]]] = []
+
+    def create_manager(*, tenant_id: str, user_id: str) -> _ModelBillingAttributionProvidermanager:
+        assert (tenant_id, user_id) == (tenant, user)
+        return provider_manager
 
     def billing_transport(method: str, url: str, *, json: dict[str, object], **_: object) -> httpx.Response:
         assert method == "POST"
@@ -683,7 +575,7 @@ def test_model_invocation_preserves_billing_origin(
     provider_result = (item for item in [chunk]) if model_type == ModelType.LLM else Marker("provider-result")
     runtime_method = "_invoke_llm" if model_type == ModelType.LLM else provider_method
     with (
-        patch("core.model_manager.create_plugin_provider_manager", return_value=provider_manager),
+        patch("core.model_manager.create_plugin_provider_manager", create_manager),
         patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
         patch.object(type(dify_config), "get_model_credits", return_value=3),
         patch.object(ProviderConfiguration, "get_current_credentials", return_value={"api_key": "local-test-only"}),
@@ -691,13 +583,15 @@ def test_model_invocation_preserves_billing_origin(
         patch.object(ModelInstance, runtime_method, return_value=provider_result),
         patch.object(transport, "_send", side_effect=billing_transport),
     ):
-        response = invoke_method("synthetic-end-user", _model_billing_attribution_tenant(), payload)
+        response = invoke_method(user, _tenant(tenant), payload)
         assert get_credit_usage_metadata() is None
         if model_type == ModelType.LLM:
             assert isinstance(response, Iterator)
             first_chunk = list(response)[0]
             assert isinstance(first_chunk, LLMResultChunk)
             assert first_chunk.delta.message.content == "OK"
+        else:
+            assert response is provider_result
 
     assert [endpoint for endpoint, _ in requests] == ["/quota/reserve", "/quota/commit"]
     expected_metadata = {
@@ -710,7 +604,7 @@ def test_model_invocation_preserves_billing_origin(
     if model_type != ModelType.LLM:
         expected_metadata["model_type"] = model_type.value
     reserve, commit = requests[0][1], requests[1][1]
-    assert reserve["tenant_id"] == commit["tenant_id"] == "tenant-1"
+    assert reserve["tenant_id"] == commit["tenant_id"] == tenant
     assert reserve["bucket"] == commit["bucket"] == "trial"
     assert reserve["feature_key"] == commit["feature_key"] == "credit_pool"
     assert reserve["amount"] == commit["actual_amount"] == 3

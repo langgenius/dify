@@ -4,7 +4,7 @@ import { onTestFinished } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { PASSPORT_LOCAL_STORAGE_NAME } from '@/config'
 import { apiError, route, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import MigrateConversationsContent from '../content'
 

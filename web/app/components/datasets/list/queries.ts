@@ -1,8 +1,11 @@
 import { keepPreviousData } from '@tanstack/react-query'
+import { parseAsStringLiteral } from 'nuqs'
 import { consoleQuery } from '@/service/console'
 import { creatorIdsParser } from '../creator-filter-query'
 
 const DATASET_LIST_PAGE_SIZE = 30
+
+export const knowledgeViewParser = parseAsStringLiteral(['classic', 'agent']).withDefault('classic')
 
 export type DatasetListQuery = {
   creatorIds: string[]

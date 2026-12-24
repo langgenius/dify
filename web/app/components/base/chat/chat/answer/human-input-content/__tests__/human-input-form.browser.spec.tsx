@@ -8,7 +8,7 @@ import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi, route } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import HumanInputForm from '../human-input-form'
 import { UnsubmittedHumanInputContent } from '../unsubmitted'

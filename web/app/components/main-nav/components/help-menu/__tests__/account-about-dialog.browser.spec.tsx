@@ -1,5 +1,5 @@
 import { render } from 'vitest-browser-react'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import AccountAboutDialog from '../account-about-dialog'
 

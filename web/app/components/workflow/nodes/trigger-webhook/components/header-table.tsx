@@ -1,4 +1,3 @@
-'use client'
 import type { WebhookHeader } from '../types'
 import type { ColumnConfig, GenericTableRow } from './generic-table'
 import { memo } from 'react'

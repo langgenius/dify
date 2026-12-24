@@ -1,5 +1,3 @@
-'use client'
-
 import { atom } from 'jotai'
 import { atomWithQuery } from 'jotai-tanstack-query'
 import { consoleQuery } from '@/service/console'
@@ -42,4 +40,9 @@ export const workspacePermissionKeysLoadingAtom = atom((get) => {
 
 export const workspacePermissionKeysErrorAtom = atom((get) => {
   return get(workspacePermissionKeysQueryAtom).error
+})
+
+export const workspacePermissionKeysLoadErrorAtom = atom((get) => {
+  const query = get(workspacePermissionKeysQueryAtom)
+  return query.data === undefined ? query.error : null
 })

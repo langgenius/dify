@@ -15,9 +15,13 @@ import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { consoleQueryKey } from '@/test/console/operation-hooks'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DocumentsPage } from '../page'
 import {
@@ -25,6 +29,12 @@ import {
   documentTasksInfiniteOptions,
   logicalDocumentsInfiniteOptions,
 } from '../queries'
+
+const navigation = createTestNavigation({ url: '/datasets/new/space-1/documents' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 // Confirming a reindex has its own spec; here every request to reindex is confirmed at once.
 vi.mock('../reindex-confirm-dialog', async () => {
@@ -136,7 +146,6 @@ const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
   warning: vi.fn(),
 }))
-const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
 const settingsState = vi.hoisted(() => ({
   configurationState: 'active' as 'active' | 'setup-required',
   activeProfileAvailable: undefined as boolean | undefined,
@@ -257,10 +266,6 @@ vi.mock('@/app/components/billing/upgrade-btn', () => ({
   ),
 }))
 vi.mock('@/app/notifications', () => ({ toast: toastMock }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/datasets/new/space-1/documents',
-  useRouter: () => routerMock,
-}))
 // Saving a Blob is a browser download boundary.
 vi.mock('@/utils/download', () => ({ downloadBlob: downloadBlobMock }))
 
@@ -2858,7 +2863,7 @@ describe('DocumentsPage', () => {
         name: 'modelProvider.modelProvider.selector.configure',
       }),
     )
-    expect(routerMock.push).toHaveBeenCalledWith(
+    expect(navigation.router.push).toHaveBeenCalledWith(
       '/datasets/new/space-1/settings?returnTo=%2Fdatasets%2Fnew%2Fspace-1%2Fdocuments&capability=ingest',
     )
   })

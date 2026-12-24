@@ -1,18 +1,15 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AgentDetailLayout } from '../layout'
 
-const router = vi.hoisted(() => ({ replace: vi.fn() }))
-const location = vi.hoisted(() => ({ pathname: '/agents/agent-1/configure' }))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => location.pathname,
-  useRouter: () => router,
-}))
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 const detailRequest = vi.hoisted(() => vi.fn())
 vi.mock('@/service/console', async (importOriginal) => {
@@ -47,13 +44,13 @@ const content = (
 describe('AgentDetailLayout', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    location.pathname = '/agents/agent-1/configure'
+    testNavigation.navigate('/agents/agent-1/configure')
   })
 
   it.each(['configure', 'evaluation', 'access', 'logs', 'monitoring', 'access-config'])(
     'renders the authorized %s page and its document title',
     (section) => {
-      location.pathname = `/agents/agent-1/${section}`
+      testNavigation.navigate(`/agents/agent-1/${section}`)
       render(content, setup())
       expect(screen.getByText('Agent detail content')).toBeInTheDocument()
       expect(document.title).toContain(`agentV2.agentDetail.sections.${section} · Agent`)
@@ -63,21 +60,23 @@ describe('AgentDetailLayout', () => {
   it.each(['configure', 'evaluation', 'logs', 'monitoring', 'access-config'])(
     'blocks direct navigation to %s for a viewer',
     async (section) => {
-      location.pathname = `/agents/agent-1/${section}`
+      testNavigation.navigate(`/agents/agent-1/${section}`)
       render(content, setup([AgentPermission.Preview, AgentPermission.AccessPointView]))
       expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
-      await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/agents/agent-1/access'))
+      await waitFor(() =>
+        expect(testNavigation.router.replace).toHaveBeenCalledWith('/agents/agent-1/access'),
+      )
     },
   )
 
   it('allows authorized users to preview evaluation for an unpublished Agent', () => {
-    location.pathname = '/agents/agent-1/evaluation'
+    testNavigation.navigate('/agents/agent-1/evaluation')
     const { wrapper, queryClient } = setup()
     queryClient.setQueryData(detailKey, createAgentFixture({ access_ready: false }))
     render(content, { wrapper })
 
     expect(screen.getByText('Agent detail content')).toBeInTheDocument()
-    expect(router.replace).not.toHaveBeenCalled()
+    expect(testNavigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('unmounts protected content when resource permissions are revoked', async () => {
@@ -87,19 +86,21 @@ describe('AgentDetailLayout', () => {
       queryClient.setQueryData(detailKey, createAgentFixture({ permission_keys: [] }))
     })
     await waitFor(() => expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument())
-    expect(router.replace).toHaveBeenCalledWith('/agents')
+    expect(testNavigation.router.replace).toHaveBeenCalledWith('/agents')
   })
 
   it('hides ACL management when RBAC is disabled', async () => {
-    location.pathname = '/agents/agent-1/access-config'
+    testNavigation.navigate('/agents/agent-1/access-config')
     render(content, setup(undefined, false))
     expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/agents/agent-1/configure'))
+    await waitFor(() =>
+      expect(testNavigation.router.replace).toHaveBeenCalledWith('/agents/agent-1/configure'),
+    )
   })
 
   it('retries a failed access page request at the detail boundary', async () => {
     const user = userEvent.setup()
-    location.pathname = '/agents/agent-1/access'
+    testNavigation.navigate('/agents/agent-1/access')
     const { wrapper, queryClient } = setup()
     queryClient.removeQueries({ queryKey: detailKey })
     queryClient.setDefaultOptions({ queries: { retryDelay: 0 } })
@@ -112,7 +113,7 @@ describe('AgentDetailLayout', () => {
     expect(await screen.findByText('Agent detail content')).toBeVisible()
     expect(detailRequest).toHaveBeenCalledTimes(5)
     expect(detailRequest).toHaveBeenLastCalledWith({ params: { agent_id: 'agent-1' } })
-    expect(router.replace).not.toHaveBeenCalled()
+    expect(testNavigation.router.replace).not.toHaveBeenCalled()
   })
 
   it('redirects a missing agent to the roster', async () => {
@@ -120,7 +121,7 @@ describe('AgentDetailLayout', () => {
     queryClient.removeQueries({ queryKey: detailKey })
     detailRequest.mockRejectedValueOnce(createHttpError(new Response(null, { status: 404 })))
     render(content, { wrapper })
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/agents'))
+    await waitFor(() => expect(testNavigation.router.replace).toHaveBeenCalledWith('/agents'))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
   })

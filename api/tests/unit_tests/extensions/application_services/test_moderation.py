@@ -95,34 +95,34 @@ def test_bound_guard_rejects_input_without_model_or_quota_effects(
 
 
 @pytest.mark.parametrize("quota", [False, True])
-@pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("commit_before_delivery", [False, True])
 def test_output_rejection_never_refunds_consumed_model_usage(
-    moderation_service: ModerationService, quota: bool, stream: bool, commit_before_delivery: bool
+    moderation_service: ModerationService, quota: bool
 ) -> None:
     guard = build_llm_moderation_guard(
         AppRequestContext(tenant_id="test-tenant-id", app_id=""), service=moderation_service, rule=_rule()
     )
-    instance, provider = make_moderated_model(
-        quota=quota, parts=["blo", "cked"], commit_before_delivery=commit_before_delivery, moderation=guard
-    )
+    for stream in (False, True):
+        for commit_before_delivery in (False, True):
+            instance, provider = make_moderated_model(
+                quota=quota, parts=["blo", "cked"], commit_before_delivery=commit_before_delivery, moderation=guard
+            )
 
-    if stream:
-        response = instance.invoke_llm([], stream=True)
-        assert isinstance(response, Generator)
-        with pytest.raises(ModerationRejectedError, match="Output blocked"):
-            next(response)
-    else:
-        with pytest.raises(ModerationRejectedError, match="Output blocked"):
-            instance.invoke_llm([], stream=False)
+            if stream:
+                response = instance.invoke_llm([], stream=True)
+                assert isinstance(response, Generator)
+                with pytest.raises(ModerationRejectedError, match="Output blocked"):
+                    next(response)
+            else:
+                with pytest.raises(ModerationRejectedError, match="Output blocked"):
+                    instance.invoke_llm([], stream=False)
 
-    assert provider.invocations == 1
-    if stream:
-        assert provider.stream_closed
-    if isinstance(instance, RecordingQuotaModelInstance):
-        assert len(instance.reservations) == 1
-        assert instance.reservations[0].commits
-        assert instance.reservations[0].released
+            assert provider.invocations == 1
+            if stream:
+                assert provider.stream_closed
+            if isinstance(instance, RecordingQuotaModelInstance):
+                assert len(instance.reservations) == 1
+                assert instance.reservations[0].commits
+                assert instance.reservations[0].released
 
 
 @pytest.mark.parametrize("quota", [False, True])
@@ -292,54 +292,54 @@ def _succeeded(text: str, usage: LLMUsage, *, structured: bool) -> LLMPollingRes
 
 
 @pytest.mark.parametrize("quota", [False, True])
-@pytest.mark.parametrize("immediate", [False, True])
-@pytest.mark.parametrize("structured", [False, True])
 def test_polling_checks_input_before_submission_and_output_before_delivery(
-    moderation_service: ModerationService, quota: bool, immediate: bool, structured: bool
+    moderation_service: ModerationService, quota: bool
 ) -> None:
     guard = build_llm_moderation_guard(
         AppRequestContext(tenant_id="test-tenant-id", app_id=""), service=moderation_service, rule=_rule()
     )
     usage = LLMUsage.empty_usage().model_copy(update={"total_tokens": 7})
     running = LLMPollingResult(status=LLMPollingStatus.RUNNING, plugin_state={"task_id": "task-1"})
-    terminal = _succeeded("blocked", usage, structured=structured)
-    runtime = RecordingPollingRuntime(initial=terminal if immediate else running, terminal=terminal)
-    instance, provider = make_moderated_model(quota=quota, parts=[], moderation=guard)
-    provider.model_runtime = runtime
-    prepared = DifyPreparedPollingLLM(instance)
+    for immediate in (False, True):
+        for structured in (False, True):
+            terminal = _succeeded("blocked", usage, structured=structured)
+            runtime = RecordingPollingRuntime(initial=terminal if immediate else running, terminal=terminal)
+            instance, provider = make_moderated_model(quota=quota, parts=[], moderation=guard)
+            provider.model_runtime = runtime
+            prepared = DifyPreparedPollingLLM(instance)
 
-    with pytest.raises(ModerationRejectedError, match="Input blocked"):
-        prepared.start_llm_polling(
-            prompt_messages=[UserPromptMessage(content="blocked")],
-            model_parameters={},
-            tools=[],
-            stop=[],
-            json_schema=None,
-        )
-    assert runtime.starts == 0
-    assert not isinstance(instance, RecordingQuotaModelInstance) or not instance.reservations
+            with pytest.raises(ModerationRejectedError, match="Input blocked"):
+                prepared.start_llm_polling(
+                    prompt_messages=[UserPromptMessage(content="blocked")],
+                    model_parameters={},
+                    tools=[],
+                    stop=[],
+                    json_schema=None,
+                )
+            assert runtime.starts == 0
+            assert not isinstance(instance, RecordingQuotaModelInstance) or not instance.reservations
 
-    def start() -> LLMPollingResult:
-        return prepared.start_llm_polling(
-            prompt_messages=[UserPromptMessage(content="safe")],
-            model_parameters={},
-            tools=[],
-            stop=[],
-            json_schema=None,
-        )
+            def start(current_prepared: DifyPreparedPollingLLM = prepared) -> LLMPollingResult:
+                return current_prepared.start_llm_polling(
+                    prompt_messages=[UserPromptMessage(content="safe")],
+                    model_parameters={},
+                    tools=[],
+                    stop=[],
+                    json_schema=None,
+                )
 
-    if immediate:
-        with pytest.raises(ModerationRejectedError, match="Output blocked"):
-            start()
-    else:
-        assert start() == running
-        with pytest.raises(ModerationRejectedError, match="Output blocked"):
-            prepared.check_llm_polling(plugin_state={"task_id": "task-1"})
+            if immediate:
+                with pytest.raises(ModerationRejectedError, match="Output blocked"):
+                    start()
+            else:
+                assert start() == running
+                with pytest.raises(ModerationRejectedError, match="Output blocked"):
+                    prepared.check_llm_polling(plugin_state={"task_id": "task-1"})
 
-    if isinstance(instance, RecordingQuotaModelInstance):
-        assert len(instance.reservations) == 1
-        assert instance.reservations[0].commits == [usage]
-        assert instance.reservations[0].released
+            if isinstance(instance, RecordingQuotaModelInstance):
+                assert len(instance.reservations) == 1
+                assert instance.reservations[0].commits == [usage]
+                assert instance.reservations[0].released
 
 
 @pytest.mark.parametrize(

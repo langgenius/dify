@@ -1,4 +1,3 @@
-'use client'
 import type { MenuProps } from '@langgenius/dify-ui/menu'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'

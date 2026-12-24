@@ -1,13 +1,8 @@
+import { useParams } from 'react-router'
 import Main from '@/app/components/datasets/documents'
 
-export type IProps = {
-  params: Promise<{ datasetId: string }>
-}
-
-const Documents = async (props: IProps) => {
-  const params = await props.params
-
-  const { datasetId } = params
+const Documents = () => {
+  const { datasetId = '' } = useParams<{ datasetId: string }>()
 
   return <Main datasetId={datasetId} />
 }

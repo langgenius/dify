@@ -1,4 +1,3 @@
-'use client'
 import type { Collection, Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -22,6 +21,11 @@ import PluginAuthInAgent from '@/app/components/plugins/plugin-auth/plugin-auth-
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { CollectionType } from '@/app/components/tools/types'
+import {
+  checkToolSettings,
+  isUnsupportedAgentSetting,
+  useToolIssueMessage,
+} from '@/app/components/tools/utils/agent-settings'
 import { selectBuiltinProviderTools } from '@/app/components/tools/utils/query-select'
 import {
   addDefaultValue,
@@ -34,6 +38,7 @@ type SettingBuiltInToolContentProps = {
   showBackButton?: boolean
   collection: Collection | ToolWithProvider
   isBuiltIn?: boolean
+  agentV2?: boolean
   toolName: string
   setting?: Record<string, any>
   readonly?: boolean
@@ -47,6 +52,7 @@ function SettingBuiltInToolContentImpl({
   showBackButton = false,
   collection,
   isBuiltIn = true,
+  agentV2 = false,
   toolName,
   setting = {},
   readonly,
@@ -55,6 +61,7 @@ function SettingBuiltInToolContentImpl({
   credentialId,
   onAuthorizationItemClick,
 }: SettingBuiltInToolContentProps) {
+  const getIssueMessage = useToolIssueMessage()
   const locale = useLocale()
   const language = getPluginLanguage(locale)
   const { t } = useTranslation(['common', 'plugin', 'tools'])
@@ -105,8 +112,10 @@ function SettingBuiltInToolContentImpl({
   const currTool = tools.find((tool) => tool.name === toolName)
   const formSchemas = currTool ? toolParametersToFormSchemas(currTool.parameters) : []
   const infoSchemas = formSchemas.filter((item) => item.form === 'llm')
+  const research =
+    agentV2 && collection.name === 'knowledge_fs' && toolName === 'create_research_task'
   const settingSchemas = formSchemas
-    .filter((item) => item.form !== 'llm')
+    .filter((item) => item.form !== 'llm' && !(research && item.name === 'resource'))
     .map((item) =>
       item.type === FormTypeEnum.select
         ? {
@@ -137,10 +146,30 @@ function SettingBuiltInToolContentImpl({
       tempSetting[item.variable] == null ? item : { ...item, default: undefined },
     ),
   )
-  const isValid = settingSchemas.every((item) => {
-    const value = effectiveSetting[item.name]
-    return !item.required || (value !== undefined && value !== null && value !== '')
-  })
+  const issues = agentV2
+    ? checkToolSettings(currTool?.parameters ?? [], tempSetting, {
+        research,
+        audio: collection.name === 'audio',
+      })
+    : []
+  const editable = agentV2
+    ? settingSchemas.filter((item) => {
+        const declaration = currTool?.parameters.find((p) => p.name === item.name)
+        return (
+          declaration &&
+          !isUnsupportedAgentSetting(declaration) &&
+          item.show_on.every(
+            (condition) => effectiveSetting[condition.variable] === condition.value,
+          )
+        )
+      })
+    : settingSchemas
+  const isValid = agentV2
+    ? !issues.some((issue) => !issue.warning)
+    : settingSchemas.every((item) => {
+        const value = effectiveSetting[item.name]
+        return !item.required || (value !== undefined && value !== null && value !== '')
+      })
 
   const getType = (type: string) => {
     if (type === 'number-input') return t(($) => $['setBuiltInTools.number'], { ns: 'tools' })
@@ -183,7 +212,7 @@ function SettingBuiltInToolContentImpl({
     <Form
       value={effectiveSetting}
       onChange={setTempSetting}
-      formSchemas={settingSchemas}
+      formSchemas={editable}
       isEditMode={false}
       showOnVariableMap={{}}
       validating={false}
@@ -331,6 +360,14 @@ function SettingBuiltInToolContentImpl({
                     <TabsPanel value="info">{infoUI}</TabsPanel>
                     <TabsPanel value="setting">
                       {showSettingAsDetails ? settingDetailsUI : settingUI}
+                      {issues.map((issue) => (
+                        <p
+                          key={issue.parameter}
+                          className={issue.warning ? 'text-text-warning' : 'text-text-destructive'}
+                        >
+                          {getIssueMessage(issue)}
+                        </p>
+                      ))}
                     </TabsPanel>
                   </>
                 ) : (

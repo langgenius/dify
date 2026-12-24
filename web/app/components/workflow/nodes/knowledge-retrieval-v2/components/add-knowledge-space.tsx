@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { Badge } from '@langgenius/dify-ui/badge'

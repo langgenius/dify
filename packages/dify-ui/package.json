@@ -1,6 +1,6 @@
 {
   "name": "@langgenius/dify-ui",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Dify design system primitives, design tokens and Tailwind CSS v4 styles, built on Base UI.",
   "keywords": [
     "base-ui",
@@ -74,6 +74,7 @@
     "./select": "./src/select/index.tsx",
     "./separator": "./src/separator/index.tsx",
     "./sheet": "./src/sheet/index.tsx",
+    "./skeleton": "./src/skeleton/index.tsx",
     "./slider": "./src/slider/index.tsx",
     "./spinner": "./src/spinner/index.tsx",
     "./status-dot": "./src/status-dot/index.tsx",
@@ -138,6 +139,7 @@
       "./select": "./dist/select/index.js",
       "./separator": "./dist/separator/index.js",
       "./sheet": "./dist/sheet/index.js",
+      "./skeleton": "./dist/skeleton/index.js",
       "./slider": "./dist/slider/index.js",
       "./spinner": "./dist/spinner/index.js",
       "./status-dot": "./dist/status-dot/index.js",
@@ -195,7 +197,6 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "tailwindcss": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",

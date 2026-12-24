@@ -1,15 +1,13 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { DetailSidebarMode } from '@/app/components/detail-sidebar/cookie'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { detailSidebarModeAtom } from '@/app/components/detail-sidebar/state'
 import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
-import { usePathname } from '@/next/navigation'
 import { MainNav } from '.'
 import { MainNavMobileBar } from './mobile-nav'
 import { shouldHideMainNavigation, shouldUseDetailSidebar } from './routes'
@@ -28,7 +26,7 @@ const MainNavLayout = ({
 }: MainNavLayoutProps) => {
   useHydrateAtoms([[detailSidebarModeAtom, initialDetailSidebarMode]])
   const { t } = useTranslation(['common'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
   const hideMainNavigation = shouldHideMainNavigation(pathname)
   const useDetailSidebar = shouldUseDetailSidebar(pathname, {

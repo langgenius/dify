@@ -1,8 +1,6 @@
-'use client'
-
 import Cookies from 'js-cookie'
 import { useEffect } from 'react'
-import { useSearchParams } from '@/next/navigation'
+import { useSearchParams } from 'react-router'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
 import { useAnalyticsConsent } from './base/analytics-consent/consent-store'
 
@@ -71,7 +69,7 @@ const resolveAttributionSearchParams = (
  */
 const ExternalAttributionRecorder = () => {
   const analyticsConsent = useAnalyticsConsent()
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
 
   useEffect(() => {
     if (analyticsConsent !== 'granted') return
