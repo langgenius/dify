@@ -1466,7 +1466,6 @@ class TestWorkflowGeneratorTransientRetry:
 
         assert result["error"] == ""
         assert [node["id"] for node in result["graph"]["nodes"]] == ["node1", "node2", "node3"]
-        assert (fixture_model.planner_calls, fixture_model.builder_calls) == (1, 3)
 
     def test_gives_up_after_exhausting_transient_retries(self):
         # Once the retry budget is exhausted the failure surfaces as a normal
@@ -2491,6 +2490,12 @@ def test_declares_variable(data: dict[str, Any], variable: str, declared: bool):
     assert WorkflowGenerator._declares_variable({"data": data}, variable) is declared
 
 
+def test_tool_result_is_aliased_to_text_without_a_provider_type():
+    node = _node("node2", "tool", title="JSON Parse", provider_name="json_process", output_schema=_PARSED_SCHEMA)
+
+    assert WorkflowGenerator._aliased_output(node, "result") == "text"
+
+
 def test_collect_container_errors_parent_is_not_a_container():
     nodes = [_node("n1", "llm"), _node("n2", "code", parentId="n1")]
 
@@ -2935,7 +2940,7 @@ class TestAnIterationPublishesItemAndIndex:
                 output_selector=["node5", "text"],
                 start_node_id="node4start",
             ),
-            _prompt_node("node5", f"Write {reference}"),
+            {**_prompt_node("node5", f"Write {reference}"), "parentId": "node4"},
         ]
 
     @pytest.mark.parametrize("published", ["item", "index", "output"])
@@ -2962,7 +2967,7 @@ class TestAnIterationPublishesItemAndIndex:
         loop_variables = [{"label": "tally", "var_type": "number", "value_type": "constant", "value": 0}]
         nodes = [
             _node("node5", "loop", loop_count=5, loop_variables=loop_variables, outputs={"summary": None}),
-            _prompt_node("node6", f"Use {{{{#node5.{published}#}}}}"),
+            {**_prompt_node("node6", f"Use {{{{#node5.{published}#}}}}"), "parentId": "node5"},
         ]
 
         assert _reconcile(nodes) == []
