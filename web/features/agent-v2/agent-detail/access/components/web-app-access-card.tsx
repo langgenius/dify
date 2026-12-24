@@ -18,7 +18,7 @@ import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getAgentWebAppUrl } from '../../web-app-access'
@@ -46,7 +46,7 @@ export function WebAppAccessCard({
     site?.app_base_url || (typeof window === 'undefined' ? '' : window.location.origin)
   const webAppUrl = getAgentWebAppUrl(agent)
   const accessReady = Boolean(agent?.access_ready)
-  const { canManageAccessPoint } = getAgentACLCapabilities(agent?.permission_keys)
+  const { canManageAccessPoint } = useAgentACLCapabilities(agent?.permission_keys)
   const canManageWebApp = canManageAccessPoint && Boolean(appId && accessReady)
   const embeddedConfig =
     appId && accessToken

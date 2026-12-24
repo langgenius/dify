@@ -17,9 +17,8 @@ import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resour
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
 import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
 import { reportRequestError } from '@/app/query-error-toast'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { permissionContextAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import WorkflowAppMain from './components/workflow-main'
@@ -33,11 +32,7 @@ const WorkflowAppWithAdditionalContext = () => {
   const workflowStore = useWorkflowStore()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
 
   // Initialize trigger status at application level
   const { setTriggerStatuses } = useTriggerStatusStore()
@@ -46,13 +41,8 @@ const WorkflowAppWithAdditionalContext = () => {
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
   const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-      }),
-    [appDetail.maintainer, appDetail.permission_keys, currentUserId, workspacePermissionKeys],
+    () => getAppACLCapabilities(appDetail, permissionContext),
+    [appDetail, permissionContext],
   )
   const isWorkflowMode = appDetail.mode === 'workflow'
   const { data: triggersResponse } = useQuery(

@@ -145,6 +145,7 @@ function setup({
   enableSkill = true,
   canInstall = true,
   canConfigureModels = true,
+  deploymentEdition = 'ENTERPRISE' as 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD',
 } = {}) {
   const { wrapper: ConsoleWrapper, queryClient } = createConsoleQueryWrapper({
     currentWorkspace: { role: datasetOperator ? 'dataset_operator' : 'owner' },
@@ -155,6 +156,7 @@ function setup({
       ...(canConfigureModels ? ['plugin.model_config'] : []),
     ],
     systemFeatures: {
+      deployment_edition: deploymentEdition,
       enable_marketplace: true,
       rbac_enabled: true,
       plugin_installation_permission: {
@@ -477,6 +479,29 @@ describe('resource search', () => {
       `/datasets/${TEST_DATASET_ID}/hitTesting`,
     )
   })
+
+  it.each([
+    ['ENTERPRISE' as const, `/app/${TEST_APP_ID}/access-config`],
+    ['CLOUD' as const, `/app/${TEST_APP_ID}/access-point`],
+  ])(
+    'resolves app search destination on %s with resource access config gating',
+    async (deploymentEdition, expectedDestination) => {
+      api.apps.mockResolvedValue(
+        page([
+          zAppPartial.parse(
+            createAppDetailFixture({
+              name: 'Access App',
+              permission_keys: ['app.acl.access_config', 'app.acl.access_point_view'],
+            }),
+          ),
+        ]),
+      )
+      const { user } = setup({ deploymentEdition })
+      await user.type(await openSearch(), '@app access')
+      await user.click(await screen.findByRole('option', { name: /Access App/ }))
+      expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(expectedDestination)
+    },
+  )
 
   it('shows only the apps themselves when the search is scoped to apps', async () => {
     api.apps.mockResolvedValue(page([{ ...app(), mode: 'workflow' }]))

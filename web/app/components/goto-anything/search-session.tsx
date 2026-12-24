@@ -30,6 +30,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
 import { selectWorkflowNode } from '@/app/components/workflow/utils/node-navigation'
 import { useGetLanguage } from '@/context/i18n'
+import { permissionContextAtom } from '@/context/permission-state'
 import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { useMarketplace, useMarketplacePluginSearch } from '@/features/marketplace/client'
@@ -185,6 +186,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const defaultLocale = useGetLanguage()
+  const permissionContext = useAtomValue(permissionContextAtom)
   const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
   const { data: enableSkill } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -258,7 +260,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
     agentsAvailable &&
     (!debouncedAction || debouncedAction.key === '@agents')
   const appSearchQuery = useQuery(
-    appSearchQueryOptions(debouncedSearchTerm, {
+    appSearchQueryOptions(debouncedSearchTerm, permissionContext, {
       enabled: appSearchEnabled,
       placeholderData: keepPreviousData,
     }),
