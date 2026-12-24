@@ -8,7 +8,6 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
 import { EditorForm } from './editor-form'
-import { findMissingRequirement } from './permission-requirements'
 import { SetPermissions } from './permission-set-permissions'
 import { permissionSetCatalogOptions } from './queries'
 import { SettingsBoundary } from './settings-boundary'
@@ -46,12 +45,7 @@ export function PermissionSetEditor({
       namePlaceholder={t(($) => $['permissionSet.namePlaceholder'])}
       descriptionPlaceholder={t(($) => $['permissionSet.descriptionPlaceholder'])}
       impact={t(($) => $['changes.affectedResources'])}
-      findRequirement={(keys, baselineKeys) =>
-        findMissingRequirement(keys, {
-          baselineKeys,
-          groups: catalog?.groups,
-        })
-      }
+      requirementScope={{ groups: catalog?.groups }}
       error={createSet.error ?? updateSet.error}
       isSaving={createSet.isPending || updateSet.isPending}
       onSave={(body) => {

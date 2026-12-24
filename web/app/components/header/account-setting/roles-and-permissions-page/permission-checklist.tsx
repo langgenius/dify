@@ -1,9 +1,6 @@
-import type {
-  PermissionCatalogItem,
-  RbacResourceType,
-} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { PermissionCatalogItem } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { KeyboardEvent } from 'react'
-import type { AccessLevelDefinition } from './access-levels'
+import type { ResourceLevels } from './access-levels'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -26,7 +23,6 @@ type PermissionSection = {
   permissions: PermissionCatalogItem[]
 }
 
-const NO_LEVELS: AccessLevelDefinition[] = []
 const NO_DEFAULT_PERMISSIONS: ReadonlyMap<string, string> = new Map()
 
 /** Enter on a checkbox submits the form around it, which would save a half-finished selection. */
@@ -37,34 +33,34 @@ const preventEnterSubmit = (event: KeyboardEvent) => {
 /** Lists the permissions of an area, by the access level that first includes them. */
 export function PermissionChecklist({
   permissions,
-  resourceType,
-  levels = NO_LEVELS,
+  resource,
   isFiltered = false,
   className,
   ...selection
 }: PermissionSelection & {
   permissions: PermissionCatalogItem[]
-  resourceType?: RbacResourceType
-  levels?: AccessLevelDefinition[]
+  /** Groups the permissions by access level. */
+  resource?: ResourceLevels
   /** Whether a search left out some permissions. A group cannot be toggled as a whole then. */
   isFiltered?: boolean
   className?: string
 }) {
   const { t } = useTranslation(['permission'])
-  const levelOf = (key: string) => levels.find((definition) => definition.keys.has(key))?.level
-  const sections: PermissionSection[] = resourceType
+  const levelOf = (key: string) =>
+    resource?.levels.find((definition) => definition.keys.has(key))?.level
+  const sections: PermissionSection[] = resource
     ? [
         {
           id: 'workspace',
           title: t(($) => $['checklist.workspaceScope']),
           permissions: permissions.filter(({ key }) => !levelOf(key)),
         },
-        ...levels.map(({ level }) => ({
+        ...resource.levels.map(({ level }) => ({
           id: level,
           title:
             level === 'full'
               ? t(($) => $['checklist.manage'])
-              : t(($) => $[getAccessLevelNameKey(resourceType, level)]),
+              : t(($) => $[getAccessLevelNameKey(resource.type, level)]),
           permissions: permissions.filter(({ key }) => levelOf(key) === level),
         })),
       ]

@@ -36,10 +36,11 @@ export function RolesPanel() {
   const api = consoleQuery.workspaces.current.rbac.roles.byRoleId
   const duplication = useMutation(api.copy.post.mutationOptions())
   const viewerCoversList = useViewerCoversList()
+  const shownIdRef = useRef<string>(null)
   // The copy is in the list by then, which a narrow window shows only without the sheet.
-  const showCopy = (id: string) => {
-    setSavedId(id)
-    if (viewerCoversList) viewerHandle.close()
+  const showCopy = (role: RbacRole, copyId: string) => {
+    setSavedId(copyId)
+    if (viewerCoversList && shownIdRef.current === role.id) viewerHandle.close()
   }
   const duplicateRole = (role: RbacRole) => {
     if (client.isMutating(roleDuplicationFilter(role.id))) return
@@ -47,7 +48,7 @@ export function RolesPanel() {
     if (hasNoMembers)
       duplication.mutate(
         { params: { role_id: role.id }, body: { copy_member: false } },
-        { onSuccess: ({ id }) => showCopy(id) },
+        { onSuccess: ({ id }) => showCopy(role, id) },
       )
     else duplicateHandle.openWithPayload(role)
   }
@@ -80,7 +81,9 @@ export function RolesPanel() {
         />
       </SettingsBoundary>
       <ViewerSheet handle={viewerHandle}>
-        {(role) => <RoleViewer role={role} onDuplicate={() => duplicateRole(role)} />}
+        {(role) => (
+          <RoleViewer role={role} shownIdRef={shownIdRef} onDuplicate={() => duplicateRole(role)} />
+        )}
       </ViewerSheet>
       <DuplicateRoleDialog handle={duplicateHandle} onDuplicated={showCopy} />
       <DeleteDialog

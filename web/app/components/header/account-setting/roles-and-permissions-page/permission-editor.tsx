@@ -3,7 +3,7 @@ import type {
   PermissionCatalogItem,
   RbacResourceType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { AccessLevelDefinition } from './access-levels'
+import type { ResourceLevels } from './access-levels'
 import type { PermissionSelection } from './permission-checklist'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
@@ -31,8 +31,6 @@ import {
   getPermissionName,
 } from './permission-text'
 import { permissionSetListOptions, roleCatalogOptions } from './queries'
-
-const NO_LEVELS: AccessLevelDefinition[] = []
 
 const isResourceType = (key: string): key is RbacResourceType =>
   RESOURCE_TYPES.some((resourceType) => resourceType === key)
@@ -123,8 +121,7 @@ function ResourcePermissionArea({
 
   return (
     <PermissionArea
-      resourceType={resourceType}
-      levels={getAccessLevels(resourceType, matrix)}
+      resource={{ type: resourceType, levels: getAccessLevels(resourceType, matrix) }}
       defaultSetPermissions={roleId ? getDefaultSetPermissions(roleId, matrix) : undefined}
       {...props}
     />
@@ -134,12 +131,10 @@ function ResourcePermissionArea({
 function PermissionArea({
   group,
   matches,
-  resourceType,
-  levels = NO_LEVELS,
+  resource,
   ...selection
 }: PermissionAreaProps & {
-  resourceType?: RbacResourceType
-  levels?: AccessLevelDefinition[]
+  resource?: ResourceLevels
 }) {
   const { t } = useTranslation(['permission', 'permissionDescriptions', 'permissionKeys'])
   const locale = useLocale()
@@ -148,7 +143,8 @@ function PermissionArea({
   const held = group.permissions.filter(
     ({ key }) => keys.has(key) || defaultSetPermissions?.has(key),
   )
-  const levelIndex = (key: string) => levels.findIndex((level) => level.keys.has(key))
+  const levelIndex = (key: string) =>
+    resource?.levels.findIndex((level) => level.keys.has(key)) ?? -1
   // The summary is cut to two lines, so what gives the most control comes first.
   const summary = new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(
     [...held]
@@ -168,14 +164,14 @@ function PermissionArea({
             <span className="truncate system-sm-semibold text-text-primary">
               {getPermissionGroupName(t, group.group_key, group.group_name)}
             </span>
-            {resourceType && held.length > 0 && (
+            {resource && held.length > 0 && (
               <AccessLevelLabel
                 access={getResourceAccess(
-                  levels,
+                  resource.levels,
                   group.permissions.map(({ key }) => key),
                   new Set([...keys, ...(defaultSetPermissions?.keys() ?? [])]),
                 )}
-                resourceType={resourceType}
+                resourceType={resource.type}
                 className="shrink-0 system-xs-regular text-text-secondary"
               />
             )}
@@ -200,8 +196,7 @@ function PermissionArea({
         <PermissionChecklist
           permissions={matches ?? group.permissions}
           isFiltered={matches !== undefined}
-          resourceType={resourceType}
-          levels={levels}
+          resource={resource}
           className="border-t border-divider-subtle bg-background-section px-2 py-3 sm:ps-9"
           {...selection}
         />

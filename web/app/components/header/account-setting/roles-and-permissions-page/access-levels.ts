@@ -18,6 +18,9 @@ export type AccessLevelDefinition = {
   keys: ReadonlySet<string>
 }
 
+/** A resource type and its access levels in this workspace. */
+export type ResourceLevels = { type: RbacResourceType; levels: readonly AccessLevelDefinition[] }
+
 /** What a role can do on a resource type: the highest level it covers and what it has beyond it. */
 export type ResourceAccess = {
   level: AccessLevel | null

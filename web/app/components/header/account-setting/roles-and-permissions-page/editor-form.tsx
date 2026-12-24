@@ -1,7 +1,7 @@
 import type { RoleUpsertRequest } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ComponentProps, ReactNode } from 'react'
 import type { EditorRefs } from './editor-sheet'
-import type { MissingRequirement } from './permission-requirements'
+import type { RequirementScope } from './permission-requirements'
 import { Button } from '@langgenius/dify-ui/button'
 import { Form } from '@langgenius/dify-ui/form'
 import {
@@ -19,6 +19,7 @@ import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { NameFields } from './name-fields'
 import { PermissionChanges } from './permission-changes'
 import { getPermissionChanges } from './permission-diff'
+import { findMissingRequirement } from './permission-requirements'
 import { RequirementHint } from './requirement-hint'
 
 const NO_KEYS: readonly string[] = []
@@ -29,7 +30,7 @@ export function EditorForm({
   title,
   description,
   impact,
-  findRequirement,
+  requirementScope,
   error,
   isSaving,
   onSave,
@@ -48,11 +49,7 @@ export function EditorForm({
     description: string
     /** Who or what the changed permissions affect. */
     impact?: string
-    /** Finds a permission that the draft still needs. */
-    findRequirement: (
-      keys: ReadonlySet<string>,
-      baselineKeys: readonly string[],
-    ) => MissingRequirement | undefined
+    requirementScope: RequirementScope
     error: unknown
     isSaving: boolean
     onSave: (body: Required<RoleUpsertRequest>) => void
@@ -63,15 +60,18 @@ export function EditorForm({
     ) => ReactNode
   }) {
   const { t } = useTranslation(['common'])
-  const savedFields = { name: saved?.name ?? '', description: saved?.description ?? '' }
-  const savedKeys = saved?.permission_keys ?? NO_KEYS
+  // The draft is compared with what it started from. The list keeps passing its latest data to an open
+  // sheet, which would turn a change made elsewhere into one of this draft.
+  const [initial] = useState(saved)
+  const savedFields = { name: initial?.name ?? '', description: initial?.description ?? '' }
+  const savedKeys = initial?.permission_keys ?? NO_KEYS
   const [fields, setFields] = useState(savedFields)
   const [keys, setKeys] = useState<ReadonlySet<string>>(() => new Set(savedKeys))
   // Gaps that were saved, or that came with the role or set to start from, are there on purpose.
   const [baselineKeys, setBaselineKeys] = useState(savedKeys)
   const errorMessage = useRequestErrorMessage(error)
   const changes = getPermissionChanges(savedKeys, keys)
-  const requirement = findRequirement(keys, baselineKeys)
+  const requirement = findMissingRequirement(keys, baselineKeys, requirementScope)
   const isDirty =
     changes.length > 0 ||
     fields.name !== savedFields.name ||
