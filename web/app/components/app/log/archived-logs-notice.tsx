@@ -8,22 +8,17 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { canViewWorkflowLogArchivesAtom } from '@/app/components/header/account-setting/workflow-log-archives-page/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { hasPermission } from '@/utils/permission'
 
 export function ArchivedLogsNotice() {
   const { t } = useTranslation(['appLog'])
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const deploymentEdition = systemFeatures.deployment_edition
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canViewWorkflowLogArchives = isRbacEnabled
-    ? hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-    : isCurrentWorkspaceManager
+  const { data: deploymentEdition } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: ({ deployment_edition }) => deployment_edition,
+  })
+  const canViewWorkflowLogArchives = useAtomValue(canViewWorkflowLogArchivesAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
       enabled: deploymentEdition === 'CLOUD',

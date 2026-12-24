@@ -6,12 +6,8 @@ import { useAtomValue } from 'jotai'
 import { motion, useReducedMotion } from 'motion/react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { rbacEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
-import { hasPermission } from '@/utils/permission'
-import { BillingPermission } from '../permissions'
+import { canChangePlanAtom } from '../permissions'
 import { PricingFooter } from './footer'
 import Header from './header'
 import { CloudPlanCard } from './plan-card'
@@ -27,12 +23,7 @@ export function PricingContent() {
   const { t } = useTranslation(['billing', 'common'])
   const featuresQuery = useQuery(consoleQuery.features.get.queryOptions())
   const { data: features } = featuresQuery
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const isRbacEnabled = useAtomValue(rbacEnabledAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canChangePlan = isRbacEnabled
-    ? hasPermission(workspacePermissionKeys, BillingPermission.Manage)
-    : isCurrentWorkspaceManager
+  const canChangePlan = useAtomValue(canChangePlanAtom)
   const currentCloudPlan = features?.billing.subscription.plan
   const checkEducationEligibility =
     canChangePlan &&

@@ -3,14 +3,11 @@ import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { deploymentEditionAtom, rbacEnabledAtom } from '@/features/system-features/state'
+import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { hasPermission } from '@/utils/permission'
 import { getBillingErrorMessage } from '../billing-error'
-import { BillingPermission } from '../permissions'
+import { canManageBillingPortalAtom } from '../permissions'
 import { PlanComp, PlanLoading } from '../plan'
 
 function BillingLinkError({ error }: { error: unknown }) {
@@ -21,13 +18,8 @@ function BillingLinkError({ error }: { error: unknown }) {
 
 const Billing = () => {
   const { t } = useTranslation(['billing'])
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  const isRbacEnabled = useAtomValue(rbacEnabledAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canManageBillingPortal = isRbacEnabled
-    ? hasPermission(workspacePermissionKeys, BillingPermission.SubscriptionManage)
-    : isCurrentWorkspaceManager
+  const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
   usePrefetchQuery(
     consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
   )

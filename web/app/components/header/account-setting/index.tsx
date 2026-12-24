@@ -14,16 +14,11 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
-import { BillingPermission } from '@/app/components/billing/permissions'
+import { canViewBillingAtom } from '@/app/components/billing/permissions'
 import CustomPage from '@/app/components/custom/custom-page'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import {
-  currentWorkspaceAtom,
-  isCurrentWorkspaceDatasetOperatorAtom,
-  isCurrentWorkspaceManagerAtom,
-  isCurrentWorkspaceOwnerAtom,
-} from '@/context/workspace-state'
+import { currentWorkspaceAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { env } from '@/env'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { isContactsImPlatformEnabled } from '@/features/contacts/im-platform/feature-flag'
@@ -40,6 +35,7 @@ import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
 import WorkflowLogArchivesPage from './workflow-log-archives-page'
+import { canViewWorkflowLogArchivesAtom } from './workflow-log-archives-page/permissions'
 
 const ContactsImPlatformAccountSettingPage = lazy(() =>
   import('@/features/contacts/im-platform/account-setting-page').then((module) => ({
@@ -105,24 +101,17 @@ function AccountSettingContent({
   const docLink = useDocLink()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
-  const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
+  const canViewBillingPermission = useAtomValue(canViewBillingAtom)
+  const canViewWorkflowLogArchivesPermission = useAtomValue(canViewWorkflowLogArchivesAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
   const canViewAccessTokens = env.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN && isCurrentWorkspaceOwner
   const canManageWorkspaceRoles =
     isRbacEnabled && hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-  const canViewBilling =
-    systemFeatures.deployment_edition === 'CLOUD' &&
-    (isRbacEnabled
-      ? hasPermission(workspacePermissionKeys, BillingPermission.View)
-      : !isCurrentWorkspaceDatasetOperator)
+  const canViewBilling = systemFeatures.deployment_edition === 'CLOUD' && canViewBillingPermission
   const canViewWorkflowLogArchives =
-    systemFeatures.deployment_edition === 'CLOUD' &&
-    (isRbacEnabled
-      ? hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-      : isCurrentWorkspaceManager)
+    systemFeatures.deployment_edition === 'CLOUD' && canViewWorkflowLogArchivesPermission
   const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
     canManageChannels &&

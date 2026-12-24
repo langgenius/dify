@@ -15,6 +15,7 @@ import { useQueryState } from 'nuqs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
+import { canViewBillingAtom } from '@/app/components/billing/permissions'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -262,6 +263,7 @@ export function WorkspaceCard() {
   const currentWorkspace = currentWorkspaceQuery.data
   const workspaces = workspacesQuery.data?.workspaces
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canViewBilling = useAtomValue(canViewBillingAtom)
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const isCloudEdition = deploymentEdition === 'CLOUD'
@@ -340,7 +342,7 @@ export function WorkspaceCard() {
             })}
             onOpenSettings={() => {
               setOpen(false)
-              setSettingsDestination(hasBillingPlan ? 'billing' : 'members')
+              void setSettingsDestination(hasBillingPlan && canViewBilling ? 'billing' : 'members')
             }}
             onInviteMembers={() => {
               setOpen(false)

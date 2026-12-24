@@ -18,13 +18,9 @@ import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { rbacEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
-import { hasPermission } from '@/utils/permission'
 import { ALL_PLANS } from '../../config'
-import { BillingPermission } from '../../permissions'
+import { canChangePlanAtom, canManageBillingPortalAtom } from '../../permissions'
 import { CloudPlanFeatures } from './features'
 import { RollingPrice } from './rolling-price'
 
@@ -44,15 +40,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const currentPlan = billing?.currentPlan
   const isEducationDiscountEligible = billing?.isEducationDiscountEligible
   const { t } = useTranslation(['billing', 'common', 'education'])
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const isRbacEnabled = useAtomValue(rbacEnabledAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canChangePlan = isRbacEnabled
-    ? hasPermission(workspacePermissionKeys, BillingPermission.Manage)
-    : isCurrentWorkspaceManager
-  const canManageBillingPortal = isRbacEnabled
-    ? hasPermission(workspacePermissionKeys, BillingPermission.SubscriptionManage)
-    : isCurrentWorkspaceManager
+  const canChangePlan = useAtomValue(canChangePlanAtom)
+  const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
   const permissionNoteId = useId()
   const redirectTo = ({ url }: { url: string }) => {
     if (url) window.location.href = url

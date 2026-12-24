@@ -592,6 +592,68 @@ describe('WorkspaceCard', () => {
     ).toBeInTheDocument()
   })
 
+  it('opens members settings for dataset operators when RBAC is disabled', async () => {
+    const user = userEvent.setup()
+    mockCurrentWorkspaceQuery({
+      ...currentWorkspaceValue,
+      role: 'dataset_operator',
+    })
+    mockWorkspacePermissionKeys([])
+
+    renderWorkspaceCard()
+
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    await user.click(
+      await screen.findByRole('button', { name: 'navigation.mainNav.workspace.settings' }),
+    )
+
+    await waitFor(() =>
+      expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(
+        ACCOUNT_SETTING_TAB.MEMBERS,
+      ),
+    )
+  })
+
+  it('opens members settings under RBAC when billing.view is missing', async () => {
+    const user = userEvent.setup()
+    mockWorkspacePermissionKeys(['workspace.member.manage'])
+
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true } })
+
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    await user.click(
+      await screen.findByRole('button', { name: 'navigation.mainNav.workspace.settings' }),
+    )
+
+    await waitFor(() =>
+      expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(
+        ACCOUNT_SETTING_TAB.MEMBERS,
+      ),
+    )
+  })
+
+  it('opens billing settings under RBAC when billing.view is granted', async () => {
+    const user = userEvent.setup()
+    mockCurrentWorkspaceQuery({
+      ...currentWorkspaceValue,
+      role: 'normal',
+    })
+    mockWorkspacePermissionKeys(['billing.view'])
+
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true } })
+
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    await user.click(
+      await screen.findByRole('button', { name: 'navigation.mainNav.workspace.settings' }),
+    )
+
+    await waitFor(() =>
+      expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(
+        ACCOUNT_SETTING_TAB.BILLING,
+      ),
+    )
+  })
+
   it('hides invite members when member management permission is missing', async () => {
     const user = userEvent.setup()
     mockWorkspacePermissionKeys([])

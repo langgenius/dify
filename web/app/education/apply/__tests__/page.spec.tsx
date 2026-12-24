@@ -1,15 +1,19 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
+import type { MyPermissionsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { ORPCError } from '@orpc/client'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EducationApplyPage from '@/app/education/apply/application-form'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
+import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
+import { createDeferred } from '@/test/deferred'
 
 let mockConsoleState: Record<string, unknown> = {}
 const mockGetSubscription = vi.hoisted(() => vi.fn())
+const mockGetMyPermissions = vi.hoisted(() => vi.fn())
 const mockEducationAdd = vi.hoisted(() => vi.fn())
 const mockSwitchWorkspace = vi.hoisted(() => vi.fn())
 const mockWorkspaces = vi.hoisted(() => [
@@ -59,6 +63,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'account.education.post': mockEducationAdd,
       'account.education.get': async () => ({ is_student: true }),
       'workspaces.get': async () => ({ workspaces: mockWorkspaces }),
+      'workspaces.current.rbac.myPermissions.get': mockGetMyPermissions,
       'workspaces.switch.post': mockSwitchWorkspace,
     }),
   }
@@ -85,7 +90,7 @@ const renderPage = (
   }: {
     plan?: 'sandbox' | 'professional' | 'team'
     rbacEnabled?: boolean
-    workspacePermissionKeys?: string[]
+    workspacePermissionKeys?: string[] | null
   } = {},
 ) => {
   const { wrapper } = createConsoleQueryWrapper({
@@ -190,6 +195,58 @@ describe('EducationApplyPage billing boundary', () => {
       workspacePermissionKeys: ['billing.subscription.manage'],
     })
     expect(screen.getByText('education.applied.activeSubscription.description')).toBeInTheDocument()
+  })
+
+  it('waits for RBAC permissions while pending instead of showing no payment permission', async () => {
+    setupContext(true)
+    const pendingPermissions = createDeferred<MyPermissionsResponse>()
+    mockGetMyPermissions.mockReturnValue(pendingPermissions.promise)
+
+    renderPage(true, {
+      rbacEnabled: true,
+      workspacePermissionKeys: null,
+    })
+
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(
+      screen.queryByText('education.applied.noPaymentPermission.description'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'education.useEducationDiscount' }),
+    ).not.toBeInTheDocument()
+
+    await act(async () => {
+      pendingPermissions.resolve(createWorkspacePermissionsFixture(['billing.manage']))
+    })
+
+    expect(
+      await screen.findByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows a retryable error instead of no payment permission when RBAC permissions fail to load', async () => {
+    setupContext(true)
+    mockGetMyPermissions
+      .mockRejectedValueOnce(new Error('Permission service unavailable'))
+      .mockResolvedValueOnce(createWorkspacePermissionsFixture(['billing.manage']))
+
+    const user = userEvent.setup()
+    renderPage(true, {
+      rbacEnabled: true,
+      workspacePermissionKeys: null,
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.error')
+    expect(
+      screen.queryByText('education.applied.noPaymentPermission.description'),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+    expect(mockGetMyPermissions).toHaveBeenCalledTimes(2)
   })
 
   it('reloads the current URL after switching workspaces', async () => {
