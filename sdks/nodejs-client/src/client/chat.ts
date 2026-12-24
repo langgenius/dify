@@ -38,11 +38,9 @@ export class ChatClient extends DifyClient {
     files?: ChatMessageRequest['files'],
   ): Promise<DifyResponse<ChatMessageResponse> | DifyStream<ChatMessageResponse>> {
     let payload: ChatMessageRequest
-    let shouldStream = stream
 
     if (query === undefined && 'user' in (inputOrRequest as ChatMessageRequest)) {
       payload = inputOrRequest as ChatMessageRequest
-      shouldStream = payload.response_mode === 'streaming'
     } else {
       ensureNonEmptyString(query, 'query')
       ensureNonEmptyString(user, 'user')
@@ -61,19 +59,18 @@ export class ChatClient extends DifyClient {
     ensureNonEmptyString(payload.user, 'user')
     ensureNonEmptyString(payload.query, 'query')
 
-    if (shouldStream) {
-      return this.http.requestStream<ChatMessageResponse>({
-        method: 'POST',
-        path: '/chat-messages',
-        data: payload,
-      })
+    const options = { method: 'POST', path: '/chat-messages', data: payload } as const
+
+    // When response_mode is omitted, Agent Apps stream and other chat apps return JSON.
+    if (payload.response_mode === undefined) {
+      return this.http.requestJsonOrSse<ChatMessageResponse>(options)
     }
 
-    return this.http.request<ChatMessageResponse>({
-      method: 'POST',
-      path: '/chat-messages',
-      data: payload,
-    })
+    if (payload.response_mode === 'streaming') {
+      return this.http.requestStream<ChatMessageResponse>(options)
+    }
+
+    return this.http.request<ChatMessageResponse>(options)
   }
 
   stopChatMessage(taskId: string, user: string): Promise<DifyResponse<SuccessResponse>> {

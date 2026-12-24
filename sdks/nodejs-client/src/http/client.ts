@@ -35,7 +35,7 @@ import { createBinaryStream, createSseStream } from './sse'
 
 const DEFAULT_USER_AGENT = 'dify-client-node'
 
-export type HttpResponseType = 'json' | 'bytes' | 'stream' | 'arraybuffer'
+export type HttpResponseType = 'json' | 'bytes' | 'stream' | 'arraybuffer' | 'json-or-sse'
 
 export type HttpRequestBody =
   | JsonValue
@@ -52,7 +52,9 @@ export type ResponseDataFor<TResponseType extends HttpResponseType> = TResponseT
   ? Readable
   : TResponseType extends 'bytes' | 'arraybuffer'
     ? Buffer
-    : JsonValue | string | null
+    : TResponseType extends 'json-or-sse'
+      ? JsonValue | string | null | Readable
+      : JsonValue | string | null
 
 export type RawHttpResponse<TData = unknown> = {
   data: TData
@@ -334,7 +336,9 @@ const parseResponseBody = async <TResponseType extends HttpResponseType>(
   response: Response,
   responseType: TResponseType,
 ): Promise<ResponseDataFor<TResponseType>> => {
-  if (responseType === 'stream') {
+  const contentType = response.headers.get('content-type')
+  const isSse = contentType?.split(';', 1)[0]?.trim().toLowerCase() === 'text/event-stream'
+  if (responseType === 'stream' || (responseType === 'json-or-sse' && response.ok && isSse)) {
     if (!response.body) {
       throw new NetworkError('Response body is empty')
     }
@@ -354,10 +358,7 @@ const parseResponseBody = async <TResponseType extends HttpResponseType>(
 
   const text = await response.text()
   try {
-    return parseJsonLikeText(
-      text,
-      response.headers.get('content-type'),
-    ) as ResponseDataFor<TResponseType>
+    return parseJsonLikeText(text, contentType) as ResponseDataFor<TResponseType>
   } catch (error) {
     if (!response.ok && error instanceof SyntaxError) {
       return text as ResponseDataFor<TResponseType>
@@ -468,6 +469,17 @@ export class HttpClient {
       headers: response.headers,
       requestId: response.requestId,
     })
+  }
+
+  async requestJsonOrSse<T>(options: RequestOptions): Promise<DifyResponse<T> | DifyStream<T>> {
+    const { data, status, headers, requestId } = await this.requestRaw({
+      ...options,
+      responseType: 'json-or-sse',
+    })
+    if (data instanceof Readable) {
+      return createSseStream<T>(data, { status, headers, requestId })
+    }
+    return { data: data as T, status, headers, requestId }
   }
 
   async requestBinaryStream(options: RequestOptions): Promise<BinaryStream> {

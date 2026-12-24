@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net'
+import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createServer } from 'node:http'
 import { Readable } from 'node:stream'
@@ -32,6 +33,20 @@ describe('HttpClient integration', () => {
         headers: req.headers,
         body,
       })
+
+      if (req.url === '/chat-messages') {
+        if (req.headers.authorization === 'Bearer agent-key') {
+          res.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'x-request-id': 'req-agent',
+          })
+          res.end('data: {"event":"message","answer":"agent answer"}\n\n')
+        } else {
+          res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': 'req-chat' })
+          res.end(JSON.stringify({ answer: 'chat answer' }))
+        }
+        return
+      }
 
       if (
         req.url?.startsWith('/json') ||
@@ -155,6 +170,31 @@ describe('HttpClient integration', () => {
     })
 
     await expect(stream.toText()).resolves.toBe('hello world')
+  })
+
+  it('returns a stream when an Agent App defaults to streaming', async () => {
+    const chat = new ChatClient('agent-key', client.getSettings().baseUrl)
+    const response = await chat.createChatMessage({
+      inputs: {},
+      query: 'Agent App',
+      user: 'u',
+    })
+
+    expect(response.requestId).toBe('req-agent')
+    expect(JSON.parse(requests.at(-1)!.body.toString('utf8'))).not.toHaveProperty('response_mode')
+    assert('toText' in response, 'Expected an SSE response to expose toText()')
+    await expect(response.toText()).resolves.toBe('agent answer')
+  })
+
+  it('returns JSON when a chat app defaults to blocking', async () => {
+    const response = await new ChatClient(client).createChatMessage({
+      inputs: {},
+      query: 'chat app',
+      user: 'u',
+    })
+
+    expect(response.requestId).toBe('req-chat')
+    expect(response.data).toEqual({ answer: 'chat answer' })
   })
 
   it('parses real byte responses into buffers', async () => {
