@@ -35,6 +35,9 @@ from services.workflow_generation.runner import (
     _clamp_for_planner,
     _find_planned_tool_entry,
     _parse_node_outputs,
+    _stage_error_to_envelope_code,
+    _StageJSONError,
+    _StageSchemaError,
 )
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -309,6 +312,7 @@ class TestDynamicToolRouting:
             text = self._resolve(model, entries)
 
         assert len(text.splitlines()) == 80
+        assert model.invoke_llm.call_count == 1
 
     def test_unmatched_router_query_logs_capped_omitted_tool_preview(self, caplog: pytest.LogCaptureFixture):
         model = MagicMock()
@@ -340,6 +344,7 @@ class TestDynamicToolRouting:
         text = self._resolve(model, entries, instruction="Use provider/tool_099 exactly.")
 
         assert len(text.splitlines()) == 80
+        assert model.invoke_llm.call_count == 1
         assert "reason=RuntimeError" in caplog.text
         assert "candidates=80" in caplog.text
         assert "omitted=20" in caplog.text
@@ -450,7 +455,8 @@ class TestParallelNodeBuilder:
         assert [node["data"]["type"] for node in result["graph"]["nodes"]] == ["start", "llm", "end"]
         assert [edge["source"] for edge in result["graph"]["edges"]] == ["node1", "node2"]
 
-    def test_failed_builder_cancels_queued_builders(self, monkeypatch):
+    @pytest.mark.parametrize("error_type", [RuntimeError, ValueError])
+    def test_failed_builder_cancels_queued_builders(self, error_type: type[Exception], monkeypatch):
         # One worker: node1's builder fails immediately, node2's blocks the
         # worker briefly, node3 sits in the queue. The failure must cancel
         # node3 before the worker frees up — no LLM call for it at all.
@@ -466,7 +472,7 @@ class TestParallelNodeBuilder:
                 node_id = next(n for n in ("node1", "node2", "node3") if f"id={n}, type=" in user_prompt)
                 builder_calls.append(node_id)
                 if node_id == "node1":
-                    raise RuntimeError("permanent provider failure")
+                    raise error_type("permanent provider failure")
                 time.sleep(0.3)
                 return _llm_result(json.dumps({"config": {}}))
 
@@ -494,6 +500,7 @@ class TestParallelNodeBuilder:
         result = _generate(model, instruction="Make the summary one sentence", current_graph=current_graph)
 
         assert result["error"] == ""
+        assert [node["data"]["type"] for node in result["graph"]["nodes"]] == ["start", "llm", "end"]
         assert model.builder_calls == (2 if needs_correction else 1)
         assert model.calls_for("node1") == model.calls_for("node3") == 0
         assert _data(result["graph"], "node1")["variables"][0]["variable"] == "url"
@@ -636,7 +643,8 @@ class TestBoundedFragmentRecovery:
 
         assert result["graph"]["nodes"] == result["graph"]["edges"] == []
         assert [error["code"] for error in result["errors"]] == ["INVALID_SCHEMA"]
-        assert "Builder node2" in result["errors"][0]["detail"]
+        assert "Builder node2 schema invalid" in result["errors"][0]["detail"]
+        assert "'config'" in result["error"]
         assert model.calls_for("node2") == 2
         assert model.calls_for("node1") == model.calls_for("node3") == 1
         assert "private-rejected-value" not in result["error"] + caplog.text
@@ -1458,6 +1466,7 @@ class TestWorkflowGeneratorTransientRetry:
 
         assert result["error"] == ""
         assert [node["id"] for node in result["graph"]["nodes"]] == ["node1", "node2", "node3"]
+        assert (fixture_model.planner_calls, fixture_model.builder_calls) == (1, 3)
 
     def test_gives_up_after_exhausting_transient_retries(self):
         # Once the retry budget is exhausted the failure surfaces as a normal
@@ -1492,11 +1501,18 @@ class TestWorkflowGeneratorEdgeCases:
     coverage and resilience.
     """
 
-    @pytest.mark.parametrize(("temperature", "expected"), [(0.9, 0.2), (0.3, 0.3)])
-    def test_clamp_for_planner_lowers_only_a_high_temperature(self, temperature, expected):
-        out = _clamp_for_planner({"temperature": temperature, "max_tokens": 1024})
-
-        assert out == {"temperature": expected, "max_tokens": 1024}
+    @pytest.mark.parametrize(
+        ("parameters", "expected"),
+        [
+            ({"temperature": 0.9, "max_tokens": 1024}, {"temperature": 0.2, "max_tokens": 1024}),
+            ({"temperature": 0.3}, {"temperature": 0.3, "max_tokens": 16384}),
+            ({"max_tokens": 8192}, {"temperature": 0.2, "max_tokens": 8192}),
+        ],
+    )
+    def test_clamp_for_planner_lowers_a_high_temperature_and_fills_defaults(
+        self, parameters: dict[str, float], expected: dict[str, float]
+    ):
+        assert _clamp_for_planner(parameters) == expected
 
     def test_planner_no_nodes_surfaces_clear_error(self):
         # The planner returned a malformed plan (empty nodes list). The runner
@@ -1944,6 +1960,7 @@ class TestWorkflowGeneratorVariableReferences:
 
         assert _data(result, "node2")["variables"][0]["value_selector"] == selector
         assert [variable["variable"] for variable in _data(result, "node1")["variables"]] == start_variables
+        assert WorkflowGenerator._collect_unresolved_refs(nodes=result["nodes"], mode=mode) == []
 
     def test_repairs_llm_that_uses_only_one_of_two_incoming_retrieval_results(self):
         selector = ["node1", "query"]
@@ -2018,7 +2035,11 @@ class TestWorkflowGeneratorVariableReferences:
         # hyphen in the node id) — see graphon.runtime.variable_pool.VARIABLE_PATTERN.
         refs: set[tuple[str, str]] = set()
         WorkflowGenerator._collect_refs_in_data(
-            {"prompt_template": [{"text": "{#node1.url#} {{#node-1.url#}}"}, {"text": "Good: {{#node2.text#}}"}]}, refs
+            {
+                "prompt_template": [{"text": "{#node1.url#} {{#node-1.url#}}"}, {"text": "Good: {{#node2.text#}}"}],
+                "outputs": [{"variable": "out", "value_selector": ["node3", "text", "headline"]}],
+            },
+            refs,
         )
 
         assert refs == {("node2", "text")}
@@ -2077,7 +2098,12 @@ class TestWorkflowGeneratorStructuredErrors:
     def test_validator_rejects_container_without_children(self):
         # An iteration node with no inner children would deadlock at run time.
         # The start marker the generator adds itself does not count as a child.
-        assert "INVALID_CONTAINER" in self._codes(_node("node2", "iteration", title="Loop"))
+        nodes = [_node("node1", "start", title="Start"), _node("node2", "iteration", title="Loop")]
+
+        result = _generate(_graph_model([*nodes, _node("node3", "end", title="End")]))
+
+        assert "INVALID_CONTAINER" in [error["code"] for error in result["errors"]]
+        assert "no child nodes" in result["error"]
 
     # ``installed_tools=None`` is the sentinel the service uses when the
     # catalogue build itself failed (e.g. plugin daemon down). We must NOT
@@ -2471,6 +2497,19 @@ def test_collect_container_errors_parent_is_not_a_container():
     errors = WorkflowGenerator._collect_container_errors(nodes=nodes)
 
     assert [(error["code"], error.get("node_id")) for error in errors] == [("INVALID_CONTAINER", "n2")]
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (_StageJSONError("Planner", "bad"), "INVALID_JSON"),
+        (_StageSchemaError("Planner", "bad"), "INVALID_SCHEMA"),
+        # Both stage errors are ValueErrors; an ordinary one is a provider failure.
+        (ValueError("bad"), "MODEL_ERROR"),
+    ],
+)
+def test_only_stage_errors_map_to_a_response_format_code(error: Exception, code: str):
+    assert _stage_error_to_envelope_code(error) == code
 
 
 def test_collect_container_errors_cycle():
@@ -3377,8 +3416,6 @@ class TestAJsonSchemaArrayIsNotAValueSelector:
 class TestContainerMarkerOwnership:
     @pytest.mark.parametrize("marker_type", ["iteration-start", "loop-start"])
     def test_planner_cannot_own_container_start_markers(self, marker_type):
-        from services.workflow_generation.runner import _StageSchemaError
-
         parsed = {
             "nodes": [
                 {"id": "container", "node_type": "loop"},
@@ -3480,8 +3517,6 @@ class TestResponseMetadata:
     @pytest.mark.parametrize("rejected", ['["private-response-sentinel"]', '{"secret":"private-response-sentinel"}'])
     def test_metadata_records_actual_usage_for_rejected_reply_and_successful_retry(self, rejected, caplog):
         from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
-        from services.workflow_generation.runner import _StageSchemaError
-
         def validate(parsed):
             if "config" not in parsed:
                 raise _StageSchemaError("Planner", "missing config")
