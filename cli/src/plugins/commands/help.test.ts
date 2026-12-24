@@ -86,11 +86,15 @@ it('search ranks the plain words against ids, summaries, fields and examples', (
   ).toContain('switch workspace')
 })
 
-it('a single dotted word is the spaced path typed as one word', () => {
+it('one dotted or quoted argument is the spaced path typed as one word', () => {
   expect(spacedWords(['run.console_app.workflow'])).toEqual(['run', 'console_app', 'workflow'])
   expect(spacedWords(['get', 'console_app'])).toEqual(['get', 'console_app'])
   expect(spacedWords(['upload.file', 'now'])).toEqual(['upload.file', 'now'])
   expect(spacedWords([])).toEqual([])
+  expect(spacedWords(['create dataset'])).toEqual(['create', 'dataset'])
+  expect(spacedWords([' create  dataset '])).toEqual(['create', 'dataset'])
+  expect(spacedWords(['send a file.pdf'])).toEqual(['send', 'a', 'file.pdf'])
+  expect(spacedWords(['get'])).toEqual(['get'])
 })
 
 it('the pointer names help and the skill in both forms', () => {

@@ -9,9 +9,9 @@ Start only when the human has approved `spec.md`. The plan phase ends when the h
 
 ## How to plan
 
-1. Turn each spec step into nodes. Use only node types `difyctl get node_type` lists. [`steps.md`](steps.md) has a working example, and leads to the page of each type.
-2. Settle every config in full, so the build only changes format:
-   - LLM: model, prompt text and outputs.
+1. Turn each spec step into nodes. Use only node types `difyctl get node_type` lists. [`steps.md`](steps.md) has an example, and leads to the page of each type. Keep the app small: reshape text in one step, and add no step without need.
+2. Settle every config in full:
+   - LLM: model, prompt text and outputs. One decision per step.
    - If-else: conditions, and where each branch goes.
    - Tool: the `step` from `difyctl describe tool --provider <provider> --name <tool>`, and a value for every required input. Never guess one.
    - Agent: its prompt, model, tools, knowledge bases, skills and files. Read [agent.md](agent.md).
@@ -20,8 +20,8 @@ Start only when the human has approved `spec.md`. The plan phase ends when the h
    - Variable references, written as `{{#node_id.var#}}`.
      A standalone Agent has no nodes: settle its settings in place of the node table, and skip step 3.
 3. Draw the node-level Mermaid graph with real node ids, every edge, and a label on every branch.
-4. Cut the build into slices. Each slice is small and connected, and imports and runs on its own. Slice 1 is the skeleton: start → end (Chatflow: start → answer; set the starter `llm` node's model or remove it and rewrite `answer`) with the final inputs and outputs. When an output comes from a branch, include that branching and one of its branches.
-5. Map the tests: a `difyctl test node <mode>` call with inputs for each new node, and a full draft run (`difyctl test console_app <mode>`) at the end of each slice on the cases it can pass.
+4. Cut the build into slices. Each is small, connected, and runs on its own. Slice 1 is the skeleton: start → end (Chatflow: start → answer; set the starter `llm` node's model or remove it and rewrite `answer`) with the final inputs and outputs. When an output comes from a branch, include that branching and one of its branches.
+5. Map the tests: a `difyctl test node <mode>` call for each tricky node, and a full draft run (`difyctl test console_app <mode>`) at the end of each slice.
 6. Check coverage. Every requirement maps to a node and a test. Every resource is confirmed, and each chosen plugin is installed and configured. `configured: true` does not prove the key works: test its exact action in the first slice that has it. An open resource blocks approval.
 7. Ask the human to review the plan, and to choose how to build:
    - you build it alone; or

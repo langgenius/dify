@@ -37,11 +37,11 @@ Build this one app; never make copies. Make any knowledge base the plan names no
    difyctl import console_app package --app-id <app_id> --files difyctl/<app-slug>/app --json
    ```
 
-   Go on when `saved` is true and you have read its `issues`. It is false when nothing had changed; with `valid: true` you can go on then too. Keep editing the same folder; you don't need to export again. When the answer is lost (a timeout, a broken connection), check first: `valid: true` with an empty `changes` means the draft matches your folder.
+   Go on when `saved` is true and you have read its `issues`. It is false when nothing had changed; with `valid: true` go on. Keep editing the same folder; don't export again. When the answer is lost (a timeout, a broken connection), check first: `valid: true` with an empty `changes` means the draft matches your folder.
 
 For a standalone Agent, test as [`agent/standalone.md`](agent/standalone.md) says, then go to step 6.
 
-4. Test each new node alone, except a loop, iteration or human-input step, which only a full run tests. The test reuses the last full run's values; override them with `--inputs`, all of them when the app never ran. The operation's help says what the keys are. For an Agent step in a Chatflow, always pass `--query "<message>"`: without it the test succeeds, but the Agent got no message. A server before 1.21.1 ignores a wrong key and reuses the old value, so check the inputs in the result.
+4. Test each tricky step alone, such as a model step or a tool, with several inputs. Only a full run tests a loop, iteration or human-input step. The test reuses the last full run's values; override them with `--inputs`, all of them when the app never ran. The operation's help explains the keys. For an Agent step in a Chatflow, always pass `--query "<message>"`: without it the test succeeds, but the Agent got no message. A server before 1.21.1 ignores a wrong key and reuses the old value, so check the inputs in the result.
 
    ```bash
    difyctl test node <mode> --app-id <app_id> --node-id <node_id> --inputs '{"#<node_id>.<var>#": "<value>"}' --json
