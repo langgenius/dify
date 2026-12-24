@@ -512,7 +512,7 @@ def test_check_runs_the_imports_resource_checks(monkeypatch: pytest.MonkeyPatch)
 )
 def test_check_warns_about_a_value_another_branch_can_skip(reader: dict[str, object]) -> None:
     sent = yaml.safe_load(_app_yaml())
-    case = {"case_id": "yes", "logical_operator": "and", "conditions": []}
+    case: dict[str, object] = {"case_id": "yes", "logical_operator": "and", "conditions": []}
     graph = sent["workflow"]["graph"]
     graph["nodes"] += [
         {"id": "choice", "data": {"type": "if-else", "title": "Choice", "cases": [case]}},

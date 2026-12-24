@@ -36,6 +36,21 @@ from services.rbac import resource_access
 from tests.helpers.unit.model_factories import make_tenant
 
 
+@pytest.fixture(scope="module")
+def channel_app() -> Flask:
+    application = Flask(__name__)
+    LoginManager(application)
+    application.register_blueprint(console_bp)
+
+    @application.before_request
+    def authenticate() -> None:
+        account = application.extensions.get("_test_account")
+        if account is not None:
+            g._login_user = account
+
+    return application
+
+
 @pytest.mark.parametrize(
     ("service_error", "expected_status", "expected_error_code", "expected_description"),
     [
@@ -338,6 +353,7 @@ def test_channel_collection_omits_unconfigured_owner_snapshots(
     ],
 )
 def test_composite_guard_rejects_a_non_admin_workspace_member(
+    channel_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     rbac_enabled: bool,
     method: str,
@@ -378,16 +394,10 @@ def test_composite_guard_rejects_a_non_admin_workspace_member(
 
     monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
 
-    application = Flask(__name__)
-    LoginManager(application)
-    application.register_blueprint(console_bp)
-
-    @application.before_request
-    def authenticate() -> None:
-        g._login_user = account
+    monkeypatch.setitem(channel_app.extensions, "_test_account", account)
 
     with patch("libs.login.check_csrf_token", return_value=None):
-        response = application.test_client().open(
+        response = channel_app.test_client().open(
             f"/console/api/workspaces/current/human-input/v2{path}", method=method, json={}
         )
 
@@ -430,7 +440,9 @@ def test_composite_guard_allows_a_workspace_owner(
     }
 
 
-def test_rbac_test_channel_discovery_checks_workspace_app_edit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rbac_test_channel_discovery_checks_workspace_app_edit(
+    channel_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
     account = Account(name="Member", email="member@example.com", status=AccountStatus.ACTIVE)
     account._current_tenant = make_tenant(tenant_id="workspace-1", name="Workspace")
     account.role = TenantAccountRole.NORMAL
@@ -460,15 +472,9 @@ def test_rbac_test_channel_discovery_checks_workspace_app_edit(monkeypatch: pyte
 
     monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
     monkeypatch.setattr(channel_controller, "build_message_template_test_service", lambda **_: TestChannels())
-    application = Flask(__name__)
-    LoginManager(application)
-    application.register_blueprint(console_bp)
+    monkeypatch.setitem(channel_app.extensions, "_test_account", account)
 
-    @application.before_request
-    def authenticate() -> None:
-        g._login_user = account
-
-    client = application.test_client()
+    client = channel_app.test_client()
     path = "/console/api/workspaces/current/human-input/v2/test-channels"
     assert client.get(path).status_code == HTTPStatus.FORBIDDEN
     allowed = True

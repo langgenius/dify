@@ -6,7 +6,7 @@ import { marketplaceLinks } from '@/features/marketplace/links'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { BuiltinMarketplacePanel } from '../builtin-marketplace-panel'
 

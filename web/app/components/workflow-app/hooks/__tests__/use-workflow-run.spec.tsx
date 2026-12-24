@@ -53,7 +53,10 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createHumanInputFormFixture } from '@/test/fixtures/workflow-process'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createTestNavigation } from '@/test/navigation'
 import { useWorkflowRun } from '../use-workflow-run'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow' })
 
 const api = vi.hoisted(() => ({
   runDetail:
@@ -133,10 +136,6 @@ vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
   AudioPlayerManager: {
     getInstance: () => ({ getAudioPlayer: api.getAudioPlayer, resetMsgId: vi.fn() }),
   },
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => '/app/app-1/workflow',
 }))
 
 const environment: EnvironmentVariable = {
@@ -241,32 +240,34 @@ function createEditor({ preview = false, header = false, chatflow = false } = {}
   function Providers({ children }: { children: ReactNode }) {
     return (
       <ConsoleProvider>
-        <EditorResourceScope
-          resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode }}
-        >
-          <WorkflowContext value={store}>
-            <FeaturesContext value={features}>
-              <EventEmitterContextProvider>
-                <ReactFlowProvider>
-                  <HooksStoreContext value={hooks}>
-                    <div id="workflow-container" style={{ width: 960, height: 540 }}>
-                      <ReactFlow defaultNodes={[node]} defaultEdges={[]} nodeTypes={nodeTypes} />
-                      {children}
-                      {header && (
-                        <NuqsTestingAdapter>
-                          <DatasetsDetailProvider nodes={[node]}>
-                            <Header />
-                          </DatasetsDetailProvider>
-                        </NuqsTestingAdapter>
-                      )}
-                      {preview && <Preview />}
-                    </div>
-                  </HooksStoreContext>
-                </ReactFlowProvider>
-              </EventEmitterContextProvider>
-            </FeaturesContext>
-          </WorkflowContext>
-        </EditorResourceScope>
+        <navigation.NavigationProvider>
+          <EditorResourceScope
+            resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode }}
+          >
+            <WorkflowContext value={store}>
+              <FeaturesContext value={features}>
+                <EventEmitterContextProvider>
+                  <ReactFlowProvider>
+                    <HooksStoreContext value={hooks}>
+                      <div id="workflow-container" style={{ width: 960, height: 540 }}>
+                        <ReactFlow defaultNodes={[node]} defaultEdges={[]} nodeTypes={nodeTypes} />
+                        {children}
+                        {header && (
+                          <NuqsTestingAdapter>
+                            <DatasetsDetailProvider nodes={[node]}>
+                              <Header />
+                            </DatasetsDetailProvider>
+                          </NuqsTestingAdapter>
+                        )}
+                        {preview && <Preview />}
+                      </div>
+                    </HooksStoreContext>
+                  </ReactFlowProvider>
+                </EventEmitterContextProvider>
+              </FeaturesContext>
+            </WorkflowContext>
+          </EditorResourceScope>
+        </navigation.NavigationProvider>
       </ConsoleProvider>
     )
   }

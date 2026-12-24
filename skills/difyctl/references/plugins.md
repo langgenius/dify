@@ -11,7 +11,7 @@
 ## Find tools, models and knowledge bases
 
 1. `difyctl get tool --query <service>` lists tools the workspace can use: built-in and plugin tools, workflows published as tools, API tools and MCP tools. Each row has `configured` (a key is saved; it may still be refused); `--brief` keeps the list short. `difyctl describe tool --provider <provider> --name <tool>` then gives one tool's inputs, outputs and a ready step.
-2. `difyctl get model --model-type llm` lists models across providers (`--provider <id>` for one). Use one whose `status` is `active`. Paste the row's `node_model` as the LLM node's `model` block; don't build it by hand.
+2. `difyctl get model --model-type llm` lists models across providers (`--provider <id>` for one). Use one whose `status` is `active`. Paste the row's `node_model` as the LLM node's `model` block; don't build it by hand. `difyctl describe model parameters --provider <id> --model <name>` lists the settings its `completion_params` can hold.
 3. For knowledge bases: `difyctl get dataset --query <words>`. For a workflow, add `--for-workflow`: each row then has the `node_data` a knowledge-retrieval node needs. An Agent needs only the `id`. To make a new one, see [`create dataset`](operations/create-dataset.md).
 4. Nothing fits: `difyctl get marketplace plugin --query <service> --category tool` (or `--category model`).
 5. When building an app, rank the options by the tool rule in [build-workflow.md](build-workflow.md).

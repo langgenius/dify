@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session
 from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import model_providers
-from controllers.openapi._errors import CredentialNotFound
+from controllers.openapi._errors import CredentialNotFound, ProviderNotFound
 from controllers.openapi._models import (
     CredentialWriteResponse,
     ModelCredentialCreatePayload,
+    ModelParametersQuery,
+    ModelParametersResponse,
     ModelProviderDetailResponse,
     ModelRef,
 )
@@ -25,6 +27,7 @@ from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.model_providers import (
     ModelCredentialsApi,
+    ModelParametersApi,
     ModelProviderApi,
     ModelProviderCredentialApi,
     _model_write_response,
@@ -35,7 +38,14 @@ from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, S
 from core.entities.provider_entities import CredentialConfiguration, CustomModelConfiguration
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType, PriceConfig
+from graphon.model_runtime.entities.model_entities import (
+    FetchFrom,
+    ModelPropertyKey,
+    ModelType,
+    ParameterRule,
+    ParameterType,
+    PriceConfig,
+)
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
     CredentialFormSchema,
@@ -49,6 +59,7 @@ from services.entities.model_provider_entities import (
     ProviderType,
     SystemConfigurationResponse,
 )
+from services.errors.app_model_config import ProviderNotFoundError
 from services.model_provider.service import ModelProviderService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -655,6 +666,54 @@ def test_default_model_describe_answers_nulls_while_unset(
         response = _handler(api.get)(api, _context(sqlite_session), "ws", "llm")
 
     assert response == DefaultModelResponse(model_type="llm", provider=None, model=None)
+
+
+def test_model_parameters_are_the_rules_in_the_accounts_language(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    asked: list[tuple[str, str, str]] = []
+
+    def rules(_self: ModelProviderService, tenant_id: str, provider: str, model: str) -> list[ParameterRule]:
+        asked.append((tenant_id, provider, model))
+        return [
+            ParameterRule(
+                name="effort",
+                type=ParameterType.STRING,
+                label=I18nObject(en_US="Effort", zh_Hans="力度"),
+                default="low",
+                options=["low", "high"],
+            )
+        ]
+
+    monkeypatch.setattr(ModelProviderService, "get_model_parameter_rules", rules)
+    api = ModelParametersApi()
+    with app.test_request_context("/"):
+        response = _handler(api.get)(
+            api, _context(sqlite_session), "ws", _OPENAI, query=ModelParametersQuery(model="gpt-4o")
+        )
+
+    assert asked == [("ws", _OPENAI, "gpt-4o")]
+    assert isinstance(response, ModelParametersResponse)
+    [row] = response.data
+    assert (row.name, row.type, row.label, row.default, row.options) == (
+        "effort",
+        ParameterType.STRING,
+        "Effort",
+        "low",
+        ["low", "high"],
+    )
+
+
+def test_model_parameters_of_an_unknown_provider_answer_404(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    def missing(*_args: object) -> list[ParameterRule]:
+        raise ProviderNotFoundError("no such provider")
+
+    monkeypatch.setattr(ModelProviderService, "get_model_parameter_rules", missing)
+    api = ModelParametersApi()
+    with app.test_request_context("/"), pytest.raises(ProviderNotFound):
+        _handler(api.get)(api, _context(sqlite_session), "ws", "a/b/c", query=ModelParametersQuery(model="m"))
 
 
 def test_default_model_set_updates_and_echoes_the_default(

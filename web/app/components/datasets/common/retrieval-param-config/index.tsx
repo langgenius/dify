@@ -231,8 +231,8 @@ const RetrievalParamConfig = ({
                   <img
                     src={
                       option.value === RerankingModeEnum.WeightedScore
-                        ? ProgressIndicator.src
-                        : Reranking.src
+                        ? ProgressIndicator
+                        : Reranking
                     }
                     alt=""
                   />

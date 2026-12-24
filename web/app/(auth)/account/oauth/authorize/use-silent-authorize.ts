@@ -1,6 +1,7 @@
 import Cookies from 'js-cookie'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { flushRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { flushEvents } from '@/app/components/base/amplitude/utils'
 import {
@@ -8,7 +9,6 @@ import {
   reportOAuthRegistrationIfNewUser,
 } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { getErrorMessage } from '@/utils/error-message'
 
 const ANALYTICS_FLUSH_TIMEOUT_MS = 500
@@ -91,7 +91,7 @@ export function useSilentAuthorize({
   state,
 }: SilentAuthorizeOptions) {
   const { t } = useTranslation(['oauth'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const startedRef = useRef(false)
   const [autoAuthorizationFailed, setAutoAuthorizationFailed] = useState(false)
   const shouldAutoAuthorize = hasOAuthParams && Boolean(authAppInfo?.auto_authorize)
@@ -102,7 +102,7 @@ export function useSilentAuthorize({
     if (!isLoggedIn) {
       startedRef.current = true
       const returnUrl = buildReturnUrl('/account/oauth/authorize', searchParams)
-      router.replace(`/signin?redirect_url=${encodeURIComponent(returnUrl)}`)
+      void navigate(`/signin?redirect_url=${encodeURIComponent(returnUrl)}`, { replace: true })
       return
     }
 
@@ -127,7 +127,7 @@ export function useSilentAuthorize({
     isLoggedIn,
     isProfileLoading,
     redirectUri,
-    router,
+    navigate,
     searchParams,
     shouldAutoAuthorize,
     state,

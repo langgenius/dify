@@ -1,6 +1,6 @@
+import { useParams } from 'react-router'
 import { getRouteMetadata } from '@/app/route-metadata'
 import { ExternalAgentMonitoringPage } from '@/features/agent-v2/external-agent/monitoring/page'
-import { useParams } from '@/next/navigation'
 
 export function generateMetadata() {
   return getRouteMetadata('agentRoster', ($) => $['external.overview.monitoring'])

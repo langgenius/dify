@@ -1,20 +1,15 @@
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useRef } from 'react'
 import AppIcon from '@/app/components/base/app-icon'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import {
   getMarketplacePluginIconUrl,
   getMarketplaceTemplateIconUrl,
 } from '@/features/marketplace/api'
-import { useRouter } from '@/next/navigation'
 import { formatNumberAbbreviated } from '@/utils/format'
 import DependencyIcons from '../dependency-icons'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
-import { TemplateDetailDialogContent } from './template-detail-dialog'
-import { useOptionalTemplateDetailRoute } from './use-optional-template-detail-route'
+import { useTemplateDetailRoute } from './template-detail-route-context'
 
 type TemplateCardProps = {
   template: MarketplaceTemplate
@@ -23,11 +18,9 @@ type TemplateCardProps = {
 }
 
 export default function TemplateCard({ template, className, partnerText }: TemplateCardProps) {
-  const router = useRouter()
   const navigation = useMarketplaceDetailNavigation()
   const externalHref = navigation.templateHref(template)
-  const templateDetailRoute = useOptionalTemplateDetailRoute()
-  const detailActionsRef = useRef<DialogActions>(null)
+  const templateDetailRoute = useTemplateDetailRoute()
   const publisher =
     template.publisher_handle || template.publisher_unique_handle || template.creator_email || ''
   const dependencies = template.deps_plugins ?? []
@@ -86,29 +79,15 @@ export default function TemplateCard({ template, className, partnerText }: Templ
           target="_blank"
           rel="noopener noreferrer"
           aria-label={template.template_name}
-          className="absolute inset-0 rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          className="absolute inset-0 rounded-xl outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
-      ) : templateDetailRoute ? (
+      ) : (
         <button
           type="button"
           aria-label={template.template_name}
-          className="absolute inset-0 rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          className="absolute inset-0 rounded-xl outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={() => templateDetailRoute.open(template)}
         />
-      ) : (
-        <Dialog actionsRef={detailActionsRef}>
-          <DialogTrigger
-            aria-label={template.template_name}
-            className="absolute inset-0 rounded-xl"
-          />
-          <TemplateDetailDialogContent
-            template={template}
-            onInstall={() => {
-              detailActionsRef.current?.close()
-              router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
-            }}
-          />
-        </Dialog>
       )}
     </article>
   )

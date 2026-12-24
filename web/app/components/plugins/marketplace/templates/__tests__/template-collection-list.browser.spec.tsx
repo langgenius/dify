@@ -5,17 +5,10 @@ import type {
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import TemplateCollectionList from '../template-collection-list'
-
-// boundary: remote template documents stay local; the cards and their dialog stay real.
-vi.mock('@/features/marketplace/links', async (importOriginal) => {
-  const { localMarketplaceFrameLinks } = await import('@/test/marketplace-frame-links')
-  return localMarketplaceFrameLinks(
-    await importOriginal<typeof import('@/features/marketplace/links')>(),
-  )
-})
+import { TemplateDetailRouteContext } from '../template-detail-route-context'
 
 const partnerCollection: MarketplaceTemplateCollection = {
   name: 'partners',
@@ -59,18 +52,21 @@ it.each([
     const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
       systemFeatures: { deployment_edition: 'CLOUD' },
     })
+    const open = vi.fn()
     const { NavigationProvider } = createTestNavigation({ url: '/templates' })
     const screen = await render(
       <NavigationProvider>
         <ConsoleProvider>
-          <TemplateCollectionList
-            becomePartnerText="Become a Partner"
-            collections={[collection]}
-            locale="en-US"
-            partnerText="Verified"
-            templatesByCollection={{ [collection.name]: buildTemplates(prefix, 9) }}
-            viewMoreText="View more"
-          />
+          <TemplateDetailRouteContext value={{ open }}>
+            <TemplateCollectionList
+              becomePartnerText="Become a Partner"
+              collections={[collection]}
+              locale="en-US"
+              partnerText="Verified"
+              templatesByCollection={{ [collection.name]: buildTemplates(prefix, 9) }}
+              viewMoreText="View more"
+            />
+          </TemplateDetailRouteContext>
         </ConsoleProvider>
       </NavigationProvider>,
     )
@@ -89,8 +85,7 @@ it.each([
     await userEvent.tab()
     await expect.element(last).toHaveFocus()
     await userEvent.keyboard('{Enter}')
-    await expect
-      .element(screen.getByRole('dialog', { name: new RegExp(`${prefix} 8`) }))
-      .toBeVisible()
+    await expect.poll(() => open.mock.calls.length).toBe(1)
+    expect(open.mock.calls[0]![0]).toMatchObject({ id: `${prefix}-8` })
   },
 )

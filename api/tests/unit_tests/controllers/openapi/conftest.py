@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Final, Protocol, runtime_checkable
 
@@ -58,15 +58,36 @@ def openapi_endpoint_spec(view: Callable[..., object]) -> EndpointSpec:
     return spec
 
 
-@pytest.fixture
-def openapi_app(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> Flask:
+def new_openapi_app() -> Flask:
     # the real factory: flask-restx wire behaviour (404 route suggestions) is app config
-    for services in (GRANT_ACCESS_SERVICES, "controllers.openapi._public_url.application_services"):
-        monkeypatch.setattr(services, lambda: verifying_with(openapi_verifier(sqlite_session_factory)))
     app = create_flask_app_with_configs()
     app.config["TESTING"] = True
     app.register_blueprint(openapi_bp)
     return app
+
+
+@pytest.fixture(scope="session")
+def _cached_openapi_app() -> Flask:
+    return new_openapi_app()
+
+
+@pytest.fixture
+def openapi_app(
+    _cached_openapi_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> Iterator[Flask]:
+    for services in (GRANT_ACCESS_SERVICES, "controllers.openapi._public_url.application_services"):
+        monkeypatch.setattr(services, lambda: verifying_with(openapi_verifier(sqlite_session_factory)))
+    saved_before_request = {bp: list(funcs) for bp, funcs in _cached_openapi_app.before_request_funcs.items()}
+    saved_extensions = dict(_cached_openapi_app.extensions)
+    try:
+        yield _cached_openapi_app
+    finally:
+        _cached_openapi_app.before_request_funcs.clear()
+        _cached_openapi_app.before_request_funcs.update(saved_before_request)
+        _cached_openapi_app.extensions.clear()
+        _cached_openapi_app.extensions.update(saved_extensions)
 
 
 @pytest.fixture

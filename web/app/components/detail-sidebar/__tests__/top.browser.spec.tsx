@@ -1,8 +1,8 @@
 import { Dialog, DialogPopup, DialogPortal, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
+import { render } from '@/test/render-with-router'
 import { DetailSidebarTop } from '../top'
 
 function TestGotoAnythingDialog() {

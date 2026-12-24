@@ -55,11 +55,6 @@ function isWord(token: string): boolean {
   return !token.startsWith(FLAG_PREFIX)
 }
 
-function withoutHelpWord(argv: readonly string[]): readonly string[] {
-  const at = argv.findIndex(isWord)
-  return at === -1 ? argv : [...argv.slice(0, at), ...argv.slice(at + 1)]
-}
-
 // Everything after the last word the tree matched — by position, so a flag written
 // before the command words does not shift the slice.
 function restAfterPath(tokens: readonly string[], pathLength: number): readonly string[] {
@@ -265,8 +260,8 @@ export async function runPipeline(tree: CommandTree, ctx: CommandContext): Promi
 
   const words = argv.filter(isWord)
   const byHelpWord = words[0] === HELP_WORD
-  const tokens = byHelpWord ? withoutHelpWord(argv) : argv
   const path = byHelpWord ? spacedWords(words.slice(1)) : words
+  const tokens = byHelpWord ? [...path, ...argv.filter((token) => !isWord(token))] : argv
   const wantsHelp =
     words.length === 0 || byHelpWord || argv.some((token) => HELP_FLAGS.includes(token))
   const walked = await resolveWithOps({ tree, path, wantsHelp, ctx, streams })

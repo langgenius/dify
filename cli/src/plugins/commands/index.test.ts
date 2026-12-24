@@ -85,6 +85,20 @@ it('the map still prints the static half when the catalog cannot be fetched', as
   expect(rest).toEqual([])
 })
 
+it('words in one quoted argument are read as the same words apart', async () => {
+  for (const words of [
+    ['run', 'console_app', 'workflow'],
+    ['run', 'console_app', 'workflow', 'nonsense'],
+    ['attachments', 'file'],
+  ]) {
+    const apart = await world(true, ['help', ...words])
+    const quoted = await world(true, ['help', words.join(' ')])
+    const code = await (await apart.ctx.get(commands)).run()
+    expect(await (await quoted.ctx.get(commands)).run()).toBe(code)
+    expect(quoted.io.outBuf()).toBe(apart.io.outBuf())
+  }
+})
+
 it('help accepts a dotted id and prints the same descriptor as the spaced path', async () => {
   const a = await world(true, ['help', 'run.console_app.workflow'])
   const b = await world(true, ['run', 'console_app', 'workflow', '--help'])

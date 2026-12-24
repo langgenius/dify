@@ -13,6 +13,7 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { useTranslation } from '#i18n'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Partner from '@/app/components/plugins/base/badges/partner'
@@ -25,8 +26,6 @@ import {
   getTemplateDetailPath,
   marketplaceLinks,
 } from '@/features/marketplace/links'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { marketplaceClient } from '@/service/marketplace'
 import { resolveEmoji } from '@/utils/emoji'
 import {
@@ -36,7 +35,7 @@ import {
 import { PluginDetailDialogContent } from '../detail-dialog'
 import PluginIdentityIcon from '../plugin-identity-icon'
 import { TemplateDetailDialogContent } from '../templates/template-detail-dialog'
-import { useOptionalTemplateDetailRoute } from '../templates/use-optional-template-detail-route'
+import { useOptionalTemplateDetailRoute } from '../templates/template-detail-route-context'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import background from './assets/background.webp'
 import {
@@ -341,7 +340,7 @@ function EmbeddedRecommendPluginCard(props: Parameters<typeof CloudRecommendPlug
 
   return (
     <Link
-      href={href}
+      to={href}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={props.card.display_name}
@@ -411,7 +410,7 @@ function EmbeddedRecommendTemplateCard(props: Parameters<typeof CloudRecommendTe
 
   return (
     <Link
-      href={href}
+      to={href}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={props.card.display_name}
@@ -435,7 +434,7 @@ function CloudRecommendTemplateCard({
   page: MarketplaceBannerPage
 }) {
   const detailActionsRef = useRef<DialogActions>(null)
-  const router = useRouter()
+  const navigate = useNavigate()
   const templateDetailRoute = useOptionalTemplateDetailRoute()
   const href = marketplaceLinks.template(template)
 
@@ -467,7 +466,7 @@ function CloudRecommendTemplateCard({
         template={template}
         onInstall={() => {
           detailActionsRef.current?.close()
-          router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
+          void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
         }}
       />
     </Dialog>
@@ -521,7 +520,7 @@ function TrendingCard({
 
   return (
     <Link
-      href={href}
+      to={href}
       target={opensInNewTab ? '_blank' : undefined}
       rel={opensInNewTab ? 'noopener noreferrer' : undefined}
       aria-label={card.display_name}
@@ -560,7 +559,7 @@ function TrendingRecommendationSlide({
         )}
       >
         <img
-          src={background.src}
+          src={background}
           width={1600}
           height={900}
           alt=""
@@ -611,7 +610,7 @@ function BlogBannerSlide({
 
   return (
     <Link
-      href={href}
+      to={href}
       target={opensInNewTab ? '_blank' : undefined}
       rel={opensInNewTab ? 'noopener noreferrer' : undefined}
       onClick={() => {
@@ -729,7 +728,7 @@ function ImageBannerSlide({
 
   return (
     <Link
-      href={href}
+      to={href}
       target="_blank"
       rel="noopener noreferrer"
       onClick={() => {

@@ -1502,6 +1502,27 @@ export type ModelListResponse = {
   total: number
 }
 
+export type ModelParameterRow = {
+  default: unknown
+  help: string | null
+  label: string | null
+  max: number | null
+  min: number | null
+  name: string
+  options: Array<string>
+  precision: number | null
+  required: boolean
+  type: ParameterType
+}
+
+export type ModelParametersQuery = {
+  model: string
+}
+
+export type ModelParametersResponse = {
+  data: Array<ModelParameterRow>
+}
+
 export type ModelPrice = {
   currency: string
   input: number
@@ -1742,6 +1763,8 @@ export type ParagraphInputConfig = {
   output_variable_name: string
   type?: 'paragraph'
 }
+
+export type ParameterType = 'boolean' | 'float' | 'int' | 'string' | 'text'
 
 export type PluginCategory =
   | 'agent-strategy'
@@ -6714,6 +6737,33 @@ export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentials
 
 export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponse =
   PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponses[keyof PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponses]
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersData = {
+  body?: never
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query: {
+    model: string
+  }
+  url: '/workspaces/{workspace_id}/model-providers/{provider}/models/parameters'
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersError =
+  GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersErrors[keyof GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersErrors]
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponses = {
+  200: ModelParametersResponse
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponse =
+  GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponses[keyof GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponses]
 
 export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsData = {
   body?: never

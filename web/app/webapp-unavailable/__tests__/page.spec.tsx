@@ -1,10 +1,13 @@
 import type { consoleClient } from '@/service/console'
 import { ORPCError } from '@orpc/client'
-import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import enLogin from '@/i18n/locales/en-US/login.json'
 import enShare from '@/i18n/locales/en-US/share.json'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import UnavailableWebAppDocument from '../page'
+
+const navigation = createTestNavigation({ url: '/webapp-unavailable?source=workflow&app=demo' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mocks = vi.hoisted(() => ({
   getProfile: vi.fn<typeof consoleClient.account.profile.get>(),
@@ -15,9 +18,6 @@ vi.mock('@/service/console', () => ({
   consoleClient: {
     account: { profile: { get: mocks.getProfile } },
   },
-}))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
 }))
 
 beforeEach(() => {
@@ -41,7 +41,7 @@ it('shows the signed-in account and links back to My apps', async () => {
     is_password_set: true,
   })
 
-  render(<UnavailableWebAppDocument />, { wrapper: MemoryRouter })
+  render(<UnavailableWebAppDocument />)
 
   expect(await screen.findByRole('link', { name: 'Current User' })).toHaveAttribute(
     'href',
@@ -54,7 +54,7 @@ it('shows the signed-in account and links back to My apps', async () => {
 })
 
 it('offers anonymous users sign-in to the current URL without a My apps link', async () => {
-  render(<UnavailableWebAppDocument />, { wrapper: MemoryRouter })
+  render(<UnavailableWebAppDocument />)
 
   expect(
     await screen.findByRole('heading', { name: enShare['appNotAccessible.title'] }),
@@ -73,7 +73,7 @@ it('offers anonymous users sign-in to the current URL without a My apps link', a
 it('keeps the 404 content and sign-in available when the profile service fails', async () => {
   mocks.getProfile.mockRejectedValue(new TypeError('Failed to fetch'))
 
-  render(<UnavailableWebAppDocument />, { wrapper: MemoryRouter })
+  render(<UnavailableWebAppDocument />)
 
   expect(
     await screen.findByRole('heading', { name: enShare['appNotAccessible.title'] }),
@@ -108,7 +108,7 @@ it('renders the anonymous 404 page when the profile request times out', async ()
     )
   })
 
-  render(<UnavailableWebAppDocument />, { wrapper: MemoryRouter })
+  render(<UnavailableWebAppDocument />)
   await requestStarted
   controller.abort(new DOMException('The operation timed out', 'TimeoutError'))
 
@@ -122,7 +122,7 @@ it('renders the anonymous 404 page when the profile request times out', async ()
 })
 
 it('omits the IP address when the request does not provide one', async () => {
-  render(<UnavailableWebAppDocument />, { wrapper: MemoryRouter })
+  render(<UnavailableWebAppDocument />)
 
   await screen.findByRole('heading', { name: enShare['appNotAccessible.title'] })
   expect(screen.queryByText(/Your IP address/)).not.toBeInTheDocument()
@@ -132,7 +132,7 @@ it('shows the IP address supplied by the server document dataset', async () => {
   const clientIp = '198.51.100.24'
   document.documentElement.dataset.appUnavailableIp = clientIp
 
-  render(<UnavailableWebAppDocument />, { wrapper: MemoryRouter })
+  render(<UnavailableWebAppDocument />)
 
   expect(await screen.findByText(clientIp, { selector: 'code' })).toBeInTheDocument()
 })

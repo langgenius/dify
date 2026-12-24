@@ -1356,15 +1356,11 @@
       "summary": "List runs of a workflow or advanced-chat app, newest first"
     },
     "get.run.node": {
-      "bind": { "app_id": "path", "run_id": "path",
-        "node_id": "query",
-        "brief": "query" },
+      "bind": { "app_id": "path", "run_id": "path", "node_id": "query", "brief": "query" },
       "deprecated": false,
       "input": {
         "type": "object",
-        "properties": { "app_id": {}, "run_id": {},
-          "node_id": {},
-          "brief": { "type": "boolean" } },
+        "properties": { "app_id": {}, "run_id": {}, "node_id": {}, "brief": { "type": "boolean" } },
         "required": ["app_id", "run_id"]
       },
       "internal": false,
@@ -1793,6 +1789,46 @@
       "method": "DELETE",
       "path": "/openapi/v1/workspaces/{workspace_id}/plugins/{plugin_id}",
       "summary": "Uninstall a plugin from the workspace"
+    },
+    "describe.model.parameters": {
+      "bind": {
+        "model": "query",
+        "provider": "path",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "effect": "read",
+      "examples": [
+        {
+          "input": {
+            "model": "gpt-4o",
+            "provider": "langgenius/openai/openai"
+          },
+          "title": "Settings of one LLM"
+        }
+      ],
+      "input": {
+        "properties": {
+          "model": {
+            "description": "Name of an LLM, as in get.model",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": ["provider", "workspace_id", "model"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/model-providers/{provider}/models/parameters",
+      "summary": "The settings an LLM accepts, such as temperature: type, default, limits and choices"
     },
     "describe.model_provider": {
       "bind": { "provider": "path", "workspace_id": "path" },

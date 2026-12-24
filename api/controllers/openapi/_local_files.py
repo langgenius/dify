@@ -11,7 +11,6 @@ the agent looked at.
 
 from __future__ import annotations
 
-import mimetypes
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -30,7 +29,7 @@ from controllers.openapi._shell_command import (
     fingerprint_lines,
     run_lines,
 )
-from controllers.openapi._upload import folder_fields, is_binary_leaf, is_part_mapping
+from controllers.openapi._upload import folder_fields, is_binary_leaf, is_part_mapping, media_type
 from controllers.openapi.auth.spec import Effect, Kind
 from controllers.openapi.one_shot_calls import one_shot_call_url
 from extensions.ext_application_services import application_services
@@ -38,7 +37,6 @@ from services.one_shot_call import CALL_LIFE, CallPart, PlannedCall
 
 SAVE_AS_KEY: Final = "save_as"
 SHA256_KEY: Final = "sha256"
-_DEFAULT_MIME_TYPE: Final = "application/octet-stream"
 _SHA256: Final = re.compile(r"^[0-9a-f]{64}$")
 _SEPARATORS: Final = re.compile(r"[/\\]+")
 _FILE_SHAPE_NOTE: Final = 'write a local file as {"file": "<path>"}'
@@ -116,7 +114,7 @@ class LocalFile:
             name=self.part,
             field=self.place,
             file_name=name,
-            mime_type=mimetypes.guess_type(name)[0] or _DEFAULT_MIME_TYPE,
+            mime_type=media_type(name),
             folder=self.kind.folder,
             sha256=self.sha256,
         )

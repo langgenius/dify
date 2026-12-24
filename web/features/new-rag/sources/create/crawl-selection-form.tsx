@@ -6,7 +6,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRouter } from '@/next/navigation'
+import { useNavigate } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -81,7 +81,7 @@ function ReadyCrawlSelectionForm({
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const { configureModelSetup, dialogHandle, ensureModelReady } =
     useKnowledgeModelSetupGuard(knowledgeSpaceId)
   const pageSkipReasons = useMemo(
@@ -219,7 +219,7 @@ function ReadyCrawlSelectionForm({
       updateSelectionUncertain(false)
       if (discardRequested()) return
       await onSubmitted()
-      router.push(newKnowledgeDetailPath(knowledgeSpaceId))
+      void navigate(newKnowledgeDetailPath(knowledgeSpaceId))
     } catch (error) {
       setSubmitError({ error })
     } finally {

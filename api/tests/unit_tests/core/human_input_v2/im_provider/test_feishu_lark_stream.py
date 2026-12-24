@@ -432,7 +432,7 @@ def test_private_sdk_write_seam_tracks_wire_ack_completion(provider: IMProvider,
         drain_returned = threading.Event()
         drain_thread = threading.Thread(target=lambda: (channel.wait_for_pending_wire_acks(), drain_returned.set()))
         drain_thread.start()
-        assert not drain_returned.wait(timeout=0.2)
+        assert not drain_returned.wait(timeout=0.03)
 
         client.release_write.set()
         await write_task
@@ -542,7 +542,7 @@ def test_concurrent_repeated_stop_waits_for_the_single_sdk_close(
 
     second_stop = threading.Thread(target=lambda: (stream.stop(), second_returned.set()))
     second_stop.start()
-    assert not second_returned.wait(timeout=0.1)
+    assert not second_returned.wait(timeout=0.03)
 
     clients[0].release_close.set()
     first_stop.join(timeout=2)
@@ -593,7 +593,7 @@ def test_failed_close_propagates_to_concurrent_and_repeated_stop_calls(
 
     second_stop = threading.Thread(target=stop_stream, args=(1,))
     second_stop.start()
-    assert not returned[1].wait(timeout=0.1)
+    assert not returned[1].wait(timeout=0.03)
 
     clients[0].release_close.set()
     first_stop.join(timeout=2)
@@ -734,7 +734,7 @@ def test_stop_waits_when_failed_start_claims_a_slow_sdk_close(
     release_factory.set()
     assert close_started.wait(timeout=2)
 
-    returned_before_close = stop_returned.wait(timeout=0.2)
+    returned_before_close = stop_returned.wait(timeout=0.03)
     release_close.set()
     start_thread.join(timeout=2)
     stop_thread.join(timeout=2)

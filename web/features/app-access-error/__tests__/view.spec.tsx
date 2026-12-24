@@ -1,11 +1,9 @@
-import type { ReactElement } from 'react'
 import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { useQueryState } from 'nuqs'
-import { renderToString } from 'react-dom/server'
+import { renderToString as renderToStringWithoutRouter } from 'react-dom/server'
 import { I18nextProvider } from 'react-i18next'
-import { MemoryRouter } from 'react-router'
 import arCommon from '@/i18n/locales/ar-TN/common.json'
 import arLogin from '@/i18n/locales/ar-TN/login.json'
 import arShare from '@/i18n/locales/ar-TN/share.json'
@@ -18,20 +16,21 @@ import jaShare from '@/i18n/locales/ja-JP/share.json'
 import zhLogin from '@/i18n/locales/zh-Hans/login.json'
 import zhShare from '@/i18n/locales/zh-Hans/share.json'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { getBrowserLocale } from '../locale'
 import AppNotAccessible from '../view'
 
-vi.unmock('react-i18next')
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => window.location.pathname,
-}))
+const navigation = createTestNavigation({ url: '/chat/app' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+const renderToString = createRouterTestRenderer(renderToStringWithoutRouter, navigation)
 
-const render = (ui: ReactElement) => renderWithoutRouter(ui, { wrapper: MemoryRouter })
+vi.unmock('react-i18next')
 
 beforeEach(() => {
   document.documentElement.lang = 'zh-Hans'
   document.documentElement.dir = 'ltr'
   window.history.replaceState({}, '', '/chat/app')
+  navigation.navigate('/chat/app')
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US'])
   document.title = 'Previous title'
   document.cookie = 'locale=zh-Hans'
@@ -40,16 +39,14 @@ afterEach(() => vi.restoreAllMocks())
 
 it('server-renders the document title text and IP from preloaded browser-language resources', () => {
   const html = renderToString(
-    <MemoryRouter>
-      <AppNotAccessible
-        clientIp="192.0.2.81"
-        initialLocale="ja-JP"
-        initialResources={{
-          'en-US': { share: enShare, common: enCommon, login: enLogin },
-          'ja-JP': { share: jaShare, common: jaCommon, login: jaLogin },
-        }}
-      />
-    </MemoryRouter>,
+    <AppNotAccessible
+      clientIp="192.0.2.81"
+      initialLocale="ja-JP"
+      initialResources={{
+        'en-US': { share: enShare, common: enCommon, login: enLogin },
+        'ja-JP': { share: jaShare, common: jaCommon, login: jaLogin },
+      }}
+    />,
   )
   expect(html).toMatch(new RegExp(`<h1[^>]*>${jaShare['appNotAccessible.title']}</h1>`))
   expect(html).toMatch(/<code[^>]*>192\.0\.2\.81<\/code>/)
@@ -163,6 +160,7 @@ it.each([
   '/form/test-token',
 ])('keeps the current access address %s as the sign-in return target', async (path) => {
   window.history.replaceState({}, '', path)
+  navigation.navigate(path)
   render(<AppNotAccessible />)
   const link = await screen.findByRole('link', { name: enLogin.signBtn })
   const destination = new URL(link.getAttribute('href')!, window.location.origin)

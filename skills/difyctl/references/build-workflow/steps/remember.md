@@ -34,7 +34,7 @@ conversation_variables:
         value: [new_destination, output]
 ```
 
-With `input_type: variable`, `value` is a selector. With `input_type: constant`, use `operation: set` and write the value itself. Other operations are `clear`, `append`, `extend`, `+=` and `-=`. Later steps of the same run see the new value.
+`difyctl describe node_type --node-type assigner` has an example of each kind of change: from a variable, a fixed value, and one without a value such as `clear`. Later steps of the same run see the new value.
 
 ## A pattern that works
 

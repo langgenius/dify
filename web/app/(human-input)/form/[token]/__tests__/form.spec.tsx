@@ -4,9 +4,13 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import FormContent from '../form'
+
+const navigation = createTestNavigation({ url: '/chat/token-123', params: { token: 'token-123' } })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const releaseGate = vi.hoisted(() => ({ enabled: true }))
 vi.mock('@/config', async (importOriginal) => ({
@@ -23,7 +27,6 @@ const { mockGetForm, mockSubmitForm, mockUploadLocal, mockUploadRemote } = vi.ho
   mockUploadRemote: vi.fn(),
 }))
 
-vi.mock('@/next/navigation', () => ({ useParams: () => ({ token: 'token-123' }) }))
 vi.mock('@/service/webapp', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/webapp')>()
   const { createWebAppQuery } = await import('@/service/webapp/webapp-query')

@@ -1,7 +1,7 @@
+import { useParams } from 'react-router'
 import PageUnavailable from '@/app/components/base/page-unavailable'
 import { ENABLE_HITL_IM } from '@/config'
 import ConsoleHumanInputForm from '@/features/human-input/console/form'
-import { useParams } from '@/next/navigation'
 
 export default function Page() {
   const { formToken = '' } = useParams<{ formToken: string }>()
