@@ -105,6 +105,10 @@ class Definition:
     defaults: str = ""
     signature: str = ""
 
+    @property
+    def header(self) -> tuple[str, str, str]:
+        return self.decorators, self.defaults, self.signature
+
 
 # Calls and decorators that only build a value. Anything else could register something.
 _PURE_CALLS = frozenset(
@@ -882,8 +886,12 @@ class Selector:
             if source != path and _is_support(source) and _mentions(text, names):
                 result |= self._test_closure(source)
         result &= consumers
-        # A new import can stop the file from loading, which any test below it shows.
-        return result or (consumers if old.loads != new.loads else set())
+        # A new import or function header can stop the file from loading, which any test below it shows.
+        may_not_load = old.loads != new.loads or any(
+            item.can_fail and (name not in old.functions or old.functions[name].header != item.header)
+            for name, item in new.functions.items()
+        )
+        return result or (consumers if may_not_load else set())
 
     def _fixture_source(self, module: Module, name: str) -> str:
         """The definition of a fixture that a conftest defines or imports."""

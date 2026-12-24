@@ -807,6 +807,18 @@ def test_code_newer_than_the_record_adds_its_tests(newer: str, source: str, expe
     assert _names(Selector(sources, _map(), tests).select([Change(path, SOURCES[path], after)])) == expected
 
 
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [("value=MISSING", True), ("value: Missing", True), ("value=1", False), ("value: int", False)],
+)
+@pytest.mark.parametrize("existing", ["", "def idle(value): ...\n"])
+def test_conftest_header_that_can_fail_affects_every_test_below(existing: str, header: str, expected: bool) -> None:
+    path, test = f"{UNIT}/inner/conftest.py", f"{UNIT}/inner/test_request.py"
+    after = f"def idle({header}): ...\n"
+    selection = Selector({path: after, test: ""}, None, {test}).select([Change(path, existing, after)])
+    assert selection.tests == ({test} if expected else set())
+
+
 def test_new_conftest_import_can_stop_every_test_below_from_loading() -> None:
     path = f"{UNIT}/inner/conftest.py"
     request = f"{UNIT}/inner/test_request.py"
