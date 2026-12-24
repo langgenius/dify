@@ -13,7 +13,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, Table, delete, event, func, select, update
+from sqlalchemy import Engine, delete, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
@@ -116,30 +116,6 @@ class _FakeToolFileManager(ToolFileManager):
             session.commit()
         self.stored[tool_file.file_key] = file_binary
         return tool_file
-
-
-@pytest.fixture(scope="module", autouse=True)
-def _create_tables() -> None:
-    engine = session_factory.get_session_maker().kw["bind"]
-    models = (
-        Account,
-        App,
-        Agent,
-        AgentConfigSnapshot,
-        AgentConfigDraft,
-        AgentConfigRevision,
-        ToolFile,
-        Tag,
-        TagBinding,
-        Skill,
-        SkillDraftFile,
-        SkillVersion,
-        AgentSkillBinding,
-        WorkflowAgentNodeBinding,
-    )
-    for model in models:
-        table = cast(Table, model.__table__)
-        table.create(bind=engine, checkfirst=True)
 
 
 @pytest.fixture(autouse=True)
@@ -2582,7 +2558,7 @@ def test_a_rejected_package_leaves_the_draft_and_storage_unchanged(
 ) -> None:
     skill_id = _new_skill(service)
     paths_before = _draft_paths(skill_id)
-    cases: tuple[tuple[Callable[[SkillManagementService, str, bytes], object], str, str, dict[str, object]], ...] = (
+    cases: tuple[tuple[Callable[[SkillManagementService, str, bytes], object], str, str, Mapping[str, object]], ...] = (
         (_import_into, _NO_NAME, SkillServiceErrorCode.MISSING_SKILL_NAME, _NAME_DETAILS),
         (_import_into, _BAD_NAME, SkillServiceErrorCode.INVALID_SKILL_NAME, _NAME_DETAILS),
         (_import_into, _NO_DESCRIPTION, SkillServiceErrorCode.MISSING_SKILL_DESCRIPTION, _DESCRIPTION_DETAILS),

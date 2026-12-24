@@ -464,7 +464,8 @@ class TestWorkflowRunAggCases:
     def test_invalid_saved_tool_snapshot_is_rejected(sqlite_engine: Engine) -> None:
         from pydantic import ValidationError
 
-        for snapshot in (None, {}, {"tools": []}):
+        snapshots: tuple[dict[str, object] | None, ...] = (None, {}, {"tools": []})
+        for snapshot in snapshots:
             runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine)
             runner.application_generate_entity.extras["workflow_tool_snapshot"] = snapshot
             with pytest.raises(ValidationError):

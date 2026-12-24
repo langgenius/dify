@@ -871,8 +871,10 @@ class TestTrialAudioCases:
         assert harness.usage() is None
 
     @staticmethod
-    def test_oversized_multipart_request_keeps_transport_error(harness: _TrialAudioHarness) -> None:
-        harness.app.config["MAX_CONTENT_LENGTH"] = 1
+    def test_oversized_multipart_request_keeps_transport_error(
+        harness: _TrialAudioHarness, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(harness.app.config, "MAX_CONTENT_LENGTH", 1)
 
         response = harness.post(_ASR)
 

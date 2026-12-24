@@ -928,7 +928,8 @@ class TestAppPackageServiceCases:
     @staticmethod
     def test_rejects_unsupported_manifests() -> None:
         service = AppPackageService()
-        for overrides in ({"format": "unknown"}, {"format_version": 3}, {"apps": []}):
+        cases: tuple[dict[str, object], ...] = ({"format": "unknown"}, {"format_version": 3}, {"apps": []})
+        for overrides in cases:
             with pytest.raises(InvalidRosterAgentPackageError, match="manifest"):
                 service.read_package(_archive("kind: app\napp: {mode: workflow}\n", **overrides))
 

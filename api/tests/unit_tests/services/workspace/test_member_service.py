@@ -1679,12 +1679,13 @@ class TestWorkspaceMemberQueryServiceCases:
 
     @staticmethod
     def test_member_page_preserves_total_and_order() -> None:
-        for count, page, limit, expected_ids in (
+        cases: tuple[tuple[int, int, int, list[str]], ...] = (
             (5, 2, 2, ["2", "3"]),
             (5, 3, 2, ["4"]),
             (5, 4, 2, []),
             (0, 1, 20, []),
-        ):
+        )
+        for count, page, limit, expected_ids in cases:
             members = RecordingMemberQuery([make_member(str(index)) for index in range(count)])
             roles = RecordingRoleResolver({})
             service = WorkspaceMemberQueryService(members=members, roles=roles)

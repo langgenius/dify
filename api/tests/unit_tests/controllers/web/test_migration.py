@@ -1052,7 +1052,8 @@ def test_batch_retry_transfers_remaining_connections_only(harness: ClaimHarness)
 
 
 def test_claim_rejects_invalid_batch_sizes(harness: ClaimHarness) -> None:
-    for payload in ({"passports": []}, {"passports": ["candidate"] * 51}):
+    payloads: tuple[dict[str, list[str]], ...] = ({"passports": []}, {"passports": ["candidate"] * 51})
+    for payload in payloads:
         assert (
             harness.client.post(
                 "/api/migration/claim", headers={"Authorization": f"Bearer {harness.proof}"}, json=payload
