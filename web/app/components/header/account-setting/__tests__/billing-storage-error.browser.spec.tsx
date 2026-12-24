@@ -70,10 +70,12 @@ it('keeps the billing deep link usable when storage usage fails and retries', as
   const dialog = page.getByRole('dialog', { name: 'Settings' })
   await expect.element(dialog.getByRole('heading', { name: 'Billing' })).toBeVisible()
   await request.arrived
-  await expect.element(dialog.getByRole('progressbar', { name: 'Loading' })).toBeVisible()
+  const storage = dialog.getByRole('group', { name: 'Knowledge Base Vector Storage' })
+  await expect.element(storage).toBeVisible()
+  await expect.element(storage.getByText(billing['errors.unavailable'])).not.toBeInTheDocument()
+  await expect.element(dialog.getByRole('heading', { name: 'Team' })).toBeVisible()
   request.reject(storageError)
 
-  const storage = dialog.getByRole('group', { name: 'Knowledge Base Vector Storage' })
   await expect.element(storage.getByText(billing['errors.unavailable'])).toBeVisible()
   await expect.element(storage.getByRole('meter')).not.toBeInTheDocument()
   await expect.element(dialog.getByRole('heading', { name: 'Team' })).toBeVisible()
@@ -95,6 +97,7 @@ it('keeps the billing deep link usable when storage usage fails and retries', as
 
   await expect.element(dialog.getByRole('heading', { name: 'Team' })).toBeVisible()
   await expect.element(apps.getByText('17')).toBeVisible()
+  await expect.element(storage.getByText(billing['errors.unavailable'])).toBeVisible()
 
   retry.resolve({ size: 75, limit: 100, usage_unknown: false })
   await expect.element(storage.getByRole('meter')).toBeVisible()
