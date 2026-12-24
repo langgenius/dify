@@ -2,9 +2,32 @@ name: Image optimization
 
 on:
   pull_request:
+    paths:
+      # Keep in sync with `imageExtensions` in packages/image-resources/check-image-resources.ts.
+      - '**.png'
+      - '**.jpg'
+      - '**.jpeg'
+      - '**.webp'
+      - '**.gif'
+      - '**.avif'
+      - '**.ico'
+      - '**.bmp'
+      - '**.tif'
+      - '**.tiff'
+      - '**.svg'
+      - 'packages/image-resources/**'
+      - 'packages/tsconfig/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/actions/setup-web/**'
+      - '.github/workflows/image-resources.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: image-resources-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   image-resources:

@@ -55,6 +55,8 @@ jobs:
       python-style-changed: ${{ steps.changes.outputs.python-style }}
       dify-agent-style-changed: ${{ steps.changes.outputs.dify-agent-style }}
       web-style-changed: ${{ steps.changes.outputs.web-style }}
+      web-build-changed: ${{ steps.changes.outputs.web-build }}
+      dify-ui-changed: ${{ steps.changes.outputs.dify-ui }}
       ts-common-style-changed: ${{ steps.changes.outputs.ts-common-style }}
       superlinter-changed: ${{ steps.changes.outputs.superlinter }}
     steps:
@@ -62,6 +64,8 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
         with:
+          # A file matches when it matches any pattern and no `!` pattern of the same filter.
+          predicate-quantifier: some-with-excludes
           filters: |
             api:
               - 'api/**'
@@ -100,10 +104,12 @@ jobs:
               - 'docker/generate_docker_compose'
               - 'docker/ssrf_proxy/**'
               - 'docker/volumes/sandbox/conf/**'
+              - 'scripts/check_no_new_session_mock.py'
+              - 'scripts/check_no_new_in_function_type_adapter.py'
+              - '!api/**/*.md'
             cli:
               - 'cli/**'
               - 'skills/**'
-              - 'packages/contracts/**'
               - 'packages/dev-proxy/**'
               - 'packages/tsconfig/**'
               - 'package.json'
@@ -114,6 +120,7 @@ jobs:
               - '.npmrc'
               - '.github/workflows/cli-tests.yml'
               - '.github/actions/setup-web/**'
+              - '!cli/**/*.md'
             web:
               - 'web/**'
               # The request error codes spec reads its console messages from these sources.
@@ -127,6 +134,10 @@ jobs:
               - '.github/workflows/main-ci.yml'
               - '.github/workflows/web-tests.yml'
               - '.github/actions/setup-web/**'
+              - '!web/**/*.md'
+              - '!packages/**/*.md'
+              - '!packages/dify-ui-docs/**'
+              - '!packages/image-resources/**'
             e2e:
               - 'api/**'
               - 'e2e/**'
@@ -144,6 +155,19 @@ jobs:
               - '.github/workflows/main-ci.yml'
               - '.github/actions/setup-web/**'
               - '.github/actions/wait-e2e-web-build/**'
+              # E2E runs the real API and Web app, which load neither tests nor documentation.
+              - '!api/tests/**'
+              - '!api/providers/**/tests/**'
+              - '!api/**/*.md'
+              - '!web/**/__tests__/**'
+              - '!web/**/__mocks__/**'
+              - '!web/**/*.{spec,test}.*'
+              - '!packages/**/__tests__/**'
+              - '!packages/**/*.{spec,test}.*'
+              - '!web/**/*.md'
+              - '!packages/**/*.md'
+              - '!packages/dify-ui-docs/**'
+              - '!packages/image-resources/**'
             vdb:
               - 'api/core/rag/datasource/**'
               - 'api/tests/e2e_tests/middleware/vdb/**'
@@ -169,6 +193,7 @@ jobs:
               - 'docker/volumes/**'
               - 'api/uv.lock'
               - 'api/pyproject.toml'
+              - '!api/**/*.md'
             sandbox-runtime:
               - 'dify-agent-runtime/**'
               - '.github/workflows/sandbox-runtime-tests.yml'
@@ -287,6 +312,8 @@ jobs:
               - 'scripts/ast_grep_rules/no_new_session_mock.yml'
               - '.github/workflows/style.yml'
               - '.github/workflows/main-ci.yml'
+              - 'scripts/check_no_new_in_function_type_adapter.py'
+              - '!api/**/*.md'
             dify-agent-style:
               - 'dify-agent/**'
               - '.github/workflows/style.yml'
@@ -306,6 +333,42 @@ jobs:
               - '.github/workflows/web-bundle-size.yml'
               - '.github/workflows/style.yml'
               - '.github/actions/setup-web/**'
+              - '!web/**/*.md'
+              - '!packages/**/*.md'
+            # Inputs of the production Web bundle; a subset of `web-style`.
+            web-build:
+              - 'web/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.npmrc'
+              - '.github/workflows/main-ci.yml'
+              - '.github/workflows/web-bundle-size.yml'
+              - '.github/workflows/style.yml'
+              - '.github/actions/setup-web/**'
+              - '!web/**/__tests__/**'
+              - '!web/**/__mocks__/**'
+              - '!web/**/*.{spec,test}.*'
+              - '!packages/**/__tests__/**'
+              - '!packages/**/*.{spec,test}.*'
+              - '!web/**/*.md'
+              - '!packages/**/*.md'
+              - '!packages/dify-ui-docs/**'
+              - '!packages/image-resources/**'
+            dify-ui:
+              - 'packages/dify-ui/**'
+              - 'packages/tsconfig/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.npmrc'
+              - '.github/workflows/main-ci.yml'
+              - '.github/workflows/web-tests.yml'
+              - '.github/actions/setup-web/**'
+              - '!packages/dify-ui/**/*.md'
             ts-common-style:
               - 'web/**'
               - 'cli/**'
@@ -452,6 +515,8 @@ jobs:
       - check-changes
     if: needs.pre_job.outputs.should_skip != 'true' && needs.check-changes.outputs.web-changed == 'true'
     uses: ./.github/workflows/web-tests.yml
+    with:
+      run-dify-ui: ${{ needs.check-changes.outputs.dify-ui-changed == 'true' }}
     secrets: inherit
 
   web-tests:
@@ -568,6 +633,7 @@ jobs:
       run-python-style: ${{ needs.check-changes.outputs.python-style-changed == 'true' }}
       run-dify-agent-style: ${{ needs.check-changes.outputs.dify-agent-style-changed == 'true' }}
       run-web-style: ${{ needs.check-changes.outputs.web-style-changed == 'true' }}
+      run-web-build: ${{ needs.check-changes.outputs.web-build-changed == 'true' }}
       run-ts-common-style: ${{ needs.check-changes.outputs.ts-common-style-changed == 'true' }}
       run-superlinter: ${{ needs.check-changes.outputs.superlinter-changed == 'true' }}
       skip-checks: ${{ needs.pre_job.outputs.should_skip == 'true' }}
