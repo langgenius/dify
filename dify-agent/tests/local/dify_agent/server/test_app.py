@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Iterator
+import logging
 import os
 import time
 from typing import ClassVar
@@ -18,14 +20,15 @@ from dify_agent.server.settings import ServerSettings
 
 
 @pytest.fixture(autouse=True)
-def _isolated_app_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep app construction independent of the developer's dotenv and SDK env.
+def _isolated_app_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Keep app construction independent of developer dotenv, SDK env, and logger state.
 
     ``ServerSettings`` resolves ``.env``/``dify-agent/.env`` against the current
     directory, and importing this module builds ``app_module.app``, which already
-    latched the process-global trace context mode from whatever it found there.
-    Pinning the settings source and resetting that latch lets each case build an
-    app from the settings it states, in any order and on any machine.
+    latched the process-global trace context mode and attached a stderr handler
+    to the ``dify_agent`` logger. Pinning the settings source, resetting those
+    latches, and clearing the ``dify_agent`` logger before and after each test
+    keeps cases order-independent and prevents leaking handlers to other modules.
     """
     for name in tuple(os.environ):
         if name.startswith(("DIFY_AGENT_", "OTEL_", "LOGFIRE_")):
@@ -33,6 +36,16 @@ def _isolated_app_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(ServerSettings.model_config, "env_file", None)
     monkeypatch.setattr(server_observability, "_global_instrumentation_ready", False)
     monkeypatch.setattr(server_observability, "_global_trace_context_mode", None)
+    agent_logger = logging.getLogger("dify_agent")
+    agent_logger.handlers.clear()
+    agent_logger.setLevel(logging.NOTSET)
+    agent_logger.propagate = True
+    try:
+        yield
+    finally:
+        agent_logger.handlers.clear()
+        agent_logger.setLevel(logging.NOTSET)
+        agent_logger.propagate = True
 
 
 def _base64url_secret(value: bytes) -> str:

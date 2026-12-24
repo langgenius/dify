@@ -14,7 +14,10 @@ Agent Stub router is mounted only when direct access is enabled (``channel_mode
 != "tunnel"`` and ``agent_stub_api_base_url`` is configured); whenever tunnel
 dispatch is enabled (``channel_mode != "direct"``), an embedded in-process
 FastAPI sub-app without a JWE codec is injected into run services and binding
-file operations. Process-level platform Logfire instrumentation is configured
+file operations. Startup also configures idempotent single-line structured JSON
+stderr logging on the ``dify_agent`` logger hierarchy via
+``configure_agent_logging()`` when no handlers are already attached, keeping
+propagation enabled. Process-level platform Logfire instrumentation is configured
 at app construction time. Logfire-platform export is token-gated; standard OTLP
 export follows the SDK environment configuration, including server dotenv
 files. Agent trajectory export is a separate opt-in Logfire instance owned by
