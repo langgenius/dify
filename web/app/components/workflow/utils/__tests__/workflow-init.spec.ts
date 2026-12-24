@@ -11,6 +11,10 @@ import {
   DEFAULT_RETRY_MAX,
   NESTED_ELEMENT_Z_INDEX,
 } from '@/app/components/workflow/constants'
+import {
+  getNodeUsedVars,
+  updateNodeVars,
+} from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { CUSTOM_ITERATION_START_NODE } from '@/app/components/workflow/nodes/iteration-start/constants'
 import { CUSTOM_LOOP_START_NODE } from '@/app/components/workflow/nodes/loop-start/constants'
 import { BlockEnum, ErrorHandleMode } from '@/app/components/workflow/types'
@@ -726,5 +730,54 @@ describe('initialNodes', () => {
       ['start', 'self'],
       ['self', 'end'],
     ])
+  })
+})
+
+// Every settings shape here is one the server accepts and runs.
+describe('steps that leave out what the server treats as optional', () => {
+  const nested = {
+    variable_selector: ['start', 'files'],
+    comparison_operator: 'contains',
+    sub_variable_condition: { logical_operator: 'and' },
+  }
+  const input = (settings: object) => ({ inputs: [{ output_variable_name: 'note', ...settings }] })
+  const message = { recipients_spec: [], message_template: { subject: '', body: '' } }
+
+  it.each([
+    [BlockEnum.HumanInput, { delivery_methods: [], ...input({ type: 'paragraph' }) }],
+    [BlockEnum.HumanInput, { version: '2', ...message, ...input({ type: 'paragraph' }) }],
+    [
+      BlockEnum.HumanInput,
+      { version: '2', ...message, ...input({ type: 'paragraph', default: null }) },
+    ],
+    [
+      BlockEnum.HumanInput,
+      {
+        version: '2',
+        ...message,
+        ...input({ type: 'select', option_source: { type: 'variable' } }),
+      },
+    ],
+    [BlockEnum.HumanInput, { version: '2', ...message, ...input({ type: 'file' }) }],
+    [BlockEnum.IfElse, { cases: [{ case_id: 'a', conditions: [nested] }] }],
+    [BlockEnum.Loop, { break_conditions: [nested] }],
+    [BlockEnum.KnowledgeRetrieval, { dataset_ids: [] }],
+    [BlockEnum.ListFilter, { filter_by: { enabled: false, conditions: [] } }],
+  ])('opens and renames variables in %s with %o', (type, settings) => {
+    const data = { type, title: '', desc: '', ...settings }
+    const [node] = initialNodes([createNode({ id: 'step', data })], [])
+
+    expect(() => getNodeUsedVars(node!)).not.toThrow()
+    expect(() => updateNodeVars(node!, ['start', 'a'], ['start', 'b'])).not.toThrow()
+  })
+
+  it.each([
+    [BlockEnum.IfElse, { cases: [{ case_id: 'a', conditions: [nested] }] }],
+    [BlockEnum.Loop, { break_conditions: [nested] }],
+  ])('gives a nested condition group in %s an empty list', (type, settings) => {
+    const data = { type, title: '', desc: '', ...settings }
+    const [node] = initialNodes([createNode({ id: 'step', data })], [])
+
+    expect(JSON.stringify(node!.data)).toContain('"logical_operator":"and","conditions":[]')
   })
 })
