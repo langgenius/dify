@@ -653,8 +653,15 @@ class DraftEditor:
         """Allocate stable canvas IDs and native settings on the tentative draft only."""
         raw_kind = op.node_type if op.kind == "node" else "code" if op.kind == "fail" else op.kind
         kind = {"agent-v2": "agent", "human-input-v2": "human-input"}.get(raw_kind, raw_kind)
-        if op.id in self.nodes or op.id in self.aliases or op.id in _SPECIAL or op.id in self.deleted:
-            raise EditError(f"Duplicate or reserved node alias: {op.id}")
+        if op.id in self.nodes:
+            existing = self.nodes[op.id]
+            raise EditError(
+                f'Duplicate or reserved node alias: {op.id} already exists (type="{existing.kind}"). '
+                f'Do not repeat accepted creations; use kind="update" with node_type="{existing.kind}" '
+                "to edit it in place, or choose a fresh alias for a new node."
+            )
+        if op.id in self.aliases or op.id in _SPECIAL or op.id in self.deleted:
+            raise EditError(f'Duplicate or reserved node alias: {op.id}. Choose a fresh alias or use kind="update".')
         if (self.available and raw_kind not in self.available and kind not in self.available) or kind in _ENTRIES | {
             "start-placeholder"
         }:
