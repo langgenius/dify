@@ -613,6 +613,19 @@ class ResumeWorkflowPayload(TypedDict):
     workflow_run_id: str
 
 
+class ConnectionExecutionValidator(Protocol):
+    def __call__(
+        self,
+        context: ConnectionExecutionContext,
+        *,
+        app: App,
+        user: Account | EndUser,
+        workflow: Workflow,
+        conversation_id: str | None,
+        repository: EndUserConnectionRepository,
+    ) -> None: ...
+
+
 class ResumeAppExecution(Protocol):
     def __call__(
         self,
@@ -672,6 +685,7 @@ def _resume_app_execution(
     session_maker: sessionmaker[Session],
     reconcile_only: bool = False,
     workflow_run_repo: APIWorkflowRunRepository | None = None,
+    connection_validator: ConnectionExecutionValidator | None = None,
 ) -> None:
     """Restore the saved run and its original workflow entry before claiming the pause."""
     workflow_run_id = payload["workflow_run_id"]
@@ -781,7 +795,8 @@ def _resume_app_execution(
                 and generate_entity.invoke_from != InvokeFrom.EXPLORE
             ):
                 raise ConnectionIdentityError()
-            validate_connection_execution(
+            validator = validate_connection_execution if connection_validator is None else connection_validator
+            validator(
                 generate_entity.connection_context,
                 app=app_model,
                 user=user,
