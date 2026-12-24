@@ -530,6 +530,14 @@ def _changed_statements(old: Module, new: Module) -> list[Definition]:
     ]
 
 
+def _may_not_load(old: Module, new: Module) -> bool:
+    """Whether a changed import or function header can stop the file from loading."""
+    return old.loads != new.loads or any(
+        item.can_fail and (name not in old.functions or old.functions[name].header != item.header)
+        for name, item in new.functions.items()
+    )
+
+
 def digest(source: str) -> str:
     return hashlib.sha256(source.encode()).hexdigest()[:12]
 
@@ -802,7 +810,7 @@ class Selector:
         if name == "__init__.py":
             package = self._package(path)
             old, new = (parse_module(source or "", package) for source in (change.old, change.new))
-            if old.loads != new.loads or _changed_statements(old, new):
+            if _may_not_load(old, new) or _changed_statements(old, new):
                 # Importing anything below the package runs this file first.
                 directory = path.removesuffix("__init__.py")
                 for source in self.sources:
@@ -894,11 +902,7 @@ class Selector:
                 result |= self._test_closure(source)
         result &= consumers
         # A new import or function header can stop the file from loading, which any test below it shows.
-        may_not_load = old.loads != new.loads or any(
-            item.can_fail and (name not in old.functions or old.functions[name].header != item.header)
-            for name, item in new.functions.items()
-        )
-        return result or (consumers if may_not_load else set())
+        return result or (consumers if _may_not_load(old, new) else set())
 
     def _fixture_source(self, module: Module, name: str) -> str:
         """The definition of a fixture that a conftest defines or imports."""
@@ -973,6 +977,9 @@ class Selector:
             current = new.functions.get(name)
             if current == definition:
                 continue
+            if current is None and definition.calls:
+                # Its registration disappears as well.
+                result |= self._reaching_module(path)
             if current and current.signature != definition.signature:
                 eager |= current.can_fail
             if current and (current.decorators, current.defaults) != (definition.decorators, definition.defaults):

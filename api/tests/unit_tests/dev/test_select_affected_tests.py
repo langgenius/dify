@@ -481,6 +481,8 @@ def test_package_initializer_affects_the_modules_below_it(added: str, expected: 
             {"test_wait.py", "test_config.py", "test_database.py"},
         ),
         (f"{UNIT}/configs/__init__.py", "", "register()\n", {"test_config.py"}),
+        (f"{UNIT}/configs/__init__.py", "", "def helper(value=MISSING): ...\n", {"test_config.py"}),
+        (f"{UNIT}/configs/__init__.py", "", "def helper(value=1): ...\n", set()),
         # Adding an empty initializer runs nothing.
         (f"{UNIT}/configs/__init__.py", None, "", set()),
     ],
@@ -620,6 +622,8 @@ def test_deleted_module_selects_the_tests_of_its_importers(functions: dict[str, 
         ("def idle(value=None): ...\n", "def idle(value=MISSING): ...\n", True),
         ("def idle(): ...\n", "@signal.connect\ndef idle(): ...\n", True),
         ("@signal.connect\ndef idle(): ...\n", "def idle(): ...\n", True),
+        ("@signal.connect\ndef idle(): ...\n", "", True),
+        ("def idle(): ...\n", "", False),
         ("def idle(value): ...\n", "def idle(value: Missing): ...\n", True),
         # The body does not run on import.
         ("def idle(value=None): ...\n", "def idle(value=None):\n    return 1\n", False),
