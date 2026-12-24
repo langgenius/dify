@@ -43,7 +43,7 @@ function useTasksWithStreamProgress(tasks: BackgroundTask[], store: TaskProgress
   // The store mutates its entries and only publishes a revision, which React Compiler cannot relate
   // to the `get` calls below.
   'use no memo'
-  useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  useSyncExternalStore(store.subscribe, store.getSnapshot)
   return tasks.map((task) => taskWithStreamProgress(task, store.get(task.id)))
 }
 

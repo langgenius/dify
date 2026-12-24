@@ -263,17 +263,9 @@ export function AppCardInteractions({
     [queryClient, starSequenceKey],
   )
   const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
-  const latestStarSequence = useSyncExternalStore(
-    subscribeToStarSequence,
-    readLatestStarSequence,
-    readLatestStarSequence,
-  )
+  const latestStarSequence = useSyncExternalStore(subscribeToStarSequence, readLatestStarSequence)
   const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
-  const optimisticStarred = useSyncExternalStore(
-    subscribeToStarSequence,
-    readOptimisticStarred,
-    readOptimisticStarred,
-  )
+  const optimisticStarred = useSyncExternalStore(subscribeToStarSequence, readOptimisticStarred)
   const [localStarMutation, setLocalStarMutation] = useState<{
     token: symbol
     appId: string

@@ -120,7 +120,7 @@ type SetNodesAnomalyLogEntry = {
   newStartNodeIds: string[]
   oldNodeIds: string[]
   newNodeIds: string[]
-  visibilityState: DocumentVisibilityState | 'unknown'
+  visibilityState: DocumentVisibilityState
   meta: {
     leaderId: string | null
     isLeader: boolean
@@ -1116,7 +1116,7 @@ export class CollaborationManager {
   }
 
   private attachVisibilityListener(): void {
-    if (this.visibilityListenerAttached || typeof document === 'undefined') return
+    if (this.visibilityListenerAttached) return
 
     document.addEventListener('visibilitychange', this.handleVisibilityChange)
     this.visibilityListenerAttached = true
@@ -1124,7 +1124,7 @@ export class CollaborationManager {
   }
 
   private detachVisibilityListener(): void {
-    if (!this.visibilityListenerAttached || typeof document === 'undefined') return
+    if (!this.visibilityListenerAttached) return
 
     document.removeEventListener('visibilitychange', this.handleVisibilityChange)
     this.visibilityListenerAttached = false
@@ -1750,7 +1750,7 @@ export class CollaborationManager {
       newStartNodeIds,
       oldNodeIds,
       newNodeIds,
-      visibilityState: typeof document === 'undefined' ? 'unknown' : document.visibilityState,
+      visibilityState: document.visibilityState,
       meta: {
         leaderId: this.leaderId,
         isLeader: this.isLeader,

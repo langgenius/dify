@@ -501,10 +501,8 @@ function WorkflowGeneratorModal() {
         graph: current.graph as GeneratedGraph,
       })
       closeGenerator()
-      // Hard reload the workflow page so the canvas picks up the new draft —
-      // ``router.refresh()`` only revalidates server-rendered route data, and
-      // the Studio canvas is hydrated client-side via react-query / zustand.
-      if (typeof window !== 'undefined') window.location.reload()
+      // Hard reload the workflow page so the canvas picks up the new draft.
+      window.location.reload()
     } catch (e: unknown) {
       if (e instanceof WorkflowApplyHashCollisionError) {
         // Another tab edited the draft after we fetched it. Show a
@@ -807,7 +805,7 @@ function WorkflowGeneratorModal() {
           confirmLabel={t(($) => $['workflowGenerator.reload'], { ns: 'workflowGenerator' })}
           onConfirm={() => {
             setIsShowHashCollision(false)
-            if (typeof window !== 'undefined') window.location.reload()
+            window.location.reload()
           }}
         />
       </DialogContent>

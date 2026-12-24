@@ -42,8 +42,7 @@ export function WebAppAccessCard({
   const apiBaseUrl = agent?.api_base_url
   const site = agent?.site
   const accessToken = site?.access_token ?? site?.code
-  const appBaseUrl =
-    site?.app_base_url || (typeof window === 'undefined' ? '' : window.location.origin)
+  const appBaseUrl = site?.app_base_url || window.location.origin
   const webAppUrl = getAgentWebAppUrl(agent)
   const accessReady = Boolean(agent?.access_ready)
   const { canManageAccessPoint } = useAgentACLCapabilities(agent?.permission_keys)

@@ -1,5 +1,4 @@
-import { Suspense, use, useEffect, useState } from 'react'
-import { browser } from 'react-dom'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCountdown } from '@/hooks/use-countdown'
 import { COUNT_DOWN_TIME_MS, useCountdownLeftTimeValue, useSetCountdownLeftTime } from './storage'
@@ -8,32 +7,6 @@ type CountdownProps = {
   onResend?: () => void
   resendDisabled?: boolean
   restartOnResend?: boolean
-}
-
-export default function Countdown({
-  onResend,
-  resendDisabled,
-  restartOnResend = true,
-}: CountdownProps) {
-  return (
-    <Suspense fallback={<CountdownFallback />}>
-      <CountdownContent
-        onResend={onResend}
-        resendDisabled={resendDisabled}
-        restartOnResend={restartOnResend}
-      />
-    </Suspense>
-  )
-}
-
-function CountdownFallback() {
-  const { t } = useTranslation(['login'])
-
-  return (
-    <p className="system-xs-regular text-text-tertiary">
-      <span>{t(($) => $['checkCode.didNotReceiveCode'], { ns: 'login' })}</span>
-    </p>
-  )
 }
 
 const getInitialDuration = (storedLeftTime: string | null | undefined): number | null => {
@@ -57,9 +30,11 @@ function CountdownTimer({ durationMs, onEnd }: CountdownTimerProps) {
   return <span>{Math.round(time / 1000)}s</span>
 }
 
-function CountdownContent({ onResend, resendDisabled, restartOnResend }: CountdownProps) {
-  use(browser())
-
+export default function Countdown({
+  onResend,
+  resendDisabled,
+  restartOnResend = true,
+}: CountdownProps) {
   const { t } = useTranslation(['login'])
   const storedLeftTime = useCountdownLeftTimeValue()
   const setStoredLeftTime = useSetCountdownLeftTime()

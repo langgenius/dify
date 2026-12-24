@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useEffect, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -17,10 +17,6 @@ import ExternalMemberSsoAuth from './_components/external-member-sso-auth'
 import { resolveWebAppLoginRedirect } from './login-redirect'
 import NormalForm from './normalForm'
 
-const subscribeToOrigin = () => () => {}
-const getClientOrigin = () => window.location.origin
-const getServerOrigin = () => undefined
-
 function WebSSOForm() {
   const { t } = useTranslation(['login', 'share'])
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
@@ -29,8 +25,7 @@ function WebSSOForm() {
   const navigate = useNavigate()
 
   const redirectUrl = searchParams.get('redirect_url')
-  const currentOrigin = useSyncExternalStore(subscribeToOrigin, getClientOrigin, getServerOrigin)
-  const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, currentOrigin)
+  const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
 
   useEffect(() => {
     if (!resolveWebAppLoginRedirect(redirectUrl, window.location.origin))

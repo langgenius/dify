@@ -61,16 +61,16 @@ export function isWebAppSigninPath(pathname: string): boolean {
 
 export function resolveWebAppLoginRedirect(
   raw: string | null,
-  currentOrigin?: string,
+  currentOrigin: string,
 ): WebAppLoginRedirect | null {
   const target = resolveLoginRedirectTarget(raw, {
-    allowSameOriginAbsolute: Boolean(currentOrigin),
+    allowSameOriginAbsolute: true,
     currentOrigin,
   })
   if (!target) return null
 
   try {
-    const url = new URL(target.href, currentOrigin || INTERNAL_PATH_PARSE_BASE)
+    const url = new URL(target.href, currentOrigin)
     if (isWebAppSigninPath(url.pathname)) return null
 
     const address = parseWebAppAddress(url.pathname)
