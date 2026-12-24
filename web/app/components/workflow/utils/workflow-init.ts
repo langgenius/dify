@@ -46,7 +46,7 @@ const FORM_INPUT_TYPES = new Set<unknown>([
 // A field of another kind, such as one an older version saved, stays as it is.
 const fillFormInput = (input: FormInputConfig) =>
   FORM_INPUT_TYPES.has(input.type)
-    ? normalizeHumanInputFormInput(input)
+    ? { ...input, ...normalizeHumanInputFormInput(input) }
     : (input as unknown as FormInputItem)
 
 const fillNestedConditions = (
@@ -309,11 +309,13 @@ export const initialNodes = (originNodes: Node[], originEdges: Edge[]) => {
     ) {
       const nodeData = node.data as KnowledgeRetrievalNodeType
       nodeData.query_variable_selector ??= []
+      nodeData.query_attachment_selector ??= []
     }
 
     if (node.data.type === BlockEnum.ListFilter) {
       const nodeData = node.data as ListFilterNodeType
       nodeData.variable ??= []
+      nodeData.extract_by ??= { enabled: false, serial: '1' }
     }
 
     if (node.data.type === BlockEnum.HumanInput) {

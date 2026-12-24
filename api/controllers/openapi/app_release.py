@@ -111,7 +111,7 @@ class ReleaseCheckApi(Resource):
             hints.append(
                 Hint(
                     summary="Read what each step that acts outside the app answered: a tool can report a refusal as "
-                    "normal text, and the step still succeeds. Add node_id for one step",
+                    "normal text, and the step still succeeds. For its answer, send node_id instead of brief",
                     op=op_of(AppRunNodeListApi.get),
                     input={"app_id": ctx.app.id, "run_id": last_run.id, "brief": True},
                 )

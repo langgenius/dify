@@ -22,7 +22,7 @@ Start only when the human has approved `spec.md`. The plan phase ends when the h
 3. Draw the node-level Mermaid graph with real node ids, every edge, and a label on every branch.
 4. Cut the build into slices. Each slice is small and connected, and imports and runs on its own. Slice 1 is the skeleton: start → end (Chatflow: start → answer; set the starter `llm` node's model or remove it and rewrite `answer`) with the final inputs and outputs. When an output comes from a branch, include that branching and one of its branches.
 5. Map the tests: a `difyctl test node <mode>` call with inputs for each new node, and a full draft run (`difyctl test console_app <mode>`) at the end of each slice on the cases it can pass.
-6. Check coverage. Every requirement maps to a node and a test. Every resource is confirmed, and each chosen plugin is installed and configured. `configured: true` only says a key is saved: test its exact action in the first slice that has it. An open resource blocks approval.
+6. Check coverage. Every requirement maps to a node and a test. Every resource is confirmed, and each chosen plugin is installed and configured. `configured: true` does not prove the key works: test its exact action in the first slice that has it. An open resource blocks approval.
 7. Ask the human to review the plan, and to choose how to build:
    - you build it alone; or
    - one fresh subagent per slice, one after another, given the slice text, the file paths and the `app_id`. A reviewer subagent checks each slice. Never run two on one app at once: each import replaces the whole draft.

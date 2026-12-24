@@ -761,7 +761,7 @@ describe('steps that leave out what the server treats as optional', () => {
     [BlockEnum.HumanInput, { version: '2', ...message, ...input({ type: 'file' }) }],
     [BlockEnum.IfElse, { cases: [{ case_id: 'a', conditions: [nested] }] }],
     [BlockEnum.Loop, { break_conditions: [nested] }],
-    [BlockEnum.KnowledgeRetrieval, { dataset_ids: [] }],
+    [BlockEnum.KnowledgeRetrieval, { dataset_ids: [], query_attachment_selector: null }],
     [BlockEnum.ListFilter, { filter_by: { enabled: false, conditions: [] } }],
   ])('opens and renames variables in %s with %o', (type, settings) => {
     const data = { type, title: '', desc: '', ...settings }
@@ -769,6 +769,17 @@ describe('steps that leave out what the server treats as optional', () => {
 
     expect(() => getNodeUsedVars(node!)).not.toThrow()
     expect(() => updateNodeVars(node!, ['start', 'a'], ['start', 'b'])).not.toThrow()
+  })
+
+  it('keeps what a form field already has, and a field of a kind it does not know', () => {
+    const inputs = [
+      { type: 'paragraph', output_variable_name: 'note', hint: 'Why?' },
+      { type: 'text-input', output_variable_name: 'old' },
+    ]
+    const data = { type: BlockEnum.HumanInput, title: '', desc: '', inputs }
+    const [node] = initialNodes([createNode({ id: 'step', data })], [])
+
+    expect(node!.data).toMatchObject({ inputs })
   })
 
   it.each([

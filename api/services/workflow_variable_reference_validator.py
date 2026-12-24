@@ -13,6 +13,8 @@ from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from graphon.variables.template_resolution import VARIABLE_PATTERN
 from services.workflow.reachability import reached_from
 
+# Keys that hold a selector without saying so in their name; ``variable`` and ``query`` hold plain text elsewhere.
+_SELECTOR_KEYS: frozenset[str] = frozenset({"selector", "variable", "query"})
 _RESERVED_SELECTOR_HEADS: frozenset[str] = frozenset({"sys", "env", "conversation", "start"})
 
 _REFERENCE_EXEMPT_NODE_TYPES: frozenset[str] = frozenset(
@@ -151,7 +153,7 @@ def validate_variable_references(graph: Mapping[str, Any]) -> list[VariableRefer
 
     consumers_by_producer: dict[str, set[str]] = defaultdict(set)
     for node_id in node_ids:
-        if node_parent[node_id] is not None or node_id not in reachable:
+        if (node_parent[node_id] or node_id) not in reachable:
             continue
         if node_type[node_id] in _REFERENCE_EXEMPT_NODE_TYPES:
             continue
@@ -173,7 +175,8 @@ def validate_variable_references(graph: Mapping[str, Any]) -> list[VariableRefer
             exclusive=exclusive,
         )
         for consumer in sorted(consumers):
-            if consumer in runnable_without_producer:
+            # A step inside a loop or an iteration runs when its container does.
+            if (node_parent[consumer] or consumer) in runnable_without_producer:
                 issues.append(
                     VariableReferenceIssue(
                         node_id=consumer,
@@ -214,11 +217,11 @@ def advisory_variable_reference_warning(graph_text: str | None) -> str | None:
         return None
     try:
         graph = json.loads(graph_text)
-    except ValueError:
+        issues = advisory_variable_references(graph) if isinstance(graph, dict) else []
+        return format_variable_reference_errors(issues) if issues else None
+    except Exception:
         logger.warning("Skipped advisory variable reference check", exc_info=True)
         return None
-    issues = advisory_variable_references(graph) if isinstance(graph, dict) else []
-    return format_variable_reference_errors(issues) if issues else None
 
 
 def _nodes_runnable_without(
@@ -280,10 +283,12 @@ def _referenced_node_ids(value: Any) -> Iterator[str]:
     """
     if isinstance(value, Mapping):
         variable = value.get("value")
-        if value.get("type") == "variable" and isinstance(variable, list) and variable:
+        kind = value.get("type", value.get("input_type"))
+        if kind == "variable" and isinstance(variable, list) and variable:
             yield from _reference_head(variable[0])
         for key, child in value.items():
-            if _is_selector_key(key) and isinstance(child, list) and child:
+            is_read = _is_selector_key(key) and kind != "constant"
+            if is_read and isinstance(child, list) and child:
                 yield from _reference_head(child[0])
             yield from _referenced_node_ids(child)
     elif isinstance(value, list):
@@ -295,7 +300,7 @@ def _referenced_node_ids(value: Any) -> Iterator[str]:
 
 
 def _is_selector_key(key: object) -> bool:
-    return isinstance(key, str) and (key == "selector" or key.endswith("_selector"))
+    return isinstance(key, str) and (key in _SELECTOR_KEYS or key.endswith("_selector"))
 
 
 def _reference_head(head: object) -> Iterator[str]:

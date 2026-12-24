@@ -2028,7 +2028,7 @@ export const updateNodeVars = (
               ? replaceOldVarInText(condition.value, oldVarSelector, newVarSelector)
               : condition.value,
         }))
-        if (payload.extract_by?.serial)
+        if (payload.extract_by.serial)
           payload.extract_by.serial = replaceOldVarInText(
             payload.extract_by.serial,
             oldVarSelector,
