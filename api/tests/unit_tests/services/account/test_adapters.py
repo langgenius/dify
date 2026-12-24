@@ -274,6 +274,25 @@ def test_membership_completion_keeps_the_token_usable_for_one_activation(
     assert f"member_invite:token:{lookup.token}:acceptance_claim" not in fake.values
 
 
+def test_member_removal_rejects_a_live_token_of_a_configured_account(
+    invitation_redis: tuple[RedisInvitationTokenStore, _InvitationRedis],
+) -> None:
+    store, _fake = invitation_redis
+    invitation = InvitationToken(
+        account_id="account-1",
+        email="invitee@example.com",
+        workspace_id="workspace-1",
+        role="editor",
+        requires_setup=False,
+    )
+    lookup = InvitationLookup(workspace_id=None, email=None, token=store.create(invitation))
+    assert store.find(lookup) == invitation
+
+    store.revoke_subject("workspace-1", "account-1")
+
+    assert store.find(lookup) is None
+
+
 def test_member_removal_after_membership_completion_still_rejects_the_token(
     invitation_redis: tuple[RedisInvitationTokenStore, _InvitationRedis],
 ) -> None:

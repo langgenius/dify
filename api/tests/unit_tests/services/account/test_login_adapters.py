@@ -131,14 +131,14 @@ def _persist_account(session: Session) -> Account:
 
 @pytest.mark.parametrize("seats", [False, True])
 def test_invitation_gateway_translates_membership_quota_for_login(
-    sqlite_session_factory: sessionmaker[Session],
+    unbound_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
     seats: bool,
 ) -> None:
     redis, commands = redis_transport
     commands.side_effect = AssertionError("invitation token store should not be used")
     quotas = _InvitationQuota(error=WorkspaceInvitationQuotaError(seats=seats))
-    gateway, _ = _invitation_gateway(sqlite_session_factory, RedisInvitationTokenStore(redis=redis), quotas)
+    gateway, _ = _invitation_gateway(unbound_session_factory, RedisInvitationTokenStore(redis=redis), quotas)
 
     with pytest.raises(account_errors.LoginInvitationQuotaError) as raised:
         gateway.check_membership_quota("workspace-1")
