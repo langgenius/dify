@@ -150,15 +150,14 @@ describe('AppDetailSection', () => {
     }
   })
 
+  const workflowPermissions = [
+    AppACLPermission.ViewLayout,
+    AppACLPermission.Deploy,
+    AppACLPermission.LogAndAnnotation,
+  ]
+
   it('hides Deploy when RBAC grants deployment but Enterprise does not advertise it', async () => {
-    const screen = await renderSection({
-      mode: 'workflow',
-      permissions: [
-        AppACLPermission.ViewLayout,
-        AppACLPermission.Deploy,
-        AppACLPermission.LogAndAnnotation,
-      ],
-    })
+    const screen = await renderSection({ mode: 'workflow', permissions: workflowPermissions })
     await expect
       .element(screen.getByRole('link', { name: 'common.appMenus.promptEng' }))
       .toBeVisible()
@@ -171,11 +170,7 @@ describe('AppDetailSection', () => {
     const screen = await renderSection({
       mode: 'workflow',
       appDeployEnabled: true,
-      permissions: [
-        AppACLPermission.ViewLayout,
-        AppACLPermission.Deploy,
-        AppACLPermission.LogAndAnnotation,
-      ],
+      permissions: workflowPermissions,
     })
 
     await expect
