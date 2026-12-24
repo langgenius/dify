@@ -351,6 +351,11 @@ def _resolve_plan(
                 op = op.model_copy(
                     update={"title": title, "config": {k: v for k, v in op.config.items() if k != "title"}}
                 )
+        if op.kind in {"node", "update"} and "type" in op.config:
+            cfg_type = op.config["type"]
+            normalized_type, _ = _authoring_model(op.node_type)
+            if isinstance(cfg_type, str) and cfg_type in {op.node_type, normalized_type}:
+                op = op.model_copy(update={"config": {k: v for k, v in op.config.items() if k != "type"}})
         if op.kind == "llm" or (
             op.kind in {"node", "update"} and op.node_type in {"llm", "question-classifier", "parameter-extractor"}
         ):

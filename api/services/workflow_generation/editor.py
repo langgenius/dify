@@ -276,6 +276,15 @@ def _handles(node: DraftNode) -> list[str]:
 
 _REDACTED_CONFIG_KEYS = frozenset(
     {
+        "id",
+        "type",
+        "version",
+        "start_node_id",
+        "parentId",
+        "iteration_id",
+        "loop_id",
+        "isInIteration",
+        "isInLoop",
         "authorization",
         "headers",
         "cookies",
