@@ -49,6 +49,7 @@ Codecov and the timing baseline would read them as complete.
   source files they read.
 - Code that changed on main after the record was made counts only if it imports the edited file. A new
   path to the edited function through other code is not seen.
+- A module that a shared test helper names in a string, instead of importing it, is not linked to its tests.
 - A new file that is discovered by scanning a package selects no test by itself.
 
 When the merge queue fails on a test that the pull request skipped, extend `_PATH_RULES` or the

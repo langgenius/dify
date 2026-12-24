@@ -38,6 +38,7 @@ _INTEGRATION_ROOTS = (
 _RECORDED_TESTS = re.compile(
     r"api/(?:tests/(?:unit_tests|e2e_tests/contracts)|providers/(?:vdb|trace)/[^/]+/tests/unit_tests)/"
 )
+_DOTTED_NAME = re.compile(r"[A-Za-z_]\w*(?:\.\w+)+")
 # How tests start a child interpreter.
 _CHILD_PROCESS = re.compile(r"\bsys\.executable\b|\bmultiprocessing\b|\bProcessPoolExecutor\b|\bos\.fork\b")
 # The first matching pattern decides. Targets are test files or directories, production modules
@@ -436,6 +437,9 @@ def parse_module(source: str, package: str = "") -> Module:
             module.edges.extend(
                 (target, original, bound) for bound, target, original in _import_bindings(node, package)
             )
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and _DOTTED_NAME.fullmatch(node.value):
+            # `import_module("tasks.clean")` and Celery's task lists name modules in strings.
+            module.edges.append((node.value, None, ""))
     return module
 
 
@@ -633,6 +637,9 @@ class Selector:
         result: dict[str, list[tuple[str, str | None, str]]] = defaultdict(list)
         for path in self.sources:
             for target, original, bound in self.module(path).edges:
+                if not bound and _is_support(path) and not _is_test_file(path):
+                    # A shared helper that lists packages by name would link them to all of its tests.
+                    continue
                 if original and (submodule := self.module_paths.get(f"{target}.{original}")):
                     result[submodule].append((path, None, bound))
                 elif imported := self.module_paths.get(target):
@@ -1011,10 +1018,12 @@ class Selector:
             if owner is None or owner not in old.defined:
                 continue
             method = name.rsplit(".", 1)[1]
-            abstract = "'abstractmethod'" in new.functions[name].decorators
-            if abstract or (method.startswith("__") and method.endswith("__")):
+            decorators = new.functions[name].decorators
+            changes_class = any(f"'{kind}'" in decorators for kind in ("abstractmethod", "property", "cached_property"))
+            if changes_class or (method.startswith("__") and method.endswith("__")):
                 # Python calls special methods implicitly, and every class inherits defaults from `object`.
-                # An abstract method stops existing subclasses from being created.
+                # An abstract method stops existing subclasses from being created, and a property can
+                # replace an attribute that existing code assigns.
                 traced.add(owner)
             else:
                 result |= self._overriding(path, new, owner, method)

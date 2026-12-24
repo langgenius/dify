@@ -41,6 +41,7 @@ SOURCES = {
         "from tasks.worker import Worker\n\ndef drive():\n    return Worker().work()\n\n"
         "def park():\n    return Worker()\n"
     ),
+    "api/tasks/dynamic.py": "@shared_task(queue='a')\ndef cleanup():\n    return 1\n",
     "api/tasks/limits.py": (
         "RETRIES = 1\nWAIT = 1\n\n@shared_task(max_retries=RETRIES)\ndef retried(wait=WAIT):\n    return 1\n"
     ),
@@ -72,6 +73,7 @@ SOURCES = {
     f"{UNIT}/test_worker.py": "from tasks.worker import Worker\nmock(Worker).work()\n",
     f"{UNIT}/test_idle.py": "from tasks.worker import Worker\n",
     f"{UNIT}/test_drive.py": "def test_drive(): ...\n",
+    f"{UNIT}/test_dynamic.py": "import_module('tasks.dynamic')\nassert tasks['tasks.dynamic.cleanup'].queue\n",
     f"{UNIT}/test_retries.py": "from tasks.limits import retried\n",
     f"{UNIT}/test_queue.py": "from tasks.queued import queued\n",
     f"{UNIT}/test_optional.py": "def test_optional(): ...\n",
@@ -97,6 +99,7 @@ EXECUTED: dict[str, dict[str, set[str]]] = {
     "api/services/child.py": {"Child.go": {"test_child.py"}},
     "api/tasks/worker.py": {"Worker.work": set()},
     "api/tasks/drive.py": {"drive": {"test_drive.py"}, "park": {"test_idle.py"}},
+    "api/tasks/dynamic.py": {"cleanup": set()},
     "api/tasks/limits.py": {"retried": set()},
     "api/tasks/queued.py": {"queued": set()},
     "api/services/optional.py": {"maybe": {"test_optional.py"}},
@@ -210,6 +213,13 @@ def _names(selection: Selection) -> set[str]:
             "    @abstractmethod\n    def stop(self): ...\n\n    def run",
             {"test_child.py", "test_free.py", "test_optional.py"},
         ),
+        # A read-only property breaks code that assigns the attribute.
+        (
+            "api/services/base.py",
+            "    def run",
+            "    @property\n    def size(self) -> int:\n        return 1\n\n    def run",
+            {"test_child.py", "test_free.py", "test_optional.py"},
+        ),
         # Special methods replace the ones that every class inherits.
         (
             "api/services/base.py",
@@ -221,6 +231,8 @@ def _names(selection: Selection) -> set[str]:
         ("api/tasks/queued.py", "queue='a'", "queue='b'", {"test_queue.py"}),
         ("api/tasks/queued.py", "def queued()", "def queued(size)", {"test_queue.py"}),
         ("api/tasks/queued.py", "return 1", "return 2", set()),
+        # The test loads the module by its name.
+        ("api/tasks/dynamic.py", "queue='a'", "queue='b'", {"test_dynamic.py"}),
         # A constant in a decorator or default changes the function for whoever inspects it.
         ("api/tasks/limits.py", "RETRIES = 1", "RETRIES = 2", {"test_retries.py"}),
         ("api/tasks/limits.py", "WAIT = 1", "WAIT = 2", {"test_retries.py"}),
