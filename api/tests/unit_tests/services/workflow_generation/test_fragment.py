@@ -825,7 +825,7 @@ def test_empty_tool_search_replays_as_json_text_in_plugin_history(monkeypatch: p
     calls = iter(
         [
             ("read_file", {"path": "/canvas.json"}),
-            ("read_file", {"path": "/skills/build-workflow/SKILL.md"}),
+            ("read_file", {"path": "/dsl.md"}),
             ("search_tools", {"query": "missing"}),
             ("final_result", {"clarification": "Tool not installed"}),
         ]
@@ -868,30 +868,25 @@ def test_task_files_are_bounded_and_isolated() -> None:
     second = fragment.TaskFiles('{"nodes":["second"]}')
     assert first.write_file("/scratch/plan", "private") == "Saved"
     assert first.read_file("/scratch/plan") == "private"
-    skill_md = second.read_file("/skills/build-workflow/SKILL.md")
-    assert "name: build-workflow" in skill_md
-    references = [path for path in second.list_files() if path.startswith("/skills/build-workflow/references/")]
-    assert len(references) == 7
-    for reference in references:
-        assert reference in skill_md
-        assert second.read_file(reference).startswith("# ")
-        assert second.write_file(reference, "overwrite") != "Saved"
+    guides = [path for path in second.list_files() if path.startswith("/workflow/")]
+    assert len(guides) == 7
+    for guide in guides:
+        assert guide in second.read_file("/dsl.md")
+        assert second.read_file(guide).startswith("# ")
+        assert second.write_file(guide, "overwrite") != "Saved"
     shared_dsl = (
         Path(fragment.__file__).resolve().parents[3] / "skills" / "difyctl" / "references" / "build-workflow" / "dsl.md"
     ).read_text(encoding="utf-8")
-    assert second.read_file("/skills/build-workflow/references/dsl.md") == shared_dsl
-    assert second.read_file("/dsl.md") == "File or offset unavailable"
-    assert second.read_file("/workflow/loop.md") == "File or offset unavailable"
-    assert second.read_file("/skills/../fragment.py") == "File or offset unavailable"
-    assert second.read_file("/skills/build-workflow/../../fragment.py") == "File or offset unavailable"
+    assert second.read_file("/workflow/dsl.md") == shared_dsl
+    assert second.read_file("/workflow/../fragment.py") == "File or offset unavailable"
     assert second.read_file("/scratch/plan") == "File or offset unavailable"
     assert second.read_file("/canvas.json") == '{"nodes":["second"]}'
-    for path in ("/canvas.json", "/skills/build-workflow/SKILL.md", "/scratch/../canvas.json", "/etc/passwd"):
+    for path in ("/canvas.json", "/dsl.md", "/scratch/../canvas.json", "/etc/passwd"):
         assert first.write_file(path, "overwrite") != "Saved"
     assert first.write_file("/scratch/plan", "字" * 6000) == "Scratch limit reached"
     first.clear()
     assert first.list_files() == []
-    assert first.read_file("/skills/build-workflow/references/loop.md") == "File or offset unavailable"
+    assert first.read_file("/workflow/loop.md") == "File or offset unavailable"
 
 
 # spec: workflow-point-and-talk/consult-workflow-guides-and-inspect-the-snapshot
@@ -907,16 +902,16 @@ def test_canvas_tools_report_only_the_original_snapshot() -> None:
     def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
         if len(messages) == 2:
             history = str(messages)
-            assert "Prefer existing tools over generic HTTP or code." in history
-            assert "Report blockers; never silently work around them." in history
+            assert "prefer an installed tool, then an official or partner marketplace plugin" in history
+            assert "Never silently substitute http-request, code or prompt text" in history
             assert "# Loops and collected results" not in history
             assert "# App DSL" not in history
             yield tool_chunk(
                 ("inspect_node", '{"node_id":"b"}'),
                 ("find_references", '{"node_id":"a","output":"text"}'),
                 ("validate_workflow", "{}"),
-                ("read_file", '{"path":"/skills/build-workflow/references/loop.md"}'),
-                ("read_file", '{"path":"/skills/build-workflow/references/dsl.md"}'),
+                ("read_file", '{"path":"/workflow/loop.md"}'),
+                ("read_file", '{"path":"/workflow/dsl.md"}'),
             )
         else:
             replies = [
