@@ -1,5 +1,4 @@
-'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { PluginDetail } from '../../types'
 import { useCallback, useRef } from 'react'
 import PluginItem from '../../plugin-item'
@@ -36,6 +35,14 @@ const PluginListItem = ({
   )
 }
 
+export function PluginListGrid({ children }: { children: ReactNode }) {
+  return (
+    <div className="pb-3">
+      <div className="grid w-full grid-cols-1 gap-3 lg:grid-cols-2">{children}</div>
+    </div>
+  )
+}
+
 type IPluginListProps = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
@@ -45,30 +52,28 @@ type IPluginListProps = {
   pluginList: PluginDetail[]
 }
 
-const PluginList: FC<IPluginListProps> = ({
+const PluginList = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   children,
   firstPluginTarget,
   onDeletePlugin,
   pluginList,
-}) => {
+}: IPluginListProps) => {
   return (
-    <div className="pb-3">
-      <div className="grid w-full grid-cols-1 gap-3 lg:grid-cols-2">
-        {pluginList.map((plugin, index) => (
-          <PluginListItem
-            key={plugin.plugin_id}
-            plugin={plugin}
-            canDeletePlugin={canDeletePlugin}
-            canUpdatePlugin={canUpdatePlugin}
-            onDeletePlugin={onDeletePlugin}
-            stepByStepTourTarget={index === 0 ? firstPluginTarget : undefined}
-          />
-        ))}
-        {children}
-      </div>
-    </div>
+    <PluginListGrid>
+      {pluginList.map((plugin, index) => (
+        <PluginListItem
+          key={plugin.plugin_id}
+          plugin={plugin}
+          canDeletePlugin={canDeletePlugin}
+          canUpdatePlugin={canUpdatePlugin}
+          onDeletePlugin={onDeletePlugin}
+          stepByStepTourTarget={index === 0 ? firstPluginTarget : undefined}
+        />
+      ))}
+      {children}
+    </PluginListGrid>
   )
 }
 export default PluginList

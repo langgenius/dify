@@ -1,5 +1,3 @@
-'use client'
-
 import type { RefObject } from 'react'
 import type { ApiKeyValues } from './api-key-form'
 import type { RequiredConnectionService } from './required-services'
@@ -17,6 +15,7 @@ import { getServiceConnectionStatus } from './connection-status'
 import RemoveConnectionDialog from './remove-connection-dialog'
 
 export type ConnectionActions = {
+  onConnectClick?: () => void
   onReconnect?: (serviceId: string, connectionId: string) => void | Promise<void>
   onReplace?: (
     serviceId: string,
@@ -152,6 +151,7 @@ export default function ServiceConnectionSelector({
   describedBy,
   disabled = false,
   onConnect,
+  onConnectClick,
   onConnectionChange,
   onReconnect,
   onReplace,
@@ -281,7 +281,7 @@ export default function ServiceConnectionSelector({
                       </div>
                       {invalidApiKey ? (
                         <PopoverClose
-                          render={<Button size="small" variant="secondary-accent" />}
+                          render={<Button size="sm" variant="secondary-accent" />}
                           disabled={disabled || !onReplace}
                           aria-describedby={accountLabelId}
                           onClick={() => requestReplacement(connection)}
@@ -290,7 +290,7 @@ export default function ServiceConnectionSelector({
                         </PopoverClose>
                       ) : expired || invalid ? (
                         <Button
-                          size="small"
+                          size="sm"
                           variant="secondary-accent"
                           disabled={disabled || !onReconnect}
                           aria-describedby={accountLabelId}
@@ -355,6 +355,7 @@ export default function ServiceConnectionSelector({
                   <Button variant="ghost" disabled={disabled} className="justify-start px-2" />
                 }
                 onClick={async () => {
+                  onConnectClick?.()
                   try {
                     await onConnect(service.id, 'oauth')
                   } catch (error) {
@@ -373,6 +374,7 @@ export default function ServiceConnectionSelector({
                 }
                 onClick={() => {
                   if (disabled) return
+                  onConnectClick?.()
                   skipReturnFocusRef.current = true
                   if (onRequestAddApiKey) {
                     onRequestAddApiKey(service.id)

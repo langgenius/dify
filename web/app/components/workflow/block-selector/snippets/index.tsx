@@ -14,16 +14,16 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useInfiniteScroll } from 'ahooks'
 import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { snippetListInfiniteOptions } from '@/service/snippet-queries'
 import { BlockSelectorPreviewCardContent } from '../preview-card'
 import SnippetDetailCard from './snippet-detail-card'
 import SnippetEmptyState from './snippet-empty-state'
-import SnippetListItem from './snippet-list-item'
+import SnippetListItem, { SnippetListItemSkeleton } from './snippet-list-item'
 import SnippetTagsFilter from './snippet-tags-filter'
 import { useInsertSnippet } from './use-insert-snippet'
 
@@ -41,30 +41,17 @@ const LoadingSkeleton = () => {
     <div
       role="status"
       aria-label={t(($) => $.loading, { ns: 'common' })}
-      className="relative overflow-hidden"
+      className="h-120 max-w-125 overflow-hidden p-1"
     >
-      <div className="p-1">
-        {['skeleton-1', 'skeleton-2', 'skeleton-3', 'skeleton-4'].map((key, index) => (
-          <div
-            key={key}
-            className={cn(
-              'flex items-center gap-1 px-3 py-1 opacity-20',
-              index === 3 && 'opacity-10',
-            )}
-          >
-            <div className="min-w-0 flex-1 px-1 py-1">
-              <div className="h-2 w-50 rounded-xs bg-text-quaternary" />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-components-panel-bg-transparent to-background-default-subtle" />
+      {Array.from({ length: 9 }, (_, index) => (
+        <SnippetListItemSkeleton key={index} />
+      ))}
     </div>
   )
 }
 
 const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }: SnippetsProps) => {
-  const { t } = useTranslation(['workflow'])
+  const { t } = useTranslation(['common', 'workflow'])
   const { handleInsertSnippet } = useInsertSnippet()
   const deferredSearchText = useDeferredValue(searchText)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -73,42 +60,34 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
 
   const keyword = deferredSearchText.trim() || undefined
 
-  const { data, isLoading, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage } =
-    useInfiniteQuery(
-      snippetListInfiniteOptions({
-        page: 1,
-        limit: 30,
-        keyword,
-        ...(tagIds.length ? { tag_ids: tagIds } : {}),
-        is_published: true,
-      }),
-    )
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    hasNextPage,
+  } = useInfiniteQuery(
+    snippetListInfiniteOptions({
+      page: 1,
+      limit: 30,
+      keyword,
+      ...(tagIds.length ? { tag_ids: tagIds } : {}),
+      is_published: true,
+    }),
+  )
 
   const snippets = useMemo(() => {
     return (data?.pages ?? []).flatMap(({ data }) => data)
   }, [data?.pages])
 
-  const isNoMore = hasNextPage === false
   const handleSnippetClick = useCallback(
     async (snippetId: string) => {
       const inserted = await handleInsertSnippet(snippetId, insertPayload)
       if (inserted) onInserted?.()
     },
     [handleInsertSnippet, insertPayload, onInserted],
-  )
-
-  useInfiniteScroll(
-    async () => {
-      if (!hasNextPage || isFetchingNextPage) return { list: [] }
-
-      await fetchNextPage()
-      return { list: [] }
-    },
-    {
-      target: viewportRef,
-      isNoMore: () => isNoMore,
-      reloadDeps: [isNoMore, isFetchingNextPage, keyword, tagIds],
-    },
   )
 
   const filter = (
@@ -146,7 +125,7 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
           )}
         </div>
         <div className="mx-0 me-0.5 h-3.5 w-px bg-divider-regular" />
-        <SnippetTagsFilter embedded value={tagIds} onChange={setTagIds} />
+        <SnippetTagsFilter value={tagIds} onChange={setTagIds} />
       </div>
     </div>
   )
@@ -157,8 +136,11 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
     ) : !snippets.length ? (
       <SnippetEmptyState />
     ) : (
-      <ScrollArea className="max-h-120 max-w-125 overflow-hidden">
-        <ScrollAreaViewport ref={viewportRef}>
+      <ScrollArea
+        key={JSON.stringify([keyword, tagIds])}
+        className="max-h-120 max-w-125 overflow-hidden"
+      >
+        <ScrollAreaViewport ref={viewportRef} className="max-h-120">
           <ScrollAreaContent className="p-1">
             {snippets.map((item) => {
               const row = (
@@ -178,8 +160,18 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
             })}
             {isFetchingNextPage && (
               <div className="flex justify-center px-3 py-2">
-                <LoadingPlaceholder />
+                <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
               </div>
+            )}
+            {hasNextPage && (
+              <InfiniteScrollSentinel
+                canLoadMore={!isFetching && !isFetchNextPageError}
+                onLoadMore={() => {
+                  void fetchNextPage({ cancelRefetch: false })
+                }}
+                preloadDistance={100}
+                scrollContainerRef={viewportRef}
+              />
             )}
           </ScrollAreaContent>
         </ScrollAreaViewport>

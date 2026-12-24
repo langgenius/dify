@@ -106,6 +106,10 @@ class AgentApiAccessService:
 class AgentAppDeletionStore(Protocol):
     """Persist deletion of a tenant-owned Agent App."""
 
+    def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str) -> str:
+        """Return the Agent's App ID or raise AgentAppNotFoundError."""
+        ...
+
     def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
         """Commit the Agent App deletion or raise AgentAppNotFoundError."""
         ...
@@ -118,13 +122,18 @@ class AgentAppDeletionService:
         self,
         *,
         store: AgentAppDeletionStore,
+        require_undeployed: Callable[[str], None],
         notify_deleted: Callable[[RequestContext, AppDeletion], None],
     ) -> None:
         self._store = store
+        self._require_undeployed = require_undeployed
         self._notify_deleted = notify_deleted
 
     def delete(self, context: RequestContext, agent_id: str) -> None:
-        """Delete the admitted workspace's Agent App, then publish its cleanup."""
+        """Delete the admitted workspace's Agent App that no environment runs, then publish its cleanup."""
+        self._require_undeployed(
+            self._store.resolve_roster_app_id(tenant_id=context.active_workspace_id, agent_id=agent_id)
+        )
         deleted = self._store.delete_agent(context, agent_id)
         self._notify_deleted(context, deleted)
 

@@ -1,3 +1,4 @@
+import os
 import ssl
 import sys
 import threading
@@ -7,7 +8,7 @@ from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from queue import Empty
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import TypedDict
 from unittest.mock import MagicMock, Mock, patch
 from zoneinfo import ZoneInfo
@@ -34,6 +35,7 @@ from services.knowledge_fs.lifecycle_readiness import KnowledgeFSLifecycleWorker
 from tasks.application_trace_task import export_application_trace
 from tasks.trace_delivery_task import deliver_trace_event, retry_trace_export
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
+from tests.helpers.unit.worker_bootstrap import preserve_worker_bootstrap_state
 
 """Tests for Celery SSL configuration."""
 
@@ -49,9 +51,8 @@ class _CeleryTaskAnnotation(TypedDict, total=False):
 def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iterator[type[Celery]]:
     """Load the real dedicated factory while isolating process-start side effects.
 
-    The shared entrypoint boundary supplies actual application objects. Only
-    Billiard's process-wide mode change is intercepted; the selected production
-    Celery class and each Dify constructor execute normally in the tests.
+    Only Billiard's process-wide mode change is intercepted; the selected
+    production Celery class and dedicated broker application execute normally.
     """
     monkeypatch.setattr(ext_celery, "_celery_application_factory", Celery)
     monkeypatch.setattr(ext_celery, "_celery_application_created", False)
@@ -67,12 +68,11 @@ def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iter
             CELERY_BROKER_URL="memory://",
             CELERY_BACKEND="disabled",
             DISABLE_TELEMETRY=True,
+            SECRET_KEY="external-worker-test",
+            SENTRY_DSN="",
+            LOG_FILE="",
         ),
     ):
-        holder = Celery("factory-bootstrap-boundary", broker="memory://", set_as_current=False)
-        shared_entrypoint = ModuleType("celery_entrypoint")
-        shared_entrypoint.__dict__.update(app=DifyApp("factory-bootstrap-boundary"), celery=holder)
-        monkeypatch.setitem(sys.modules, "celery_entrypoint", shared_entrypoint)
         name = "external_agent_celery_entrypoint"
         spec = spec_from_file_location(name, Path(__file__).resolve().parents[3] / f"{name}.py")
         assert spec is not None
@@ -80,13 +80,18 @@ def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iter
         module = module_from_spec(spec)
         monkeypatch.setitem(sys.modules, name, module)
         try:
-            spec.loader.exec_module(module)
+            # Restore process globals before yielding to pytest's call phase;
+            # do not detach/close capture handlers across fixture phases.
+            with preserve_worker_bootstrap_state():
+                spec.loader.exec_module(module)
             factory = module.__dict__["ExternalSpawnCelery"]
             assert isinstance(factory, type)
             assert issubclass(factory, Celery)
             yield factory
         finally:
-            holder.close()
+            celery_app = module.__dict__.get("celery")
+            if isinstance(celery_app, Celery):
+                celery_app.close()
 
 
 def test_worker_factory_can_be_selected_before_constructing_real_dify_app(
@@ -140,6 +145,29 @@ def test_worker_factory_same_selection_remains_idempotent_after_initialization(
         first.close()
         if second is not None:
             second.close()
+
+
+def test_spawn_reconstruction_initializes_only_the_child_application(
+    external_worker_application_factory: type[Celery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = sys.modules[external_worker_application_factory.__module__]
+    app = module.__dict__["app"]
+    celery_app = module.__dict__["celery"]
+    initialize_calls: list[DifyApp] = []
+
+    def initialize(application: DifyApp) -> None:
+        assert os.environ["FORKED_BY_MULTIPROCESSING"] == "1"
+        initialize_calls.append(application)
+
+    monkeypatch.setattr(module, "initialize_external_agent_task_runtime", initialize)
+    monkeypatch.setenv("FORKED_BY_MULTIPROCESSING", "parent")
+    reconstruct, args = celery_app.__reduce__()
+    assert args == (os.getpid(),)
+    assert reconstruct(*args) is celery_app
+    assert os.environ["FORKED_BY_MULTIPROCESSING"] == "parent"
+    assert not initialize_calls
+    assert reconstruct(-1) is celery_app
+    assert initialize_calls == [app]
 
 
 @pytest.mark.parametrize(
@@ -272,8 +300,9 @@ def test_guest_connection_cleanup_schedule_and_worker_queue(
         pytest.param(False, True, 5, id="drain-only"),
     ],
 )
+@pytest.mark.parametrize("configured_control_queue", ["", " external-agents-test-control "])
 def test_external_agent_beat_modes_and_isolated_delivery_routes(
-    enabled: bool, drain_while_disabled: bool, command_interval: int | None
+    enabled: bool, drain_while_disabled: bool, command_interval: int | None, configured_control_queue: str
 ) -> None:
     """Exercise both timers and confirm existing task routes survive any Beat mode."""
     with (
@@ -286,6 +315,7 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=drain_while_disabled,
             EXTERNAL_AGENTS_SWEEP_SECONDS=47,
             EXTERNAL_AGENTS_QUEUE="external-agents-test-runtime",
+            EXTERNAL_AGENTS_CONTROL_QUEUE=configured_control_queue,
             OPS_TRACE_QUEUE="external-agents-test-export",
         ),
     ):
@@ -293,6 +323,7 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
         try:
             schedule = app.conf.beat_schedule
             runtime_queue = "external-agents-test-runtime"
+            control_queue = configured_control_queue.strip() or runtime_queue
             export_queue = "external-agents-test-export"
             if command_interval is None:
                 assert "external_agent_commands" not in schedule
@@ -301,12 +332,12 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
                 assert schedule["external_agent_commands"] == {
                     "task": "tasks.external_agent_task.drain_external_commands",
                     "schedule": timedelta(seconds=command_interval),
-                    "options": {"queue": runtime_queue, "expires": 30},
+                    "options": {"queue": control_queue, "expires": 30},
                 }
                 assert schedule["external_agent_maintenance"] == {
                     "task": "tasks.external_agent_task.maintain_external_agents",
                     "schedule": timedelta(seconds=47),
-                    "options": {"queue": runtime_queue, "expires": 60},
+                    "options": {"queue": control_queue, "expires": 60},
                 }
             with app.connection_for_write() as connection:
                 # A real old cleanup envelope stays queued while BYOA publishes
@@ -315,12 +346,12 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
                 with SimpleQueue(connection, "retention") as legacy:
                     before = legacy.qsize()
                     retained_id = app.send_task(legacy_name, args=(), queue="retention").id
-                    runtime_names = (
+                    control_names = (
                         "tasks.external_agent_task.drain_external_commands",
                         "tasks.external_agent_task.maintain_external_agents",
-                        "tasks.external_agent_task.execute_external_command",
                     )
-                    for name in runtime_names:
+                    runtime_name = "tasks.external_agent_task.execute_external_command"
+                    for name in (*control_names, runtime_name):
                         app.send_task(name, args=())
                     export_name = "tasks.external_agent_task.execute_external_trace_delivery"
                     app.send_task(export_name, args=())
@@ -335,7 +366,9 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
                             preserved.append(message)
                     for message in reversed(preserved):
                         message.reject(requeue=True)
-                for queue, names in ((runtime_queue, runtime_names), (export_queue, (export_name,))):
+                deliveries: dict[str, tuple[str, ...]] = {runtime_queue: (runtime_name,), export_queue: (export_name,)}
+                deliveries[control_queue] = (*control_names, *deliveries.get(control_queue, ()))
+                for queue, names in deliveries.items():
                     with SimpleQueue(connection, queue) as inbox:
                         for name in names:
                             message = inbox.get(block=False)
@@ -594,6 +627,7 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_ENABLED = False
             mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
+            mock_config.external_agents_control_queue = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_DIFY_BUILDER_RECONCILER = False
@@ -657,6 +691,7 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_ENABLED = False
             mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
+            mock_config.external_agents_control_queue = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True

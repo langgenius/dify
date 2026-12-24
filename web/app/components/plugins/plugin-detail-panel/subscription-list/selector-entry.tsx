@@ -1,8 +1,6 @@
-'use client'
 import type { SimpleSubscription } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine, RiWebhookLine } from '@remixicon/react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SubscriptionList } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
@@ -15,11 +13,11 @@ type SubscriptionTriggerButtonProps = {
   className?: string
 }
 
-const SubscriptionTriggerButton: React.FC<SubscriptionTriggerButtonProps> = ({
+const SubscriptionTriggerButton = ({
   selectedId,
   isOpen = false,
   className,
-}) => {
+}: SubscriptionTriggerButtonProps) => {
   const { t } = useTranslation(['pluginTrigger'])
   const { subscriptions } = useSubscriptionList()
 
@@ -69,9 +67,10 @@ const SubscriptionTriggerButton: React.FC<SubscriptionTriggerButtonProps> = ({
         className,
       )}
     >
-      <RiWebhookLine
+      <span
+        aria-hidden="true"
         className={cn(
-          'size-3.5 shrink-0 text-text-secondary',
+          'i-ri-webhook-line size-3.5 shrink-0 text-text-secondary',
           statusConfig.color === 'red' && 'text-components-button-destructive-secondary-text',
         )}
       />
@@ -83,9 +82,10 @@ const SubscriptionTriggerButton: React.FC<SubscriptionTriggerButtonProps> = ({
       >
         {statusConfig.label}
       </span>
-      <RiArrowDownSLine
+      <span
+        aria-hidden="true"
         className={cn(
-          'ms-auto size-4 shrink-0 text-text-quaternary transition-transform',
+          'ms-auto i-ri-arrow-down-s-line size-4 shrink-0 text-text-quaternary transition-transform',
           isOpen && 'rotate-180',
           statusConfig.color === 'red' && 'text-components-button-destructive-secondary-text',
         )}

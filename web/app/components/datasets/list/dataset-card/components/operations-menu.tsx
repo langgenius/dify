@@ -3,9 +3,9 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { KnowledgeCardActions } from '@/app/components/base/knowledge-card'
+import { ResourceCardActions } from '@/app/components/base/resource-card'
 import {
   getStepByStepTourMenuContentProps,
   useStepByStepTourControlledMenu,
@@ -41,7 +41,7 @@ const OperationsMenu = ({
   })
   const open = operationsMenu.open
   const setOpen = operationsMenu.onOpenChange
-  const triggerRef = React.useRef<HTMLButtonElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const { t } = useTranslation(['common', 'datasetPipeline', 'navigation', 'knowledgeUpgrade'])
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -53,7 +53,7 @@ const OperationsMenu = ({
     ...systemFeaturesQueryOptions(),
     select: ({ rbac_enabled }) => rbac_enabled,
   })
-  const datasetACLCapabilities = React.useMemo(
+  const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(dataset.permission_keys, {
         currentUserId,
@@ -82,7 +82,7 @@ const OperationsMenu = ({
   if (!canShowOperations) return null
 
   return (
-    <KnowledgeCardActions open={open}>
+    <ResourceCardActions open={open}>
       <Menu modal={false} open={open} onOpenChange={setOpen}>
         <MenuTrigger
           ref={triggerRef}
@@ -145,8 +145,8 @@ const OperationsMenu = ({
           )}
         </MenuContent>
       </Menu>
-    </KnowledgeCardActions>
+    </ResourceCardActions>
   )
 }
 
-export default React.memo(OperationsMenu)
+export default memo(OperationsMenu)

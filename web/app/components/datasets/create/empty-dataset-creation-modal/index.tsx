@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
@@ -12,15 +11,13 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { createEmptyDataset } from '@/service/datasets'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import s from './index.module.css'
@@ -42,6 +39,10 @@ const EmptyDatasetCreationContent = ({
   const invalidDatasetList = useCallback(() => {
     void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
   }, [queryClient])
+  // The handler reports the failure itself.
+  const { mutateAsync: createEmptyDataset } = useMutation(
+    consoleQuery.datasets.post.mutationOptions({ meta: { errorToast: false } }),
+  )
   const submit = async () => {
     if (isSubmitting) return
 
@@ -56,7 +57,7 @@ const EmptyDatasetCreationContent = ({
     onPendingChange(true)
     setIsSubmitting(true)
     try {
-      const dataset = await createEmptyDataset({ name: inputValue })
+      const dataset = await createEmptyDataset({ body: { name: inputValue } })
       invalidDatasetList()
       trackEvent('create_empty_datasets', {
         name: inputValue,

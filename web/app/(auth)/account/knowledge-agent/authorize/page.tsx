@@ -1,7 +1,9 @@
-'use client'
+import { Navigate } from 'react-router'
+import { useSearchParams } from '@/next/navigation'
 
-import { KnowledgeAgentAuthorizePage } from '@/features/new-rag/agent-access/authorize-page'
-
+// Agents that registered before the consent page served every MCP server still open this URL.
 export default function KnowledgeAgentAuthorize() {
-  return <KnowledgeAgentAuthorizePage />
+  const searchParams = useSearchParams()
+
+  return <Navigate to={`/account/mcp/authorize?${searchParams.toString()}`} replace />
 }

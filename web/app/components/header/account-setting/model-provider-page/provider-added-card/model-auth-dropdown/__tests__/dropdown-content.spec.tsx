@@ -6,6 +6,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import {
@@ -19,19 +20,16 @@ import DropdownContent from '../dropdown-content'
 const requests = vi.hoisted(() => ({ activate: vi.fn(), remove: vi.fn(), providers: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
       'workspaces.current.modelProviders.byProvider.credentials.switch.post': requests.activate,
       'workspaces.current.modelProviders.get': requests.providers,
       'workspaces.current.modelProviders.byProvider.credentials.get': () => ({
         credentials: { api_key: 'saved-secret' },
       }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
     }),
   }
 })
@@ -67,7 +65,8 @@ function renderContent({
   state = createState(),
   permissions = ['credential.use', 'credential.create', 'credential.manage'],
 }: { initialProvider?: ModelProvider; state?: CredentialPanelState; permissions?: string[] } = {}) {
-  const queryClient = createConsoleQueryClient()
+  // Like the app's client: a successful write refreshes its own domain.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   queryClient.setQueryData(modelProviderDetailsQueryOptions().queryKey, {
     data: [zProviderResponse.parse({ ...initialProvider, tenant_id: 'workspace-1' })],
   })
@@ -232,6 +231,22 @@ it('cancels removal without deleting, then confirms and refreshes the remaining 
   )
   await waitFor(() => expect(screen.queryByText('Other Key')).not.toBeInTheDocument())
   expect(screen.getByText(/noApiKeysTitle/)).toBeInTheDocument()
+})
+it('keeps the removal confirmation open while the request is pending', async () => {
+  const user = userEvent.setup()
+  const pending = createDeferred<undefined>()
+  requests.remove.mockReturnValueOnce(pending.promise)
+  renderContent({ permissions: ['credential.manage'] })
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[0]!)
+  await user.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', {
+      name: 'common.operation.delete',
+    }),
+  )
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  await act(async () => pending.resolve(undefined))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 })
 it('lets use-only users switch credentials without creation or management controls', async () => {
   const user = userEvent.setup()

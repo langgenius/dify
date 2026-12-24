@@ -1,6 +1,4 @@
-'use client'
-
-import type { AccountSettingTab } from '@/app/components/header/account-setting/constants'
+import type { AccountSettingTab } from './constants'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   ScrollArea,
@@ -17,8 +15,6 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
 import CustomPage from '@/app/components/custom/custom-page'
-import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
-import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import {
@@ -35,8 +31,10 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import AccessRulesPage from './access-rules-page'
+import { ACCOUNT_SETTING_TAB } from './constants'
 import IpPoliciesPage from './ip-policies-page'
 import { MembersPage } from './members-page'
+import MenuDialog from './menu-dialog'
 import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
@@ -118,8 +116,9 @@ function AccountSettingContent({
     systemFeatures.deployment_edition === 'CLOUD' && !isCurrentWorkspaceDatasetOperator
   const canViewWorkflowLogArchives =
     systemFeatures.deployment_edition === 'CLOUD' && isCurrentWorkspaceManager
+  const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
-    isCurrentWorkspaceManager &&
+    canManageChannels &&
     featuresQuery.isSuccess &&
     isContactsImPlatformEnabled(selectIMCentrallyManaged(featuresQuery.data))
   const canViewIpPolicies = useAtomValue(canReadNetworkAccessAtom)
@@ -355,12 +354,13 @@ function AccountSettingContent({
                 {/* First-use translations and queries must not suspend the dialog shell. */}
                 <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
                   {deferredMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM && (
-                    <ContactsImPlatformAccountSettingPage
-                      canManage={isCurrentWorkspaceManager}
-                      organizationId={currentWorkspace.id}
-                    />
-                  )}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM &&
+                    canViewContactsImPlatform && (
+                      <ContactsImPlatformAccountSettingPage
+                        canManage={canManageChannels}
+                        organizationId={currentWorkspace.id}
+                      />
+                    )}
                   {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
                   {deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && (
                     <PermissionsPage containerRef={scrollContainerRef} />

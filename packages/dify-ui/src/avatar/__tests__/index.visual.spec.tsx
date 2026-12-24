@@ -1,5 +1,5 @@
 import { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 const AVATAR_SIZES = ['xxs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl'] as const
 const GROUP_SIZES = ['sm', 'md', 'lg'] as const

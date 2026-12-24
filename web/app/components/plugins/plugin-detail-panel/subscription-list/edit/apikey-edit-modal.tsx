@@ -1,4 +1,3 @@
-'use client'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
@@ -29,12 +28,12 @@ import { parsePluginErrorMessage } from '@/utils/error-parser'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const EditStep = {
   EditCredentials: 'edit_credentials',
@@ -137,7 +136,7 @@ export const ApiKeyEditModal = ({ open = true, onClose, subscription, pluginDeta
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <ApiKeyEditModalContent
           onClose={onClose}
           subscription={subscription}
@@ -158,10 +157,9 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     null,
   )
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useMutation({
-    ...updateTriggerSubscriptionMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
   const { mutate: verifyCredentials, isPending: isVerifying } = useMutation(
     verifyTriggerSubscriptionMutationOptions(),
   )

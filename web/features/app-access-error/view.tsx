@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { Resource } from 'i18next'
 import type { Locale } from '@/i18n/locale'
@@ -10,7 +8,7 @@ import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
 import { Suspense, useEffect, useState } from 'react'
 import { I18nextProvider, Trans, useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { LoadingPlaceholder, StartupPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
 import { ThemeSelector } from '@/features/theme/theme-selector'
@@ -18,6 +16,7 @@ import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
 import { usePathname, useSearchParams } from '@/next/navigation'
 import { getAvatarInitial } from '@/utils/avatar'
+import { registerActiveClientDocumentTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
 import { getBrowserLocale } from './locale'
 import LocaleMenu from './locale-menu'
@@ -50,7 +49,9 @@ function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
   useEffect(() => {
     const previous = document.title
     document.title = title
+    const unregister = registerActiveClientDocumentTitle()
     return () => {
+      unregister()
       document.title = previous
     }
   }, [title])
@@ -82,7 +83,7 @@ function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
                 href={`${basePath}/account`}
                 className="inline-flex min-w-0 items-center gap-3 rounded-full py-1 ps-1 pe-4 text-components-main-nav-text hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
-                <Avatar className="size-7 system-sm-semibold" aria-hidden>
+                <Avatar className="size-7 text-[13px] leading-4" aria-hidden>
                   <AvatarImage src={account.avatar_url ?? undefined} alt="" />
                   <AvatarFallback className="font-semibold">
                     {getAvatarInitial(account.name)}
@@ -184,7 +185,9 @@ export default function AppNotAccessible(props: AppNotAccessibleProps) {
     return instance
   })
   return (
-    <Suspense fallback={<LoadingPlaceholder className="min-h-dvh" />}>
+    <Suspense
+      fallback={props.embedded ? <LoadingPlaceholder className="h-full" /> : <StartupPlaceholder />}
+    >
       <I18nextProvider i18n={i18n}>
         <I18nDirectionProvider syncDocument={props.syncDocument ?? false}>
           <PageContent {...props} />

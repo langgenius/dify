@@ -1,6 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { ConfigurationPublishConfig } from './types'
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
+import type { ConfigurationAppMode, ConfigurationPublishConfig } from './types'
 import type { Collection } from '@/app/components/tools/types'
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { useEffect, useRef, useState } from 'react'

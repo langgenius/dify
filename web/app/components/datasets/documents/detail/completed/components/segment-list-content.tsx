@@ -1,9 +1,7 @@
-'use client'
 import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import ChildSegmentList from '../child-segment-list'
 import SegmentCard from '../segment-card'
@@ -27,7 +25,7 @@ type FullDocModeContentProps = {
   onClearFilter: () => void
 }
 
-export const FullDocModeContent: FC<FullDocModeContentProps> = ({
+export const FullDocModeContent = ({
   segments,
   childSegments,
   isLoadingSegmentList,
@@ -43,7 +41,7 @@ export const FullDocModeContent: FC<FullDocModeContentProps> = ({
   childChunkTotal,
   inputValue,
   onClearFilter,
-}) => {
+}: FullDocModeContentProps) => {
   const firstSegment = segments[0]
 
   return (
@@ -96,7 +94,7 @@ type GeneralModeContentProps = {
   onClearFilter: () => void
 }
 
-export const GeneralModeContent: FC<GeneralModeContentProps> = ({
+export const GeneralModeContent = ({
   segmentListRef,
   embeddingAvailable,
   isLoadingSegmentList,
@@ -110,7 +108,7 @@ export const GeneralModeContent: FC<GeneralModeContentProps> = ({
   handleAddNewChildChunk,
   onClickSlice,
   onClearFilter,
-}) => {
+}: GeneralModeContentProps) => {
   return (
     <SegmentList
       ref={segmentListRef}

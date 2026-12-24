@@ -1,10 +1,10 @@
-'use client'
 import type { CrawlResultItem as CrawlResultItemType } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Radio } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
+import { Radio, RadioSkeleton } from '@langgenius/dify-ui/radio-group'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type CrawledResultItemProps = {
@@ -27,7 +27,7 @@ const CrawledResultItem = ({
   isMultipleChoice = true,
 }: CrawledResultItemProps) => {
   const { t } = useTranslation(['datasetCreation'])
-  const controlId = React.useId()
+  const controlId = useId()
 
   return (
     <div
@@ -56,7 +56,7 @@ const CrawledResultItem = ({
       </label>
       {showPreview && (
         <Button
-          size="small"
+          size="sm"
           onClick={onPreview}
           className="inset-e-2 top-2 hidden px-1.5 system-xs-medium-uppercase group-hover:absolute group-hover:block"
         >
@@ -66,4 +66,19 @@ const CrawledResultItem = ({
     </div>
   )
 }
-export default React.memo(CrawledResultItem)
+
+export function CrawledResultItemSkeleton({
+  isMultipleChoice,
+}: Required<Pick<CrawledResultItemProps, 'isMultipleChoice'>>) {
+  return (
+    <div className="flex gap-x-2 p-2">
+      {isMultipleChoice ? <CheckboxSkeleton /> : <RadioSkeleton />}
+      <div className="flex min-w-0 grow flex-col gap-y-0.5">
+        <SkeletonText className="w-2/5 system-sm-medium" />
+        <SkeletonText className="w-1/2 system-xs-regular" />
+      </div>
+    </div>
+  )
+}
+
+export default memo(CrawledResultItem)

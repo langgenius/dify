@@ -1,5 +1,3 @@
-'use client'
-
 import type { NotionPageRow, NotionPageSelectionMode } from './types'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -37,6 +35,7 @@ const VirtualPageList = ({
   const { t } = useTranslation(['common'])
   const scrollRef = useRef<HTMLDivElement>(null)
 
+  // oxlint-disable-next-line react/incompatible-library -- @tanstack/react-virtual useVirtualizer returns non-memoizable functions; React Compiler safely opts out here.
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     estimateSize: () => rowHeight,

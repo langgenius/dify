@@ -1,14 +1,13 @@
-'use client'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useSearchParams } from '@/next/navigation'
+import { getEndUserLoginContext, isEndUserSignIn } from './_utils/end-user-login'
 import NormalForm from './normal-form'
 import OneMoreStep from './one-more-step'
 import SwitchAccount from './switch-account'
-import { getEndUserLoginContext, isEndUserSignIn } from './utils/end-user-login'
 
 const SignInPage = () => {
   const searchParams = useSearchParams()

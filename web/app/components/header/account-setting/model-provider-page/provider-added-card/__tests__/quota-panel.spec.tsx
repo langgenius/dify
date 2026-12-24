@@ -66,10 +66,10 @@ const mockFetchPluginInfoFromMarketPlace = vi.fn(async (_params: Record<string, 
   },
 }))
 
-vi.mock('@/service/plugins', () => ({
-  fetchManifestFromMarketPlace: (uniqueIdentifier: string) =>
+vi.mock('@/features/marketplace/lookups', () => ({
+  fetchMarketplacePluginByIdentifier: (uniqueIdentifier: string) =>
     mockFetchManifestFromMarketPlace(uniqueIdentifier),
-  fetchPluginInfoFromMarketPlace: (params: Record<string, string>) =>
+  fetchMarketplacePluginDetail: (params: { org: string; name: string }) =>
     mockFetchPluginInfoFromMarketPlace(params),
 }))
 

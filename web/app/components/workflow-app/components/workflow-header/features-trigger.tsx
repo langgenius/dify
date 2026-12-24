@@ -41,6 +41,7 @@ import { BlockEnum, InputVarType, isTriggerNode } from '@/app/components/workflo
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { workflowVersionHistoryKey } from '@/service/workflow-queries'
+import { getErrorMessage } from '@/utils/error-message'
 
 type PublishWorkflowError = ErrorFromErrorMap<
   InferContractRouterErrorMap<typeof contract.apps.byAppId.workflows.publish.post>
@@ -186,7 +187,7 @@ const FeaturesTrigger = () => {
           publishKind === 'evaluation'
             ? await publishEvaluationWorkflow(input)
             : await publishWorkflow(input).catch((error: PublishWorkflowError) => {
-                if (!isTriggerNodeLimitError(error)) toast.error(error.message)
+                if (!isTriggerNodeLimitError(error)) toast.error(getErrorMessage(error))
                 throw error
               })
         if (res) {
@@ -196,8 +197,9 @@ const FeaturesTrigger = () => {
             toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
           workflowStore.getState().setPublishedAt(res.created_at)
           workflowStore.getState().setLastPublishedHasUserInput(hasUserInputNode)
-          resetWorkflowVersionHistory()
+          void resetWorkflowVersionHistory()
         }
+        return res
       } else {
         throw new Error('Checklist failed')
       }

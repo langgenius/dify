@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPoint } from '@/models/app-access-point'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -129,7 +127,7 @@ export function BuiltInAccessPoints({
             <Link
               href={`/app/${appId}/workflow`}
               className={cn(
-                buttonVariants({ variant: 'primary', size: 'medium' }),
+                buttonVariants({ variant: 'primary', size: 'md' }),
                 'flex items-center gap-1',
               )}
             >
@@ -137,7 +135,7 @@ export function BuiltInAccessPoints({
               <span aria-hidden className="i-ri-arrow-right-line size-4" />
             </Link>
           ) : (
-            <Button variant="primary" size="medium" disabled className="flex items-center gap-1">
+            <Button variant="primary" size="md" disabled className="flex items-center gap-1">
               {t(($) => $['studio.accessPoint.goToPublish'], { ns: 'deployments' })}
               <span aria-hidden className="i-ri-arrow-right-line size-4" />
             </Button>

@@ -1,13 +1,12 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
-import { Input } from '@langgenius/dify-ui/input'
 import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
+import { SecretInput } from '@/app/components/base/secret-input'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -78,10 +77,8 @@ const InitPasswordPopup = () => {
         className="mb-4"
       >
         <FieldLabel>{pageTitle}</FieldLabel>
-        <Input
+        <SecretInput
           ref={focusOnArrival}
-          type="password"
-          autoComplete="off"
           onValueChange={() => {
             if (validatePassword.isError) validatePassword.reset()
           }}

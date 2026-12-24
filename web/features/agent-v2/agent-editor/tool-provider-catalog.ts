@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplacePlugin } from '@dify/contracts/marketplace'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentProviderTool, AgentTool } from '@/features/agent-v2/agent-composer/form-state'

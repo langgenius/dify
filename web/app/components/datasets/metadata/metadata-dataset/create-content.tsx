@@ -1,4 +1,3 @@
-'use client'
 import type { BuiltInMetadataItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -12,12 +11,12 @@ import Field from './field'
 
 const i18nPrefix = 'metadata.createMetadata'
 
-export type Props = Readonly<{
+export type Props = {
   onClose?: () => void
   onSave: (data: BuiltInMetadataItem) => void
   hasBack?: boolean
   onBack?: () => void
-}>
+}
 
 export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props) {
   const { t } = useTranslation(['common', 'dataset'])

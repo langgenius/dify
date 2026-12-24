@@ -1,5 +1,3 @@
-'use client'
-import type { FC } from 'react'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
 import type { NodeTracing } from '@/types/workflow'
@@ -10,6 +8,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { fetchRunDetail, fetchTracingList, getRunOwnerId } from '@/service/log'
+import { getErrorMessage } from '@/utils/error-message'
 import { getExternalAgentInvocationId } from '../nodes/agent-v2/execution'
 import { useStore } from '../store/workflow'
 import OutputPanel from './output-panel'
@@ -35,14 +34,14 @@ type RequestLifetime = {
   tracingSettled: boolean
 }
 
-const RunPanel: FC<RunProps> = ({
+const RunPanel = ({
   appId,
   activeTab = 'RESULT',
   hideResult,
   getResultCallback,
   runOwner,
   runId,
-}) => {
+}: RunProps) => {
   const isListening = useStore((s) => s.isListening)
   const [currentTab, setCurrentTab] = useState<RunTab>(() => (isListening ? 'DETAIL' : activeTab))
   const [prevIsListening, setPrevIsListening] = useState(isListening)
@@ -132,7 +131,7 @@ function RunSession({
         })
         .catch((err: unknown) => {
           if (lifetime.active && request === lifetime.detailRequest)
-            toast.error(err instanceof Error ? err.message : String(err))
+            toast.error(getErrorMessage(err) ?? String(err))
         })
         .finally(() => {
           if (lifetime.active && request === lifetime.detailRequest) {
@@ -153,7 +152,7 @@ function RunSession({
         })
         .catch((err: unknown) => {
           if (lifetime.active && request === lifetime.tracingRequest)
-            toast.error(err instanceof Error ? err.message : String(err))
+            toast.error(getErrorMessage(err) ?? String(err))
         })
         .finally(() => {
           if (lifetime.active && request === lifetime.tracingRequest) {

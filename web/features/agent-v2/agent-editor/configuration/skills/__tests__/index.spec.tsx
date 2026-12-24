@@ -1104,6 +1104,22 @@ describe('AgentSkills', () => {
     expect(screen.queryByRole('button', { name: 'common.tag.manageTags' })).not.toBeInTheDocument()
   })
 
+  it('should clear the workspace skill search and return focus to it', async () => {
+    const user = userEvent.setup()
+    renderAgentSkills({ initialDraft: defaultAgentSoulConfigFormState })
+
+    await openWorkspaceSkills(user)
+
+    const search = await screen.findByRole('searchbox', { name: 'common.operation.search' })
+    expect(screen.queryByRole('button', { name: 'common.operation.clear' })).not.toBeInTheDocument()
+    await user.type(search, 'support')
+    await user.click(screen.getByRole('button', { name: 'common.operation.clear' }))
+
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'common.operation.clear' })).not.toBeInTheDocument()
+  })
+
   it('should open the library flow from the prompt and return the selected skill', async () => {
     const user = userEvent.setup()
     mocks.workspaceSkillsInfiniteOptions.mockImplementation((options) => {
@@ -1384,7 +1400,6 @@ describe('AgentSkills', () => {
 
   it('should open workspace skill details in a new tab from the row menu', async () => {
     const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     mocks.agentSkillBindingsQueryOptions.mockImplementation((options) => {
       const { input } = options as { input: { params: { agent_id: string } } }
 
@@ -1411,13 +1426,12 @@ describe('AgentSkills', () => {
         name: 'agentV2.agentDetail.configure.skills.moreActions:{"name":"Refund approval"}',
       }),
     )
-    await user.click(await screen.findByText('agentV2.agentDetail.configure.skills.openInLibrary'))
+    const openInLibrary = await screen.findByRole('menuitem', {
+      name: 'agentV2.agentDetail.configure.skills.openInLibrary',
+    })
 
-    expect(openSpy).toHaveBeenCalledWith(
-      '/skills/workspace-skill-1',
-      '_blank',
-      'noopener,noreferrer',
-    )
+    expect(openInLibrary).toHaveAttribute('href', '/skills/workspace-skill-1')
+    expect(openInLibrary).toHaveAttribute('target', '_blank')
   })
 
   it('should show skill package guidance after failure and hide it when retrying', async () => {

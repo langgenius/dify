@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
@@ -9,6 +7,7 @@ import RequiredServices from './required-services'
 export default function RequiredConnectionSetup({
   services,
   onConnect,
+  onConnectClick,
   onConnectionChange,
   onReconnect,
   onReplace,
@@ -37,6 +36,7 @@ export default function RequiredConnectionSetup({
       <RequiredServices
         services={services}
         onConnect={onConnect}
+        onConnectClick={onConnectClick}
         onConnectionChange={onConnectionChange}
         onReconnect={onReconnect}
         onReplace={onReplace}

@@ -244,15 +244,15 @@ describe('AgentDetailSection', () => {
     ).toHaveAttribute('href', '/agents/agent-1/evaluation')
   })
 
-  it('disables evaluation until the Agent has a published snapshot', () => {
+  it('links unpublished Agents with test-and-run access to evaluation so they can preview the page', () => {
     mocks.queryData = createAgent({ access_ready: false })
     renderAgentDetailSection()
 
     expect(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
-    ).toBeDisabled()
+      screen.getByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+    ).toHaveAttribute('href', '/agents/agent-1/evaluation')
     expect(
-      screen.queryByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+      screen.queryByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
     ).not.toBeInTheDocument()
   })
 
@@ -287,14 +287,12 @@ describe('AgentDetailTop', () => {
     vi.clearAllMocks()
   })
 
-  it('links the combined home control to home', () => {
-    render(<AgentDetailTop />)
+  it('returns to the agent list', () => {
+    render(<AgentDetailTop expand onToggle={vi.fn()} />)
 
-    expect(screen.getByRole('link', { name: 'navigation.mainNav.home' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'agentRoster.roster.title' })).toHaveAttribute(
       'href',
-      '/',
+      '/agents',
     )
-    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/agents')
-    expect(screen.queryByRole('button', { name: 'common.operation.back' })).not.toBeInTheDocument()
   })
 })

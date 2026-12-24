@@ -1,3 +1,4 @@
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
@@ -35,7 +36,13 @@ beforeEach(() => {
 
 it('loads and displays the selected run and its execution trace', async () => {
   const user = userEvent.setup()
-  render(<DetailPanel appId="app-456" runID="run-789" onClose={vi.fn()} />)
+  render(
+    <Sheet open>
+      <SheetContent>
+        <DetailPanel appId="app-456" runID="run-789" />
+      </SheetContent>
+    </Sheet>,
+  )
   expect(fetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'app-456' }, 'run-789')
   expect(
     screen.queryByRole('button', { name: 'appLog.runDetail.testWithParams' }),
@@ -46,7 +53,13 @@ it('loads and displays the selected run and its execution trace', async () => {
 })
 
 it('requests no run data without a selected run', () => {
-  render(<DetailPanel appId="app-456" runID="" onClose={vi.fn()} />)
+  render(
+    <Sheet open>
+      <SheetContent>
+        <DetailPanel appId="app-456" runID="" />
+      </SheetContent>
+    </Sheet>,
+  )
   expect(
     screen.getByRole('heading', { name: 'appLog.runDetail.workflowTitle' }),
   ).toBeInTheDocument()
@@ -56,15 +69,31 @@ it('requests no run data without a selected run', () => {
 
 it('requests dismissal from the close action', async () => {
   const user = userEvent.setup()
-  const onClose = vi.fn()
-  render(<DetailPanel appId="test-app-id" runID="run-123" onClose={onClose} />)
+  const onOpenChange = vi.fn()
+  render(
+    <Sheet open onOpenChange={onOpenChange}>
+      <SheetContent>
+        <DetailPanel appId="test-app-id" runID="run-123" />
+      </SheetContent>
+    </Sheet>,
+  )
   await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
-  expect(onClose).toHaveBeenCalledOnce()
+  expect(onOpenChange).toHaveBeenCalledOnce()
+  expect(onOpenChange).toHaveBeenCalledWith(
+    false,
+    expect.objectContaining({ reason: 'close-press' }),
+  )
 })
 
 it('navigates to replay the selected run', async () => {
   const user = userEvent.setup()
-  render(<DetailPanel appId="app-replay-test" runID="run-to-replay" onClose={vi.fn()} canReplay />)
+  render(
+    <Sheet open>
+      <SheetContent>
+        <DetailPanel appId="app-replay-test" runID="run-to-replay" canReplay />
+      </SheetContent>
+    </Sheet>,
+  )
   await user.click(screen.getByRole('button', { name: 'appLog.runDetail.testWithParams' }))
   expect(mockRouterPush).toHaveBeenCalledWith(
     '/app/app-replay-test/workflow?replayRunId=run-to-replay',

@@ -244,6 +244,26 @@ def test_email_code_login_attempt_budget_is_parsed() -> None:
     assert config.EMAIL_CODE_LOGIN_MAX_ATTEMPTS == 7
 
 
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [
+        pytest.param(None, frozenset(), id="unset"),
+        pytest.param("", frozenset(), id="empty"),
+        pytest.param(" , , ", frozenset(), id="whitespace_only"),
+        pytest.param(
+            "en-US, zh-Hans , ja-JP, ",
+            frozenset({"en-US", "zh-Hans", "ja-JP"}),
+            id="allowlist",
+        ),
+    ],
+)
+def test_email_enabled_locales_is_parsed(raw_value: str | None, expected: frozenset[str]) -> None:
+    values = {} if raw_value is None else {"EMAIL_ENABLED_LOCALES": raw_value}
+    config = _make_config(**values)
+
+    assert expected == config.EMAIL_ENABLED_LOCALE_SET
+
+
 def test_plugin_remote_install_port_rejects_host_port_spec() -> None:
     """A 'host:port' compose publish spec must produce an actionable error, not an opaque int_parsing traceback."""
     with pytest.raises(ValueError, match="must be a bare port number"):
@@ -569,3 +589,16 @@ def test_account_passport_environment_setting_overrides_edition(
     config = DifyConfig(_env_file=None)
     expected = edition == DeploymentEdition.CLOUD if value is None else value == "true"
     assert config.WEBAPP_ACCOUNT_PASSPORT_ENABLED is expected
+
+
+def test_mysql_engine_options_pin_read_committed_isolation() -> None:
+    config = _make_config(DB_TYPE="mysql")
+
+    assert config.SQLALCHEMY_ENGINE_OPTIONS["isolation_level"] == "READ COMMITTED"
+
+
+@pytest.mark.parametrize("db_type", ["postgresql", "oceanbase", "seekdb"])
+def test_non_mysql_engine_options_omit_isolation_level(db_type: str) -> None:
+    config = _make_config(DB_TYPE=db_type)
+
+    assert "isolation_level" not in config.SQLALCHEMY_ENGINE_OPTIONS

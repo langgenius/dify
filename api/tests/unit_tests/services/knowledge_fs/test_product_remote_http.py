@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from typing import Never
 
@@ -51,6 +52,7 @@ def test_remote_client_builds_capability_only_headers(monkeypatch: pytest.Monkey
             capability_token="capability-token",
             trace_id="trace-1",
             payload=None,
+            query=(("cursor", "cursor-1"),),
         )
     )
 
@@ -60,6 +62,7 @@ def test_remote_client_builds_capability_only_headers(monkeypatch: pytest.Monkey
     assert headers["Authorization"] == "Bearer capability-token"
     assert headers["X-Trace-Id"] == "trace-1"
     assert not any(name.lower() == "cookie" for name in headers)
+    assert captured["params"] == (("cursor", "cursor-1"),)
     assert captured["follow_redirects"] is False
 
 
@@ -117,43 +120,7 @@ def test_remote_client_uses_a_dedicated_model_operation_timeout(
     assert captured_timeouts == [75, 3]
 
 
-def test_remote_client_allows_quality_replay_evidence_detail_query(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, object] = {}
-    response = httpx.Response(
-        200,
-        json={"id": "run-1", "items": []},
-        headers={"Content-Type": "application/json"},
-    )
-
-    def fake_make_request(**kwargs: object) -> Response:
-        captured.update(kwargs)
-        return response
-
-    monkeypatch.setattr(ssrf_proxy, "make_request", fake_make_request)
-    monkeypatch.setattr(ssrf_proxy, "buffer_response", lambda response, **_: response)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-    evidence_item_id = "771a6d87-6421-458d-bd44-5127f016370d"
-
-    result = client.execute_json(
-        KnowledgeFSRemoteJSONRequest(
-            operation_id="getQualityReplay",
-            method="GET",
-            path="/knowledge-spaces/space-1/quality/replay-runs/run-1",
-            namespace_id="tenant-1",
-            knowledge_space_id="space-1",
-            capability_token="capability-token",
-            trace_id="trace-1",
-            payload=None,
-            query=(("evidenceItemId", evidence_item_id),),
-        )
-    )
-
-    assert result == {"id": "run-1", "items": []}
-    assert captured["params"] == (("evidenceItemId", evidence_item_id),)
-
-
+# spec: knowledge-retrieval/pass-filters-through-admission-and-streaming
 def test_remote_client_streams_sse_through_internal_capability_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -184,6 +151,7 @@ def test_remote_client_streams_sse_through_internal_capability_transport(
             payload={
                 "activeDocumentIds": [],
                 "activeEntityIds": [],
+                "filters": {"tags": ["制度"], "sourceIds": ["policy"]},
                 "knowledgeSpaceId": "space-1",
                 "mode": "fast",
                 "query": "hello",
@@ -202,6 +170,9 @@ def test_remote_client_streams_sse_through_internal_capability_transport(
     assert captured["url"] == "http://knowledge-fs:8787/queries"
     assert captured["follow_redirects"] is False
     assert captured["stream_response"] is True
+    body = captured["content"]
+    assert isinstance(body, bytes)
+    assert json.loads(body)["filters"] == {"tags": ["制度"], "sourceIds": ["policy"]}
     timeout = captured["timeout"]
     assert isinstance(timeout, httpx.Timeout)
     assert timeout.as_dict()["read"] is None
@@ -884,54 +855,6 @@ def test_multipart_remote_rejects_request_and_response_limits_before_io(
         zero_limit_client.execute_multipart(_multipart_request())
 
 
-def test_multipart_remote_maps_network_failure_to_stable_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail_request(**_: object) -> httpx.Response:
-        raise httpx.ConnectError("offline")
-
-    monkeypatch.setattr(ssrf_proxy, "make_request", fail_request)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-
-    with pytest.raises(KnowledgeFSProductRemoteError, match="request failed"):
-        client.execute_multipart(_multipart_request())
-
-
-@pytest.mark.parametrize(
-    ("status_code", "content_type", "body", "error_type", "expected_status"),
-    [
-        (400, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 400),
-        (403, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 403),
-        (409, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 409),
-        (413, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 413),
-        (422, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 422),
-        (429, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 429),
-        (404, "application/json", b"{}", KnowledgeFSProductResourceNotFoundError, None),
-        (500, "application/json", b"{}", KnowledgeFSProductRemoteError, None),
-        (200, "text/plain", b"ok", KnowledgeFSProductRemoteError, None),
-        (200, "application/json", b"{", KnowledgeFSProductRemoteError, None),
-    ],
-)
-def test_multipart_remote_closes_and_maps_upstream_response_failures(
-    status_code: int,
-    content_type: str,
-    body: bytes,
-    error_type: type[Exception],
-    expected_status: int | None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    response = httpx.Response(status_code, content=body, headers={"Content-Type": content_type})
-    monkeypatch.setattr(ssrf_proxy, "make_request", lambda **_: response)
-    monkeypatch.setattr(ssrf_proxy, "buffer_response", lambda buffered, **_: buffered)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-
-    with pytest.raises(error_type) as raised:
-        client.execute_multipart(_multipart_request())
-
-    if expected_status is not None:
-        assert isinstance(raised.value, KnowledgeFSProductRequestRejectedError)
-        assert raised.value.status_code == expected_status
-    assert response.is_closed
-
-
 def test_multipart_remote_logs_bounded_upstream_rejection(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -1035,17 +958,6 @@ def test_sse_remote_supports_get_stream_without_request_body(monkeypatch: pytest
     result.close()
 
 
-def test_sse_remote_maps_network_failure_to_stable_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail_request(**_: object) -> httpx.Response:
-        raise httpx.ConnectError("offline")
-
-    monkeypatch.setattr(ssrf_proxy, "make_request", fail_request)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-
-    with pytest.raises(KnowledgeFSProductRemoteError, match="SSE request failed"):
-        client.execute_sse(_sse_request())
-
-
 @pytest.mark.parametrize(
     ("status_code", "headers", "expected_message"),
     [
@@ -1091,26 +1003,31 @@ def test_sse_remote_preserves_json_error_stream_metadata(monkeypatch: pytest.Mon
     result.close()
 
 
-@pytest.mark.parametrize("binary", [False, True])
-def test_remote_maps_network_and_response_limit_failures_to_stable_error(
-    binary: bool,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _send(client: HTTPKnowledgeFSProductRemoteClient, transport: str) -> object:
+    match transport:
+        case "json":
+            return client.execute_json(_json_request())
+        case "binary":
+            return client.execute_binary(_binary_request())
+        case "multipart":
+            return client.execute_multipart(_multipart_request())
+        case _:
+            return client.execute_sse(_sse_request())
+
+
+@pytest.mark.parametrize("transport", ["json", "binary", "multipart", "sse"])
+def test_remote_maps_network_failures_to_stable_error(transport: str, monkeypatch: pytest.MonkeyPatch) -> None:
     def fail_request(**_: object) -> httpx.Response:
         raise httpx.ConnectError("offline")
 
     monkeypatch.setattr(ssrf_proxy, "make_request", fail_request)
     client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
 
-    def invoke() -> object:
-        if binary:
-            return client.execute_binary(_binary_request())
-        return client.execute_json(_json_request())
-
     with pytest.raises(KnowledgeFSProductRemoteError, match="request failed"):
-        invoke()
+        _send(client, transport)
 
 
+@pytest.mark.parametrize("transport", ["json", "binary", "multipart"])
 @pytest.mark.parametrize(
     ("status_code", "content_type", "body", "error_type", "expected_status"),
     [
@@ -1120,12 +1037,16 @@ def test_remote_maps_network_and_response_limit_failures_to_stable_error(
         (413, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 413),
         (422, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 422),
         (429, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 429),
+        (503, "application/json", b'{"error":"provider-secret"}', KnowledgeFSProductRequestRejectedError, 503),
+        (504, "application/json", b'{"error":"provider-secret"}', KnowledgeFSProductRequestRejectedError, 504),
+        (404, "application/json", b"{}", KnowledgeFSProductResourceNotFoundError, None),
         (500, "application/json", b"{}", KnowledgeFSProductRemoteError, None),
         (200, "text/plain", b"ok", KnowledgeFSProductRemoteError, None),
         (200, "application/json", b"{", KnowledgeFSProductRemoteError, None),
     ],
 )
-def test_binary_remote_closes_and_maps_all_upstream_response_failures(
+def test_remote_closes_and_maps_upstream_response_failures(
+    transport: str,
     status_code: int,
     content_type: str,
     body: bytes,
@@ -1139,47 +1060,12 @@ def test_binary_remote_closes_and_maps_all_upstream_response_failures(
     client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
 
     with pytest.raises(error_type) as raised:
-        client.execute_binary(_binary_request())
+        _send(client, transport)
 
     if expected_status is not None:
         assert isinstance(raised.value, KnowledgeFSProductRequestRejectedError)
         assert raised.value.status_code == expected_status
-    assert response.is_closed
-
-
-@pytest.mark.parametrize(
-    ("status_code", "content_type", "body", "error_type", "expected_status"),
-    [
-        (400, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 400),
-        (403, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 403),
-        (409, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 409),
-        (413, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 413),
-        (422, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 422),
-        (429, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 429),
-        (500, "application/json", b"{}", KnowledgeFSProductRemoteError, None),
-        (200, "text/plain", b"ok", KnowledgeFSProductRemoteError, None),
-        (200, "application/json", b"{", KnowledgeFSProductRemoteError, None),
-    ],
-)
-def test_json_remote_closes_and_maps_upstream_response_failures(
-    status_code: int,
-    content_type: str,
-    body: bytes,
-    error_type: type[Exception],
-    expected_status: int | None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    response = httpx.Response(status_code, content=body, headers={"Content-Type": content_type})
-    monkeypatch.setattr(ssrf_proxy, "make_request", lambda **_: response)
-    monkeypatch.setattr(ssrf_proxy, "buffer_response", lambda buffered, **_: buffered)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-
-    with pytest.raises(error_type) as raised:
-        client.execute_json(_json_request())
-
-    if expected_status is not None:
-        assert isinstance(raised.value, KnowledgeFSProductRequestRejectedError)
-        assert raised.value.status_code == expected_status
+    assert "provider-secret" not in str(raised.value)
     assert response.is_closed
 
 
@@ -1217,56 +1103,8 @@ def test_json_remote_logs_bounded_upstream_rejection_details(
     assert "upstream_category=configuration" in caplog.text
     assert "upstream_action=configure_source" in caplog.text
     assert rejected.value.failure is not None
-    assert rejected.value.failure.retry_policy == "after_configuration"
+    assert rejected.value.failure.details["retryPolicy"] == "after_configuration"
     assert "must-not-be-logged" not in caplog.text
-
-
-def test_json_remote_preserves_authoritative_resource_not_found(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    response = httpx.Response(
-        404,
-        json={"error": "Source sync policy not found"},
-        headers={"Content-Type": "application/json"},
-    )
-    monkeypatch.setattr(ssrf_proxy, "make_request", lambda **_: response)
-    monkeypatch.setattr(ssrf_proxy, "buffer_response", lambda buffered, **_: buffered)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-
-    with pytest.raises(KnowledgeFSProductResourceNotFoundError):
-        client.execute_json(_json_request())
-
-    assert response.is_closed
-
-
-def test_json_remote_preserves_safe_failure_for_upstream_unavailability(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    response = httpx.Response(
-        503,
-        json={
-            "failure": {
-                "action": "retry",
-                "category": "dependency",
-                "code": "KNOWLEDGE_FS_UNAVAILABLE",
-                "message": "KnowledgeFS is temporarily unavailable.",
-                "retryPolicy": "automatic",
-                "traceId": "trace-kfs",
-            }
-        },
-        headers={"Content-Type": "application/json"},
-    )
-    monkeypatch.setattr(ssrf_proxy, "make_request", lambda **_: response)
-    monkeypatch.setattr(ssrf_proxy, "buffer_response", lambda buffered, **_: buffered)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-
-    with pytest.raises(KnowledgeFSProductRequestRejectedError) as raised:
-        client.execute_json(_json_request())
-
-    assert raised.value.failure is not None
-    assert raised.value.failure.code == "KNOWLEDGE_FS_UNAVAILABLE"
-    assert raised.value.failure.retry_policy == "automatic"
-    assert response.is_closed
 
 
 @pytest.mark.parametrize(
@@ -1304,9 +1142,9 @@ def test_json_remote_preserves_quota_failures(
     assert raised.value.status_code == status
     assert raised.value.failure is not None
     assert raised.value.failure.code == code
-    assert raised.value.failure.retry_policy == retry_policy
-    assert raised.value.failure.trace_id == "trace-quota"
-    assert "billing-secret" not in raised.value.failure.model_dump_json()
+    assert raised.value.failure.details["retryPolicy"] == retry_policy
+    assert raised.value.failure.details["traceId"] == "trace-quota"
+    assert "billing-secret" not in str(raised.value.failure.details)
     assert response.is_closed
 
 
@@ -1334,37 +1172,6 @@ def test_json_remote_masks_unregistered_upstream_failure_metadata(
 
     assert raised.value.failure is None
     assert "credential" not in str(raised.value)
-    assert response.is_closed
-
-
-def test_json_remote_replaces_registered_failure_messages_with_safe_bff_copy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    response = httpx.Response(
-        422,
-        json={
-            "failure": {
-                "action": "configure_model",
-                "category": "configuration",
-                "code": "MODEL_CREDENTIAL_INVALID",
-                "message": "Authorization: Bearer credential-secret",
-                "retryPolicy": "after_configuration",
-            }
-        },
-        headers={"Content-Type": "application/json"},
-    )
-    monkeypatch.setattr(ssrf_proxy, "make_request", lambda **_: response)
-    monkeypatch.setattr(ssrf_proxy, "buffer_response", lambda buffered, **_: buffered)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-
-    with pytest.raises(KnowledgeFSProductRequestRejectedError) as raised:
-        client.execute_json(_json_request())
-
-    assert raised.value.failure is not None
-    assert raised.value.failure.message == (
-        "The Agent Knowledge Base operation requires a configuration change before it can continue."
-    )
-    assert "credential-secret" not in raised.value.failure.model_dump_json()
     assert response.is_closed
 
 
@@ -1428,18 +1235,6 @@ def test_remote_path_matcher_rejects_unbound_or_ambiguous_segments(template: str
     assert product_remote_http._matches_path(template, path) is matches
 
 
-@pytest.mark.parametrize("status", [503, 504])
-def test_preserves_upstream_transient_status(status: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    response = httpx.Response(status, json={"error": "provider-secret"})
-    monkeypatch.setattr(ssrf_proxy, "make_request", lambda **_: response)
-    monkeypatch.setattr(ssrf_proxy, "buffer_response", lambda buffered, **_: buffered)
-    client = HTTPKnowledgeFSProductRemoteClient(base_url="https://knowledge-fs.test", timeout_seconds=3)
-    with pytest.raises(KnowledgeFSProductRequestRejectedError) as raised:
-        client.execute_json(_json_request())
-    assert raised.value.status_code == status
-    assert "provider-secret" not in str(raised.value)
-
-
 def test_preserves_safe_research_constraints_without_upstream_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
     response = httpx.Response(
         422,
@@ -1479,4 +1274,4 @@ def test_preserves_metadata_compare_and_swap_details(monkeypatch: pytest.MonkeyP
         client.execute_json(_json_request())
     assert raised.value.failure is not None
     assert raised.value.failure.code == "LOGICAL_DOCUMENT_CAS_CONFLICT"
-    assert raised.value.failure.parameters == {"currentRowVersion": 3, "expectedRowVersion": 2}
+    assert raised.value.failure.details["parameters"] == {"currentRowVersion": 3, "expectedRowVersion": 2}

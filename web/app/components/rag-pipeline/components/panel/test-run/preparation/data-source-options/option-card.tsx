@@ -1,7 +1,7 @@
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioItem } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
+import { memo } from 'react'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useToolIcon } from '@/app/components/workflow/hooks/use-tool-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -45,4 +45,4 @@ const OptionCard = ({ label, value, selected, nodeData }: OptionCardProps) => {
   )
 }
 
-export default React.memo(OptionCard)
+export default memo(OptionCard)

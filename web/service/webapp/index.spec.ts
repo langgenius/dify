@@ -17,7 +17,7 @@ import {
   getWebAppAuthSessionSnapshot,
   setWebAppAccessToken,
   setWebAppPassport,
-} from '../webapp-auth'
+} from '@/service/webapp-auth'
 import { webAppClient, webAppQuery } from './index'
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))

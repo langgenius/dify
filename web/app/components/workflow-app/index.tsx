@@ -1,5 +1,3 @@
-'use client'
-
 import type { Features as FeaturesData } from '@/app/components/base/features/types'
 import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { Button } from '@langgenius/dify-ui/button'
@@ -9,9 +7,8 @@ import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import { FeaturesProvider } from '@/app/components/base/features/context'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
-import { useWorkflowAppStore as useWorkflowStore } from '@/app/components/workflow-app/store/workflow'
 import { CollaborationUpgradeModal } from '@/app/components/workflow/collaboration/upgrade-modal'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
@@ -27,6 +24,7 @@ import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import WorkflowAppMain from './components/workflow-main'
 import { useWorkflowInit } from './hooks/use-workflow-init'
+import { useWorkflowAppStore as useWorkflowStore } from './store/workflow'
 import { createWorkflowSlice } from './store/workflow/workflow-slice'
 import { buildInitialFeatures, buildTriggerStatusMap, coerceReplayUserInputs } from './utils'
 
@@ -123,11 +121,7 @@ const WorkflowAppWithAdditionalContext = () => {
   }, [appACLCapabilities.canTestAndRun, appId, replayRunId, workflowStore])
 
   if (!data || isLoading || isLoadingCurrentWorkspace || !currentWorkspace.id) {
-    return (
-      <div className="relative flex size-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
+    return <BlankLoadingPlaceholder />
   }
 
   const initialFeatures: FeaturesData = buildInitialFeatures(
@@ -162,11 +156,7 @@ const WorkflowAppWrapper = () => {
   if (!isWorkflowAppMode(mode)) throw new Error('This app does not have a workflow editor')
 
   if (collaboration.data === undefined && collaboration.isPending) {
-    return (
-      <div className="relative flex size-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
+    return <BlankLoadingPlaceholder />
   }
   if (collaboration.data === undefined) {
     return (
@@ -174,7 +164,7 @@ const WorkflowAppWrapper = () => {
         <div role="alert" className="system-sm-regular text-text-tertiary">
           {t(($) => $['collaboration.capabilityUnavailable'], { ns: 'workflow' })}
         </div>
-        <Button size="small" variant="secondary" onClick={() => void collaboration.refetch()}>
+        <Button size="sm" variant="secondary" onClick={() => void collaboration.refetch()}>
           {t(($) => $['operation.retry'], { ns: 'common' })}
         </Button>
       </div>

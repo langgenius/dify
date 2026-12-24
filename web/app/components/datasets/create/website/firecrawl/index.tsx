@@ -1,18 +1,17 @@
-'use client'
-import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
-import { checkFirecrawlTaskStatus, createFirecrawlTask } from '@/service/datasets'
+import { DataSourceProvider } from '@/models/common'
+import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
 import ErrorMessage from '../base/error-message'
@@ -26,14 +25,14 @@ const I18N_PREFIX = 'stepOne.website'
 
 type CrawlFailure = { error: unknown } | { message?: string }
 
-type Props = Readonly<{
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
   onJobIdChange: (jobId: string) => void
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
-}>
+}
 const Step = {
   init: 'init',
   running: 'running',
@@ -59,14 +58,14 @@ type CrawlFinishedResult = {
     data: CrawlResultItem[]
   }
 }
-const FireCrawl: FC<Props> = ({
+const FireCrawl = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
   onJobIdChange,
   crawlOptions,
   onCrawlOptionsChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
   const describeRequestError = useRequestErrorDescriber()
   const [step, setStep] = useState<Step>(Step.init)
@@ -123,7 +122,7 @@ const FireCrawl: FC<Props> = ({
       : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
-    async (jobId: string): Promise<CrawlFinishedResult> => {
+    async function pollCrawlStatus(jobId: string): Promise<CrawlFinishedResult> {
       const cancelledResult: CrawlFinishedResult = {
         isCancelled: true,
         isError: false,
@@ -132,7 +131,10 @@ const FireCrawl: FC<Props> = ({
         },
       }
       try {
-        const res = (await checkFirecrawlTaskStatus(jobId)) as any
+        const res = (await consoleClient.website.crawl.status.byJobId.get({
+          params: { job_id: jobId },
+          query: { provider: DataSourceProvider.fireCrawl },
+        })) as any
         if (res.status === 'completed') {
           return {
             isError: false,
@@ -165,12 +167,12 @@ const FireCrawl: FC<Props> = ({
         onCheckedCrawlResultChange(res.data || []) // default select the crawl result
         await sleep(2500)
         if (!isMountedRef.current) return cancelledResult
-        return await waitForCrawlFinished(jobId)
+        return await pollCrawlStatus(jobId)
       } catch (e: any) {
         if (!isMountedRef.current) return cancelledResult
         return {
           isError: true,
-          errorMessage: e instanceof Error ? e.message : undefined,
+          errorMessage: getErrorMessage(e),
           data: {
             data: [],
           },
@@ -192,9 +194,8 @@ const FireCrawl: FC<Props> = ({
           ...crawlOptions,
         }
         if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
-        const res = (await createFirecrawlTask({
-          url,
-          options: passToServerCrawlOptions,
+        const res = (await consoleClient.website.crawl.post({
+          body: { url, options: passToServerCrawlOptions, provider: DataSourceProvider.fireCrawl },
         })) as any
         if (!isMountedRef.current) return
         const jobId = res.job_id
@@ -236,7 +237,7 @@ const FireCrawl: FC<Props> = ({
           <div className="relative -inset-s-4 mt-3 w-[calc(100%+32px)] rounded-b-xl">
             {isRunning && (
               <Crawling
-                className="mt-2"
+                className="mb-2"
                 crawledNum={crawlResult?.current || 0}
                 totalNum={
                   crawlResult?.total || Number.parseFloat(crawlOptions.limit as string) || 0
@@ -266,4 +267,4 @@ const FireCrawl: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(FireCrawl)
+export default memo(FireCrawl)

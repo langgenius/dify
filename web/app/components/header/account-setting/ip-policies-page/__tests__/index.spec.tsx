@@ -835,7 +835,7 @@ describe('IpPoliciesPage', () => {
       { systemFeatures: { deployment_edition: 'CLOUD' } },
     )
 
-    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'IP Policies', busy: true })).toBeInTheDocument()
     expect(
       screen.queryByRole('heading', { name: 'No IP policies in this workspace yet' }),
     ).not.toBeInTheDocument()

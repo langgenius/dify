@@ -46,6 +46,7 @@ export type AgentOutputVariablesProps = {
   collapsed?: boolean
   onCollapse?: (collapsed: boolean) => void
   disabled?: boolean
+  showHelp?: boolean
   reservedOutputNames?: ReadonlySet<string>
 }
 

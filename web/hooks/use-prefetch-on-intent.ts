@@ -1,44 +1,17 @@
-import type {
-  DefaultError,
-  InfiniteData,
-  InfiniteQueryExecuteOptions,
-  QueryExecuteOptions,
-  QueryKey,
-  QueryMeta,
-} from '@tanstack/react-query'
 import type { FocusEvent, PointerEvent } from 'react'
-import { noop, useQueryClient } from '@tanstack/react-query'
+import type { PrefetchQuery } from '@/service/prefetch-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { preloadRouteCode } from '@/app/route-code'
+import { prefetchQuery } from '@/service/prefetch-query'
 
 export const DEFAULT_HOVER_INTENT_DELAY_MS = 150
 export const DEFAULT_FOCUS_INTENT_DELAY_MS = 150
 
-export type IntentPrefetcher = <
-  TQueryFnData,
-  TError = DefaultError,
-  TData = TQueryFnData,
-  TQueryData = TQueryFnData,
-  TQueryKey extends QueryKey = QueryKey,
-  TPageParam = never,
->(
-  options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey, TPageParam>,
-) => void
-
-export type IntentInfinitePrefetcher = <
-  TQueryFnData,
-  TError = DefaultError,
-  TData = InfiniteData<TQueryFnData>,
-  TQueryKey extends QueryKey = QueryKey,
-  TPageParam = unknown,
->(
-  options: InfiniteQueryExecuteOptions<TQueryFnData, TError, TData, TQueryKey, TPageParam>,
-) => void
-
-type IntentPrefetchHelpers = {
-  prefetchInfinite: IntentInfinitePrefetcher
-}
-
 export type UsePrefetchOnIntentOptions = {
+  /** Destination of the link. Its page code is downloaded together with the queries. */
+  href?: string
   /** Disables scheduling and cancels pending intent timers when false. */
   enabled?: boolean
   /** Hover-intent delay in milliseconds before triggering prefetch. Defaults to 150ms. */
@@ -47,8 +20,8 @@ export type UsePrefetchOnIntentOptions = {
   focusDelayMs?: number
   /** When true, also trigger immediately on primary unmodified pointerDown (useful for nav links). */
   prefetchOnPointerDown?: boolean
-  /** Lazily resolves and runs query prefetches once hover, focus, or pointerDown intent settles. */
-  onPrefetch: (prefetch: IntentPrefetcher, helpers: IntentPrefetchHelpers) => void
+  /** The queries to request, read once hover, focus, or pointerDown intent settles. */
+  getQueries: () => readonly PrefetchQuery[]
 }
 
 export type PrefetchIntentHandlers = {
@@ -60,121 +33,60 @@ export type PrefetchIntentHandlers = {
 }
 
 /**
- * Returns pointer and focus handlers that trigger TanStack Query prefetches only after
+ * Returns pointer and focus handlers that prefetch queries and the code of the route only after
  * sustained hover or keyboard focus intent, cancelling pending timers on leave, blur, or unmount.
  */
 export function usePrefetchOnIntent({
+  href,
   enabled = true,
   hoverDelayMs = DEFAULT_HOVER_INTENT_DELAY_MS,
   focusDelayMs = DEFAULT_FOCUS_INTENT_DELAY_MS,
   prefetchOnPointerDown = false,
-  onPrefetch,
+  getQueries,
 }: UsePrefetchOnIntentOptions): PrefetchIntentHandlers {
   const queryClient = useQueryClient()
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const latestStateRef = useRef({ enabled, onPrefetch })
+  const hoverTimeout = useTimeout()
+  const focusTimeout = useTimeout()
+  const latestStateRef = useRef({ enabled, href, getQueries })
 
   useEffect(() => {
-    latestStateRef.current = { enabled, onPrefetch }
-  }, [enabled, onPrefetch])
-
-  const clearHoverTimer = useCallback(() => {
-    if (hoverTimerRef.current !== null) {
-      clearTimeout(hoverTimerRef.current)
-      hoverTimerRef.current = null
-    }
-  }, [])
-
-  const clearFocusTimer = useCallback(() => {
-    if (focusTimerRef.current !== null) {
-      clearTimeout(focusTimerRef.current)
-      focusTimerRef.current = null
-    }
-  }, [])
-
-  const cancelAll = useCallback(() => {
-    clearHoverTimer()
-    clearFocusTimer()
-  }, [clearFocusTimer, clearHoverTimer])
+    latestStateRef.current = { enabled, href, getQueries }
+  }, [enabled, href, getQueries])
 
   useEffect(() => {
-    if (!enabled) cancelAll()
-  }, [cancelAll, enabled])
-
-  useEffect(() => cancelAll, [cancelAll])
-
-  const resolveSilentMeta = useCallback(
-    (queryKey: QueryKey, meta: QueryMeta | undefined): QueryMeta | undefined => {
-      const existingQuery = queryClient.getQueryCache().find({
-        queryKey,
-        exact: true,
-      })
-      const hasObservers = (existingQuery?.getObserversCount() ?? 0) > 0
-      return !hasObservers && meta?.errorToast === undefined ? { ...meta, errorToast: false } : meta
-    },
-    [queryClient],
-  )
+    if (!enabled) {
+      hoverTimeout.clear()
+      focusTimeout.clear()
+    }
+  }, [enabled, focusTimeout, hoverTimeout])
 
   const triggerPrefetch = useCallback(() => {
-    const { enabled: isEnabled, onPrefetch: runPrefetch } = latestStateRef.current
+    const { enabled: isEnabled, href: target, getQueries: readQueries } = latestStateRef.current
     if (!isEnabled) return
+    if (target) preloadRouteCode(target)
 
-    const prefetch: IntentPrefetcher = (options) => {
-      // Never pass skipToken or missing queryFn to queryClient.query().
-      if (typeof options.queryFn !== 'function') return
-
-      const silentMeta = resolveSilentMeta(options.queryKey, options.meta)
-      if (silentMeta !== undefined) {
-        void queryClient
-          .query({
-            ...options,
-            meta: silentMeta,
-          })
-          .catch(noop)
-        return
-      }
-
-      void queryClient.query(options).catch(noop)
+    for (const query of readQueries()) {
+      const observerCount =
+        queryClient.getQueryCache().find({ queryKey: query.queryKey })?.getObserversCount() ?? 0
+      // Nobody asked for this request yet, so its failure stays silent.
+      const meta = observerCount > 0 ? query.meta : { errorToast: false as const, ...query.meta }
+      void prefetchQuery(queryClient, query, { meta })
     }
-
-    const prefetchInfinite: IntentInfinitePrefetcher = (options) => {
-      // Never pass skipToken or missing queryFn to queryClient.infiniteQuery().
-      if (typeof options.queryFn !== 'function') return
-
-      const silentMeta = resolveSilentMeta(options.queryKey, options.meta)
-      if (silentMeta !== undefined) {
-        void queryClient
-          .infiniteQuery({
-            ...options,
-            meta: silentMeta,
-          })
-          .catch(noop)
-        return
-      }
-
-      void queryClient.infiniteQuery(options).catch(noop)
-    }
-
-    runPrefetch(prefetch, { prefetchInfinite })
-  }, [queryClient, resolveSilentMeta])
+  }, [queryClient])
 
   return useMemo<PrefetchIntentHandlers>(
     () => ({
       onPointerEnter: () => {
         if (!enabled) return
-        clearHoverTimer()
         if (hoverDelayMs <= 0) {
+          hoverTimeout.clear()
           triggerPrefetch()
           return
         }
-        hoverTimerRef.current = setTimeout(() => {
-          hoverTimerRef.current = null
-          triggerPrefetch()
-        }, hoverDelayMs)
+        hoverTimeout.start(hoverDelayMs, triggerPrefetch)
       },
       onPointerLeave: () => {
-        clearHoverTimer()
+        hoverTimeout.clear()
       },
       ...(prefetchOnPointerDown
         ? {
@@ -188,22 +100,20 @@ export function usePrefetchOnIntent({
                 event.altKey
               )
                 return
-              cancelAll()
+              hoverTimeout.clear()
+              focusTimeout.clear()
               triggerPrefetch()
             },
           }
         : {}),
       onFocus: () => {
         if (!enabled) return
-        clearFocusTimer()
         if (focusDelayMs <= 0) {
+          focusTimeout.clear()
           triggerPrefetch()
           return
         }
-        focusTimerRef.current = setTimeout(() => {
-          focusTimerRef.current = null
-          triggerPrefetch()
-        }, focusDelayMs)
+        focusTimeout.start(focusDelayMs, triggerPrefetch)
       },
       onBlur: (event) => {
         const nextFocused = event.relatedTarget
@@ -213,16 +123,15 @@ export function usePrefetchOnIntent({
           event.currentTarget.contains(nextFocused)
         )
           return
-        clearFocusTimer()
+        focusTimeout.clear()
       },
     }),
     [
-      cancelAll,
-      clearFocusTimer,
-      clearHoverTimer,
       enabled,
       focusDelayMs,
+      focusTimeout,
       hoverDelayMs,
+      hoverTimeout,
       prefetchOnPointerDown,
       triggerPrefetch,
     ],

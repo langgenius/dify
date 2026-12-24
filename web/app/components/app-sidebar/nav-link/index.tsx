@@ -1,12 +1,12 @@
-'use client'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import Link from '@/next/link'
 import { useSelectedLayoutSegment } from '@/next/navigation'
 
 type LinkNavigationEventProps = Pick<
-  React.ComponentProps<typeof Link>,
+  ComponentProps<typeof Link>,
   'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
 >
 
@@ -55,7 +55,7 @@ const NavLink = ({
   const iconClassName = isActive ? iconMap.selected : iconMap.normal
 
   const isCollapsed = mode !== 'expand'
-  const borderClassName = 'border-t-[0.75px] border-r-[0.25px] border-b-[0.25px] border-l-[0.75px]'
+  const borderClassName = 'border-t-[0.75px] border-e-[0.25px] border-b-[0.25px] border-s-[0.75px]'
   const linkClassName = cn(
     borderClassName,
     isActive
@@ -160,4 +160,4 @@ const NavLink = ({
   )
 }
 
-export default React.memo(NavLink)
+export default memo(NavLink)

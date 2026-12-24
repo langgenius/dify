@@ -85,6 +85,8 @@ beforeEach(async () => {
 })
 afterEach(() => vi.useRealTimers())
 
+// spec: knowledge-upgrade/card-of-a-running-upgrade
+// spec: knowledge-upgrade/upgrade-completes-while-the-list-is-open
 it('replaces live progress with the completed total and a usable knowledge link after polling settles', async () => {
   const response = createDeferred<KnowledgeFsUpgradeJobResponse>()
   fake.console.datasets.byDatasetId.knowledgeFsUpgrades.byJobId.get.mockReturnValue(
@@ -111,6 +113,7 @@ it('replaces live progress with the completed total and a usable knowledge link 
   const link = page.getByRole('link', { name: 'Support knowledge', exact: true })
   await expect.element(link).toBeVisible()
   await expect.element(link).toHaveAttribute('href', '/datasets/new/space-1')
+  await expect.element(link).toHaveAccessibleDescription('Support articles')
   const completedTotal = page.getByLabelText('knowledgeSpace.documents: 52')
   await expect.element(completedTotal).toBeVisible()
   const totalRect = completedTotal.element().getBoundingClientRect()
@@ -152,6 +155,7 @@ it.each(['failed', 'succeeded'] as const)(
   },
 )
 
+// spec: knowledge-upgrade/upgrade-fails-while-the-list-is-open
 it('shows the backend failure and exposes retry only when discovery permits it', async () => {
   const failedUpgrade: KnowledgeUpgrade = {
     ...upgrade,

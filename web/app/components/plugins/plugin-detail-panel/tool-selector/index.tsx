@@ -1,4 +1,3 @@
-'use client'
 import type { ReactElement, Ref } from 'react'
 import type { Node } from 'reactflow'
 import type { ToolValue } from '@/app/components/workflow/block-selector/types'
@@ -32,7 +31,7 @@ type TriggerProps =
       onControlledStateChange?: never
     }
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   scope?: string
   value?: ToolValue
@@ -47,8 +46,7 @@ type Props = Readonly<{
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId?: string
-}> &
-  TriggerProps
+} & TriggerProps
 
 function ToolSelector({
   value,

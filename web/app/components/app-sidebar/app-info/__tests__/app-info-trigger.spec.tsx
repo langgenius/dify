@@ -1,7 +1,7 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { ComponentProps } from 'react'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { createAccountProfileQueryWrapper } from '@/test/console/account-profile'
 import { render as renderWithConsoleState } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
@@ -67,7 +67,7 @@ const createHandles = () => {
   return handles
 }
 
-const createProps = (overrides: Partial<React.ComponentProps<typeof AppInfoTrigger>> = {}) => ({
+const createProps = (overrides: Partial<ComponentProps<typeof AppInfoTrigger>> = {}) => ({
   appDetail: createAppDetail(),
   expand: true,
   handles: createHandles(),

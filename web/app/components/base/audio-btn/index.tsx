@@ -1,12 +1,11 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { t } from 'i18next'
 import { useState } from 'react'
-import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import { useParams, usePathname } from '@/next/navigation'
+import { AudioPlayerManager } from './audio.player.manager'
 
 type AudioBtnProps = {
   id?: string

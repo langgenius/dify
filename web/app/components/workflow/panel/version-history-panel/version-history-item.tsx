@@ -1,11 +1,11 @@
 import type { VersionHistoryContextMenuOptions } from '../../types'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import dayjs from 'dayjs'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { WorkflowVersion } from '../../types'
 import ActionMenu from './action-menu'
@@ -58,8 +58,8 @@ function VersionHistoryItem({
   const isDraft = formattedVersion === WorkflowVersion.Draft
   const isLatest = formattedVersion === WorkflowVersion.Latest
   const deployedEnvironments = item.environments || []
-  const titleId = React.useId()
-  const didSelectDraftRef = React.useRef(false)
+  const titleId = useId()
+  const didSelectDraftRef = useRef(false)
 
   useEffect(() => {
     if (!isDraft || didSelectDraftRef.current) return
@@ -128,9 +128,9 @@ function VersionHistoryItem({
                 )}
           </div>
           {isLatest && (
-            <div className="flex h-5 shrink-0 items-center rounded-md border border-text-accent-secondary bg-components-badge-bg-dimm px-1.25 system-2xs-medium-uppercase text-text-accent-secondary">
+            <Badge tone="accent">
               {t(($) => $['versionHistory.latest'], { ns: 'workflowHistory' })}
-            </div>
+            </Badge>
           )}
         </div>
         {!isDraft && (
@@ -146,13 +146,7 @@ function VersionHistoryItem({
         {!isDraft && deployedEnvironments.length > 0 && (
           <div className="flex w-full flex-wrap content-start items-start gap-x-1 gap-y-2 pt-0.5">
             {deployedEnvironments.map((environment) => (
-              <Badge
-                key={environment.id}
-                size="s"
-                className="h-4.5 shrink-0 bg-components-badge-bg-dimm py-0!"
-              >
-                {environment.name}
-              </Badge>
+              <Badge key={environment.id}>{environment.name}</Badge>
             ))}
           </div>
         )}
@@ -173,4 +167,28 @@ function VersionHistoryItem({
   )
 }
 
-export default React.memo(VersionHistoryItem)
+type VersionHistoryItemSkeletonProps = {
+  isDraft: boolean
+  isLast: boolean
+}
+
+export function VersionHistoryItemSkeleton({ isDraft, isLast }: VersionHistoryItemSkeletonProps) {
+  return (
+    <div className="relative flex gap-x-1 p-2">
+      {!isLast && (
+        <div className="absolute inset-s-4 top-6 h-[calc(100%-0.75rem)] w-0.5 bg-divider-subtle" />
+      )}
+      <div className="flex h-5 w-4.5 shrink-0 items-center justify-center">
+        <div className="size-2 rounded-lg border-2 border-text-quaternary" />
+      </div>
+      <div className="flex grow flex-col gap-y-1">
+        <div className="flex h-5 items-center">
+          <SkeletonText className="w-2/5 system-sm-semibold" />
+        </div>
+        {!isDraft && <SkeletonText className="w-3/4 system-xs-regular" />}
+      </div>
+    </div>
+  )
+}
+
+export default memo(VersionHistoryItem)

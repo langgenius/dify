@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useEffect } from 'react'
@@ -36,9 +34,7 @@ export function AgentDetailLayout({ agentId, children }: AgentDetailLayoutProps)
             : 'configure'
   const sectionTitle = t(($) => $[`agentDetail.sections.${section}`])
   const agentTitle = agentQuery.data?.name ?? t(($) => $['agentDetail.documentTitle'])
-  const canAccessSection =
-    getAgentSectionAccess(capabilities)[section] &&
-    (section !== 'evaluation' || agentQuery.data?.access_ready === true)
+  const canAccessSection = getAgentSectionAccess(capabilities)[section]
   const defaultSection = getAgentDefaultSection(capabilities)
   const redirectPath = shouldRedirectToRoster
     ? '/agents'

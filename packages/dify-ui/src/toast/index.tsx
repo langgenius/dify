@@ -4,13 +4,14 @@ import type {
   ToastManager as BaseToastManager,
   ToastManagerAddOptions,
   ToastManagerUpdateOptions,
-  ToastObject,
 } from '@base-ui/react/toast'
 import type * as React from 'react'
 import type { ButtonProps } from '../button'
+import type { TextDirection } from '../direction-provider'
 import { Toast as BaseToast } from '@base-ui/react/toast'
 import { Button } from '../button'
 import { cn } from '../cn'
+import { useDirection } from '../direction-provider'
 import { iconButtonVariants } from '../icon-button'
 import { focusRingClassName } from '../internal/focus'
 
@@ -18,9 +19,25 @@ type ToastData = Record<string, never>
 // `loading` is reserved for `promise`, which resolves it into `success` or `error`.
 type ToastType = 'success' | 'error' | 'warning' | 'info'
 
-const toastCloseLabel = 'Close notification'
+type ToastLabels = {
+  /**
+   * The accessible name of the notifications region.
+   * @default 'Notifications'
+   */
+  notifications: string
+  /**
+   * The accessible name of the button that closes a toast.
+   * @default 'Close notification'
+   */
+  close: string
+}
 
-type ToastActionProps = React.ComponentPropsWithoutRef<'button'> & Pick<ButtonProps, 'variant'>
+const defaultLabels: ToastLabels = {
+  notifications: 'Notifications',
+  close: 'Close notification',
+}
+
+type ToastActionProps = React.ComponentProps<'button'> & Pick<ButtonProps, 'variant'>
 
 type ToastAddOptions = Omit<
   ToastManagerAddOptions<ToastData>,
@@ -67,8 +84,9 @@ type ToastPromiseResultOption<Value> =
 type ToastPromiseOptions<Value> = {
   /**
    * The title or options of the toast shown while the promise is pending.
+   * Pass an `id` to update an existing toast in place.
    */
-  loading: string | ToastUpdateOptions
+  loading: string | Omit<ToastAddOptions, 'type'>
   /**
    * The toast shown when the promise resolves.
    * A function receives the resolved value.
@@ -81,7 +99,7 @@ type ToastPromiseOptions<Value> = {
   error: ToastPromiseResultOption<unknown>
 }
 
-type ToasterOffset = Pick<React.CSSProperties, 'top' | 'right'>
+type ToasterOffset = Pick<React.CSSProperties, 'top'>
 
 type ToasterProps = Pick<BaseToast.Provider.Props, 'timeout' | 'limit'> & {
   /**
@@ -89,9 +107,14 @@ type ToasterProps = Pick<BaseToast.Provider.Props, 'timeout' | 'limit'> & {
    */
   toastManager: ToastManager
   /**
-   * Overrides the distance of the notifications from the top and right edges of the viewport.
+   * Overrides the distance of the notifications from the top edge of the viewport.
    */
   offset?: ToasterOffset
+  /**
+   * Accessible names for the notifications region and close button, usually translated strings.
+   * Missing entries fall back to English.
+   */
+  labels?: Partial<ToastLabels>
 }
 
 type ToastDismiss = (toastId?: string) => void
@@ -137,7 +160,9 @@ type ToastApi = {
 type ToastManager = BaseToastManager<ToastData>
 
 // Base UI reads a bare string as the description; this API reads it as the title.
-function toTitleOptions(option: string | ToastUpdateOptions): ToastUpdateOptions {
+function toTitleOptions<Options extends object>(
+  option: string | Options,
+): Options | { title: string } {
   return typeof option === 'string' ? { title: option } : option
 }
 
@@ -204,11 +229,19 @@ function createToastManager(): ToastManager {
   return BaseToast.createToastManager<ToastData>()
 }
 
-function ToastCard({ toast: toastItem }: { toast: ToastObject<ToastData> }) {
+function ToastCard({
+  toast: toastItem,
+  direction,
+  closeLabel,
+}: {
+  toast: BaseToast.Root.ToastObject<ToastData>
+  direction: TextDirection
+  closeLabel: string
+}) {
   return (
     <BaseToast.Root
       toast={toastItem}
-      swipeDirection={['up', 'right']}
+      swipeDirection={direction === 'rtl' ? ['up', 'left'] : ['up', 'right']}
       className={cn(
         focusRingClassName,
         'group/toast pointer-events-auto absolute inset-s-0 top-0 w-full origin-top cursor-default rounded-xl select-none',
@@ -220,6 +253,7 @@ function ToastCard({ toast: toastItem }: { toast: ToastObject<ToastData> }) {
         'data-ending-style:pointer-events-none data-ending-style:transform-[translateY(-150%)] data-ending-style:opacity-0 data-ending-style:after:pointer-events-none',
         'data-ending-style:data-[swipe-direction=up]:transform-[translateY(calc(var(--toast-swipe-movement-y)-150%))]',
         'data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--toast-expanded-offset-y))]',
+        'data-ending-style:data-[swipe-direction=left]:transform-[translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--toast-expanded-offset-y))]',
         'data-limited:opacity-0 data-starting-style:transform-[translateY(-150%)] data-starting-style:opacity-0',
         "after:pointer-events-auto after:absolute after:inset-s-0 after:bottom-full after:h-[calc(var(--toast-gap)+1px)] after:w-full after:content-['']",
       )}
@@ -229,7 +263,7 @@ function ToastCard({ toast: toastItem }: { toast: ToastObject<ToastData> }) {
         <div
           aria-hidden="true"
           className={cn(
-            'absolute -inset-px bg-linear-to-r to-background-gradient-mask-transparent opacity-40',
+            'absolute -inset-px bg-linear-to-r to-background-gradient-mask-transparent opacity-40 rtl:bg-linear-to-l',
             'group-data-[type=loading]/toast:from-components-badge-status-light-normal-halo',
             'group-data-[type=info]/toast:from-components-badge-status-light-normal-halo',
             'group-data-[type=success]/toast:from-components-badge-status-light-success-halo',
@@ -259,7 +293,7 @@ function ToastCard({ toast: toastItem }: { toast: ToastObject<ToastData> }) {
           </div>
           <div className="flex shrink-0 items-center justify-center rounded-md p-0.5">
             <BaseToast.Close
-              aria-label={toastCloseLabel}
+              aria-label={closeLabel}
               className={cn(
                 iconButtonVariants({ size: 'sm' }),
                 'focus-visible:bg-state-base-hover',
@@ -277,9 +311,11 @@ function ToastCard({ toast: toastItem }: { toast: ToastObject<ToastData> }) {
   )
 }
 
-function ToastCards() {
+function ToastList({ direction, closeLabel }: { direction: TextDirection; closeLabel: string }) {
   const { toasts } = BaseToast.useToastManager<ToastData>()
-  return toasts.map((item) => <ToastCard key={item.id} toast={item} />)
+  return toasts.map((item) => (
+    <ToastCard key={item.id} toast={item} direction={direction} closeLabel={closeLabel} />
+  ))
 }
 
 /**
@@ -291,19 +327,23 @@ function ToastCards() {
  *
  * Upstream: [Base UI Toast](https://base-ui.com/react/components/toast)
  */
-function Toaster({ toastManager, timeout, limit, offset }: ToasterProps) {
+function Toaster({ toastManager, timeout, limit, offset, labels }: ToasterProps) {
+  const direction = useDirection()
+  const resolvedLabels: ToastLabels = {
+    notifications: labels?.notifications ?? defaultLabels.notifications,
+    close: labels?.close ?? defaultLabels.close,
+  }
+
   return (
     <BaseToast.Provider toastManager={toastManager} timeout={timeout} limit={limit}>
       <BaseToast.Portal>
         <BaseToast.Viewport
-          className={
-            // Once the offset API is removed, migrate placement, horizontal swipe, and exit animations together to logical inline-end.
-            // oxlint-disable-next-line better-tailwindcss/enforce-logical-properties -- Dify's offset.right API currently requires physical right positioning, paired with rightward swipe dismissal.
-            'pointer-events-none fixed top-4 right-4 z-50 w-90 max-w-[calc(100vw-2rem)] overflow-visible sm:right-8'
-          }
+          aria-label={resolvedLabels.notifications}
+          dir={direction === 'rtl' ? 'rtl' : undefined}
+          className="pointer-events-none fixed inset-e-4 top-4 z-50 w-90 max-w-[calc(100vw-2rem)] overflow-visible sm:inset-e-8"
           style={offset}
         >
-          <ToastCards />
+          <ToastList direction={direction} closeLabel={resolvedLabels.close} />
         </BaseToast.Viewport>
       </BaseToast.Portal>
     </BaseToast.Provider>
@@ -316,6 +356,7 @@ export type {
   ToastActionProps,
   ToastApi,
   ToasterProps,
+  ToastLabels,
   ToastManager,
   ToastOptions,
   ToastPromiseOptions,

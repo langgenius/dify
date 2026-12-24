@@ -4,18 +4,21 @@ from fastapi import Depends, Header, HTTPException
 
 
 def create_bearer_token_dependency(expected_token: str | None):
-    """Return a FastAPI dependency that validates Bearer token authentication.
+    """Return a FastAPI dependency that enforces Bearer token authentication.
 
-    When ``expected_token`` is ``None``, the returned dependency permits all
-    requests without checking the header, supporting graceful migration for
-    existing deployments.
+    Authentication fails closed: when ``expected_token`` is ``None`` or blank,
+    all protected requests are rejected with HTTP 503.
     """
+    normalized_token = expected_token.strip() if expected_token is not None else ""
 
     async def require_bearer_token(
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> None:
-        if expected_token is None:
-            return
+        if not normalized_token:
+            raise HTTPException(
+                status_code=503,
+                detail="control-plane authentication is not configured",
+            )
         if authorization is None:
             raise HTTPException(
                 status_code=401,
@@ -30,7 +33,7 @@ def create_bearer_token_dependency(expected_token: str | None):
                 detail="invalid authorization scheme",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        if not hmac.compare_digest(token.encode(), expected_token.encode()):
+        if not hmac.compare_digest(token.encode(), normalized_token.encode()):
             raise HTTPException(
                 status_code=401,
                 detail="invalid bearer token",

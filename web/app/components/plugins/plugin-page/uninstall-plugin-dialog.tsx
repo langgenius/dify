@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'
 import {
@@ -26,11 +24,11 @@ export type UninstallPluginDialogPayload = {
   deleted: boolean
 }
 
-type UninstallPluginDialogProps = Readonly<{
+type UninstallPluginDialogProps = {
   handle: AlertDialogHandle<UninstallPluginDialogPayload>
   getFallbackFocus: () => HTMLElement | null
   onUninstalled: (category: PluginCategoryEnum) => void
-}>
+}
 
 export function UninstallPluginDialog({
   handle,

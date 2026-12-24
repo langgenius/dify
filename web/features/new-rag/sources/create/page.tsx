@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasourceProviderAuthListResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { InstalledSourceProviderOption, SourceProviderOption } from '../setup/provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from '../setup/source-draft'
@@ -13,17 +11,21 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -199,12 +201,15 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </SelectLabel>
-          <SelectTrigger aria-describedby={descriptionId} size="large">
-            {value === 'true'
-              ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
-              : value === 'false'
-                ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
-                : '—'}
+          <SelectTrigger aria-describedby={descriptionId} size="lg">
+            <SelectValue>
+              {value === 'true'
+                ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
+                : value === 'false'
+                  ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
+                  : '—'}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={null}>
@@ -229,23 +234,24 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </FieldLabel>
-          <Input
-            aria-describedby={descriptionId}
-            required={field.required}
-            value={value}
-            type={
-              field.secret
-                ? 'password'
-                : field.type === 'integer'
-                  ? 'number'
-                  : field.format === 'uri'
-                    ? 'url'
-                    : 'text'
-            }
-            inputMode={field.format === 'uri' ? 'url' : undefined}
-            autoComplete={field.secret ? 'new-password' : 'off'}
-            onValueChange={setValue}
-          />
+          {field.secret ? (
+            <SecretInput
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              onValueChange={setValue}
+            />
+          ) : (
+            <Input
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              type={field.type === 'integer' ? 'number' : field.format === 'uri' ? 'url' : 'text'}
+              inputMode={field.format === 'uri' ? 'url' : undefined}
+              autoComplete="off"
+              onValueChange={setValue}
+            />
+          )}
         </>
       )}
       {field.description && (
@@ -537,7 +543,7 @@ function ManagedProviderConnection({
         </>
       ) : (
         <>
-          <LoadingPlaceholder />
+          <Spinner aria-label={tCommon(($) => $.loading)} />
           <p role="status" className="mt-3 system-xs-medium text-text-secondary">
             {t(($) => $.connectingProvider, { ns: 'knowledgeSources' })}
           </p>
@@ -912,15 +918,13 @@ function AddSourcePageContent({
   const datasourceProviders = datasourceAuthQuery.data?.result ?? []
   const datasourceCredential = findDatasourceCredential(datasourceProviders, datasourceProvider)
   const difyManagedProvider = provider ? isDifyManagedProvider(provider) : false
+  const managedCredentialId = difyManagedProvider ? datasourceCredential?.id : undefined
   const datasourceIdentity = useMemo(
     () =>
       datasourceProvider
-        ? websiteDatasourceConfiguration(
-            datasourceProvider,
-            difyManagedProvider ? datasourceCredential?.id : undefined,
-          )
+        ? websiteDatasourceConfiguration(datasourceProvider, managedCredentialId)
         : undefined,
-    [datasourceCredential?.id, datasourceProvider, difyManagedProvider],
+    [datasourceProvider, managedCredentialId],
   )
   const remoteConnections =
     connectionsQuery.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
@@ -1019,9 +1023,7 @@ function AddSourcePageContent({
     websiteSourceSelected,
   ])
 
-  const rememberConnection = useCallback((updatedConnection: Connection) => {
-    setConnectionOverride(updatedConnection)
-  }, [])
+  const rememberConnection = setConnectionOverride
 
   const reconcileConnection = useCallback(async () => {
     if (connection) setConnectionOverride(connection)
@@ -1039,7 +1041,7 @@ function AddSourcePageContent({
       : findSourceProviderConnection(refreshedConnections, provider?.id, datasourceIdentity)
     if (updatedConnection) setConnectionOverride(updatedConnection)
     return updatedConnection
-  }, [connection, datasourceIdentity, provider?.id, refetchConnections])
+  }, [connection, datasourceIdentity, provider?.id, refetchConnections, setConnectionOverride])
 
   const loadingConnections =
     connectionsQuery.isPending ||
@@ -1163,7 +1165,7 @@ function AddSourcePageContent({
                     <SourceSyncPolicyField
                       disabled={websiteSetupLocked}
                       draft={providerDraft}
-                      size="medium"
+                      size="md"
                       triggerClassName="w-full sm:w-75.25"
                       onDraftChange={updateSourceDraft}
                     />
@@ -1224,7 +1226,7 @@ function AddSourcePageContent({
           {sourceType === 'websiteCrawl' && !websiteReady && (
             <SourceSyncPolicyField
               draft={providerDraft}
-              size="medium"
+              size="md"
               triggerClassName="w-full sm:w-75.25"
               onDraftChange={updateSourceDraft}
             />

@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateKnowledgeBaseReq } from './declarations'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -20,10 +18,7 @@ type ExternalKnowledgeBaseCreateProps = {
   loading: boolean
 }
 
-const ExternalKnowledgeBaseCreate: React.FC<ExternalKnowledgeBaseCreateProps> = ({
-  onConnect,
-  loading,
-}) => {
+const ExternalKnowledgeBaseCreate = ({ onConnect, loading }: ExternalKnowledgeBaseCreateProps) => {
   const { t } = useTranslation(['common', 'dataset'])
   const docLink = useDocLink()
   const router = useRouter()

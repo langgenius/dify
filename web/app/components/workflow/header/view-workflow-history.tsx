@@ -11,6 +11,7 @@ import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowHistory } from '../hooks/use-workflow-history'
 import TipPopup from '../operator/tip-popup'
 import { useStore } from '../store/workflow'
+import { useWorkflowHistoryTemporal } from '../workflow-history-store'
 
 type ChangeHistoryEntry = {
   label: string
@@ -33,7 +34,7 @@ const ViewWorkflowHistory = () => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { store, getHistoryLabel } = useWorkflowHistory()
 
-  const { pastStates, futureStates, undo, redo, clear } = store.temporal.getState()
+  const { pastStates, futureStates, undo, redo, clear } = useWorkflowHistoryTemporal()
   const [currentHistoryStateIndex, setCurrentHistoryStateIndex] = useState<number>(0)
 
   const handleClearHistory = useCallback(() => {

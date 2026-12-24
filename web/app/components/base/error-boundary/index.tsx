@@ -1,11 +1,8 @@
-'use client'
 import type { ErrorInfo, ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiAlertLine, RiBugLine } from '@remixicon/react'
 import { QueryErrorResetBoundary, useQueryErrorResetBoundary } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { Component, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IS_DEV } from '@/config'
 
@@ -43,7 +40,7 @@ type ErrorBoundaryCopy = {
 }
 
 // Internal class component for error catching
-class ErrorBoundaryInner extends React.Component<
+class ErrorBoundaryInner extends Component<
   ErrorBoundaryProps & {
     copy: ErrorBoundaryCopy
     resetErrorBoundary: () => void
@@ -81,11 +78,15 @@ class ErrorBoundaryInner extends React.Component<
     if (this.props.onError) this.props.onError(error, errorInfo)
   }
 
-  override componentDidUpdate(prevProps: ErrorBoundaryInner['props']) {
+  override componentDidUpdate(
+    prevProps: ErrorBoundaryInner['props'],
+    prevState: ErrorBoundaryState,
+  ) {
     const { resetKeys, resetOnPropsChange } = this.props
     const { hasError } = this.state
 
-    if (!hasError) return
+    // The update that failed may be the one that changed the keys. Resetting then would only repeat it.
+    if (!hasError || !prevState.hasError) return
 
     const hasResetKeysChanged =
       prevProps.resetKeys !== resetKeys &&
@@ -130,7 +131,7 @@ class ErrorBoundaryInner extends React.Component<
           )}
         >
           <div className="mb-4 flex items-center gap-2">
-            <RiAlertLine className="size-8 text-text-destructive" />
+            <span aria-hidden="true" className="i-ri-alert-line size-8 text-text-destructive" />
             <h2 className="text-xl font-semibold text-text-primary">{customTitle || copy.title}</h2>
           </div>
 
@@ -140,7 +141,7 @@ class ErrorBoundaryInner extends React.Component<
             <details className="mb-6 w-full max-w-2xl">
               <summary className="mb-2 cursor-pointer text-sm font-medium text-text-tertiary hover:text-text-secondary">
                 <span className="inline-flex items-center gap-1">
-                  <RiBugLine className="size-4" />
+                  <span aria-hidden="true" className="i-ri-bug-line size-4" />
                   {copy.details}
                 </span>
               </summary>
@@ -174,10 +175,10 @@ class ErrorBoundaryInner extends React.Component<
 
           {enableRecovery && (
             <div className="flex gap-3">
-              <Button variant="primary" size="small" onClick={resetErrorBoundary}>
+              <Button variant="primary" size="sm" onClick={resetErrorBoundary}>
                 {copy.tryAgain}
               </Button>
-              <Button variant="secondary" size="small" onClick={() => window.location.reload()}>
+              <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
                 {copy.reload}
               </Button>
             </div>
@@ -191,7 +192,7 @@ class ErrorBoundaryInner extends React.Component<
 }
 
 // Functional boundary content wired to a local Query error reset domain
-const ErrorBoundaryContent: React.FC<ErrorBoundaryProps> = (props) => {
+const ErrorBoundaryContent = (props: ErrorBoundaryProps) => {
   const { t } = useTranslation(['common'])
   const { reset: resetQueries } = useQueryErrorResetBoundary()
   const [errorBoundaryKey, setErrorBoundaryKey] = useState(0)
@@ -225,7 +226,7 @@ const ErrorBoundaryContent: React.FC<ErrorBoundaryProps> = (props) => {
 }
 
 // Main functional component wrapper with a scoped Query error reset boundary
-const ErrorBoundary: React.FC<ErrorBoundaryProps> = (props) => (
+const ErrorBoundary = (props: ErrorBoundaryProps) => (
   <QueryErrorResetBoundary>
     <ErrorBoundaryContent {...props} />
   </QueryErrorResetBoundary>

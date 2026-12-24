@@ -1,6 +1,4 @@
-'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadCsv } from '@/utils/csv'
 
@@ -8,7 +6,7 @@ type ICSVDownloadProps = {
   vars: { name: string }[]
 }
 
-const CSVDownload: FC<ICSVDownloadProps> = ({ vars }) => {
+const CSVDownload = ({ vars }: ICSVDownloadProps) => {
   const { t } = useTranslation(['share'])
   const addQueryContentVars = [...vars]
   const template = (() => {
@@ -57,4 +55,4 @@ const CSVDownload: FC<ICSVDownloadProps> = ({ vars }) => {
     </div>
   )
 }
-export default React.memo(CSVDownload)
+export default memo(CSVDownload)

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ContactsFeatureContextValue } from './types'
 import { createContext, use } from 'react'
 

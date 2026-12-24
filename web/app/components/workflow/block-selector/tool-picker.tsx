@@ -1,4 +1,3 @@
-'use client'
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
 import type { ReactElement } from 'react'
 import type { ToolDefaultValue, ToolValue } from './types'
@@ -7,37 +6,31 @@ import type { BlockEnum } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
-import dynamic from 'next/dynamic'
-import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
 import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { toCustomCollectionCreateBody } from '@/app/components/tools/utils/request-body'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { createCustomCollection } from '@/service/tools'
+import { ToolBrowserSkeleton } from './tool-browser-skeleton'
 
-const ToolBrowser = dynamic(() => import('./tool-browser'), {
-  loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" />,
-})
+const ToolBrowser = lazy(() => import('./tool-browser'))
 
-type Props = Readonly<
-  Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'> & {
-    disabled: boolean
-    trigger: ReactElement
-    isShow: boolean
-    onShowChange: (isShow: boolean) => void
-  }
-> &
-  ToolPickerContentProps
+type Props = Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'> & {
+  disabled: boolean
+  trigger: ReactElement
+  isShow: boolean
+  onShowChange: (isShow: boolean) => void
+} & ToolPickerContentProps
 
-export type ToolPickerContentProps = Readonly<{
+export type ToolPickerContentProps = {
   focusSearchOnMount?: boolean
   panelClassName?: string
   onSelect: (tool: ToolDefaultValue) => void
@@ -45,7 +38,7 @@ export type ToolPickerContentProps = Readonly<{
   supportAddCustomTool?: boolean
   scope?: ToolPickerScope
   selectedTools?: ToolValue[]
-}>
+}
 
 export type ToolPickerScope = 'all' | 'plugins' | 'custom' | 'workflow'
 
@@ -128,6 +121,11 @@ export function ToolPickerContent({
     }
   }, [scope, buildInTools, customTools, workflowTools])
 
+  const showFeatured = scope === 'all' && enable_marketplace
+  const toolCount = [builtinToolList, customToolList, workflowToolList, mcpTools].flatMap(
+    (providers) => providers?.filter(({ tools }) => tools.length > 0) ?? [],
+  ).length
+
   const handleSelect = (_type: BlockEnum, tool?: ToolDefaultValue) => {
     onSelect(tool!)
   }
@@ -136,24 +134,21 @@ export function ToolPickerContent({
     onSelectMultiple(tools)
   }
 
-  const [
-    isShowEditCollectionToolModal,
-    { setFalse: hideEditCustomCollectionModal, setTrue: showEditCustomCollectionModal },
-  ] = useBoolean(false)
+  const [isShowEditCollectionToolModal, setIsShowEditCollectionToolModal] = useState(false)
+  const { mutateAsync: createCustomCollection } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.api.add.post.mutationOptions(),
+  )
 
   const doCreateCustomToolCollection = async (data: CustomCollectionBackend) => {
     if (!canManageTools) return
 
     try {
-      await createCustomCollection(data)
+      await createCustomCollection({ body: toCustomCollectionCreateBody(data) })
     } catch (error) {
       reportRequestError(error)
       return
     }
-    hideEditCustomCollectionModal()
-    void invalidateQueryKeys(queryClient, [
-      consoleQuery.workspaces.current.tools.api.get.queryKey(),
-    ])
+    setIsShowEditCollectionToolModal(false)
   }
 
   return (
@@ -161,9 +156,8 @@ export function ToolPickerContent({
       {canManageTools && (
         <EditCustomToolModal
           open={isShowEditCollectionToolModal}
-          dialogClassName="bg-background-overlay"
           payload={null}
-          onHide={hideEditCustomCollectionModal}
+          onHide={() => setIsShowEditCollectionToolModal(false)}
           onAdd={doCreateCustomToolCollection}
         />
       )}
@@ -192,39 +186,48 @@ export function ToolPickerContent({
               size="md"
               aria-label={t(($) => $['addToolModal.custom.tip'], { ns: 'tools' })}
               className="shrink-0 rounded-full"
-              onClick={showEditCustomCollectionModal}
+              onClick={() => setIsShowEditCollectionToolModal(true)}
             >
               <span className="i-ri-add-line size-4" aria-hidden />
             </IconButton>
           )}
         </div>
-        <ToolBrowser
-          className="mt-1"
-          toolContentClassName="max-w-full"
-          tags={tags}
-          searchText={searchText}
-          onSelect={handleSelect}
-          onSelectMultiple={handleSelectMultiple}
-          buildInTools={builtinToolList || []}
-          installedPluginIds={installedPluginIds}
-          customTools={customToolList || []}
-          workflowTools={workflowToolList || []}
-          mcpTools={mcpTools || []}
-          selectedTools={selectedTools}
-          onTagsChange={setTags}
-          featuredPlugins={featuredPlugins}
-          featuredLoading={isFeaturedLoading}
-          showFeatured={scope === 'all' && enable_marketplace}
-          onFeaturedInstallSuccess={async () => {
-            const tools = consoleQuery.workspaces.current.tools
-            await invalidateQueryKeys(queryClient, [
-              tools.builtin.get.queryKey(),
-              tools.api.get.queryKey(),
-              tools.workflow.get.queryKey(),
-              tools.mcp.get.queryKey(),
-            ])
-          }}
-        />
+        <Suspense
+          fallback={
+            <ToolBrowserSkeleton
+              className="mt-1"
+              toolCount={showFeatured ? undefined : toolCount}
+            />
+          }
+        >
+          <ToolBrowser
+            className="mt-1"
+            toolContentClassName="max-w-full"
+            tags={tags}
+            searchText={searchText}
+            onSelect={handleSelect}
+            onSelectMultiple={handleSelectMultiple}
+            buildInTools={builtinToolList || []}
+            installedPluginIds={installedPluginIds}
+            customTools={customToolList || []}
+            workflowTools={workflowToolList || []}
+            mcpTools={mcpTools || []}
+            selectedTools={selectedTools}
+            onTagsChange={setTags}
+            featuredPlugins={featuredPlugins}
+            featuredLoading={isFeaturedLoading}
+            showFeatured={showFeatured}
+            onFeaturedInstallSuccess={async () => {
+              const tools = consoleQuery.workspaces.current.tools
+              await invalidateQueryKeys(queryClient, [
+                tools.builtin.get.queryKey(),
+                tools.api.get.queryKey(),
+                tools.workflow.get.queryKey(),
+                tools.mcp.get.queryKey(),
+              ])
+            }}
+          />
+        </Suspense>
       </div>
     </>
   )

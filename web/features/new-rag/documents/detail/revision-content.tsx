@@ -1,5 +1,3 @@
-'use client'
-
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useEffect } from 'react'
 import { DocumentFactsSidebar, DocumentReadingPane } from './chunk-detail'

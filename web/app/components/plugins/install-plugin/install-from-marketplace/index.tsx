@@ -1,9 +1,7 @@
-'use client'
 import type { Dependency, Plugin, PluginCategoryEnum, PluginManifestInMarket } from '../../types'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InstallStep } from '../../types'
 import Installed from '../base/installed'
@@ -25,7 +23,7 @@ type InstallFromMarketplaceProps = {
   onClose: () => void
 }
 
-const InstallFromMarketplace: React.FC<InstallFromMarketplaceProps> = ({
+const InstallFromMarketplace = ({
   open = true,
   uniqueIdentifier,
   manifest,
@@ -34,7 +32,7 @@ const InstallFromMarketplace: React.FC<InstallFromMarketplaceProps> = ({
   installContextCategory,
   onSuccess,
   onClose,
-}) => {
+}: InstallFromMarketplaceProps) => {
   const { popupRef, foldAnimInto, foldIntoTaskTrigger, setIsInstalling, handleStartToInstall } =
     useHideLogic(onClose)
 
@@ -45,11 +43,7 @@ const InstallFromMarketplace: React.FC<InstallFromMarketplaceProps> = ({
         if (!nextOpen) foldAnimInto()
       }}
     >
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        ref={popupRef}
-        className="max-h-[calc(100dvh-3rem)] w-140"
-      >
+      <DialogContent ref={popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
         <InstallFromMarketplaceContent
           uniqueIdentifier={uniqueIdentifier}
           manifest={manifest}
@@ -89,7 +83,7 @@ function InstallFromMarketplaceContent({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const { refreshPluginList } = useRefreshPluginList()
 
-  React.useEffect(() => () => setIsInstalling(false), [setIsInstalling])
+  useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
   const getTitle = useCallback(() => {
     if (isBundle && step === InstallStep.installed)

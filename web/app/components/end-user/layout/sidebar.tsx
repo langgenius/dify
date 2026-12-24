@@ -1,5 +1,3 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import MainNavLink from '@/app/components/main-nav/components/nav-link'
@@ -61,7 +59,7 @@ export default function Sidebar() {
       </nav>
       <div className="md:mt-auto">
         <div className="px-2 pb-1">
-          <BuildAppLink />
+          <BuildAppLink entryPoint="personal_apps" />
         </div>
         <div className="flex items-center gap-2 md:px-2 md:py-3">
           <AccountMenu showProfileError={pathname?.replace(/\/$/, '') !== '/my-account'} />

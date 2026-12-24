@@ -2,13 +2,10 @@ import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/wor
 import type { RenderHookOptions } from '@testing-library/react'
 import type { Mock } from 'vite-plus/test'
 import type { z } from 'zod'
-import type { ModelProvider } from '../declarations'
 import {
   zDefaultModelResponse,
-  zModelWithProviderEntityResponse,
   zProviderWithModelsResponse,
 } from '@dify/contracts/api/console/workspaces/zod.gen'
-import { QueryObserver } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createElement } from 'react'
@@ -16,26 +13,14 @@ import { useLocale } from '#i18n'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { useModelProviderListExpanded } from '../atoms'
-import {
-  ConfigurationMethodEnum,
-  CurrentSystemQuotaTypeEnum,
-  CustomConfigurationStatusEnum,
-  ModelModalModeEnum,
-  ModelStatusEnum,
-  ModelTypeEnum,
-  PreferredProviderTypeEnum,
-} from '../declarations'
+import { ConfigurationMethodEnum, ModelStatusEnum, ModelTypeEnum } from '../declarations'
 import {
   getCurrentProviderAndModel,
   useDefaultModel,
   useLanguage,
   useMarketplaceAllPlugins,
   useModelListAndDefaultModelAndCurrentProviderAndModel,
-  useRefreshModel,
   useTextGenerationCurrentProviderAndModelAndModelList,
-  useUpdateModelList,
-  useUpdateModelProviders,
 } from '../hooks'
 import { modelCredentialDialog } from '../model-modal/handle'
 import { createCredentialProvider, renderCredentialComponent } from './credential-test-env'
@@ -59,12 +44,6 @@ vi.mock('@/app/components/plugins/marketplace/query', async (importOriginal) => 
   useMarketplacePlugins: vi.fn(),
 }))
 
-vi.mock('ahooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('ahooks')>()),
-  // Searches run on the typed text; the debounce itself is ahooks' behavior.
-  useDebounce: <T>(value: T) => value,
-}))
-
 /** The infinite search result the marketplace plugins hook returns. */
 const searchResult = (plugins?: unknown[], { isLoading = false, isError = false } = {}) => ({
   data: plugins && { pages: [{ plugins }] },
@@ -81,16 +60,13 @@ const { getDefaultModel, getModels, saveProvider, saveModel, editModel } = vi.ho
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.credentials.post': saveProvider,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': saveModel,
       'workspaces.current.modelProviders.byProvider.models.credentials.put': editModel,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: { api_key: '[__HIDDEN__]' },
         available_credentials: [],
@@ -437,31 +413,6 @@ describe('hooks', () => {
     })
   })
 
-  describe('model cache refresh', () => {
-    it('invalidates only the requested model list type', () => {
-      const selected = getModelListQueryKey(ModelTypeEnum.textGeneration)
-      const unrelated = getModelListQueryKey(ModelTypeEnum.textEmbedding)
-      queryClient.setQueryData(selected, { data: [] })
-      queryClient.setQueryData(unrelated, { data: [] })
-      const { result } = renderHook(() => useUpdateModelList())
-      act(() => result.current(ModelTypeEnum.textGeneration))
-      expect(queryClient.getQueryState(selected)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false)
-    })
-
-    it('invalidates summary and full provider caches together', () => {
-      const summary = consoleQuery.workspaces.current.modelProviders.summary.get.queryKey()
-      const providers = consoleQuery.workspaces.current.modelProviders.get.queryKey({ input: {} })
-      const unrelated = getModelListQueryKey(ModelTypeEnum.rerank)
-      for (const key of [summary, providers, unrelated]) queryClient.setQueryData(key, { data: [] })
-      const { result } = renderHook(() => useUpdateModelProviders())
-      act(() => result.current())
-      expect(queryClient.getQueryState(summary)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(providers)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false)
-    })
-  })
-
   describe('useMarketplaceAllPlugins', () => {
     const createMockPlugins = () => [
       { plugin_id: 'plugin1', type: 'plugin' },
@@ -657,128 +608,10 @@ describe('hooks', () => {
     })
   })
 
-  describe('useRefreshModel', () => {
-    const createMockProvider = (): ModelProvider => ({
-      provider: 'openai',
-      label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
-      icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-      supported_model_types: [ModelTypeEnum.textGeneration, ModelTypeEnum.textEmbedding],
-      configurate_methods: [ConfigurationMethodEnum.predefinedModel],
-      provider_credential_schema: { credential_form_schemas: [] },
-      model_credential_schema: {
-        model: {
-          label: { en_US: 'Model', zh_Hans: '模型' },
-          placeholder: { en_US: 'Select model', zh_Hans: '选择模型' },
-        },
-        credential_form_schemas: [],
-      },
-      preferred_provider_type: PreferredProviderTypeEnum.system,
-      custom_configuration: {
-        status: CustomConfigurationStatusEnum.active,
-      },
-      system_configuration: {
-        enabled: true,
-        current_quota_type: CurrentSystemQuotaTypeEnum.trial,
-        quota_configurations: [],
-      },
-      help: {
-        title: {
-          en_US: '',
-          zh_Hans: '',
-        },
-        url: {
-          en_US: '',
-          zh_Hans: '',
-        },
-      },
-    })
-
-    it('marks the provider and all supported model caches stale without touching another provider', () => {
-      const provider = createMockProvider()
-      const providerKey =
-        consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'openai' } },
-        })
-      const otherProviderKey =
-        consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'anthropic' } },
-        })
-      const keys = [providerKey, ...provider.supported_model_types.map(getModelListQueryKey)]
-      for (const key of [...keys, otherProviderKey]) queryClient.setQueryData(key, { data: [] })
-      const { result } = renderHook(() => useRefreshModel())
-      act(() => result.current.handleRefreshModel(provider))
-      for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(otherProviderKey)?.isInvalidated).toBe(false)
-    })
-
-    function setupRefreshModelTest(active: boolean) {
-      const provider = createMockProvider()
-      provider.custom_configuration.status = active
-        ? CustomConfigurationStatusEnum.active
-        : CustomConfigurationStatusEnum.noConfigure
-      const key = consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-        input: { params: { provider: 'openai' } },
-      })
-      const model = zModelWithProviderEntityResponse.parse({
-        model: 'old',
-        model_type: 'llm',
-        label: { en_US: 'Model' },
-        fetch_from: 'predefined-model',
-        model_properties: {},
-        status: 'active',
-        provider: {
-          provider: 'openai',
-          label: { en_US: 'OpenAI' },
-          tenant_id: 'workspace-1',
-          supported_model_types: ['llm'],
-        },
-      })
-      queryClient.setQueryData(key, { data: [model] })
-      const updatedModels = { data: [{ ...model, model: 'updated' }] }
-      const fetchModels = vi.fn().mockResolvedValue(updatedModels)
-      const observer = new QueryObserver(queryClient, {
-        queryKey: key,
-        queryFn: fetchModels,
-        staleTime: Infinity,
-      })
-      const unsubscribe = observer.subscribe(() => {})
-      const { result } = renderHook(() => ({
-        ...useRefreshModel(),
-        expanded: useModelProviderListExpanded('openai'),
-      }))
-      return { provider, key, updatedModels, fetchModels, unsubscribe, result }
-    }
-
-    it.each([
-      { refresh: false, active: true },
-      { refresh: true, active: false },
-    ])(
-      'invalidates without refetching when not both requested and configured ($refresh, $active)',
-      async ({ refresh, active }) => {
-        const { provider, key, fetchModels, unsubscribe, result } = setupRefreshModelTest(active)
-        await act(async () => result.current.handleRefreshModel(provider, undefined, refresh))
-        expect(result.current.expanded).toBe(false)
-        expect(fetchModels).not.toHaveBeenCalled()
-        expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-        unsubscribe()
-      },
-    )
-
-    it('expands and refetches the visible provider when configured and requested', async () => {
-      const { provider, key, updatedModels, fetchModels, unsubscribe, result } =
-        setupRefreshModelTest(true)
-      await act(async () => result.current.handleRefreshModel(provider, undefined, true))
-      expect(result.current.expanded).toBe(true)
-      await waitFor(() => expect(queryClient.getQueryData(key)).toEqual(updatedModels))
-      expect(fetchModels).toHaveBeenCalledTimes(1)
-      unsubscribe()
-    })
-  })
-
   describe('model credential dialog', () => {
     beforeAll(async () => {
       // Load the real lazy dialog before measuring its user interactions.
-      await import('../model-modal')
+      await import('../model-modal/credential-form')
     })
 
     function ModalLauncher({
@@ -809,7 +642,7 @@ describe('hooks', () => {
         createElement(ModalLauncher, {
           args: {
             provider: createCredentialProvider(),
-            configurateMethod: ConfigurationMethodEnum.predefinedModel,
+            type: 'provider-credential',
           },
         }),
       )
@@ -822,7 +655,7 @@ describe('hooks', () => {
       expect(saveModel).not.toHaveBeenCalled()
     })
 
-    it('opens a custom model form with the fixed name and type', async () => {
+    it('adds a credential for the given custom model', async () => {
       const user = userEvent.setup()
       renderCredentialComponent(
         createElement(ModalLauncher, {
@@ -831,13 +664,8 @@ describe('hooks', () => {
               configurate_methods: [ConfigurationMethodEnum.customizableModel],
               provider_credential_schema: { credential_form_schemas: [] },
             }),
-            configurateMethod: ConfigurationMethodEnum.customizableModel,
-            currentCustomConfigurationModelFixedFields: {
-              __model_name: 'gpt-4',
-              __model_type: ModelTypeEnum.textGeneration,
-            },
-            isModelCredential: true,
-            mode: ModelModalModeEnum.configModelCredential,
+            type: 'model-credential',
+            model: { model: 'gpt-4', model_type: ModelTypeEnum.textGeneration },
           },
         }),
       )
@@ -847,7 +675,7 @@ describe('hooks', () => {
         params: { provider: 'openai' },
         body: {
           credential_id: undefined,
-          credentials: { api_key: 'new-key' },
+          credentials: { api_key: 'new-key', __model_name: 'gpt-4', __model_type: 'llm' },
           name: 'My key',
           model: 'gpt-4',
           model_type: 'llm',
@@ -855,7 +683,7 @@ describe('hooks', () => {
       })
     })
 
-    it('preserves the model credential identity and delivers actual saved form values to its caller', async () => {
+    it('preserves the model credential identity and delivers the saved credential to its caller', async () => {
       const user = userEvent.setup()
       const provider = createCredentialProvider()
       const credential = { credential_id: 'cred-1', credential_name: 'Existing key' }
@@ -864,13 +692,11 @@ describe('hooks', () => {
       renderCredentialComponent(
         createElement(ModalLauncher, {
           args: {
+            type: 'model-credential',
             provider,
-            configurateMethod: ConfigurationMethodEnum.predefinedModel,
-            isModelCredential: true,
             credential,
             model,
             onSave: onUpdate,
-            mode: ModelModalModeEnum.configModelCredential,
           },
         }),
       )
@@ -890,7 +716,10 @@ describe('hooks', () => {
       })
       expect(onUpdate).toHaveBeenCalledExactlyOnceWith(
         credential,
-        expect.objectContaining({ api_key: 'new-key', __authorization_name__: 'My key' }),
+        expect.objectContaining({
+          name: 'My key',
+          credentials: expect.objectContaining({ api_key: 'new-key' }),
+        }),
       )
       expect(saveProvider).not.toHaveBeenCalled()
       expect(saveModel).not.toHaveBeenCalled()

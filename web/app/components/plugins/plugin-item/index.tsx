@@ -1,18 +1,12 @@
-'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import type { PluginDetail } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import {
-  RiArrowRightUpLine,
-  RiBugLine,
-  RiErrorWarningLine,
-  RiHardDrive3Line,
-  RiLoginCircleLine,
-} from '@remixicon/react'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
@@ -21,7 +15,6 @@ import { useMarketplace } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
-import Badge from '../../base/badge'
 import Verified from '../base/badges/verified'
 import Description from '../card/base/description'
 import OrgInfo from '../card/base/org-info'
@@ -30,21 +23,63 @@ import { usePluginPageContext } from '../plugin-page/context'
 import { PluginSource } from '../types'
 import Action from './action'
 
-type Props = Readonly<{
+type PluginItemSummaryProps = {
+  className?: string
+  description: ReactNode
+  icon: ReactNode
+  title: ReactNode
+}
+
+function PluginItemSummary({ className, description, icon, title }: PluginItemSummaryProps) {
+  return (
+    <div
+      className={cn(
+        'relative rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-3',
+        className,
+      )}
+    >
+      <div className="flex">
+        {icon}
+        <div className="ms-3 w-0 grow">
+          <div className="flex h-5 items-center">{title}</div>
+          <div className="relative flex h-4 min-w-0 items-center">{description}</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function PluginItemSkeleton() {
+  return (
+    <div className="flex min-w-[min(100%,496px)] flex-1 flex-col overflow-hidden rounded-xl bg-background-section-burn p-0.75">
+      <PluginItemSummary
+        icon={<Skeleton className="size-10 rounded-[10px]" />}
+        title={<SkeletonText className="w-2/5 system-md-semibold" />}
+        description={<SkeletonText className="w-4/5 system-xs-regular" />}
+      />
+      <div className="flex h-6.5 items-center justify-between gap-x-2 px-3 pt-1.5 pb-1">
+        <SkeletonText className="w-28 system-xs-regular" />
+        <SkeletonText className="w-24 system-2xs-medium-uppercase" />
+      </div>
+    </div>
+  )
+}
+
+type Props = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   className?: string
   onDelete?: () => void
   plugin: PluginDetail
-}>
+}
 
-const PluginItem: FC<Props> = ({
+const PluginItem = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   className,
   onDelete,
   plugin,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
   const selectedPluginID = usePluginPageContext((v) =>
@@ -100,7 +135,7 @@ const PluginItem: FC<Props> = ({
 
   const getValueFromI18nObject = useRenderI18nObject()
   const title = getValueFromI18nObject(label)
-  const titleId = React.useId()
+  const titleId = useId()
   const descriptionText = getValueFromI18nObject(description)
   const marketplace = useMarketplace()
   return (
@@ -120,84 +155,85 @@ const PluginItem: FC<Props> = ({
         className="absolute inset-0 z-10 rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => setSelectedItem({ type: 'plugin', id: plugin.plugin_id })}
       />
-      <div
-        className={cn(
-          'relative rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-3',
-          className,
-        )}
-      >
-        {/* Header */}
-        <div className="flex">
+      <PluginItemSummary
+        className={className}
+        icon={
           <PluginIdentityIcon
             size={40}
             src={getWorkspacePluginIconUrl(icon, tenant_id)}
             darkSrc={getWorkspacePluginIconUrl(icon_dark, tenant_id)}
             category={category}
           />
-          <div className="ms-3 w-0 grow">
-            <div className="flex h-5 items-center">
-              <div id={titleId} className="min-w-0">
-                <Title title={title} />
-              </div>
-              {verified && (
-                <Verified
-                  className="ms-0.5 size-4"
-                  text={t(($) => $['marketplace.verifiedTip'], { ns: 'plugin' })}
-                />
-              )}
-              {!isDifyVersionCompatible && (
-                <Popover>
-                  <PopoverTrigger
-                    openOnHover
-                    aria-label={t(($) => $.difyVersionNotCompatible, {
-                      ns: 'plugin',
-                      minimalDifyVersion: declarationMeta.minimum_dify_version ?? '0.0.0',
-                    })}
-                    className="relative z-20 ms-0.5 inline-flex size-4 shrink-0 border-0 bg-transparent p-0"
-                  >
-                    <RiErrorWarningLine color="red" className="size-4 text-text-accent" />
-                  </PopoverTrigger>
-                  <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
-                    {t(($) => $.difyVersionNotCompatible, {
-                      ns: 'plugin',
-                      minimalDifyVersion: declarationMeta.minimum_dify_version ?? '0.0.0',
-                    })}
-                  </PopoverContent>
-                </Popover>
-              )}
-              <Badge
-                className="ms-1 shrink-0"
-                text={source === PluginSource.github ? plugin.meta!.version : plugin.version}
-                hasRedCornerMark={
-                  source === PluginSource.marketplace &&
-                  !!plugin.latest_version &&
-                  plugin.latest_version !== plugin.version
-                }
+        }
+        title={
+          <>
+            <div id={titleId} className="min-w-0">
+              <Title title={title} />
+            </div>
+            {verified && (
+              <Verified
+                className="ms-0.5 size-4"
+                text={t(($) => $['marketplace.verifiedTip'], { ns: 'plugin' })}
+              />
+            )}
+            {!isDifyVersionCompatible && (
+              <Popover>
+                <PopoverTrigger
+                  openOnHover
+                  aria-label={t(($) => $.difyVersionNotCompatible, {
+                    ns: 'plugin',
+                    minimalDifyVersion: declarationMeta.minimum_dify_version ?? '0.0.0',
+                  })}
+                  className="relative z-20 ms-0.5 inline-flex size-4 shrink-0 border-0 bg-transparent p-0"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-error-warning-line size-4 text-text-destructive"
+                  />
+                </PopoverTrigger>
+                <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
+                  {t(($) => $.difyVersionNotCompatible, {
+                    ns: 'plugin',
+                    minimalDifyVersion: declarationMeta.minimum_dify_version ?? '0.0.0',
+                  })}
+                </PopoverContent>
+              </Popover>
+            )}
+            <span className="relative ms-1 inline-flex shrink-0">
+              <Badge>
+                {source === PluginSource.github ? plugin.meta!.version : plugin.version}
+              </Badge>
+              {source === PluginSource.marketplace &&
+                !!plugin.latest_version &&
+                plugin.latest_version !== plugin.version && (
+                  <StatusDot status="error" size="sm" className="absolute -inset-e-0.5 -top-0.5" />
+                )}
+            </span>
+          </>
+        }
+        description={
+          <>
+            <Description
+              className="min-w-0 flex-1"
+              text={descriptionText}
+              descriptionLineRows={1}
+            />
+            <div className="pointer-events-none absolute inset-e-0 z-20 shrink-0 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:relative group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:relative group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:relative [@media(hover:none)]:opacity-100">
+              <Action
+                pluginUniqueIdentifier={plugin_unique_identifier}
+                author={author}
+                pluginName={name}
+                isShowFetchNewVersion={canUpdatePlugin && source === PluginSource.github}
+                isShowInfo={source === PluginSource.github}
+                isShowDelete={canDeletePlugin}
+                meta={meta}
+                onDelete={onDelete}
+                category={category}
               />
             </div>
-            <div className="relative flex h-4 min-w-0 items-center">
-              <Description
-                className="min-w-0 flex-1 group-focus-within/plugin-item:pe-20 group-hover/plugin-item:pe-20 [@media(hover:none)]:pe-20"
-                text={descriptionText}
-                descriptionLineRows={1}
-              />
-              <div className="pointer-events-none absolute inset-e-0 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
-                <Action
-                  pluginUniqueIdentifier={plugin_unique_identifier}
-                  author={author}
-                  pluginName={name}
-                  isShowFetchNewVersion={canUpdatePlugin && source === PluginSource.github}
-                  isShowInfo={source === PluginSource.github}
-                  isShowDelete={canDeletePlugin}
-                  meta={meta}
-                  onDelete={onDelete}
-                  category={category}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
       <div className="flex h-6.5 items-center gap-x-2 px-3 pt-1.5 pb-1">
         {/* Organization & Name */}
         <div className="flex grow items-center overflow-hidden">
@@ -210,7 +246,7 @@ const PluginItem: FC<Props> = ({
             <>
               <div className="mx-2 system-xs-regular text-text-quaternary">·</div>
               <div className="flex items-center gap-x-1 overflow-hidden system-xs-regular text-text-tertiary">
-                <RiLoginCircleLine className="size-3 shrink-0" />
+                <span aria-hidden="true" className="i-ri-login-circle-line size-3 shrink-0" />
                 <span
                   className="truncate"
                   title={t(($) => $.endpointsEnabled, { ns: 'plugin', num: endpointCount })}
@@ -224,55 +260,51 @@ const PluginItem: FC<Props> = ({
         {/* Source */}
         <div className="flex shrink-0 items-center">
           {source === PluginSource.github && (
-            <>
-              <a
-                href={`https://github.com/${meta!.repo}`}
-                target="_blank"
-                className="relative z-20 flex items-center gap-1"
-              >
-                <div className="system-2xs-medium-uppercase text-text-tertiary">
-                  {t(($) => $.from, { ns: 'plugin' })}
-                </div>
-                <div className="flex items-center space-x-0.5 text-text-secondary">
-                  <span aria-hidden className="i-custom-public-common-github size-3" />
-                  <div className="system-2xs-semibold-uppercase">GitHub</div>
-                  <RiArrowRightUpLine className="size-3" />
-                </div>
-              </a>
-            </>
+            <a
+              href={`https://github.com/${meta!.repo}`}
+              target="_blank"
+              className="relative z-20 flex items-center gap-1"
+            >
+              <div className="system-2xs-medium-uppercase text-text-tertiary">
+                {t(($) => $.from, { ns: 'plugin' })}
+              </div>
+              <div className="flex items-center space-x-0.5 text-text-secondary">
+                <span aria-hidden className="i-custom-public-common-github size-3" />
+                <div className="system-2xs-semibold-uppercase">GitHub</div>
+                <span aria-hidden="true" className="i-ri-arrow-right-up-line size-3" />
+              </div>
+            </a>
           )}
           {source === PluginSource.marketplace && marketplace && (
-            <>
-              <a
-                href={marketplace.plugin({ org: author, name }, { theme })}
-                target="_blank"
-                className="relative z-20 flex items-center gap-0.5"
-              >
-                <div className="system-2xs-medium-uppercase text-text-tertiary">
-                  {t(($) => $.from, { ns: 'plugin' })}{' '}
-                  <span className="text-text-secondary">marketplace</span>
-                </div>
-                <RiArrowRightUpLine className="size-3 text-text-secondary" />
-              </a>
-            </>
+            <a
+              href={marketplace.plugin({ org: author, name }, { theme })}
+              target="_blank"
+              className="relative z-20 flex items-center gap-0.5"
+            >
+              <div className="system-2xs-medium-uppercase text-text-tertiary">
+                {t(($) => $.from, { ns: 'plugin' })}{' '}
+                <span className="text-text-secondary">marketplace</span>
+              </div>
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-up-line size-3 text-text-secondary"
+              />
+            </a>
           )}
           {source === PluginSource.local && (
-            <>
-              <div className="flex items-center gap-1">
-                <RiHardDrive3Line className="size-3 text-text-tertiary" />
-                <div className="system-2xs-medium-uppercase text-text-tertiary">Local Plugin</div>
-              </div>
-            </>
+            <div className="flex items-center gap-1">
+              <span
+                aria-hidden="true"
+                className="i-ri-hard-drive-3-line size-3 text-text-tertiary"
+              />
+              <div className="system-2xs-medium-uppercase text-text-tertiary">Local Plugin</div>
+            </div>
           )}
           {source === PluginSource.debugging && (
-            <>
-              <div className="flex items-center gap-1">
-                <RiBugLine className="size-3 text-text-warning" />
-                <div className="system-2xs-medium-uppercase text-text-warning">
-                  Debugging Plugin
-                </div>
-              </div>
-            </>
+            <div className="flex items-center gap-1">
+              <span aria-hidden="true" className="i-ri-bug-line size-3 text-text-warning" />
+              <div className="system-2xs-medium-uppercase text-text-warning">Debugging Plugin</div>
+            </div>
           )}
         </div>
         {/* Deprecated */}
@@ -291,4 +323,4 @@ const PluginItem: FC<Props> = ({
   )
 }
 
-export default React.memo(PluginItem)
+export default memo(PluginItem)

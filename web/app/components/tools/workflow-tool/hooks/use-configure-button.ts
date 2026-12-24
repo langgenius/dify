@@ -8,14 +8,18 @@ import type {
 } from '@/app/components/tools/types'
 import type { InputVar } from '@/app/components/workflow/types'
 import type { PublishWorkflowParams } from '@/types/workflow'
-import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { selectWorkflowToolDetail } from '@/app/components/tools/utils/query-select'
+import {
+  toWorkflowToolCreateBody,
+  toWorkflowToolUpdateBody,
+} from '@/app/components/tools/utils/request-body'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { createWorkflowToolProvider, saveWorkflowToolProvider } from '@/service/tools'
+import { getErrorMessage } from '@/utils/error-message'
 
 // region Pure helpers
 
@@ -146,11 +150,17 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
     }),
   )
 
-  const invalidateDetail = () => invalidateQueryKeys(queryClient, [detailQueryKey])
-  const invalidateAllWorkflowTools = () =>
-    invalidateQueryKeys(queryClient, [
-      consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
-    ])
+  // The handlers toast a failed save together with a failed publish.
+  const { mutateAsync: createWorkflowToolProvider } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.workflow.create.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: saveWorkflowToolProvider } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.workflow.update.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   // Refetch when detailNeedUpdate becomes true
   useEffect(() => {
@@ -194,14 +204,12 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
   const handleCreate = async (data: WorkflowToolProviderRequest & { workflow_app_id: string }) => {
     try {
       await handlePublish()
-      await createWorkflowToolProvider(data)
-      invalidateAllWorkflowTools()
+      await createWorkflowToolProvider({ body: toWorkflowToolCreateBody(data) })
       onRefreshData?.()
-      invalidateDetail()
       toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
       onConfigured?.()
     } catch (e) {
-      toast.error((e as Error).message)
+      toast.error(getErrorMessage(e))
     }
   }
 
@@ -214,14 +222,12 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
   ) => {
     try {
       await handlePublish()
-      await saveWorkflowToolProvider(data)
+      await saveWorkflowToolProvider({ body: toWorkflowToolUpdateBody(data) })
       onRefreshData?.()
-      invalidateAllWorkflowTools()
-      invalidateDetail()
       toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
       onConfigured?.()
     } catch (e) {
-      toast.error((e as Error).message)
+      toast.error(getErrorMessage(e))
     }
   }
 

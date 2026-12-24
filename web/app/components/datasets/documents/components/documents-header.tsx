@@ -1,10 +1,8 @@
-'use client'
-import type { FC } from 'react'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import type {
   BuiltInMetadataItem,
   MetadataItemWithValueLength,
 } from '@/app/components/datasets/metadata/types'
-import type { SortType } from '@/service/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -59,7 +57,7 @@ type DocumentsHeaderProps = {
   onAddDocument: () => void
 }
 
-const DocumentsHeader: FC<DocumentsHeaderProps> = ({
+const DocumentsHeader = ({
   datasetId,
   dataSourceType,
   embeddingAvailable,
@@ -84,7 +82,7 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
   onDeleteMetaData,
   onBuiltInEnabledChange,
   onAddDocument,
-}) => {
+}: DocumentsHeaderProps) => {
   const { t } = useTranslation(['dataset', 'datasetDocuments'])
   const statusFilterId = useId()
   const statusFilterLabelId = useId()
@@ -213,7 +211,7 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
           />
           {embeddingAvailable && canAddDocument && (
             <Button variant="primary" onClick={onAddDocument} className="shrink-0">
-              <span className="i-heroicons-plus-solid size-4 stroke-current" />
+              <span aria-hidden="true" className="i-ri-add-line size-4" />
               {addButtonText}
             </Button>
           )}

@@ -93,7 +93,7 @@ export function AutocompleteGroupsDemo() {
         <AutocompleteInputGroup>
           <AutocompleteInput placeholder="Pick a header or enter X-…" />
           <AutocompleteClear />
-          <AutocompleteTrigger className="data-popup-open:bg-components-input-bg-hover data-popup-open:text-text-secondary" />
+          <AutocompleteTrigger />
         </AutocompleteInputGroup>
         <AutocompletePortal>
           <AutocompletePositioner>

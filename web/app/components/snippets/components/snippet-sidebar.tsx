@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputVar } from '@/app/components/workflow/types'
 import type { InputVar as PipelineInputVar } from '@/models/pipeline'
 import type { SnippetDetail, SnippetSection } from '@/models/snippet'
@@ -150,8 +148,6 @@ export const SnippetSidebarContent = ({
             name={t(($) => $.title, { ns: 'evaluation' })}
             href={`/snippets/${snippet.id}/evaluation`}
             active={section === 'evaluation'}
-            disabled={!snippet.is_published}
-            disabledReason={t(($) => $.unavailableUntilPublished, { ns: 'evaluation' })}
             iconMap={{ selected: 'i-ri-flask-fill', normal: 'i-ri-flask-line' }}
           />
         )}

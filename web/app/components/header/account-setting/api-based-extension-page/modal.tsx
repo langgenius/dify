@@ -2,10 +2,12 @@ import type {
   ApiBasedExtensionPayload,
   ApiBasedExtensionResponse,
 } from '@dify/contracts/api/console/api-based-extension/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -21,19 +23,17 @@ import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 
-type ApiBasedExtensionModalProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type ApiBasedExtensionModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   onSaved: () => void
 } & (
-  | {
-      mode: 'create'
-    }
-  | {
-      mode: 'edit'
-      apiBasedExtension: ApiBasedExtensionResponse
-    }
-)
+    | {
+        mode: 'create'
+      }
+    | {
+        mode: 'edit'
+        apiBasedExtension: ApiBasedExtensionResponse
+      }
+  )
 
 export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
   const { open, mode, onOpenChange, onSaved } = props
@@ -94,7 +94,7 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-160">
+      <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>
             {mode === 'edit'
@@ -154,6 +154,7 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
               <FieldLabel>{apiKeyLabel}</FieldLabel>
               <Input
                 required
+                autoComplete="off"
                 defaultValue={editingApiBasedExtension?.api_key || ''}
                 placeholder={t(($) => $['apiBasedExtension.modal.apiKey.placeholder'], {
                   ns: 'common',
@@ -166,9 +167,9 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
             </Field>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button type="button" />}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
+            </DialogClose>
             <Button type="submit" variant="primary" disabled={isSaving}>
               {t(($) => $['operation.save'], { ns: 'common' })}
             </Button>

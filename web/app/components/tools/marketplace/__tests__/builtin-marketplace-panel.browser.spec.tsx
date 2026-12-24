@@ -4,7 +4,7 @@ import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { marketplaceLinks } from '@/features/marketplace/links'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -81,6 +81,26 @@ async function renderPanel(keywords = '', tagFilterValue: string[] = [], belowFo
   return screen
 }
 
+it('keeps the place of the first collection while the catalog loads', async () => {
+  const collections = hold(fake.marketplace.collections)
+  const screen = await renderPanel()
+  const status = screen.getByRole('status', { name: 'common.loading' })
+  await expect.element(status).toBeVisible()
+  const placeholder = status.element().querySelector('.grid')!.getBoundingClientRect()
+
+  await collections.arrived
+  // The catalog API sends collections without a description.
+  collections.resolve({ data: { collections: [{ ...collection, description: { en_US: '' } }] } })
+
+  await expect.element(screen.getByText('Weather Tool', { exact: true })).toBeVisible()
+  await expect.element(status).not.toBeInTheDocument()
+  const card = document
+    .querySelector('[data-marketplace-collection] .grid')!
+    .firstElementChild!.getBoundingClientRect()
+  expect(card.top).toBeCloseTo(placeholder.top, 0)
+  expect(card.left).toBeCloseTo(placeholder.left, 0)
+})
+
 it('loads marketplace tools when native scrolling reveals the catalog', async () => {
   const screen = await renderPanel('', [], true)
   await expect.element(screen.getByText('Installed tools')).toBeVisible()
@@ -125,4 +145,15 @@ it('scrolls the catalog into view from the real marketplace arrow', async () => 
     .poll(() => heading.element().getBoundingClientRect().top)
     .toBeGreaterThanOrEqual(bounds.top)
   expect(heading.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(bounds.bottom)
+})
+
+it('offers another try when the installed plugins fail to load', async () => {
+  fake.console.workspaces.current.plugin.installedIds.get.mockImplementationOnce(() => {
+    throw apiError({ status: 500, message: 'Unavailable' })
+  })
+  const screen = await renderPanel()
+  await expect.element(screen.getByRole('alert')).toMatchTextContent('common.errorBoundary.title')
+  await screen.getByRole('button', { name: 'common.operation.retry' }).click()
+  await expect.element(screen.getByText('Weather Tool', { exact: true })).toBeVisible()
+  await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
 })

@@ -1,5 +1,3 @@
-'use client'
-
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -7,18 +5,19 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { ConsentHeading } from '@/features/auth-consent/consent-heading'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
 import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { deviceLookup } from '@/service/device-flow'
-import AuthorizeAccount from './components/authorize-account'
-import AuthorizeSSO from './components/authorize-sso'
-import Chooser from './components/chooser'
-import CodeInput from './components/code-input'
-import { classifyLookupError, ssoErrorCopy } from './utils/error-copy'
-import { isValidUserCode } from './utils/user-code'
+import AuthorizeAccount from './_components/authorize-account'
+import AuthorizeSSO from './_components/authorize-sso'
+import Chooser from './_components/chooser'
+import CodeInput from './_components/code-input'
+import { classifyLookupError, ssoErrorCopy } from './_utils/error-copy'
+import { isValidUserCode } from './_utils/user-code'
 
 type View =
   | { kind: 'code_entry' }
@@ -161,17 +160,17 @@ export default function DevicePage() {
   return (
     <>
       {view.kind === 'code_entry' && (
-        <div className="flex flex-col gap-5">
-          <div>
-            <h1 className="text-2xl font-semibold text-text-primary">
-              {t(($) => $['codeEntry.title'])}
-            </h1>
-            <p className="mt-2 text-sm text-text-secondary">{t(($) => $['codeEntry.subtitle'])}</p>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <ConsentHeading title={t(($) => $['codeEntry.title'])} />
+            <p className="body-md-regular text-text-secondary">
+              {t(($) => $['codeEntry.subtitle'])}
+            </p>
           </div>
           <CodeInput value={typed} onChange={setTyped} />
           <Button
             variant="primary"
-            size="large"
+            size="lg"
             className="w-full"
             onClick={onContinue}
             disabled={!isValidUserCode(typed)}
@@ -182,12 +181,10 @@ export default function DevicePage() {
       )}
 
       {view.kind === 'chooser' && (
-        <div className="flex flex-col gap-5">
-          <div>
-            <h1 className="text-2xl font-semibold text-text-primary">
-              {t(($) => $['chooser.title'])}
-            </h1>
-            <p className="mt-2 text-sm text-text-secondary">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <ConsentHeading title={t(($) => $['chooser.title'])} />
+            <p className="body-md-regular text-text-secondary">
               <Trans
                 i18nKey={($) => $['chooser.subtitle']}
                 ns="deviceFlow"
@@ -332,7 +329,7 @@ export default function DevicePage() {
           <Separator decorative className="my-3 h-[0.5px]" />
           <Button
             variant="primary"
-            size="large"
+            size="lg"
             className="w-full"
             onClick={() => {
               setErrMsg(null)

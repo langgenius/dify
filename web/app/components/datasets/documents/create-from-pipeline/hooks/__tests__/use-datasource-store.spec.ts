@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
-import type { DataSourceNotionWorkspace, NotionPage } from '@/models/common'
+import type { NotionPage } from '@/models/common'
 import type { CrawlResultItem, FileItem } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { act, renderHook } from '@testing-library/react'
-import * as React from 'react'
+import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CrawlStep } from '@/models/datasets'
 import { createDataSourceStore, DataSourceContext } from '../../data-source/store'
@@ -16,7 +16,7 @@ import {
 
 const createWrapper = (store: ReturnType<typeof createDataSourceStore>) => {
   return ({ children }: { children: ReactNode }) =>
-    React.createElement(DataSourceContext.Provider, { value: store }, children)
+    createElement(DataSourceContext.Provider, { value: store }, children)
 }
 
 const fileItem = (id: string, name: string): FileItem => ({
@@ -32,12 +32,6 @@ const page: NotionPage = {
   parent_id: '',
   type: 'page',
   is_bound: true,
-}
-const workspace: DataSourceNotionWorkspace = {
-  workspace_id: 'w1',
-  workspace_name: 'Docs',
-  workspace_icon: null,
-  pages: [page],
 }
 const website: CrawlResultItem = {
   title: 'Test',
@@ -82,25 +76,17 @@ describe('useOnlineDocument', () => {
     store = createDataSourceStore()
   })
 
-  it('should build PagesMapAndSelectedPagesId from documentsData', () => {
-    store.getState().setDocumentsData([workspace])
-
-    const { result } = renderHook(() => useOnlineDocument(), { wrapper: createWrapper(store) })
-    expect(result.current.PagesMapAndSelectedPagesId).toHaveProperty('p1')
-    expect(result.current.PagesMapAndSelectedPagesId.p1!.workspace_id).toBe('w1')
-  })
-
   it('should clear online document data', () => {
-    store.getState().setDocumentsData([workspace])
     store.getState().setSearchValue('test')
     store.getState().setOnlineDocuments([page])
 
-    const { result } = renderHook(() => useOnlineDocument(), { wrapper: createWrapper(store) })
+    const { result } = renderHook(() => useOnlineDocument(), {
+      wrapper: createWrapper(store),
+    })
     act(() => {
       result.current.clearOnlineDocumentData()
     })
 
-    expect(store.getState().documentsData).toEqual([])
     expect(store.getState().searchValue).toBe('')
     expect(store.getState().onlineDocuments).toEqual([])
   })

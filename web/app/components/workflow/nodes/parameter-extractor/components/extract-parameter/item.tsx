@@ -1,4 +1,3 @@
-'use client'
 import type { Param } from '../../types'
 import type { MoreInfo } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -7,12 +6,12 @@ import { ParameterDialog } from './update'
 
 const i18nPrefix = 'nodes.parameterExtractor'
 
-type Props = Readonly<{
+type Props = {
   payload: Param
   readonly: boolean
   onSave: (payload: Param, moreInfo?: MoreInfo) => void
   onDelete: () => void
-}>
+}
 
 export function ParameterItem({ payload, readonly, onSave, onDelete }: Props) {
   const { t } = useTranslation(['common', 'workflowModels'])

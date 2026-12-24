@@ -1,6 +1,7 @@
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { NodeDefault, OnSelectBlock } from '../types'
 import type { BlockClassification } from './types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import {
   createPreviewCardHandle,
   PreviewCard,
@@ -10,7 +11,6 @@ import { groupBy } from 'es-toolkit/compat'
 import { Fragment, memo, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
-import Badge from '@/app/components/base/badge'
 import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import BlockIcon from '../block-icon'
 import { useHumanInputMigration } from '../nodes/human-input-v2/migration/context'
@@ -190,18 +190,14 @@ const Blocks = ({
                         {block.metaData.title}
                       </span>
                       {block.metaData.type === BlockEnum.KnowledgeRetrievalV2 && (
-                        <Badge
-                          size="xs"
-                          variant="dimm"
-                          text={t(($) => $['menus.status'], { ns: 'navigation' })}
-                          className="ms-2 shrink-0"
-                        />
+                        <Badge size="xs" className="ms-2">
+                          {t(($) => $['menus.status'], { ns: 'navigation' })}
+                        </Badge>
                       )}
                       {block.metaData.type === BlockEnum.LoopEnd && (
-                        <Badge
-                          text={t(($) => $['nodes.loop.loopNode'], { ns: 'workflowLogic' })}
-                          className="ms-2 shrink-0"
-                        />
+                        <Badge className="ms-2">
+                          {t(($) => $['nodes.loop.loopNode'], { ns: 'workflowLogic' })}
+                        </Badge>
                       )}
                     </button>
                   }

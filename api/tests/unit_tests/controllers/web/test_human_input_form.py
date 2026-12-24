@@ -9,7 +9,6 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
@@ -17,13 +16,8 @@ import controllers.web.human_input_form as human_input_module
 from controllers.common.errors import NotFoundError
 from controllers.web.error import WebFormRateLimitExceededError
 from core.repositories.human_input_repository import HumanInputFormRecord
-from core.workflow.nodes.human_input.entities import (
-    FormDefinition,
-    ParagraphInputConfig,
-    SelectInputConfig,
-    StringListSource,
-)
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig
+from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from models import Tenant
 from models.account import TenantStatus
 from models.enums import CustomizeTokenStrategy
@@ -43,24 +37,9 @@ pytestmark = [
 
 
 @pytest.fixture
-def app() -> Flask:
-    """Configure a minimal Flask app for request contexts."""
+def database_session(sqlite_session: Session) -> Session:
+    """Return the shared SQLite session bound to core.db.session_factory."""
 
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    return app
-
-
-@pytest.fixture
-def database_session(
-    sqlite_session: Session,
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-) -> Session:
-    """Bind controller database access to the shared SQLite session."""
-
-    database = SimpleNamespace(engine=sqlite_engine, session=sqlite_session)
-    monkeypatch.setattr(human_input_module, "db", database)
     return sqlite_session
 
 
@@ -104,15 +83,20 @@ def _persist_app_site(session: Session, *, include_site: bool = True) -> tuple[T
     return tenant, app_model, site
 
 
-def _public_form(recipient_type: RecipientType) -> Form:
+def _public_form(
+    recipient_type: RecipientType,
+    *,
+    tenant_id: str = "tenant-id",
+    app_id: str = "app-id",
+) -> Form:
     expiration = datetime(2099, 1, 1, tzinfo=UTC)
     return Form(
         HumanInputFormRecord(
             form_id="form-id",
             workflow_run_id=None,
             node_id="node-id",
-            tenant_id="tenant-id",
-            app_id="app-id",
+            tenant_id=tenant_id,
+            app_id=app_id,
             form_kind=HumanInputFormKind.DELIVERY_TEST,
             definition=FormDefinition(form_content="Approve", rendered_content="Approve", expiration_time=expiration),
             rendered_content="Approve",
@@ -242,80 +226,6 @@ def test_get_form_includes_site(
     limiter_mock.increment_rate_limit.assert_called_once_with("203.0.113.10")
 
 
-def test_get_form_uses_runtime_select_options(
-    monkeypatch: pytest.MonkeyPatch, app: Flask, database_session: Session
-) -> None:
-    """GET returns variable-backed select options resolved from runtime state."""
-
-    expiration_time = datetime(2099, 1, 1, tzinfo=UTC)
-    _, app_model, _ = _persist_app_site(database_session)
-    configured_inputs = [
-        {
-            "type": "select",
-            "output_variable_name": "decision",
-            "option_source": {
-                "type": "variable",
-                "selector": ["start", "options"],
-                "value": ["configured"],
-            },
-        }
-    ]
-    runtime_inputs = [
-        SelectInputConfig(
-            output_variable_name="decision",
-            option_source=StringListSource(
-                type=ValueSourceType.VARIABLE,
-                selector=["start", "options"],
-                value=["approve", "reject"],
-            ),
-        )
-    ]
-
-    class _FakeDefinition:
-        def model_dump(self, mode: str | None = None) -> dict[str, object]:
-            return {
-                "form_content": "Raw content",
-                "rendered_content": "Rendered",
-                "inputs": configured_inputs,
-                "default_values": {},
-                "user_actions": [],
-            }
-
-    class _FakeForm:
-        def __init__(self, expiration: datetime):
-            self.workflow_run_id: str | None = None
-            self.app_id = app_model.id
-            self.tenant_id = app_model.tenant_id
-            self.recipient_type = RecipientType.STANDALONE_WEB_APP
-            self.expiration_time = expiration
-
-        def get_definition(self) -> _FakeDefinition:
-            return _FakeDefinition()
-
-    limiter_mock = MagicMock()
-    limiter_mock.is_rate_limited.return_value = False
-    monkeypatch.setattr(human_input_module, "_FORM_ACCESS_RATE_LIMITER", limiter_mock)
-    monkeypatch.setattr(human_input_module, "extract_remote_ip", lambda req: "203.0.113.10")
-
-    form = _FakeForm(expiration_time)
-    service_mock = MagicMock()
-    service_mock.get_form_by_token.return_value = form
-    service_mock.resolve_form_inputs.return_value = runtime_inputs
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
-
-    def mock_get_features(tenant_id: str, exclude_vector_space: bool = False) -> FeatureModel:
-        return FeatureModel(can_replace_logo=True)
-
-    monkeypatch.setattr(human_input_module.FeatureService, "get_features", mock_get_features)
-
-    with app.test_request_context("/api/form/human_input/token-1", method="GET"):
-        response = HumanInputFormApi().get("token-1")
-
-    body = response
-    assert body["inputs"] == [input_config.model_dump(mode="json") for input_config in runtime_inputs]
-    service_mock.resolve_form_inputs.assert_called_once_with(form)
-
-
 @pytest.mark.parametrize(
     "recipient_type",
     [
@@ -366,31 +276,9 @@ def test_get_form_rejects_console_tokens(
 ) -> None:
     """Console tokens cannot disclose a form through the public Web API."""
 
-    expiration_time = datetime(2099, 1, 2, tzinfo=UTC)
     _, app_model, _ = _persist_app_site(database_session)
 
-    class _FakeDefinition:
-        def model_dump(self, mode: str | None = None) -> dict[str, object]:
-            return {
-                "form_content": "Raw content",
-                "rendered_content": "Rendered",
-                "inputs": [],
-                "default_values": {},
-                "user_actions": [],
-            }
-
-    class _FakeForm:
-        def __init__(self, expiration: datetime):
-            self.workflow_run_id: str | None = None
-            self.app_id = app_model.id
-            self.tenant_id = app_model.tenant_id
-            self.expiration_time = expiration
-            self.recipient_type = RecipientType.CONSOLE
-
-        def get_definition(self) -> _FakeDefinition:
-            return _FakeDefinition()
-
-    form = _FakeForm(expiration_time)
+    form = _public_form(RecipientType.CONSOLE, tenant_id=app_model.tenant_id, app_id=app_model.id)
     limiter_mock = MagicMock()
     limiter_mock.is_rate_limited.return_value = False
     monkeypatch.setattr(human_input_module, "_FORM_ACCESS_RATE_LIMITER", limiter_mock)
@@ -418,32 +306,9 @@ def test_get_form_raises_forbidden_when_site_missing(
 ) -> None:
     """GET raises Forbidden if site cannot be resolved."""
 
-    expiration_time = datetime(2099, 1, 3, tzinfo=UTC)
     _, app_model, _ = _persist_app_site(database_session, include_site=False)
 
-    class _FakeDefinition:
-        def model_dump(self, mode: str | None = None) -> dict[str, object]:
-            return {
-                "form_content": "Raw content",
-                "rendered_content": "Rendered",
-                "inputs": [],
-                "default_values": {},
-                "user_actions": [],
-            }
-
-    class _FakeForm:
-        recipient_type = RecipientType.STANDALONE_WEB_APP
-
-        def __init__(self, expiration: datetime):
-            self.workflow_run_id: str | None = None
-            self.app_id = app_model.id
-            self.tenant_id = app_model.tenant_id
-            self.expiration_time = expiration
-
-        def get_definition(self) -> _FakeDefinition:
-            return _FakeDefinition()
-
-    form = _FakeForm(expiration_time)
+    form = _public_form(RecipientType.STANDALONE_WEB_APP, tenant_id=app_model.tenant_id, app_id=app_model.id)
     limiter_mock = MagicMock()
     limiter_mock.is_rate_limited.return_value = False
     monkeypatch.setattr(human_input_module, "_FORM_ACCESS_RATE_LIMITER", limiter_mock)
@@ -464,34 +329,11 @@ def test_get_form_raises_forbidden_when_tenant_archived(
 ) -> None:
     """GET raises Forbidden when the app's tenant is archived."""
 
-    expiration_time = datetime(2099, 1, 3, tzinfo=UTC)
     tenant, app_model, _ = _persist_app_site(database_session)
     tenant.status = TenantStatus.ARCHIVE
     database_session.commit()
 
-    class _FakeDefinition:
-        def model_dump(self, mode: str | None = None) -> dict[str, object]:
-            return {
-                "form_content": "Raw content",
-                "rendered_content": "Rendered",
-                "inputs": [],
-                "default_values": {},
-                "user_actions": [],
-            }
-
-    class _FakeForm:
-        recipient_type = RecipientType.STANDALONE_WEB_APP
-
-        def __init__(self, expiration: datetime) -> None:
-            self.workflow_run_id: str | None = None
-            self.app_id: str = app_model.id
-            self.tenant_id: str = app_model.tenant_id
-            self.expiration_time: datetime = expiration
-
-        def get_definition(self) -> _FakeDefinition:
-            return _FakeDefinition()
-
-    form = _FakeForm(expiration_time)
+    form = _public_form(RecipientType.STANDALONE_WEB_APP, tenant_id=app_model.tenant_id, app_id=app_model.id)
     limiter_mock = MagicMock()
     limiter_mock.is_rate_limited.return_value = False
     monkeypatch.setattr(human_input_module, "_FORM_ACCESS_RATE_LIMITER", limiter_mock)
@@ -515,7 +357,7 @@ def test_get_form_raises_forbidden_when_tenant_archived(
     ],
 )
 def test_submit_form_accepts_public_tokens(
-    monkeypatch: pytest.MonkeyPatch, app: Flask, sqlite_engine: Engine, recipient_type: RecipientType
+    monkeypatch: pytest.MonkeyPatch, app: Flask, recipient_type: RecipientType
 ) -> None:
     """Web, email, and temporary Backstage links can submit through the public API."""
 
@@ -527,7 +369,6 @@ def test_submit_form_accepts_public_tokens(
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
     monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
-    monkeypatch.setattr(human_input_module, "db", SimpleNamespace(engine=sqlite_engine))
 
     with app.test_request_context(
         "/api/form/human_input/token-1",
@@ -595,12 +436,8 @@ def test_get_form_rate_limited(monkeypatch: pytest.MonkeyPatch, app: Flask) -> N
     service_mock.get_form_by_token.assert_not_called()
 
 
-def test_get_form_raises_expired(monkeypatch: pytest.MonkeyPatch, app: Flask, sqlite_engine: Engine) -> None:
-    class _FakeForm:
-        recipient_type = RecipientType.STANDALONE_WEB_APP
-        pass
-
-    form = _FakeForm()
+def test_get_form_raises_expired(monkeypatch: pytest.MonkeyPatch, app: Flask) -> None:
+    form = _public_form(RecipientType.STANDALONE_WEB_APP)
     limiter_mock = MagicMock()
     limiter_mock.is_rate_limited.return_value = False
     monkeypatch.setattr(human_input_module, "_FORM_ACCESS_RATE_LIMITER", limiter_mock)
@@ -609,7 +446,6 @@ def test_get_form_raises_expired(monkeypatch: pytest.MonkeyPatch, app: Flask, sq
     service_mock.get_form_by_token.return_value = form
     service_mock.ensure_form_active.side_effect = FormExpiredError("form-id")
     monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
-    monkeypatch.setattr(human_input_module, "db", SimpleNamespace(engine=sqlite_engine))
 
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         with pytest.raises(FormExpiredError):
@@ -650,3 +486,25 @@ def test_public_mutations_reject_console_tokens(
         api = HumanInputFormApi() if endpoint == "submit" else HumanInputFormUploadTokenApi()
         with pytest.raises(NotFoundError):
             api.post("token-1")
+
+
+def test_get_app_site_from_form_rejects_missing_or_mismatched_app(database_session: Session) -> None:
+    """Helper raises NotFoundError when App is absent or belongs to another tenant."""
+
+    _, app_model, _ = _persist_app_site(database_session)
+    missing_app_form = _public_form(
+        RecipientType.STANDALONE_WEB_APP,
+        tenant_id=app_model.tenant_id,
+        app_id=str(uuid4()),
+    )
+    mismatched_tenant_form = _public_form(
+        RecipientType.STANDALONE_WEB_APP,
+        tenant_id=str(uuid4()),
+        app_id=app_model.id,
+    )
+
+    with pytest.raises(NotFoundError):
+        human_input_module._get_app_site_from_form(missing_app_form)
+
+    with pytest.raises(NotFoundError):
+        human_input_module._get_app_site_from_form(mismatched_tenant_form)

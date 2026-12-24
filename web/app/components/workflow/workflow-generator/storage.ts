@@ -1,5 +1,7 @@
+import type { WorkflowGeneratorMode } from './types'
 import type { CompletionParams, Model } from '@/types/app'
 import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { useSessionStorage } from 'foxact/use-session-storage'
 import { ModelModeType } from '@/types/app'
 
 export const EMPTY_WORKFLOW_GENERATOR_MODEL: Model = {
@@ -8,6 +10,8 @@ export const EMPTY_WORKFLOW_GENERATOR_MODEL: Model = {
   mode: ModelModeType.chat,
   completion_params: {} as CompletionParams,
 }
+
+const EMPTY_WORKFLOW_GENERATOR_SUGGESTIONS: string[] = []
 
 const [useWorkflowGeneratorModel, _useWorkflowGeneratorModelValue, _useSetWorkflowGeneratorModel] =
   createLocalStorageState<Model>('workflow-gen-model', EMPTY_WORKFLOW_GENERATOR_MODEL)
@@ -21,4 +25,16 @@ const [
   _useSetWorkflowGeneratorLastInstruction,
 ] = createLocalStorageState<string>('workflow-gen-last-instruction', '')
 
-export { useWorkflowGeneratorLastInstruction, useWorkflowGeneratorModel }
+// Cached AI suggestions keyed per mode so Workflow / Chatflow don't clobber each
+// other and reopening with the same mode skips the refetch.
+const useWorkflowGeneratorSuggestions = (mode: WorkflowGeneratorMode) =>
+  useSessionStorage<string[]>(
+    `workflow-gen-suggestions-${mode}`,
+    EMPTY_WORKFLOW_GENERATOR_SUGGESTIONS,
+  )
+
+export {
+  useWorkflowGeneratorLastInstruction,
+  useWorkflowGeneratorModel,
+  useWorkflowGeneratorSuggestions,
+}

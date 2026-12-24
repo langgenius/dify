@@ -1,5 +1,4 @@
 import { screen, waitFor } from '@testing-library/react'
-import * as React from 'react'
 import { renderToString } from 'react-dom/server'
 import { useWebAppStore } from '@/context/web-app-context'
 import WebAppStoreProvider from '@/context/web-app-provider'

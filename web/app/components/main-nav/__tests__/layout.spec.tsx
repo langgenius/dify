@@ -3,8 +3,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider, useAtomValue, useSetAtom } from 'jotai'
 import { renderToString } from 'react-dom/server'
-import DatasetDocumentCreateFromPipelineDetailSidebarSlot from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/documents/create-from-pipeline/page'
-import DatasetDocumentCreateDetailSidebarSlot from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/documents/create/page'
+import { DatasetDetailSidebar } from '@/app/components/app-sidebar/dataset-detail-sidebar'
 import {
   detailSidebarModeAtom,
   setDetailSidebarModeAtom,
@@ -12,7 +11,7 @@ import {
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { usePathname } from '@/next/navigation'
 import { render } from '@/test/console/render'
-import MainNavLayout from '../layout'
+import MainNavLayout from '../main-nav-layout'
 
 function DetailSidebarModeProbe() {
   const mode = useAtomValue(detailSidebarModeAtom)
@@ -249,11 +248,8 @@ describe('MainNavLayout', () => {
   })
 
   it.each([
-    ['/datasets/dataset-1/documents/create', DatasetDocumentCreateDetailSidebarSlot],
-    [
-      '/datasets/dataset-1/documents/create-from-pipeline',
-      DatasetDocumentCreateFromPipelineDetailSidebarSlot,
-    ],
+    ['/datasets/dataset-1/documents/create', DatasetDetailSidebar],
+    ['/datasets/dataset-1/documents/create-from-pipeline', DatasetDetailSidebar],
   ] as const)(
     'keeps the Knowledge sidebar on document upload route %s',
     (pathname, SidebarSlot) => {

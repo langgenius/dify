@@ -1,14 +1,13 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
+import { getErrorMessage } from '@/utils/error-message'
 import ProviderConnections from './provider-connections'
 import ProviderHeader from './provider-header'
 import { useConnectionProvider } from './use-connection-provider'
@@ -67,8 +66,13 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
     router.replace('/connections')
   }, [noConnections, removal.isPending, removal.isSuccess, router, t])
 
-  if (metadata.isPending || list.isPending || noConnections)
-    return <LoadingPlaceholder className="py-8" />
+  if (metadata.isPending || list.isPending || noConnections) {
+    return (
+      <div className="flex w-full items-center justify-center py-8">
+        <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+      </div>
+    )
+  }
 
   return (
     <>
@@ -77,7 +81,7 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
         {(list.isError || metadata.isError) && (
           <div className="space-y-2">
             <p role="alert" className="system-sm-regular text-text-destructive">
-              {error?.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+              {getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
             </p>
             <Button
               onClick={() => {

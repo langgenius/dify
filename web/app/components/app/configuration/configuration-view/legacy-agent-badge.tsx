@@ -1,5 +1,3 @@
-'use client'
-
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
@@ -13,8 +11,6 @@ export function LegacyAgentBadge() {
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         type="button"
         className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded-[5px] border border-text-warning bg-components-badge-bg-dimm px-1.25 system-2xs-medium-uppercase whitespace-nowrap text-text-warning hover:bg-state-warning-hover"
       >

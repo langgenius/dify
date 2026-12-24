@@ -17,7 +17,7 @@ function sourceFile(name: string, lineCount: number): DemoSourceFile & { text: s
       <CodeBlock data-language="tsx">
         <code>
           {lines.map((line, index) => (
-            <span key={index} className="line">
+            <span key={line} className="line">
               {line}
               {index < lines.length - 1 && '\n'}
             </span>

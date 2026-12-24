@@ -1,6 +1,6 @@
 import type { EditorProps, OnMount } from '@monaco-editor/react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import * as React from 'react'
+import { useEffect, useRef } from 'react'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { ThemeProvider } from '@/features/theme/provider'
 import CodeEditor from '..'
@@ -20,10 +20,10 @@ vi.mock('@monaco-editor/react', async () => {
   await deferredChunk.promise
 
   const MockEditor = ({ value, onChange, onMount, options, theme }: EditorProps) => {
-    const onMountRef = React.useRef(onMount)
+    const onMountRef = useRef(onMount)
     onMountRef.current = onMount
 
-    React.useEffect(() => {
+    useEffect(() => {
       const editor = {
         getContentHeight: () => 20,
         getAction: () => null,

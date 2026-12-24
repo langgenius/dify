@@ -13,14 +13,14 @@ import { mergeRegister } from '@lexical/utils'
 import { COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
 import {
   isConversationVar,
   isENV,
   isGlobalVar,
   isRagVariableVar,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import VariableLabelInEditor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-editor'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
@@ -57,6 +57,8 @@ const HITLInputVariableBlockComponent = ({
   })()
   const [localWorkflowNodesMap, setLocalWorkflowNodesMap] =
     useState<WorkflowNodesMap>(workflowNodesMap)
+  // Lexical keeps the resolver the block was created with, which reads the graph of that moment.
+  const [localGetVarType, setLocalGetVarType] = useState(() => getVarType)
   const node = localWorkflowNodesMap[variables[isRagVar ? 1 : 0]!]
 
   const isException = isExceptionVariable(varName, node?.type)
@@ -99,6 +101,8 @@ const HITLInputVariableBlockComponent = ({
         UPDATE_WORKFLOW_NODES_MAP,
         (payload: UpdateWorkflowNodesMapPayload) => {
           setLocalWorkflowNodesMap(payload.workflowNodesMap)
+          const { getVarType } = payload
+          if (getVarType) setLocalGetVarType(() => getVarType)
           // Every rendered variable block must receive this broadcast update.
           return false
         },
@@ -124,7 +128,7 @@ const HITLInputVariableBlockComponent = ({
 
   return (
     <PreviewCard>
-      <PreviewCardTrigger delay={300} closeDelay={200} render={<div>{Item}</div>} />
+      <PreviewCardTrigger render={<div>{Item}</div>} />
       <PreviewCardPortal>
         <PreviewCardPositioner>
           <PreviewCardPopup>
@@ -132,8 +136,8 @@ const HITLInputVariableBlockComponent = ({
               nodeName={node.title}
               path={variables.slice(1)}
               varType={
-                getVarType
-                  ? getVarType({
+                localGetVarType
+                  ? localGetVarType({
                       nodeId: variables[0]!,
                       valueSelector: variables,
                     })

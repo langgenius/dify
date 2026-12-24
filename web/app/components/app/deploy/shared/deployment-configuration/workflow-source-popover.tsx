@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   WorkflowAsToolSource,
   WorkflowPath,
@@ -101,8 +99,6 @@ export function WorkflowDependencyPreview({
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         render={
           <button
             type="button"
@@ -139,8 +135,6 @@ export function SubworkflowSourceTitle({ source }: { source: WorkflowAsToolSourc
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         render={
           <button
             type="button"

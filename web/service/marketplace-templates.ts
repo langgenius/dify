@@ -1,5 +1,5 @@
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { marketplaceClient, marketplaceQuery } from '@/service/marketplace'
+import { marketplaceClient, marketplaceQuery } from './marketplace'
 
 export const useMarketplaceTemplateDetail = (templateId: string | null) => {
   return useQuery(

@@ -7,6 +7,7 @@ import { ModelCredentialDialog } from '@/app/components/header/account-setting/m
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createProviderResponseFixture } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -37,16 +38,13 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.delete': api.remove,
       'workspaces.current.modelProviders.byProvider.credentials.post': api.create,
       'workspaces.current.modelProviders.byProvider.credentials.put': api.edit,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': api.credentials,
       'workspaces.current.modelProviders.byProvider.credentials.get': async () => ({
         credentials: { api_key: 'same-key' },
@@ -93,12 +91,17 @@ const mockModel = {
   has_invalid_load_balancing_configs: false,
 }
 let credentialData: Awaited<ReturnType<typeof api.credentials>>
+// A credential write refreshes its domain, and the modal then restarts that read to reconcile
+// its draft: both reads stay pending until the scenario settles them.
+const holdCredentialReads = (read: Promise<typeof credentialData>) =>
+  api.credentials.mockReturnValueOnce(read).mockReturnValueOnce(read)
 const renderModal = (
   configurateMethod: ConfigurationMethodEnum = ConfigurationMethodEnum.predefinedModel,
 ) => {
   const onSave = vi.fn()
   const onClose = vi.fn()
-  const queryClient = createConsoleQueryClient()
+  // Like the app's client: a successful write refreshes its own domain.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   queryClient.setQueryData(consoleQuery.workspaces.current.modelProviders.get.queryKey(), {
     data: [],
   })
@@ -109,10 +112,6 @@ const renderModal = (
           provider={mockProvider}
           model={{ ...mockModel, fetch_from: configurateMethod }}
           configurateMethod={configurateMethod}
-          currentCustomConfigurationModelFixedFields={{
-            __model_name: mockModel.model,
-            __model_type: mockModel.model_type,
-          }}
           open
           onSave={onSave}
           onClose={onClose}
@@ -249,7 +248,7 @@ describe('ModelLoadBalancingModal', () => {
       await deletion.promise
       return remove(input)
     })
-    api.credentials.mockReturnValueOnce(refresh.promise)
+    holdCredentialReads(refresh.promise)
     await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[1]!)
     await user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
@@ -262,7 +261,7 @@ describe('ModelLoadBalancingModal', () => {
     expect(screen.queryByRole('button', { name: 'common.operation.save' })).not.toBeInTheDocument()
     await act(async () => deletion.resolve({ result: 'success' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(3))
     expect(saveButton()).toBeDisabled()
     await user.click(saveButton())
     expect(api.save).not.toHaveBeenCalled()
@@ -288,14 +287,14 @@ describe('ModelLoadBalancingModal', () => {
     await user.click(screen.getByRole('button', { name: 'Default' }))
 
     const refresh = createDeferred<typeof credentialData>()
-    api.credentials.mockReturnValueOnce(refresh.promise)
+    holdCredentialReads(refresh.promise)
     await user.click(screen.getAllByRole('button', { name: 'common.operation.delete' })[0]!)
     await user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
         name: 'common.operation.confirm',
       }),
     )
-    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(3))
     await act(async () => refresh.reject(new Error('Credential refresh failed')))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(saveButton()).toBeDisabled()
@@ -399,9 +398,9 @@ describe('ModelLoadBalancingModal', () => {
     await user.clear(name)
     await user.type(name, newName)
     if (apiKey) await user.type(screen.getByPlaceholderText('Enter API key'), apiKey)
-    api.credentials.mockReturnValueOnce(refresh.promise)
+    holdCredentialReads(refresh.promise)
     await user.click(saveButton())
-    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(3))
     await waitFor(() =>
       expect(
         screen.queryByRole('textbox', { name: 'plugin.auth.authorizationName' }),
@@ -415,11 +414,7 @@ describe('ModelLoadBalancingModal', () => {
     expect(screen.getByRole('switch', { name: 'Backup' })).not.toBeChecked()
     expect(mutation).toHaveBeenCalledExactlyOnceWith({
       params: { provider: mockProvider.provider },
-      body: expect.objectContaining({
-        name: newName,
-        model: mockModel.model,
-        model_type: mockModel.model_type,
-      }),
+      body: expect.objectContaining({ name: newName }),
     })
     // Provider-managed mode permits saving even with fewer than two enabled keys.
     await user.click(
@@ -588,24 +583,34 @@ describe('ModelLoadBalancingModal', () => {
     expect(api.save).not.toHaveBeenCalled()
   })
 
-  it('does not start a save while the model is being removed', async () => {
+  it('blocks dismissal and saving while the model is being removed', async () => {
     const request = createDeferred<Awaited<ReturnType<typeof api.removeModel>>>()
     api.removeModel.mockReturnValueOnce(request.promise)
     const { user, onClose } = renderModal(ConfigurationMethodEnum.customizableModel)
     await screen.findByRole('switch', { name: 'Default' })
     await user.click(screen.getByRole('button', { name: /removeModel$/ }))
+    const alertDialog = screen.getByRole('alertdialog')
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', {
+      within(alertDialog).getByRole('button', {
         name: 'common.operation.confirm',
       }),
     )
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(api.removeModel).toHaveBeenCalledTimes(1)
-    expect(saveButton()).toBeDisabled()
-    await user.click(saveButton())
+    expect(
+      within(alertDialog).getByRole('button', { name: 'common.operation.cancel' }),
+    ).toBeDisabled()
+    expect(
+      within(alertDialog).getByRole('button', { name: 'common.operation.confirm' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.save' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'common.operation.save', hidden: true }),
+    ).toBeDisabled()
     expect(api.save).not.toHaveBeenCalled()
     await act(async () => request.resolve({ result: 'success' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

@@ -112,13 +112,18 @@ it.each([
 
 it('preserves a one-sided numeric constraint through fallback input and blur', async () => {
   const user = userEvent.setup()
-  const { onChange } = renderForm([createParameter({ min: 0, max: null })])
-  const input = screen.getByRole('spinbutton')
+  const { onChange } = renderForm([createParameter({ min: 5, max: null })])
+  const input = screen.getByRole('textbox', { name: 'Count' })
   await user.clear(input)
-  await user.type(input, '-2')
+  await user.type(input, '2')
   await user.tab()
-  expect(input).toHaveValue(0)
-  expect(onChange).toHaveBeenLastCalledWith({ count: '0' })
+  expect(input).toHaveValue('5')
+  expect(onChange).toHaveBeenLastCalledWith({ count: '5' })
+
+  await user.clear(input)
+  await user.type(input, '1000')
+  await user.tab()
+  expect(onChange).toHaveBeenLastCalledWith({ count: '1000' })
 })
 
 it('does not select a boolean value when the declaration default is null', () => {

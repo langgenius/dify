@@ -1,10 +1,8 @@
-'use client'
 import type { Plugin } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
-import { memo, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
@@ -15,10 +13,10 @@ import { useGetLanguage } from '@/context/i18n'
 import { formatNumber } from '@/utils/format'
 import Action from './action'
 
-type Props = Readonly<{
+type Props = {
   marketplace: MarketplaceLinks
   payload: Plugin
-}>
+}
 
 function Item({ marketplace, payload }: Props) {
   const { t } = useTranslation(['plugin'])
@@ -26,8 +24,8 @@ function Item({ marketplace, payload }: Props) {
   const language = useGetLanguage()
   const getLocalizedText = (obj: Record<string, string> | undefined) =>
     obj?.[language] || obj?.['en-US'] || obj?.en_US || ''
-  const [isShowInstallModal, { setTrue: showInstallModal, setFalse: hideInstallModal }] =
-    useBoolean(false)
+  const [isShowInstallModal, setIsShowInstallModal] = useState(false)
+  const hideInstallModal = useCallback(() => setIsShowInstallModal(false), [])
   const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
 
   return (
@@ -65,9 +63,9 @@ function Item({ marketplace, payload }: Props) {
           {canInstallPlugin && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:-outline-offset-2"
-              onClick={showInstallModal}
+              onClick={() => setIsShowInstallModal(true)}
             >
               {t(($) => $.installAction, { ns: 'plugin' })}
             </Button>

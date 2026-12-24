@@ -1,5 +1,4 @@
 import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import FieldInfo from '@/app/components/datasets/documents/detail/metadata/components/field-info'
@@ -30,7 +29,7 @@ const RETRIEVAL_ICON_MAP: Partial<Record<RETRIEVE_METHOD, string>> = {
 
 const isNumber = (value: unknown): value is number => typeof value === 'number'
 
-const RuleDetail: FC<RuleDetailProps> = ({ sourceData, indexingType, retrievalMethod }) => {
+const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailProps) => {
   const { t } = useTranslation([
     'dataset',
     'datasetCreation',
