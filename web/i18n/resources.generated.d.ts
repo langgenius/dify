@@ -6110,8 +6110,8 @@ export default interface Resources {
     'permissionSet.scope.dataset': 'Permissions on a single knowledge base'
     'role.addRole': 'Create role'
     'role.builtinHint': 'System roles can’t be changed. Duplicate one to make your own.'
+    'role.columns.canManage': 'Can manage'
     'role.columns.members': 'Members'
-    'role.columns.other': 'Other'
     'role.columns.role': 'Role'
     'role.copyMembersDescription':
       | '"{{name}}" is assigned to {{count}} member. Do you want the new role copy to include the same member?'

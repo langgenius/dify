@@ -197,6 +197,8 @@ export function workspaceApi(data: () => ReturnType<typeof createWorkspaceData>)
                   item('workspace.member.manage'),
                   item('workspace.role.manage'),
                   item('ip_policy.view'),
+                  item('ip_policy.manage'),
+                  item('customization.manage'),
                 ],
               },
               {

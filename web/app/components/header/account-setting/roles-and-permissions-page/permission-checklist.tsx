@@ -78,7 +78,7 @@ function PermissionItem({
           role="img"
           aria-label={granted ? t(($) => $['checklist.granted']) : t(($) => $['checklist.denied'])}
           className={cn(
-            'mt-0.5 size-4 shrink-0',
+            'size-4 shrink-0',
             granted
               ? 'i-ri-check-line text-text-accent'
               : 'i-ri-subtract-line text-text-quaternary',
@@ -120,7 +120,7 @@ function PermissionItem({
           checked={granted}
           disabled={defaultSetName !== undefined}
           aria-describedby={`${id}-description`}
-          className="relative col-start-1 row-start-1 mt-0.5"
+          className="relative col-start-1 row-start-1"
           onCheckedChange={(checked) => {
             const nextKeys = new Set(keys)
             if (checked) nextKeys.add(permission.key)

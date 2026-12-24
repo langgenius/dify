@@ -316,8 +316,29 @@ it('offers only the levels that a default permission set does not already exceed
     .toHaveTextContent('permission.level.full')
 })
 
-it('leaves out areas a role only reaches through permissions Enterprise hides', async () => {
-  data.roles = [{ ...customRole, permission_keys: ['ip_policy.view'] }]
+it.each([
+  {
+    title: 'names members, roles and billing first and counts the rest',
+    keys: ['customization.manage', 'billing.manage', 'workspace.member.manage', 'ip_policy.view'],
+    text: 'navigation.settings.members & navigation.settings.billing +1',
+  },
+  {
+    title: 'names another area when it is the only one',
+    keys: ['customization.manage'],
+    text: 'permissionKeys.customization.manage:{"defaultValue":"customization.manage"}',
+  },
+  {
+    title: 'says when a role manages nothing',
+    keys: ['ip_policy.view'],
+    text: 'permission.level.none—',
+  },
+  {
+    title: 'leaves out permissions that Enterprise hides',
+    keys: ['ip_policy.manage'],
+    text: 'permission.level.none—',
+  },
+])('$title', async ({ keys, text }) => {
+  data.roles = [{ ...customRole, permission_keys: keys }]
   const { screen } = await renderPage({ systemFeatures: { deployment_edition: 'ENTERPRISE' } })
   await expect
     .element(
@@ -326,5 +347,5 @@ it('leaves out areas a role only reaches through permissions Enterprise hides', 
         .getByRole('cell')
         .nth(3),
     )
-    .toHaveTextContent('permission.level.none')
+    .toHaveTextContent(text)
 })
