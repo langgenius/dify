@@ -16,6 +16,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from core.helper import ssrf_proxy
 from core.tools.errors import ToolSSRFError
 from services.knowledge_fs.errors import KnowledgeFSFailure
+from services.knowledge_fs.operation_specs import KnowledgeFSProductOperation, KnowledgeFSTransport
 from services.knowledge_fs.product_dto import (
     KnowledgeFSBatchTechnicalSummaryResponse,
     KnowledgeFSPublicFailureResponse,
@@ -127,15 +128,12 @@ class HTTPKnowledgeFSProductRemoteClient:
         return summaries
 
     def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> JsonValue:
-        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS.get(request.operation_id)
-        if operation is None or operation.transport != "json" or not is_product_operation_ready(request.operation_id):
-            raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {request.operation_id}")
-        if (
-            request.method != operation.method
-            or operation.kfs_path is None
-            or not _matches_path(operation.kfs_path, request.path)
-        ):
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS request does not match its operation manifest")
+        operation = self._resolve_operation(
+            operation_id=request.operation_id,
+            transport=KnowledgeFSTransport.JSON,
+            method=request.method,
+            path=request.path,
+        )
         if (
             not request.namespace_id
             or not request.knowledge_space_id
@@ -158,15 +156,12 @@ class HTTPKnowledgeFSProductRemoteClient:
         )
 
     def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> JsonValue:
-        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS.get(request.operation_id)
-        if operation is None or operation.transport != "binary" or not is_product_operation_ready(request.operation_id):
-            raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {request.operation_id}")
-        if (
-            request.method != operation.method
-            or operation.kfs_path is None
-            or not _matches_path(operation.kfs_path, request.path)
-        ):
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS request does not match its operation manifest")
+        operation = self._resolve_operation(
+            operation_id=request.operation_id,
+            transport=KnowledgeFSTransport.BINARY,
+            method=request.method,
+            path=request.path,
+        )
         if (
             not request.namespace_id
             or not request.knowledge_space_id
@@ -179,22 +174,16 @@ class HTTPKnowledgeFSProductRemoteClient:
             raise KnowledgeFSProductRequestRejectedError(status_code=422)
         if len(request.body) > operation.max_request_bytes:
             raise KnowledgeFSProductRequestRejectedError(status_code=413)
-        response_limit = min(self._max_response_bytes, operation.max_response_bytes)
-        if response_limit <= 0:
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS operation response limit is unavailable")
-        headers = {
-            "Accept": "application/json",
-            "Accept-Encoding": "identity",
-            "Authorization": f"Bearer {request.capability_token}",
-            "Content-Type": "application/octet-stream",
-            "X-Trace-Id": request.trace_id,
-            _ERROR_CONTRACT_HEADER: _ERROR_CONTRACT_VERSION,
-        }
+        response_limit = self._resolve_response_limit(operation.max_response_bytes)
+        headers = self._build_base_headers(
+            capability_token=request.capability_token,
+            trace_id=request.trace_id,
+        )
+        headers["Content-Type"] = "application/octet-stream"
         try:
-            upstream_url = httpx.URL(f"{self._base_url.rstrip('/')}/").join(request.path.lstrip("/"))
             response = ssrf_proxy.make_request(
                 method=request.method,
-                url=str(upstream_url),
+                url=self._build_upstream_url(request.path),
                 headers=headers,
                 params=request.query,
                 content=request.body,
@@ -206,43 +195,20 @@ class HTTPKnowledgeFSProductRemoteClient:
             response = ssrf_proxy.buffer_response(response, max_response_bytes=response_limit)
         except (ssrf_proxy.ResponseLimitError, httpx.RequestError, ToolSSRFError) as exc:
             raise KnowledgeFSProductRemoteError("KnowledgeFS request failed") from exc
-        try:
-            if response.status_code in _REJECTED_STATUS_CODES:
-                raise _request_rejected(response)
-            content_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
-            if content_type != "application/json" and not content_type.endswith("+json"):
-                raise KnowledgeFSProductRemoteError("KnowledgeFS returned an unsupported media type")
-            if response.status_code == HTTPStatus.NOT_FOUND:
-                raise KnowledgeFSProductResourceNotFoundError(
-                    "KnowledgeFS resource was not found",
-                    failure=_failure_from_response(response),
-                )
-            if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
-                raise KnowledgeFSProductRemoteError(
-                    f"KnowledgeFS returned HTTP {response.status_code}",
-                    failure=_failure_from_response(response),
-                )
-            try:
-                return _JSON_ADAPTER.validate_python(response.json())
-            except ValueError as exc:
-                raise KnowledgeFSProductRemoteError("KnowledgeFS returned invalid JSON") from exc
-        finally:
-            response.close()
+        return self._parse_buffered_json_response(
+            response,
+            operation_id=request.operation_id,
+            trace_id=request.trace_id,
+            log_rejection=False,
+        )
 
     def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> JsonValue:
-        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS.get(request.operation_id)
-        if (
-            operation is None
-            or operation.transport != "multipart"
-            or not is_product_operation_ready(request.operation_id)
-        ):
-            raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {request.operation_id}")
-        if (
-            request.method != operation.method
-            or operation.kfs_path is None
-            or not _matches_path(operation.kfs_path, request.path)
-        ):
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS request does not match its operation manifest")
+        operation = self._resolve_operation(
+            operation_id=request.operation_id,
+            transport=KnowledgeFSTransport.MULTIPART,
+            method=request.method,
+            path=request.path,
+        )
         file = request.file
         if (
             not request.namespace_id
@@ -265,21 +231,15 @@ class HTTPKnowledgeFSProductRemoteClient:
             raise KnowledgeFSProductRequestRejectedError(status_code=422)
         if len(file.body) > operation.max_request_bytes:
             raise KnowledgeFSProductRequestRejectedError(status_code=413)
-        response_limit = min(self._max_response_bytes, operation.max_response_bytes)
-        if response_limit <= 0:
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS operation response limit is unavailable")
-        headers = {
-            "Accept": "application/json",
-            "Accept-Encoding": "identity",
-            "Authorization": f"Bearer {request.capability_token}",
-            "X-Trace-Id": request.trace_id,
-            _ERROR_CONTRACT_HEADER: _ERROR_CONTRACT_VERSION,
-        }
+        response_limit = self._resolve_response_limit(operation.max_response_bytes)
+        headers = self._build_base_headers(
+            capability_token=request.capability_token,
+            trace_id=request.trace_id,
+        )
         try:
-            upstream_url = httpx.URL(f"{self._base_url.rstrip('/')}/").join(request.path.lstrip("/"))
             response = ssrf_proxy.make_request(
                 method=request.method,
-                url=str(upstream_url),
+                url=self._build_upstream_url(request.path),
                 headers=headers,
                 files={"file": (file.filename, file.body, file.content_type)},
                 timeout=self._timeout_seconds,
@@ -290,45 +250,19 @@ class HTTPKnowledgeFSProductRemoteClient:
             response = ssrf_proxy.buffer_response(response, max_response_bytes=response_limit)
         except (ssrf_proxy.ResponseLimitError, httpx.RequestError, ToolSSRFError) as exc:
             raise KnowledgeFSProductRemoteError("KnowledgeFS request failed") from exc
-        try:
-            if response.status_code in _REJECTED_STATUS_CODES:
-                _log_upstream_rejection(
-                    operation_id=request.operation_id,
-                    trace_id=request.trace_id,
-                    response=response,
-                )
-            if response.status_code in _REJECTED_STATUS_CODES:
-                raise _request_rejected(response)
-            content_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
-            if content_type != "application/json" and not content_type.endswith("+json"):
-                raise KnowledgeFSProductRemoteError("KnowledgeFS returned an unsupported media type")
-            if response.status_code == HTTPStatus.NOT_FOUND:
-                raise KnowledgeFSProductResourceNotFoundError(
-                    "KnowledgeFS resource was not found",
-                    failure=_failure_from_response(response),
-                )
-            if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
-                raise KnowledgeFSProductRemoteError(
-                    f"KnowledgeFS returned HTTP {response.status_code}",
-                    failure=_failure_from_response(response),
-                )
-            try:
-                return _JSON_ADAPTER.validate_python(response.json())
-            except ValueError as exc:
-                raise KnowledgeFSProductRemoteError("KnowledgeFS returned invalid JSON") from exc
-        finally:
-            response.close()
+        return self._parse_buffered_json_response(
+            response,
+            operation_id=request.operation_id,
+            trace_id=request.trace_id,
+        )
 
     def execute_sse(self, request: KnowledgeFSRemoteSSERequest) -> KnowledgeFSRemoteSSEResponse:
-        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS.get(request.operation_id)
-        if operation is None or operation.transport != "sse" or not is_product_operation_ready(request.operation_id):
-            raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {request.operation_id}")
-        if (
-            request.method != operation.method
-            or operation.kfs_path is None
-            or not _matches_path(operation.kfs_path, request.path)
-        ):
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS request does not match its operation manifest")
+        operation = self._resolve_operation(
+            operation_id=request.operation_id,
+            transport=KnowledgeFSTransport.SSE,
+            method=request.method,
+            path=request.path,
+        )
         if not request.capability_token or not request.trace_id:
             raise KnowledgeFSProductRemoteError("KnowledgeFS SSE request binding is incomplete")
         try:
@@ -349,13 +283,11 @@ class HTTPKnowledgeFSProductRemoteClient:
             request_size += len(encoded_payload)
         if request_size > operation.max_request_bytes:
             raise KnowledgeFSProductRequestRejectedError(status_code=413)
-        headers = {
-            "Accept": "text/event-stream",
-            "Accept-Encoding": "identity",
-            "Authorization": f"Bearer {request.capability_token}",
-            "X-Trace-Id": request.trace_id,
-            _ERROR_CONTRACT_HEADER: _ERROR_CONTRACT_VERSION,
-        }
+        headers = self._build_base_headers(
+            capability_token=request.capability_token,
+            trace_id=request.trace_id,
+            accept="text/event-stream",
+        )
         request_kwargs: _RequestKwargs = {
             "headers": headers,
             "params": request.query,
@@ -371,10 +303,9 @@ class HTTPKnowledgeFSProductRemoteClient:
             headers["Content-Type"] = "application/json"
             request_kwargs["content"] = encoded_payload
         try:
-            upstream_url = httpx.URL(f"{self._base_url.rstrip('/')}/").join(request.path.lstrip("/"))
             response = ssrf_proxy.make_request(
                 method=request.method,
-                url=str(upstream_url),
+                url=self._build_upstream_url(request.path),
                 max_retries=0,
                 stream_response=True,
                 **request_kwargs,
@@ -425,16 +356,11 @@ class HTTPKnowledgeFSProductRemoteClient:
                 )
             except (TypeError, ValueError) as exc:
                 raise KnowledgeFSProductRequestRejectedError(status_code=400) from exc
-        response_limit = min(self._max_response_bytes, max_response_bytes)
-        if response_limit <= 0:
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS operation response limit is unavailable")
-        headers = {
-            "Accept": "application/json",
-            "Accept-Encoding": "identity",
-            "Authorization": f"Bearer {capability_token}",
-            "X-Trace-Id": trace_id,
-            _ERROR_CONTRACT_HEADER: _ERROR_CONTRACT_VERSION,
-        }
+        response_limit = self._resolve_response_limit(max_response_bytes)
+        headers = self._build_base_headers(
+            capability_token=capability_token,
+            trace_id=trace_id,
+        )
         seen_extra_headers: set[str] = set()
         for name, value in extra_headers:
             if not isinstance(name, str) or not isinstance(value, str):
@@ -480,10 +406,9 @@ class HTTPKnowledgeFSProductRemoteClient:
             headers["Content-Type"] = "application/json"
             request_kwargs["json"] = payload
         try:
-            upstream_url = httpx.URL(f"{self._base_url.rstrip('/')}/").join(path.lstrip("/"))
             response = ssrf_proxy.make_request(
                 method=method,
-                url=str(upstream_url),
+                url=self._build_upstream_url(path),
                 max_retries=0,
                 stream_response=True,
                 **request_kwargs,
@@ -491,16 +416,71 @@ class HTTPKnowledgeFSProductRemoteClient:
             response = ssrf_proxy.buffer_response(response, max_response_bytes=response_limit)
         except (ssrf_proxy.ResponseLimitError, httpx.RequestError, ToolSSRFError) as exc:
             raise KnowledgeFSProductRemoteError("KnowledgeFS request failed") from exc
+        return self._parse_buffered_json_response(
+            response,
+            operation_id=operation_id,
+            trace_id=trace_id,
+            allow_no_content=True,
+        )
+
+    def _resolve_operation(
+        self,
+        *,
+        operation_id: str,
+        transport: KnowledgeFSTransport,
+        method: str,
+        path: str,
+    ) -> KnowledgeFSProductOperation:
+        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS.get(operation_id)
+        if operation is None or operation.transport != transport or not is_product_operation_ready(operation_id):
+            raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation_id}")
+        if method != operation.method or operation.kfs_path is None or not _matches_path(operation.kfs_path, path):
+            raise KnowledgeFSOperationUnavailableError("KnowledgeFS request does not match its operation manifest")
+        return operation
+
+    def _resolve_response_limit(self, max_response_bytes: int) -> int:
+        response_limit = min(self._max_response_bytes, max_response_bytes)
+        if response_limit <= 0:
+            raise KnowledgeFSOperationUnavailableError("KnowledgeFS operation response limit is unavailable")
+        return response_limit
+
+    def _build_base_headers(
+        self,
+        *,
+        capability_token: str,
+        trace_id: str,
+        accept: str = "application/json",
+    ) -> dict[str, str]:
+        return {
+            "Accept": accept,
+            "Accept-Encoding": "identity",
+            "Authorization": f"Bearer {capability_token}",
+            "X-Trace-Id": trace_id,
+            _ERROR_CONTRACT_HEADER: _ERROR_CONTRACT_VERSION,
+        }
+
+    def _build_upstream_url(self, path: str) -> str:
+        return str(httpx.URL(f"{self._base_url.rstrip('/')}/").join(path.lstrip("/")))
+
+    def _parse_buffered_json_response(
+        self,
+        response: httpx.Response,
+        *,
+        operation_id: str,
+        trace_id: str,
+        allow_no_content: bool = False,
+        log_rejection: bool = True,
+    ) -> JsonValue:
         try:
             if response.status_code in _REJECTED_STATUS_CODES:
-                _log_upstream_rejection(
-                    operation_id=operation_id,
-                    trace_id=trace_id,
-                    response=response,
-                )
-            if response.status_code in _REJECTED_STATUS_CODES:
+                if log_rejection:
+                    _log_upstream_rejection(
+                        operation_id=operation_id,
+                        trace_id=trace_id,
+                        response=response,
+                    )
                 raise _request_rejected(response)
-            if response.status_code == HTTPStatus.NO_CONTENT:
+            if allow_no_content and response.status_code == HTTPStatus.NO_CONTENT:
                 return None
             content_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
             if content_type != "application/json" and not content_type.endswith("+json"):
