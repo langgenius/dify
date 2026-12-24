@@ -8,7 +8,7 @@ import {
 } from '@/app/components/base/amplitude/registration-session-state'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
-import { readOAuthRegistrationSignal } from '@/app/oauth-registration-signal'
+import { captureOAuthRegistrationSignal } from '@/app/oauth-registration-signal'
 
 const sendGAEvent = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/gtag', () => ({ sendGAEvent }))
@@ -30,7 +30,7 @@ async function land(
   }: { basename?: string; routes?: RouteObject[]; loader?: () => null } = {},
 ) {
   window.history.replaceState(null, '', url)
-  readOAuthRegistrationSignal()
+  captureOAuthRegistrationSignal()
   const router = createBrowserRouter([{ loader, HydrateFallback: () => null, children: routes }], {
     basename,
   })
@@ -141,6 +141,8 @@ it.each(['denied', 'disabled'] as const)(
     await land('/apps?oauth_new_user=true')
 
     expect(currentUrl()).toBe('/apps')
+    // Google applies its own consent mode to the event.
+    expect(sendGAEvent).toHaveBeenCalledOnce()
     expect(storedRegistration()).toBeNull()
   },
 )
@@ -177,4 +179,18 @@ it('does not report again when the reader moves on', async () => {
 
   await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent('Agents'))
   expect(sendGAEvent).toHaveBeenCalledOnce()
+})
+
+it('still reports when the document reloads before the page is on screen', async () => {
+  window.history.replaceState(null, '', '/apps?oauth_new_user=true&utm_source=blog')
+  captureOAuthRegistrationSignal()
+  expect(sendGAEvent).not.toHaveBeenCalled()
+
+  await land(currentUrl())
+
+  expect(sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success_with_utm', {
+    method: 'oauth',
+    entry_mode: 'console',
+    utm_source: 'blog',
+  })
 })

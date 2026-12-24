@@ -1,4 +1,6 @@
 export const REGISTRATION_SUCCESS_STORAGE_KEY = 'pending_registration_success_event'
+/** The query of the landing URL of an account that OAuth created, until it is reported. */
+export const OAUTH_REGISTRATION_SIGNAL_KEY = 'oauth_registration_signal'
 const FLUSH_RETRY_DELAYS_MS = [1000, 4000, 16000] as const
 
 export const REGISTRATION_METHODS = ['email', 'oauth'] as const
@@ -43,6 +45,26 @@ export const removeStoredRegistrationMarker = (storage = getRegistrationSessionS
   } catch {}
 }
 
+export const storeOAuthRegistrationSignal = (landingQuery: string) => {
+  try {
+    getRegistrationSessionStorage()?.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, landingQuery)
+  } catch {}
+}
+
+export const clearOAuthRegistrationSignal = () => {
+  try {
+    getRegistrationSessionStorage()?.removeItem(OAUTH_REGISTRATION_SIGNAL_KEY)
+  } catch {}
+}
+
+export const readOAuthRegistrationSignal = () => {
+  try {
+    return getRegistrationSessionStorage()?.getItem(OAUTH_REGISTRATION_SIGNAL_KEY) ?? null
+  } catch {
+    return null
+  }
+}
+
 export const getRegistrationDeliveryGeneration = () => registrationDeliveryGeneration
 
 export const clearRegistrationFlushRetry = () => {
@@ -68,8 +90,13 @@ export const scheduleRegistrationFlushRetry = (runFlush: () => void) => {
   }, delay)
 }
 
-export const discardRegistrationSessionState = () => {
+export const invalidateRegistrationDeliveryState = () => {
   registrationDeliveryGeneration += 1
   clearRegistrationFlushRetry()
   removeStoredRegistrationMarker()
+}
+
+export const discardRegistrationSessionState = () => {
+  invalidateRegistrationDeliveryState()
+  clearOAuthRegistrationSignal()
 }
