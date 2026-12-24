@@ -35,7 +35,7 @@ export function FillPermissionsMenu<Source extends { id: string; name: string }>
           {t(($) => $['startFrom.action'], { ns: 'permission' })}
           <span aria-hidden className="i-ri-arrow-down-s-line size-4" />
         </MenuTrigger>
-        <MenuContent align="end" className="max-w-80 min-w-(--anchor-width)">
+        <MenuContent align="end" className="max-w-80">
           {sources.map((source) => (
             <MenuItem
               key={source.id}

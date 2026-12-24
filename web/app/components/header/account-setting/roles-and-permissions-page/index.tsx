@@ -246,7 +246,7 @@ function PermissionSetsPanel() {
             <span aria-hidden className="i-ri-add-line size-4" />
             {t(($) => $['accessRule.newPermissionSet'])}
           </MenuTrigger>
-          <MenuContent align="end" className="min-w-(--anchor-width)">
+          <MenuContent align="end">
             {RESOURCE_TYPES.map((resourceType) => (
               <MenuItem
                 key={resourceType}
