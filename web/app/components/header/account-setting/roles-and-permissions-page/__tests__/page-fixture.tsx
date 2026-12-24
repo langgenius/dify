@@ -131,7 +131,7 @@ export function workspaceApi(data: () => ReturnType<typeof createWorkspaceData>)
         group_name: resourceType,
         permissions: [
           ...resourceKeys[resourceType],
-          ...(resourceType === 'app' ? ['app.acl.import_export_dsl'] : []),
+          ...(resourceType === 'app' ? ['app.acl.log_and_annotation'] : []),
         ].map(item),
       },
     ],

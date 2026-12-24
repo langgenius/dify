@@ -11,7 +11,7 @@ import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { SheetTrigger } from '@langgenius/dify-ui/sheet'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -39,7 +39,7 @@ export function PermissionSetList({
   const language = getAccessControlTemplateLanguage(useLocale())
   const { data } = useSuspenseQuery(permissionSetListOptions(resourceType, language))
   // A binding can name a role that the workspace does not list.
-  const { data: roleList } = useSuspenseQuery(roleListOptions(language))
+  const { data: roleList } = useQuery(roleListOptions(language))
   const [deleteHandle] = useState(() => createAlertDialogHandle<AccessPolicy>())
   const accessPolicies = consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId
   const deletion = useMutation(
@@ -57,8 +57,8 @@ export function PermissionSetList({
               <PermissionSetRow
                 key={policy.id}
                 policy={policy}
-                roles={roles?.filter(({ role_id }) =>
-                  roleList.data?.some(({ id }) => id === role_id),
+                roles={roles?.filter(
+                  ({ role_id }) => !roleList || roleList.data?.some(({ id }) => id === role_id),
                 )}
                 permissionCount={permissionCount}
                 resourceType={resourceType}

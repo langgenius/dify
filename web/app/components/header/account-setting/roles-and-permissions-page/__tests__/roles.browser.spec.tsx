@@ -53,7 +53,7 @@ it('shows the access a role has through its own permissions and its default perm
     .not.toBeInTheDocument()
 })
 
-it('creates a role from an access level and keeps the draft when saving fails', async () => {
+it('creates a role and keeps the draft when saving fails', async () => {
   const { screen } = await renderPage()
   await screen.getByRole('button', { name: 'permission.role.addRole' }).click()
   const sheet = screen.getByRole('dialog', { name: 'permission.role.modal.create.title' })
@@ -235,6 +235,21 @@ it.each([
   )
 })
 
+it('asks without a member count while the members load', async () => {
+  const pending = hold(fake.console.workspaces.current.members.get)
+  const { screen } = await renderPage()
+  await openMenu(screen, 'Support', 'permission.common.duplicateAction')
+  const dialog = screen.getByRole('alertdialog')
+  await expect.element(dialog).toBeVisible()
+  await expect
+    .element(dialog.getByText(/permission.role.copyMembersDescription/))
+    .not.toBeInTheDocument()
+  pending.release()
+  await expect
+    .element(dialog)
+    .toMatchTextContent('permission.role.copyMembersDescription:{"name":"Support","count":2}')
+})
+
 it('duplicates a role without members at once', async () => {
   data.members = []
   const pending = hold(roles().byRoleId.copy.post)
@@ -357,20 +372,21 @@ it('toggles a group at once and keeps what a default permission set grants', asy
 })
 
 it('keeps the list usable beside a system role and hands over to the editor', async () => {
-  await page.viewport(1280, 800)
+  await page.viewport(1440, 900)
+  onTestFinished(() => page.viewport(414, 896))
   data.roles.splice(1, 0, { ...data.roles[0]!, id: customRole.tenant_id!, name: 'Viewer' })
   const { screen } = await renderPage()
   await screen.getByRole('button', { name: 'Editor', exact: true }).click()
   await expect.element(screen.getByRole('dialog', { name: 'Editor' })).toBeVisible()
   await screen
     .getByRole('button', { name: 'Viewer', exact: true })
-    .click({ position: { x: 20, y: 20 } })
+    .click({ position: { x: 300, y: 12 } })
   await expect.element(screen.getByRole('dialog', { name: 'Viewer' })).toBeVisible()
   await expect.element(screen.getByRole('dialog', { name: 'Editor' })).not.toBeInTheDocument()
 
   await screen
     .getByRole('button', { name: 'Support', exact: true })
-    .click({ position: { x: 20, y: 20 } })
+    .click({ position: { x: 300, y: 12 } })
   const editor = screen.getByRole('dialog', { name: 'Support' })
   await expect.element(editor).toBeVisible()
   await expect.element(screen.getByRole('dialog', { name: 'Viewer' })).not.toBeInTheDocument()

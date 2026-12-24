@@ -88,7 +88,7 @@ function RolesPanel() {
     consoleQuery.workspaces.current.rbac.roles.byRoleId.copy.post.mutationOptions(),
   )
   const duplicateRole = (role: RbacRole) => {
-    if (duplication.isPending) return
+    if (duplication.isPending && duplication.variables.params.role_id === role.id) return
     const hasNoMembers =
       members && !members.accounts.some(({ roles }) => roles?.some(({ id }) => id === role.id))
     if (hasNoMembers)
@@ -165,7 +165,7 @@ function PermissionSetsPanel() {
     consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.copy.post.mutationOptions(),
   )
   const duplicateSet = (policy: AccessPolicy) => {
-    if (duplication.isPending) return
+    if (duplication.isPending && duplication.variables.params.policy_id === policy.id) return
     duplication.mutate({ params: { policy_id: policy.id }, query: { language } })
   }
   const addSetRef = useRef<HTMLButtonElement>(null)
@@ -190,7 +190,10 @@ function PermissionSetsPanel() {
         <SegmentedControl<RbacResourceType>
           aria-label={t(($) => $['permissionSet.resourceType'])}
           value={resourceType}
-          onValueChange={setResourceType}
+          onValueChange={(nextType) => {
+            viewerHandle.close()
+            setResourceType(nextType)
+          }}
         >
           {RESOURCE_TYPES.map((type) => (
             <SegmentedControlItem<RbacResourceType> key={type} value={type}>
