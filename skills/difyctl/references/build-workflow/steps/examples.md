@@ -41,11 +41,18 @@ Each example is a whole new step: the server fills in the rest. Copy one, and ch
 ```
 
 - A `document-extractor` given a list of files gives a list of texts.
-- In a `list-operator`, a condition on a list of files also needs `key`, such as `type` or `size`. `order_by` takes `value: asc` or `desc`.
+- A `parameter-extractor` also succeeds when it found nothing: its values are then empty. Before a step that sends or changes something, test the value with an `if-else` (`not empty`).
+- The `list-operator` example filters a list of texts. For files, name what to compare: `{ key: type, comparison_operator: in, value: [document] }` or `{ key: size, comparison_operator: '<', value: '1000000' }`, and `order_by: { enabled: true, key: size, value: desc }`.
 
 ## Call an address or run code
 
 ```yaml
+- id: order_json
+  data:
+    type: template-transform
+    title: Write the order as JSON
+    template: '{"id": {{ number | tojson }}}'
+    variables: [{ variable: number, value_selector: [details, order_number] }]
 - id: send_order
   data:
     type: http-request
@@ -55,8 +62,9 @@ Each example is a whole new step: the server fills in the rest. Copy one, and ch
     headers: 'Content-Type: application/json'
     body:
       type: json
-      data: [{ type: text, value: '{"id": "{{#details.order_number#}}"}' }]
+      data: [{ type: text, value: '{{#order_json.output#}}' }]
     retry_config: { retry_enabled: false }
+    error_strategy: fail-branch
 - id: parse
   data:
     type: code
@@ -70,6 +78,8 @@ Each example is a whole new step: the server fills in the rest. Copy one, and ch
     outputs: { items: { type: 'array[object]' } }
 ```
 
+- Build a JSON body in a template with `tojson`, as here. A value put straight into JSON text breaks it, or adds fields, when it holds a quote.
+- With retries off and no `error_strategy`, an answer such as 500 counts as a success. `fail-branch` needs [its own edge](failure.md).
 - `headers` and `params` are texts with one `name: value` on each line.
 - A `form-data` body has one entry in `data` for each field: `{ type: text, key: name, value: Ana }`.
 - `code` is Python; write `code_language: javascript` for JavaScript. `main` returns exactly the names in `outputs`.

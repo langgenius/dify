@@ -58,6 +58,7 @@ nodes:
       model:
         { provider: langgenius/openai/openai, name: <model>, mode: chat, completion_params: {} }
       prompt_template: [{ role: user, text: 'Reply briefly to: {{#start.ticket#}}' }]
+      reasoning_format: separated
   - id: fixed
     data:
       {

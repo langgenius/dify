@@ -21,4 +21,4 @@ Test it once with something that really fails, such as an address that does not 
 
 ## Retries
 
-An HTTP step first tries again, 3 times by default. `retry_config: { retry_enabled: false }` stops that. Turn it off when calling twice does harm, such as sending an order.
+An HTTP step first tries again, 3 times by default. `retry_config: { retry_enabled: false }` stops that; then also set an `error_strategy`, or an answer such as 500 counts as a success. Turn it off when calling twice does harm, such as sending an order.
